@@ -1,0 +1,6 @@
+{
+  "name": "蒼穹模擬器 — 3D 飛行模擬遊戲",
+  "description": "基於 Three.js 與四元數空氣動力學物理引擎打造的瀏覽器 3D 島嶼飛行模擬器，支援軍規航電抬頭顯示器、多視角切換、白天黃昏環境與 Blender (.glb) 飛機模型匯入。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
