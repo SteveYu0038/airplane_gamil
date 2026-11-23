@@ -6,12 +6,17 @@ export interface RunwayConfig {
   width: number;
   length: number;
   elevation: number;
-  /** Z coordinate of runway south threshold where airliner spawns facing North (-Z, Heading 360°) */
+  /** 起始位置（重心 Z 座標）：靠近南端跑道頭，機頭朝北（−Z，航向 360°） */
   spawnZ: number;
 }
 
+/** 航廈區錨點：航廈、塔台、機庫維持在原本的位置，不隨跑道延長移動 */
+export const AIRPORT_CONFIG = {
+  terminalCenterZ: 340,
+} as const;
+
 export const WORLD_CONFIG = {
-  terrainSize: 5200,
+  terrainSize: 6400,
   islandRadius: 2050,
   waterLevel: 0,
   maxPeakHeight: 280,
@@ -19,12 +24,17 @@ export const WORLD_CONFIG = {
 
 export const RUNWAY_CONFIG: RunwayConfig = {
   centerX: 0,
-  centerZ: 340,
-  width: 46,
-  length: 920,
+  // 3,000 × 45 m（ICAO 代碼 E 等級常見規格）：北端維持在 z = −120，向南延伸到 z = 2,880（填海段）
+  centerZ: 1380,
+  width: 45,
+  length: 3000,
   elevation: 8.0,
-  spawnZ: 740, // Near south threshold of 920m commercial runway (860m ahead toward -Z)
+  spawnZ: 2820, // 南端跑道頭內約 60 m，前方約 2,940 m 可用
 };
+
+/** 跑道北端與南端的 Z 座標 */
+export const RUNWAY_NORTH_END_Z = RUNWAY_CONFIG.centerZ - RUNWAY_CONFIG.length * 0.5;
+export const RUNWAY_SOUTH_END_Z = RUNWAY_CONFIG.centerZ + RUNWAY_CONFIG.length * 0.5;
 
 /**
  * River / Coastal Bay channel crossing the metropolis north of the airport
@@ -113,8 +123,8 @@ export function isOnRunway(x: number, z: number): boolean {
 export function isInFlightCorridor(x: number, z: number): boolean {
   return (
     Math.abs(x - RUNWAY_CONFIG.centerX) < 128 &&
-    z > RUNWAY_CONFIG.centerZ - 1350 &&
-    z < RUNWAY_CONFIG.centerZ + 1150
+    z > RUNWAY_NORTH_END_Z - 900 &&
+    z < RUNWAY_SOUTH_END_Z + 650
   );
 }
 

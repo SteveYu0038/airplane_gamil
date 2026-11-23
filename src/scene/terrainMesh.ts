@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {
+  AIRPORT_CONFIG,
   RUNWAY_CONFIG,
   WORLD_CONFIG,
   getAirportBlendFactor,
@@ -22,7 +23,7 @@ export interface IslandWorldBundle {
 
 /**
  * Builds the procedural coastal metropolis terrain, expansive ocean with wave ripples,
- * commercial international airport (920m runway, parallel taxiway, modern terminal with
+ * commercial international airport (3,000m runway, parallel taxiway, modern terminal with
  * 3 jet bridges, control tower, hangar, windsock, and runway/taxiway lighting),
  * high-efficiency InstancedMesh urban city + cross-bay bridges, and distant mountain forests.
  */
@@ -36,7 +37,7 @@ export function buildIslandWorld(
   // ---------------------------------------------------------------------------
   // 1. Procedural Simplex-Noise Coastal Metropolis & Mountain Terrain Mesh
   // ---------------------------------------------------------------------------
-  const segments = 208;
+  const segments = 240;
   const terrainGeo = new THREE.PlaneGeometry(
     WORLD_CONFIG.terrainSize,
     WORLD_CONFIG.terrainSize,
@@ -148,7 +149,7 @@ export function buildIslandWorld(
   apronMesh.receiveShadow = true;
   group.add(apronMesh);
 
-  // Main paved 920m x 46m runway strip
+  // 主跑道 3,000 × 45 m
   const runwayGeo = new THREE.PlaneGeometry(RUNWAY_CONFIG.width, RUNWAY_CONFIG.length);
   runwayGeo.rotateX(-Math.PI / 2);
   const runwayMat = new THREE.MeshStandardMaterial({
@@ -203,12 +204,10 @@ export function buildIslandWorld(
   });
   disposables.push(exitLinkGeo, exitLinkMat);
 
-  const exitZs = [
-    RUNWAY_CONFIG.centerZ - 410,
-    RUNWAY_CONFIG.centerZ - 110,
-    RUNWAY_CONFIG.centerZ + 175,
-    RUNWAY_CONFIG.centerZ + 410,
-  ];
+  // 滑行道出口：沿跑道每約 500 m 一處
+  const runwayNorthZ = RUNWAY_CONFIG.centerZ - RUNWAY_CONFIG.length * 0.5;
+  const exitZs: number[] = [];
+  for (let d = 60; d <= RUNWAY_CONFIG.length - 60; d += 480) exitZs.push(runwayNorthZ + d);
   exitZs.forEach((ez) => {
     const link = new THREE.Mesh(exitLinkGeo, exitLinkMat);
     link.position.set(RUNWAY_CONFIG.centerX + 43, runwayY - 0.02, ez);
@@ -229,7 +228,7 @@ export function buildIslandWorld(
   });
   disposables.push(termApronGeo, termApronMat);
   const termApron = new THREE.Mesh(termApronGeo, termApronMat);
-  termApron.position.set(RUNWAY_CONFIG.centerX + 120, runwayY - 0.025, RUNWAY_CONFIG.centerZ);
+  termApron.position.set(RUNWAY_CONFIG.centerX + 120, runwayY - 0.025, AIRPORT_CONFIG.terminalCenterZ);
   termApron.receiveShadow = true;
   group.add(termApron);
 
@@ -260,7 +259,7 @@ export function buildIslandWorld(
   // Runway side edge guide lights (white -> amber in final 180m caution zone)
   for (let z = RUNWAY_CONFIG.centerZ - halfL; z <= RUNWAY_CONFIG.centerZ + halfL; z += edgeStep) {
     const distFromNorthEnd = z - (RUNWAY_CONFIG.centerZ - halfL);
-    const isCautionZone = distFromNorthEnd < 180;
+    const isCautionZone = distFromNorthEnd < 600; // 跑道末端 600 m 黃燈（ICAO 精確進場跑道慣例，需驗證）
     const col = new THREE.Color(isCautionZone ? 0xfbbf24 : 0xe0f2fe);
     lightPositions.push({ x: RUNWAY_CONFIG.centerX - halfW, z, color: col });
     lightPositions.push({ x: RUNWAY_CONFIG.centerX + halfW, z, color: col });
@@ -291,7 +290,7 @@ export function buildIslandWorld(
   for (let p = 0; p < 4; p++) {
     lightPositions.push({
       x: RUNWAY_CONFIG.centerX - halfW - 5.5 - p * 2.8,
-      z: RUNWAY_CONFIG.centerZ + halfL - 95,
+      z: RUNWAY_CONFIG.centerZ + halfL - 300,
       color: new THREE.Color(p < 2 ? 0xffffff : 0xef4444),
     });
   }
@@ -367,7 +366,7 @@ export function buildIslandWorld(
 
   // 5a. Main Passenger Terminal Concourse (East of Apron)
   const terminalGroup = new THREE.Group();
-  terminalGroup.position.set(RUNWAY_CONFIG.centerX + 158, RUNWAY_CONFIG.elevation, RUNWAY_CONFIG.centerZ + 10);
+  terminalGroup.position.set(RUNWAY_CONFIG.centerX + 158, RUNWAY_CONFIG.elevation, AIRPORT_CONFIG.terminalCenterZ + 10);
 
   const concourseBaseGeo = new THREE.BoxGeometry(34, 15, 220);
   const concourseBase = new THREE.Mesh(concourseBaseGeo, concreteMat);
@@ -449,7 +448,7 @@ export function buildIslandWorld(
 
   // 5b. Tall International Control Tower (North of Terminal)
   const towerGroup = new THREE.Group();
-  towerGroup.position.set(RUNWAY_CONFIG.centerX + 132, RUNWAY_CONFIG.elevation, RUNWAY_CONFIG.centerZ - 145);
+  towerGroup.position.set(RUNWAY_CONFIG.centerX + 132, RUNWAY_CONFIG.elevation, AIRPORT_CONFIG.terminalCenterZ - 145);
 
   const baseGeo = new THREE.BoxGeometry(14, 4.5, 14);
   const baseMesh = new THREE.Mesh(baseGeo, concreteMat);
@@ -499,7 +498,7 @@ export function buildIslandWorld(
 
   // 5c. Wide-Body Maintenance Hangar (South of Terminal)
   const hangarGroup = new THREE.Group();
-  hangarGroup.position.set(RUNWAY_CONFIG.centerX + 150, RUNWAY_CONFIG.elevation, RUNWAY_CONFIG.centerZ + 220);
+  hangarGroup.position.set(RUNWAY_CONFIG.centerX + 150, RUNWAY_CONFIG.elevation, AIRPORT_CONFIG.terminalCenterZ + 220);
   const hangarRoofMat = new THREE.MeshStandardMaterial({
     color: 0x64748b,
     roughness: 0.48,

@@ -3,13 +3,17 @@ import {
   computeFlightTelemetry,
   createInitialAircraftState,
   cycleFlaps,
+  FIXED_TIME_STEP,
   PHYSICS_CONSTANTS,
+  ROOT_OFFSET_FROM_CG,
+  setControlLaw,
+  stepFlaps,
   stepFlightPhysics,
   toggleLandingGear,
   type AircraftPhysicsState,
-  type FlightControlInput,
   type FlightTelemetry,
 } from '../sim/flightPhysics';
+import { FlightInputController, KEYBOARD_ACTIONS, type FlightAction, type GamepadSnapshot } from './flightInput';
 import { sampleTerrainHeight, WORLD_CONFIG } from '../sim/terrainData';
 import { createAircraftRig, type AircraftRig } from './aircraftBuilder';
 import { createEnvironmentRig, type EnvironmentRig, type TimeOfDay } from './environmentRig';
@@ -189,9 +193,18 @@ export class FlightEngine {
   private mouseFlightEnabled = false;
 
   // Input state
-  private readonly keysPressed = new Set<string>();
-  private mouseNormX = 0;
-  private mouseNormY = 0;
+  /** 鍵盤、滑鼠、手把與搖桿的整合輸入 */
+  public readonly input = new FlightInputController();
+  /** 固定步長累積器（s） */
+  private physicsAccumulator = 0;
+  /** 上一個與目前物理步的重心位置與姿態，用於畫面內插 */
+  private readonly prevPos = new THREE.Vector3();
+  private readonly prevQuat = new THREE.Quaternion();
+  /** 內插後的渲染姿態（重心位置） */
+  private readonly renderPos = new THREE.Vector3();
+  private readonly renderQuat = new THREE.Quaternion();
+  /** 內插後的根節點位置 */
+  private readonly renderRootPos = new THREE.Vector3();
 
   // Spring-damped Chase Camera state
   private readonly chaseCamPos = new THREE.Vector3();
@@ -279,6 +292,7 @@ export class FlightEngine {
 
     // Initialize airliner parked cleanly on Runway 36 threshold
     this.physics = createInitialAircraftState();
+    this.resetInterpolation();
     this.syncAircraftTransform();
     this.snapChaseCamera();
 
@@ -332,6 +346,7 @@ export class FlightEngine {
 
   public setCameraMode(mode: CameraMode): void {
     this.cameraMode = mode;
+    this.input.setMouseEnabled(this.mouseFlightEnabled && mode !== 'orbit');
     if (mode === 'chase') {
       this.snapChaseCamera();
     }
@@ -349,6 +364,16 @@ export class FlightEngine {
     this.emitTelemetryNow();
   }
 
+  public stepFlapsSetting(direction: 1 | -1): void {
+    stepFlaps(this.physics, direction);
+    this.emitTelemetryNow();
+  }
+
+  public toggleControlLaw(): void {
+    setControlLaw(this.physics, this.physics.controlLaw === 'normal' ? 'direct' : 'normal');
+    this.emitTelemetryNow();
+  }
+
   public toggleGearSetting(): void {
     toggleLandingGear(this.physics);
     this.emitTelemetryNow();
@@ -356,10 +381,7 @@ export class FlightEngine {
 
   public setMouseFlightEnabled(enabled: boolean): void {
     this.mouseFlightEnabled = enabled;
-    if (!enabled) {
-      this.mouseNormX = 0;
-      this.mouseNormY = 0;
-    }
+    this.input.setMouseEnabled(enabled && this.cameraMode !== 'orbit');
   }
 
   public setAudioMuted(muted: boolean): void {
@@ -368,6 +390,7 @@ export class FlightEngine {
 
   public resetAircraft(): void {
     this.physics = createInitialAircraftState();
+    this.resetInterpolation();
     this.syncAircraftTransform();
     this.snapChaseCamera();
     this.emitTelemetryNow();
@@ -382,7 +405,7 @@ export class FlightEngine {
   }
 
   private clearInputs(): void {
-    this.keysPressed.clear();
+    this.input.clear();
     this.isOrbitDragging = false;
   }
 
@@ -412,31 +435,65 @@ export class FlightEngine {
       e.preventDefault();
     }
 
-    // Edge-triggered one-shot controls (C = camera, R = reset, F = flaps, G = landing gear)
+    // 單次觸發動作（C 視角、R 重置、F/V 襟翼放下/收上、G 起落架、/ 減速板、L 飛控律）
     if (!e.repeat) {
-      if (code === 'KeyC') {
-        this.cycleCameraMode();
-        return;
-      }
-      if (code === 'KeyR') {
-        this.resetAircraft();
-        return;
-      }
-      if (code === 'KeyF') {
-        this.cycleFlapsSetting();
-        return;
-      }
-      if (code === 'KeyG') {
-        this.toggleGearSetting();
+      const action = KEYBOARD_ACTIONS[code];
+      if (action) {
+        this.performAction(action);
         return;
       }
     }
 
-    this.keysPressed.add(code);
+    this.input.keyDown(code);
   }
 
   private handleKeyUp(e: KeyboardEvent): void {
-    this.keysPressed.delete(e.code);
+    this.input.keyUp(e.code);
+  }
+
+  private performAction(action: FlightAction): void {
+    switch (action) {
+      case 'cycleCamera':
+        this.cycleCameraMode();
+        break;
+      case 'reset':
+        this.resetAircraft();
+        break;
+      case 'flapsDown':
+        this.stepFlapsSetting(1);
+        break;
+      case 'flapsUp':
+        this.stepFlapsSetting(-1);
+        break;
+      case 'toggleGear':
+        this.toggleGearSetting();
+        break;
+      case 'toggleSpeedbrake':
+        this.input.toggleSpeedbrake();
+        break;
+      case 'toggleControlLaw':
+        this.toggleControlLaw();
+        break;
+    }
+  }
+
+  /** 讀取瀏覽器的遊戲手把狀態（不支援時回傳空陣列） */
+  private readGamepads(): ReadonlyArray<GamepadSnapshot | null> {
+    if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return [];
+    try {
+      return navigator.getGamepads();
+    } catch {
+      return [];
+    }
+  }
+
+  private resetInterpolation(): void {
+    this.physicsAccumulator = 0;
+    this.prevPos.copy(this.physics.position);
+    this.prevQuat.copy(this.physics.quaternion);
+    this.renderPos.copy(this.physics.position);
+    this.renderQuat.copy(this.physics.quaternion);
+    this.renderRootPos.copy(ROOT_OFFSET_FROM_CG).applyQuaternion(this.renderQuat).add(this.renderPos);
   }
 
   private handlePointerDown(e: PointerEvent): void {
@@ -464,8 +521,7 @@ export class FlightEngine {
       if (rect.width > 0 && rect.height > 0) {
         const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
         const ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;
-        this.mouseNormX = Math.abs(nx) < 0.08 ? 0 : THREE.MathUtils.clamp(nx, -1, 1);
-        this.mouseNormY = Math.abs(ny) < 0.08 ? 0 : THREE.MathUtils.clamp(ny, -1, 1);
+        this.input.setMouse(THREE.MathUtils.clamp(nx, -1, 1), THREE.MathUtils.clamp(ny, -1, 1));
       }
     }
   }
@@ -480,49 +536,24 @@ export class FlightEngine {
     }
   }
 
-  private readControlInput(): FlightControlInput {
-    let throttleDelta = 0;
-    if (this.keysPressed.has('KeyW')) throttleDelta += 1;
-    if (this.keysPressed.has('KeyS')) throttleDelta -= 1;
-
-    let pitch = 0;
-    if (this.keysPressed.has('ArrowDown')) pitch += 1;
-    if (this.keysPressed.has('ArrowUp')) pitch -= 1;
-
-    let roll = 0;
-    if (this.keysPressed.has('ArrowRight')) roll += 1;
-    if (this.keysPressed.has('ArrowLeft')) roll -= 1;
-
-    let yaw = 0;
-    if (this.keysPressed.has('KeyD')) yaw += 1;
-    if (this.keysPressed.has('KeyA')) yaw -= 1;
-
-    if (this.mouseFlightEnabled && this.cameraMode !== 'orbit') {
-      if (pitch === 0) pitch = this.mouseNormY * 0.85;
-      if (roll === 0) roll = this.mouseNormX * 0.9;
-    }
-
-    const brake = this.keysPressed.has('KeyB');
-    return { throttleDelta, pitch, roll, yaw, brake };
-  }
-
+  /** 以內插後的姿態更新飛機根節點（物理位置為重心，需加回根節點偏移） */
   private syncAircraftTransform(): void {
-    this.aircraft.root.position.copy(this.physics.position);
-    this.aircraft.root.quaternion.copy(this.physics.quaternion);
+    this.aircraft.root.position.copy(this.renderRootPos);
+    this.aircraft.root.quaternion.copy(this.renderQuat);
   }
 
   private snapChaseCamera(): void {
-    this._vForward.set(0, 0, -1).applyQuaternion(this.physics.quaternion).normalize();
-    this._vUp.set(0, 1, 0).applyQuaternion(this.physics.quaternion).normalize();
+    this._vForward.set(0, 0, -1).applyQuaternion(this.renderQuat).normalize();
+    this._vUp.set(0, 1, 0).applyQuaternion(this.renderQuat).normalize();
 
     // Framed behind and slightly above the Airbus vertical tail, showing runway, terminal & urban skyline
     this.chaseCamPos
-      .copy(this.physics.position)
+      .copy(this.renderRootPos)
       .addScaledVector(this._vForward, -47)
       .addScaledVector(this._vUp, 13.5);
     this.chaseCamVel.set(0, 0, 0);
     this.chaseLookTarget
-      .copy(this.physics.position)
+      .copy(this.renderRootPos)
       .addScaledVector(this._vForward, 36)
       .addScaledVector(this._vUp, 2.5);
 
@@ -532,9 +563,9 @@ export class FlightEngine {
   }
 
   private updateCamera(dt: number): void {
-    this._vForward.set(0, 0, -1).applyQuaternion(this.physics.quaternion).normalize();
-    this._vUp.set(0, 1, 0).applyQuaternion(this.physics.quaternion).normalize();
-    this._vRight.set(1, 0, 0).applyQuaternion(this.physics.quaternion).normalize();
+    this._vForward.set(0, 0, -1).applyQuaternion(this.renderQuat).normalize();
+    this._vUp.set(0, 1, 0).applyQuaternion(this.renderQuat).normalize();
+    this._vRight.set(1, 0, 0).applyQuaternion(this.renderQuat).normalize();
 
     const speed = this.physics.velocity.length();
 
@@ -552,7 +583,7 @@ export class FlightEngine {
 
       const followDist = 47 + THREE.MathUtils.clamp(speed / 28, 0, 7.5);
       this._vDesiredCam
-        .copy(this.physics.position)
+        .copy(this.renderRootPos)
         .addScaledVector(this._vForward, -followDist)
         .addScaledVector(this._vUp, 13.2);
 
@@ -577,17 +608,20 @@ export class FlightEngine {
       this.chaseCamPos.addScaledVector(this.chaseCamVel, dt);
 
       this._vDesiredLook
-        .copy(this.physics.position)
+        .copy(this.renderRootPos)
         .addScaledVector(this._vForward, 38)
         .addScaledVector(this._vUp, 2.4);
       const lookLerp = 1 - Math.exp(-9 * dt);
       this.chaseLookTarget.lerp(this._vDesiredLook, lookLerp);
 
       this.camera.position.copy(this.chaseCamPos);
-      this.camera.up
-        .set(0, 1, 0)
-        .lerp(this._vUp, 0.16)
-        .normalize();
+      // 相機上方向部分跟隨機體滾轉（與幀率無關的指數平滑）
+      const upTarget = this._vDesiredLook.set(0, 1, 0).lerp(this._vUp, 0.16).normalize();
+      this.camera.up.lerp(upTarget, 1 - Math.exp(-10 * dt)).normalize();
+      this._vDesiredLook
+        .copy(this.renderRootPos)
+        .addScaledVector(this._vForward, 38)
+        .addScaledVector(this._vUp, 2.4);
       this.camera.lookAt(this.chaseLookTarget);
     } else if (this.cameraMode === 'cockpit') {
       // First-person Airbus flight deck perspective looking forward from nose cockpit
@@ -596,12 +630,12 @@ export class FlightEngine {
         this.camera.updateProjectionMatrix();
       }
       this._vDesiredCam
-        .copy(this.physics.position)
+        .copy(this.renderRootPos)
         .addScaledVector(this._vForward, 14.8)
         .addScaledVector(this._vUp, 1.35);
 
       this.camera.position.copy(this._vDesiredCam);
-      this.camera.quaternion.copy(this.physics.quaternion);
+      this.camera.quaternion.copy(this.renderQuat);
     } else {
       // 360° Orbit Inspection Camera
       if (Math.abs(this.camera.fov - 52) > 0.05) {
@@ -617,9 +651,9 @@ export class FlightEngine {
       const offsetY = Math.sin(this.orbitPitch) * this.orbitRadius;
 
       this._vDesiredCam.set(
-        this.physics.position.x + offsetX,
-        this.physics.position.y + offsetY,
-        this.physics.position.z + offsetZ
+        this.renderRootPos.x + offsetX,
+        this.renderRootPos.y + offsetY,
+        this.renderRootPos.z + offsetZ
       );
       const camGroundY = Math.max(
         sampleTerrainHeight(this._vDesiredCam.x, this._vDesiredCam.z),
@@ -631,7 +665,7 @@ export class FlightEngine {
 
       this.camera.position.lerp(this._vDesiredCam, 1 - Math.exp(-10 * dt));
       this.camera.up.set(0, 1, 0);
-      this.camera.lookAt(this.physics.position);
+      this.camera.lookAt(this.renderRootPos);
     }
   }
 
@@ -675,19 +709,31 @@ export class FlightEngine {
     const simSpan = Math.min(rawDt, 0.25);
     this.elapsedSec += simSpan;
 
-    // 1. Sub-stepped commercial airliner flight physics (<= 0.025s per step)
-    const input = this.readControlInput();
-    const subSteps = Math.max(1, Math.ceil(simSpan / 0.025));
-    const stepDt = simSpan / subSteps;
-    for (let s = 0; s < subSteps; s++) {
-      stepFlightPhysics(this.physics, input, stepDt);
-    }
+    // 1. 輸入取樣（含遊戲手把）與單次動作
+    const { input, actions } = this.input.sample(simSpan, this.readGamepads());
+    for (const action of actions) this.performAction(action);
 
-    // 2. Sync airliner transform, animated parts, metropolis world, lighting, and camera
+    // 2. 固定步長物理（120 Hz）＋ 畫面內插（Gaffer on Games「Fix Your Timestep!」做法）
+    this.physicsAccumulator += simSpan;
+    let steps = 0;
+    while (this.physicsAccumulator >= FIXED_TIME_STEP && steps < 40) {
+      this.prevPos.copy(this.physics.position);
+      this.prevQuat.copy(this.physics.quaternion);
+      stepFlightPhysics(this.physics, input, FIXED_TIME_STEP);
+      this.physicsAccumulator -= FIXED_TIME_STEP;
+      steps++;
+    }
+    if (steps >= 40) this.physicsAccumulator = 0;
+    const alpha = THREE.MathUtils.clamp(this.physicsAccumulator / FIXED_TIME_STEP, 0, 1);
+    this.renderPos.lerpVectors(this.prevPos, this.physics.position, alpha);
+    this.renderQuat.slerpQuaternions(this.prevQuat, this.physics.quaternion, alpha);
+    this.renderRootPos.copy(ROOT_OFFSET_FROM_CG).applyQuaternion(this.renderQuat).add(this.renderPos);
+
+    // 3. 同步機體、可動件、城市、光照與相機
     this.syncAircraftTransform();
 
     const terrainY = Math.max(
-      sampleTerrainHeight(this.physics.position.x, this.physics.position.z),
+      sampleTerrainHeight(this.renderRootPos.x, this.renderRootPos.z),
       WORLD_CONFIG.waterLevel
     );
     const activeGearHeight = THREE.MathUtils.lerp(
@@ -695,7 +741,7 @@ export class FlightEngine {
       PHYSICS_CONSTANTS.gearHeight,
       this.physics.gearProgress
     );
-    const aglMeters = Math.max(0, this.physics.position.y - activeGearHeight - terrainY);
+    const aglMeters = Math.max(0, this.renderRootPos.y - activeGearHeight - terrainY);
 
     this.aircraft.updateVisuals({
       elapsedTime: this.elapsedSec,
@@ -707,12 +753,12 @@ export class FlightEngine {
       timeOfDay: this.timeOfDay,
       aglMeters,
       groundY: terrainY,
-      aircraftPos: this.physics.position,
+      aircraftPos: this.renderRootPos,
       isCockpitView: this.cameraMode === 'cockpit',
     });
 
     this.world.update(this.elapsedSec, simSpan);
-    this.envRig.update(simSpan, this.physics.position);
+    this.envRig.update(simSpan, this.renderRootPos);
     this.updateCamera(Math.min(simSpan, 0.08));
     this.audio.update(this.physics.actualThrust, this.physics.isStalling, this.elapsedSec);
 
