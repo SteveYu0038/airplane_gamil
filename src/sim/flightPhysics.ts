@@ -155,6 +155,8 @@ export interface AircraftPhysicsState {
   inGroundEffect: boolean;
   /** 任一主輪或鼻輪受力（輪上有重量） */
   onGround: boolean;
+  /** 停機煞車（起始時設定，推油門超過 5% 自動釋放） */
+  parkingBrake: boolean;
   isStalling: boolean;
   stallWarning: boolean;
   isBraking: boolean;
@@ -379,6 +381,7 @@ export function createInitialAircraftState(): AircraftPhysicsState {
     touchdownTimer: 0,
     inGroundEffect: true,
     onGround: true,
+    parkingBrake: true,
     isStalling: false,
     stallWarning: false,
     isBraking: false,
@@ -498,7 +501,8 @@ function computeControlCommands(
     if (state.controlLaw === 'normal' && state.onGround && pitchIn > 0) {
       // 抬輪輔助（遊戲調校，非 Airbus 實機邏輯）：拉桿量對應抬頭率指令，滿桿約 4°/s，
       // 避免鍵盤的開關式輸入造成過快抬頭與機尾觸地。速度不足時仍會給滿舵。
-      const qCmd = pitchIn * 4;
+      // 機尾觸地保護（遊戲輔助）：俯仰接近 7.5° 時漸減抬頭率；程序化模型約 8.6° 觸地
+      const qCmd = Math.min(pitchIn * 3.5, 1.5 * (7.5 - pitchDeg));
       const qMeas = state.angularVelocity.x / DEG;
       elevator = THREE.MathUtils.clamp(-10 * (qCmd - qMeas), -elevUpMax, elevDownMax);
     }
@@ -594,8 +598,9 @@ function computeControlCommands(
     }
     pCmd = THREE.MathUtils.clamp(0.8 * (state.fcs.bankHoldDeg - bankDeg), -15, 15);
   }
-  if (bankDeg > 67) pCmd = Math.min(pCmd, -(bankDeg - 67));
-  if (bankDeg < -67) pCmd = Math.max(pCmd, -67 - bankDeg);
+  // 坡度保護：接近 67° 時滾轉率指令漸減，避免衝過上限
+  pCmd = Math.min(pCmd, 0.9 * (66 - bankDeg));
+  pCmd = Math.max(pCmd, 0.9 * (-66 - bankDeg));
   const pErr = pCmd - pMeas;
   state.fcs.rollIntegral = THREE.MathUtils.clamp(state.fcs.rollIntegral + 0.6 * pErr * dt, -8, 8);
   const aileron = THREE.MathUtils.clamp(0.9 * pErr + state.fcs.rollIntegral, -ctl.aileronMaxDeg, ctl.aileronMaxDeg);
@@ -650,6 +655,7 @@ function integrateStep(
   } else if (input.throttleDelta !== 0) {
     state.throttle = THREE.MathUtils.clamp(state.throttle + input.throttleDelta * 0.55 * dt, 0, 1);
   }
+  if (state.parkingBrake && state.throttle > 0.05) state.parkingBrake = false;
   const spoolTau = state.throttle >= state.actualThrust ? CONFIG.engine.spoolUpTau : CONFIG.engine.spoolDownTau;
   state.actualThrust += (state.throttle - state.actualThrust) * (1 - Math.exp(-dt / spoolTau));
   if (Math.abs(state.throttle - state.actualThrust) < 0.0005) state.actualThrust = state.throttle;
@@ -960,14 +966,16 @@ function applyGroundContacts(
     if (isWheel) {
       const paved = isOnRunway(_pointWorld.x, _pointWorld.z) || Math.abs(terrainY - RUNWAY_CONFIG.elevation) < 0.05;
       longMu = paved ? ground.rollingPaved : ground.rollingGrass;
-      if (contact.braked && brakeActive) longMu += ground.brakeFriction;
+      if (contact.braked && (brakeActive || state.parkingBrake)) longMu += ground.brakeFriction;
       sideMu = ground.lateralFriction;
     } else {
       longMu = 0.45;
       sideMu = 0.45;
     }
     // 平滑化庫侖摩擦，避免低速抖動
-    const longForce = -longMu * normal * THREE.MathUtils.clamp(vRoll / 0.4, -1, 1);
+    // 煞車時以較小的平滑速度近似靜摩擦，讓飛機能在慢車推力下停住
+    const smoothV = contact.braked && (brakeActive || state.parkingBrake) ? 0.05 : 0.4;
+    const longForce = -longMu * normal * THREE.MathUtils.clamp(vRoll / smoothV, -1, 1);
     const sideForce = -sideMu * normal * THREE.MathUtils.clamp(vSide / 0.3, -1, 1);
 
     _tmp2.set(0, normal, 0).addScaledVector(_rollDir, longForce).addScaledVector(_sideDir, sideForce);
@@ -991,7 +999,7 @@ function applyGroundContacts(
     state.touchdownTimer = 5.5;
   }
   state.onGround = wheelLoad || state.contactCompression.some((v, i) => v > 0 && CONTACTS[i].kind === 'belly');
-  state.isBraking = state.onGround && brakeActive;
+  state.isBraking = state.onGround && (brakeActive || state.parkingBrake);
   state.tailStrike = tailStrike;
   state.gearCompression = THREE.MathUtils.clamp(maxMainCompression, 0, 1);
   void dt;
