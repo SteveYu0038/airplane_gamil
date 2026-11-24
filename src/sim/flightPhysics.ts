@@ -199,6 +199,8 @@ export const PHYSICS_CONSTANTS = {
   maxThrust: CONFIG.engines.reduce((sum, e) => sum + e.maxStaticThrust, 0),
   gearHeight: CONFIG.gearHeight,
   bellyHeight: CONFIG.bellyHeight,
+  /** 駕駛眼位（根物件座標） */
+  pilotEye: CONFIG.pilotEye,
   wingArea: CONFIG.reference.wingArea,
   groundEffectHeightMeters: CONFIG.reference.span,
   msToKnots: 1.943844,
@@ -353,12 +355,45 @@ const _atmo = createAtmosphereSample();
 // 初始化與指令
 // ---------------------------------------------------------------------------
 
-/** 估算停放時重心離地高度：起落架靜態壓縮約 0.25 m */
+/**
+ * 主輪靜態壓縮量（m）：依重心與鼻輪、主輪前後位置分配重量後除以彈簧剛度。
+ */
+function mainStaticCompression(): number {
+  const nose = CONTACTS.find((c) => c.kind === 'nose');
+  const mains = CONTACTS.filter((c) => c.kind === 'main');
+  if (!nose || mains.length === 0) return 0.2;
+  const mainZ = mains[0].r.z;
+  const noseFraction = mainZ / (mainZ - nose.r.z);
+  return (WEIGHT * (1 - noseFraction)) / mains.length / mains[0].stiffness;
+}
+
+/** 估算停放時重心離地高度（扣除主輪靜態壓縮） */
 function parkedCgHeight(): number {
   const mainContact = CONTACTS.find((c) => c.kind === 'main');
-  const staticCompression = 0.25;
-  return -(mainContact ? mainContact.r.y : -3) - staticCompression;
+  return -(mainContact ? mainContact.r.y : -3) - mainStaticCompression();
 }
+
+/**
+ * 地面抬頭的機尾觸地俯仰角（度）：以主輪接地點為支點，取各機尾接觸點中最小者，
+ * 並計入主輪靜態壓縮。Blender 模型 v07 未壓縮為 15.3°（Ref_Tail_Strike）。
+ */
+function computeTailStrikePitchDeg(): number {
+  const main = CONTACTS.find((c) => c.kind === 'main');
+  if (!main) return 10;
+  const compression = mainStaticCompression();
+  let minDeg = 90;
+  for (const c of CONTACTS) {
+    if (c.kind !== 'tail') continue;
+    const dz = c.r.z - main.r.z;
+    const dy = c.r.y - main.r.y - compression;
+    if (dz > 0.1) minDeg = Math.min(minDeg, Math.atan2(dy, dz) / DEG);
+  }
+  return minDeg;
+}
+
+/** 抬輪保護俯仰上限（度）：機尾觸地角減 2.5° 裕度【調校】 */
+export const TAIL_STRIKE_PITCH_DEG = computeTailStrikePitchDeg();
+export const ROTATION_PITCH_LIMIT_DEG = TAIL_STRIKE_PITCH_DEG - 2.5;
 
 /**
  * 建立停在跑道南端、機頭朝北（−Z）、CONF 1、起落架放下的初始狀態。
@@ -498,11 +533,17 @@ function computeControlCommands(
   const lowEnergy = state.indicatedAirspeed < 35;
   if (state.controlLaw === 'direct' || state.onGround || lowEnergy) {
     let elevator = directElevator;
-    if (state.controlLaw === 'normal' && state.onGround && pitchIn > 0) {
+    if (state.controlLaw === 'normal' && state.onGround && pitchIn <= 0 && pitchDeg > 0.3) {
+      // 地面俯仰保持（遊戲輔助）：主輪離重心僅約 1.1 m，未拉桿時以升降舵抑制自行抬頭，
+      // 並讓落地後的機頭以約 2°/s 以內的速率放下，模擬實機起飛配平與駕駛員的下壓操作。
+      const qCmd = Math.max(pitchIn * 3.5 - 0.4 * pitchDeg, -2);
+      const qMeas = state.angularVelocity.x / DEG;
+      elevator = THREE.MathUtils.clamp(-10 * (qCmd - qMeas), -elevUpMax, elevDownMax);
+    } else if (state.controlLaw === 'normal' && state.onGround && pitchIn > 0) {
       // 抬輪輔助（遊戲調校，非 Airbus 實機邏輯）：拉桿量對應抬頭率指令，滿桿約 4°/s，
       // 避免鍵盤的開關式輸入造成過快抬頭與機尾觸地。速度不足時仍會給滿舵。
-      // 機尾觸地保護（遊戲輔助）：俯仰接近 7.5° 時漸減抬頭率；程序化模型約 8.6° 觸地
-      const qCmd = Math.min(pitchIn * 3.5, 1.5 * (7.5 - pitchDeg));
+      // 機尾觸地保護（遊戲輔助）：俯仰接近 ROTATION_PITCH_LIMIT_DEG 時漸減抬頭率
+      const qCmd = Math.min(pitchIn * 3.5, 1.5 * (ROTATION_PITCH_LIMIT_DEG - pitchDeg));
       const qMeas = state.angularVelocity.x / DEG;
       elevator = THREE.MathUtils.clamp(-10 * (qCmd - qMeas), -elevUpMax, elevDownMax);
     }

@@ -13,6 +13,9 @@ import {
 } from './terrainData';
 import { createAtmosphereSample, sampleAtmosphere } from './atmosphere';
 import {
+  ACTIVE_AIRCRAFT_CONFIG,
+  ROOT_OFFSET_FROM_CG,
+  TAIL_STRIKE_PITCH_DEG,
   FIXED_TIME_STEP,
   FLAP_PROFILES,
   PHYSICS_CONSTANTS,
@@ -447,4 +450,22 @@ test('飛行搖桿：油門軸移動後才接管油門桿位置', () => {
   assert.equal(r.input.throttleSet, 1, '推到底 = 全推力');
   r = ctl.sample(DT, [stick(1)]);
   assert.equal(r.input.throttleSet, 0);
+});
+
+test('Blender 模型幾何：停放姿態、機尾觸地角與短艙離地', () => {
+  const s = createInitialAircraftState();
+  simulate(s, 3, () => {});
+  assert.equal(s.crashed, false, s.crashReason ?? '');
+  // 停放時根節點（模型原點＝未壓縮輪底）應略低於地面，差值即避震靜態壓縮（約 0.08–0.2 m）
+  const root = ROOT_OFFSET_FROM_CG.clone().applyQuaternion(s.quaternion).add(s.position);
+  const ground = sampleTerrainHeight(root.x, root.z);
+  const sag = ground - root.y;
+  assert.ok(sag > 0.05 && sag < 0.25, `靜態壓縮 ${sag.toFixed(3)} m`);
+  // 機尾觸地角：模型 Ref_Tail_Strike 未壓縮為 15.3°，計入靜態壓縮後應在 13–15.5°
+  assert.ok(TAIL_STRIKE_PITCH_DEG > 13 && TAIL_STRIKE_PITCH_DEG < 15.5, `機尾觸地角 ${TAIL_STRIKE_PITCH_DEG}`);
+  // 引擎短艙停放時不得觸地
+  const pod = ACTIVE_AIRCRAFT_CONFIG.contacts.find((c) => c.id === 'engine_pod_L')!;
+  const cg = new THREE.Vector3(...ACTIVE_AIRCRAFT_CONFIG.cg);
+  const podWorld = new THREE.Vector3(...pod.position).sub(cg).applyQuaternion(s.quaternion).add(s.position);
+  assert.ok(podWorld.y - sampleTerrainHeight(podWorld.x, podWorld.z) > 0.08, '短艙離地裕度不足');
 });

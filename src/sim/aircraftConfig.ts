@@ -1,12 +1,14 @@
 /**
  * 機型設定檔：所有機型數字集中於此，物理程式不寫死任何機型參數。
  *
- * 座標系：「根物件座標」= 畫面上飛機根節點的本地座標（公尺）。
- *   x 向右、y 向上、z 向後（機頭朝 −Z），與 Three.js 及 Blender glTF 匯出結果一致。
+ * 座標系：「根物件座標」= Blender 模型 Airbus_Airliner_Root 的本地座標（公尺），
+ *   原點在地面（未壓縮主輪接地高度 y = 0）。x 向右、y 向上、z 向後（機頭朝 −Z），
+ *   即 Blender (x, y, z) 經 glTF 匯出後的 (x, z, −y)。
  *
- * 數值來源分三類，於各欄位註解標示：
+ * 數值來源分四類，於各欄位註解標示：
  *   【公開規格】Airbus A320 公開資料，需以 Airbus 官方文件驗證；
- *   【幾何量測】由目前遊戲內程序化模型的幾何量出；
+ *   【模型參考點】直接取自 Blender 模型 v07 的 Ref_* 參考點或物件位置；
+ *   【幾何量測】由 Blender 模型 v07 網格量出（2026-11-24）；
  *   【調校】為手感與穩定性設定的工程估計值，非實測數據。
  */
 
@@ -167,10 +169,12 @@ export interface AircraftConfig {
   };
   /** 起落架收放時間（s） */
   gearCycleTime: number;
-  /** 渲染用：機身中心線到放下起落架輪底的高度（m）【幾何量測】 */
+  /** 渲染用：根節點到放下起落架輪底的高度（m，輪底在根節點下方為正）【模型參考點】 */
   gearHeight: number;
-  /** 渲染用：收起起落架時機腹高度（m）【幾何量測】 */
+  /** 渲染用：根節點到收起起落架時最低機身點的高度（m，在根節點上方為負）【幾何量測】 */
   bellyHeight: number;
+  /** 駕駛眼位（根物件座標，m）：左座機長 Ref_Pilot_Eye【模型參考點】 */
+  pilotEye: Vec3Tuple;
 }
 
 const deg = (d: number) => (d * Math.PI) / 180;
@@ -232,16 +236,21 @@ const TAIL_BASE = {
   isWing: false,
 };
 
-/** 由翼尖與根部幾何推得各段位置：見 aircraftBuilder.ts 的翼面形狀【幾何量測】 */
+/**
+ * 幾何依 Blender 模型 v07（Airbus_A320neo_v07.blend）參考點換算。
+ * 主翼各段氣動中心：展向位置取自模型（內段約翼根至轉折處中點、外段約轉折至翼尖中點），
+ * 前後位置保留階段 1 調校後相對重心的關係（主翼平均氣動中心在重心前約 0.34 m），
+ * 以維持已驗證的俯仰穩定性；尾翼位置直接取自模型。
+ */
 export const A320_CONFIG: AircraftConfig = {
   name: 'Airbus A320（半擬真）',
   mass: A320_MASS,
-  cg: [0, -0.3, -0.66], // 約主翼平均氣動弦 30% 處【幾何量測 + 調校】
+  cg: [0, 3.71, 0.857], // Ref_CG：25% MAC（MAC 3.50 m）【模型參考點】
   inertia: estimateInertia(A320_MASS, A320_SPAN, A320_LENGTH),
   reference: {
     wingArea: 122.6, // 【公開規格，需驗證】
     span: A320_SPAN,
-    mac: 4.47, // 由程序化模型梯形翼計算【幾何量測】
+    mac: 4.47, // 沿用階段 1 調校基準（模型 Ref_CG 註記 MAC 為 3.50 m，差異待與模型端核對）【調校】
   },
   fuselageCd0: 0.009,
   fuselageCmAlpha: 1.0,
@@ -251,7 +260,7 @@ export const A320_CONFIG: AircraftConfig = {
     {
       ...WING_BASE,
       id: 'wing_inner_L',
-      position: [-3.85, -0.6, -2.24],
+      position: [-3.9, 2.9, -0.72],
       area: 27.0,
       chord: 5.5,
       dihedralDeg: 5,
@@ -263,7 +272,7 @@ export const A320_CONFIG: AircraftConfig = {
     {
       ...WING_BASE,
       id: 'wing_inner_R',
-      position: [3.85, -0.6, -2.24],
+      position: [3.9, 2.9, -0.72],
       area: 27.0,
       chord: 5.5,
       dihedralDeg: 5,
@@ -275,7 +284,7 @@ export const A320_CONFIG: AircraftConfig = {
     {
       ...WING_BASE,
       id: 'wing_outer_L',
-      position: [-10.43, -0.02, -0.03],
+      position: [-10.9, 3.5, 1.49],
       area: 34.3,
       chord: 3.3,
       dihedralDeg: 5,
@@ -287,7 +296,7 @@ export const A320_CONFIG: AircraftConfig = {
     {
       ...WING_BASE,
       id: 'wing_outer_R',
-      position: [10.43, -0.02, -0.03],
+      position: [10.9, 3.5, 1.49],
       area: 34.3,
       chord: 3.3,
       dihedralDeg: 5,
@@ -299,24 +308,24 @@ export const A320_CONFIG: AircraftConfig = {
     {
       ...TAIL_BASE,
       id: 'htail_L',
-      position: [-3.42, 1.62, 15.75],
+      position: [-3.0, 4.8, 15.2], // 由 Airbus_Stabilizer_L 外形與升降舵鉸鏈估算【幾何量測】
       area: 15.5, // 左右合計約 31 m²【公開規格，需驗證】
       chord: 2.5,
-      incidenceDeg: -1.5,
+      incidenceDeg: 0, // 依模型尾力臂重新配平（階段 1 為 −1.5°）【調校】
       dihedralDeg: 6,
     },
     {
       ...TAIL_BASE,
       id: 'htail_R',
-      position: [3.42, 1.62, 15.75],
+      position: [3.0, 4.8, 15.2],
       area: 15.5,
       chord: 2.5,
-      incidenceDeg: -1.5,
+      incidenceDeg: 0,
       dihedralDeg: 6,
     },
     {
       id: 'vtail',
-      position: [0, 4.84, 14.97],
+      position: [0, 8.3, 13.55], // 由 Airbus_Vertical_Tail 外形與方向舵鉸鏈估算【幾何量測】
       area: 21.5, // 【公開規格，需驗證】
       chord: 4.2,
       aspectRatio: 2.7, // 含機身與水平尾翼的端板效應【調校】
@@ -341,29 +350,31 @@ export const A320_CONFIG: AircraftConfig = {
     },
   ],
   contacts: [
-    // 起落架輪底位置與 aircraftBuilder.ts 一致【幾何量測】；剛度依靜態壓縮約 0.25 m 估算【調校】
-    { id: 'gear_nose', kind: 'nose', position: [0, -3.15, -11.2], stiffness: 4.2e5, damping: 6.5e4, travel: 0.45, braked: false, steerable: true },
-    { id: 'gear_main_L', kind: 'main', position: [-3.85, -3.15, 1.4], stiffness: 1.1e6, damping: 1.9e5, travel: 0.55, braked: true, steerable: false },
-    { id: 'gear_main_R', kind: 'main', position: [3.85, -3.15, 1.4], stiffness: 1.1e6, damping: 1.9e5, travel: 0.55, braked: true, steerable: false },
-    // 起落架收起或結構觸地用的接觸點
-    // 機身底部 y = 0.25 − 2.02 = −1.77（程序化機身半徑 2.02 m）【幾何量測】
-    { id: 'belly_front', kind: 'belly', position: [0, -1.77, -8], stiffness: 2.0e6, damping: 4.0e5, travel: 0.3, braked: false, steerable: false },
-    { id: 'belly_rear', kind: 'belly', position: [0, -1.77, 6], stiffness: 2.0e6, damping: 4.0e5, travel: 0.3, braked: false, steerable: false },
-    // 機尾觸地點：後機身末端與尾錐下緣。程序化模型以主輪為支點約抬頭 8.6° 觸地；
-    // Blender 模型（v05）為 15.3°，綁定新模型時改用 Ref_Tail_Strike【幾何量測】
-    { id: 'tail_aft_fuselage', kind: 'tail', position: [0, -1.77, 10.5], stiffness: 2.0e6, damping: 4.0e5, travel: 0.2, braked: false, steerable: false },
-    { id: 'tail_cone', kind: 'tail', position: [0, -1.41, 12.7], stiffness: 2.0e6, damping: 4.0e5, travel: 0.2, braked: false, steerable: false },
-    // 引擎短艙下緣（坡度過大落地會擦撞）
-    { id: 'engine_pod_L', kind: 'structure', position: [-5.85, -2.66, -1.45], stiffness: 2.0e6, damping: 4.0e5, travel: 0.2, braked: false, steerable: false },
-    { id: 'engine_pod_R', kind: 'structure', position: [5.85, -2.66, -1.45], stiffness: 2.0e6, damping: 4.0e5, travel: 0.2, braked: false, steerable: false },
-    { id: 'wingtip_L', kind: 'structure', position: [-16.8, 0.6, 3.0], stiffness: 2.0e6, damping: 4.0e5, travel: 0.2, braked: false, steerable: false },
-    { id: 'wingtip_R', kind: 'structure', position: [16.8, 0.6, 3.0], stiffness: 2.0e6, damping: 4.0e5, travel: 0.2, braked: false, steerable: false },
-    { id: 'nose_cone', kind: 'structure', position: [0, -0.4, -17.4], stiffness: 2.0e6, damping: 4.0e5, travel: 0.2, braked: false, steerable: false },
-    { id: 'roof', kind: 'structure', position: [0, 2.1, 0], stiffness: 2.0e6, damping: 4.0e5, travel: 0.2, braked: false, steerable: false },
+    // 輪胎接地點：Ref_Wheel_Nose / Ref_Wheel_Main_L / Ref_Wheel_Main_R（未壓縮）【模型參考點】
+    // 剛度：主輪靜態壓縮約 0.11 m、鼻輪約 0.08 m（鼻輪承重 7.83%，取自 Ref_CG 註記）；
+    // 因模型引擎短艙離地僅 0.27 m，避震行程取較硬設定以保留擦地裕度【調校】
+    { id: 'gear_nose', kind: 'nose', position: [0, 0, -12.6], stiffness: 6.0e5, damping: 8.0e4, travel: 0.4, braked: false, steerable: true },
+    { id: 'gear_main_L', kind: 'main', position: [-3.85, 0, 2.0], stiffness: 2.6e6, damping: 3.0e5, travel: 0.4, braked: true, steerable: false },
+    { id: 'gear_main_R', kind: 'main', position: [3.85, 0, 2.0], stiffness: 2.6e6, damping: 3.0e5, travel: 0.4, braked: true, steerable: false },
+    // 機腹：前機身下緣與機腹整流罩最低點【幾何量測】
+    { id: 'belly_front', kind: 'belly', position: [0, 1.71, -12], stiffness: 2.0e6, damping: 4.0e5, travel: 0.3, braked: false, steerable: false },
+    { id: 'belly_rear', kind: 'belly', position: [0, 1.45, 3.0], stiffness: 2.0e6, damping: 4.0e5, travel: 0.3, braked: false, steerable: false },
+    // 機尾觸地點：Ref_Tail_Strike（以主輪為支點抬頭 15.3° 觸地）與尾錐下緣【模型參考點 + 幾何量測】
+    { id: 'tail_aft_fuselage', kind: 'tail', position: [0, 2.757, 12.047], stiffness: 2.0e6, damping: 4.0e5, travel: 0.2, braked: false, steerable: false },
+    { id: 'tail_cone', kind: 'tail', position: [0, 3.86, 16.0], stiffness: 2.0e6, damping: 4.0e5, travel: 0.2, braked: false, steerable: false },
+    // 引擎短艙下緣：模型量得離地 0.27 m（起落架未壓縮）【幾何量測，實機離地高度需驗證】
+    { id: 'engine_pod_L', kind: 'structure', position: [-5.7, 0.27, -2.07], stiffness: 2.0e6, damping: 4.0e5, travel: 0.2, braked: false, steerable: false },
+    { id: 'engine_pod_R', kind: 'structure', position: [5.7, 0.27, -2.07], stiffness: 2.0e6, damping: 4.0e5, travel: 0.2, braked: false, steerable: false },
+    // 翼尖下緣、機鼻與機頂【幾何量測】
+    { id: 'wingtip_L', kind: 'structure', position: [-14.72, 4.0, 4.58], stiffness: 2.0e6, damping: 4.0e5, travel: 0.2, braked: false, steerable: false },
+    { id: 'wingtip_R', kind: 'structure', position: [14.72, 4.0, 4.58], stiffness: 2.0e6, damping: 4.0e5, travel: 0.2, braked: false, steerable: false },
+    { id: 'nose_cone', kind: 'structure', position: [0, 3.2, -17.45], stiffness: 2.0e6, damping: 4.0e5, travel: 0.2, braked: false, steerable: false },
+    { id: 'roof', kind: 'structure', position: [0, 5.7, -8], stiffness: 2.0e6, damping: 4.0e5, travel: 0.2, braked: false, steerable: false },
   ],
   engines: [
-    { id: 'engine_L', position: [-5.85, -1.48, -1.45], maxStaticThrust: 120000 }, // CFM56-5B 級約 120 kN【公開規格，需驗證】
-    { id: 'engine_R', position: [5.85, -1.48, -1.45], maxStaticThrust: 120000 },
+    // 推力作用點：Ref_Thrust_L / Ref_Thrust_R【模型參考點】；推力約 120 kN 級【公開規格，需驗證】
+    { id: 'engine_L', position: [-5.65, 1.63, 2.31], maxStaticThrust: 120000 },
+    { id: 'engine_R', position: [5.65, 1.63, 2.31], maxStaticThrust: 120000 },
   ],
   engine: {
     idleFraction: 0.035,
@@ -396,8 +407,9 @@ export const A320_CONFIG: AircraftConfig = {
     hardLandingSinkRate: 3.05,
   },
   gearCycleTime: 3.2,
-  gearHeight: 3.15,
-  bellyHeight: 1.55,
+  gearHeight: 0,
+  bellyHeight: -1.45,
+  pilotEye: [-0.55, 4.68, -13.83],
 };
 
 export { deg as degToRadConfig };

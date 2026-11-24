@@ -30,6 +30,9 @@ export interface EngineCallbacks {
 }
 
 const CAMERA_MODES: CameraMode[] = ['chase', 'cockpit', 'orbit'];
+const COCKPIT_NEAR = 0.12;
+const EXTERIOR_NEAR = 0.35;
+const COCKPIT_LOOK_DOWN = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -6 * THREE.MathUtils.DEG2RAD);
 
 function detectSoftwareWebGL(): boolean {
   try {
@@ -276,7 +279,7 @@ export class FlightEngine {
 
     // Scene & Camera
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(58, width / height, 0.35, 18000);
+    this.camera = new THREE.PerspectiveCamera(58, width / height, EXTERIOR_NEAR, 18000);
 
     // Build textures, environment, coastal metropolis + airport, and Airbus commercial airliner
     this.textures = createProceduralTextures(
@@ -548,12 +551,12 @@ export class FlightEngine {
 
     // Framed behind and slightly above the Airbus vertical tail, showing runway, terminal & urban skyline
     this.chaseCamPos
-      .copy(this.renderRootPos)
+      .copy(this.renderPos)
       .addScaledVector(this._vForward, -47)
       .addScaledVector(this._vUp, 13.5);
     this.chaseCamVel.set(0, 0, 0);
     this.chaseLookTarget
-      .copy(this.renderRootPos)
+      .copy(this.renderPos)
       .addScaledVector(this._vForward, 36)
       .addScaledVector(this._vUp, 2.5);
 
@@ -569,6 +572,11 @@ export class FlightEngine {
 
     const speed = this.physics.velocity.length();
 
+    if (this.cameraMode !== 'cockpit' && this.camera.near !== EXTERIOR_NEAR) {
+      this.camera.near = EXTERIOR_NEAR;
+      this.camera.updateProjectionMatrix();
+    }
+
     if (this.cameraMode === 'chase') {
       // Smooth dynamic FOV widening (58° -> 68°)
       const targetFov = 58 + THREE.MathUtils.clamp((speed - 35) / 110, 0, 1) * 10;
@@ -583,7 +591,7 @@ export class FlightEngine {
 
       const followDist = 47 + THREE.MathUtils.clamp(speed / 28, 0, 7.5);
       this._vDesiredCam
-        .copy(this.renderRootPos)
+        .copy(this.renderPos)
         .addScaledVector(this._vForward, -followDist)
         .addScaledVector(this._vUp, 13.2);
 
@@ -608,7 +616,7 @@ export class FlightEngine {
       this.chaseCamPos.addScaledVector(this.chaseCamVel, dt);
 
       this._vDesiredLook
-        .copy(this.renderRootPos)
+        .copy(this.renderPos)
         .addScaledVector(this._vForward, 38)
         .addScaledVector(this._vUp, 2.4);
       const lookLerp = 1 - Math.exp(-9 * dt);
@@ -619,23 +627,24 @@ export class FlightEngine {
       const upTarget = this._vDesiredLook.set(0, 1, 0).lerp(this._vUp, 0.16).normalize();
       this.camera.up.lerp(upTarget, 1 - Math.exp(-10 * dt)).normalize();
       this._vDesiredLook
-        .copy(this.renderRootPos)
+        .copy(this.renderPos)
         .addScaledVector(this._vForward, 38)
         .addScaledVector(this._vUp, 2.4);
       this.camera.lookAt(this.chaseLookTarget);
     } else if (this.cameraMode === 'cockpit') {
-      // First-person Airbus flight deck perspective looking forward from nose cockpit
+      // 第一人稱座艙視角：近裁切面縮小以顯示側桿與中央操縱台
+      if (this.camera.near !== COCKPIT_NEAR) {
+        this.camera.near = COCKPIT_NEAR;
+        this.camera.updateProjectionMatrix();
+      }
       if (Math.abs(this.camera.fov - 66) > 0.05) {
         this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 66, 1 - Math.exp(-8 * dt));
         this.camera.updateProjectionMatrix();
       }
-      this._vDesiredCam
-        .copy(this.renderRootPos)
-        .addScaledVector(this._vForward, 14.8)
-        .addScaledVector(this._vUp, 1.35);
-
+      // 機長設計眼位（Blender Ref_Pilot_Eye），視線略向下 6° 以同時看到外景與儀表板
+      this._vDesiredCam.set(...PHYSICS_CONSTANTS.pilotEye).applyQuaternion(this.renderQuat).add(this.renderRootPos);
       this.camera.position.copy(this._vDesiredCam);
-      this.camera.quaternion.copy(this.renderQuat);
+      this.camera.quaternion.copy(this.renderQuat).multiply(COCKPIT_LOOK_DOWN);
     } else {
       // 360° Orbit Inspection Camera
       if (Math.abs(this.camera.fov - 52) > 0.05) {
@@ -651,9 +660,9 @@ export class FlightEngine {
       const offsetY = Math.sin(this.orbitPitch) * this.orbitRadius;
 
       this._vDesiredCam.set(
-        this.renderRootPos.x + offsetX,
-        this.renderRootPos.y + offsetY,
-        this.renderRootPos.z + offsetZ
+        this.renderPos.x + offsetX,
+        this.renderPos.y + offsetY,
+        this.renderPos.z + offsetZ
       );
       const camGroundY = Math.max(
         sampleTerrainHeight(this._vDesiredCam.x, this._vDesiredCam.z),
@@ -665,7 +674,7 @@ export class FlightEngine {
 
       this.camera.position.lerp(this._vDesiredCam, 1 - Math.exp(-10 * dt));
       this.camera.up.set(0, 1, 0);
-      this.camera.lookAt(this.renderRootPos);
+      this.camera.lookAt(this.renderPos);
     }
   }
 
@@ -755,6 +764,9 @@ export class FlightEngine {
       groundY: terrainY,
       aircraftPos: this.renderRootPos,
       isCockpitView: this.cameraMode === 'cockpit',
+      physics: this.physics,
+      pilotInput: input,
+      telemetry: this.cameraMode === 'cockpit' ? computeFlightTelemetry(this.physics) : null,
     });
 
     this.world.update(this.elapsedSec, simSpan);
