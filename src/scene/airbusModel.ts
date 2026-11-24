@@ -1,7 +1,7 @@
 /**
- * Blender 客機模型（Airbus A320neo v07）載入與綁定。
+ * Blender 客機模型（Airbus A320neo v08）載入與綁定。
  *
- * 模型來源：Mac mini「飛機遊戲開發/工作檔/Airbus_A320neo_v07.blend」，以 Blender glTF 匯出器
+ * 模型來源：Mac mini「飛機遊戲開發/工作檔/Airbus_A320neo_v08.blend」，以 Blender glTF 匯出器
  * 轉為 public/models/airbus_a320neo.glb（Y 軸朝上、保留自訂屬性 extras、移除 Collider_* 碰撞凸包）。
  *
  * 座標：Blender (x, y, z) → 遊戲 (x, z, −y)。Airbus_Airliner_Root 原點在地面（主輪接地點高度），
@@ -9,9 +9,9 @@
  *
  * 可動件一律以名稱綁定（命名規格見專案記憶 blender-model-binding）：
  *   操縱面：<名稱>_Hinge 為鉸鏈座標系（本地 X 沿鉸鏈線），子物件繞本地 X 旋轉。
- *   依 Blender 實測（2026-11-24）：繞本地 X 正轉 = 後緣向下（副翼、升降舵、襟翼、擾流板）；
- *   方向舵正轉 = 後緣朝 +X；座艙桿件正轉 = 桿頭往後。
- *   座艙油門桿與側桿俯仰的 extras 註記寫「正角度 = 往前」，與實測相反，此處以實測為準（待模型端確認）。
+ *   依 Blender 實測（2026-11-24，v08 已與 extras 註記一致）：繞本地 X 正轉 = 後緣向下
+ *   （副翼、升降舵、襟翼、擾流板）；方向舵正轉 = 後緣朝 +X；座艙桿件正轉 = 桿頭往後。
+ *   油門桿 0 = 慢車、−45° ≈ 起飛推力；起落架桿 0 = 放下、−60° = 收起；側桿俯仰正 = 拉桿、滾轉正 = 右壓。
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -217,9 +217,11 @@ export function bindAirbusModel(scene: THREE.Group): AirbusModel {
   const landingBase = landingMats.map((m) => m.emissiveIntensity || 1);
 
   // ---- 座艙 ----
-  const lever = (name: string, min = -60, max = 60) => {
+  /** 座艙桿件：行程取自鉸鏈 extras（travel_min_deg／travel_max_deg） */
+  const lever = (name: string) => {
     const node = findNode(scene, name, missing);
-    return node ? new HingePart(node, AXIS_X, min, max) : null;
+    const hinge = findNode(scene, `${name}_Hinge`, missing);
+    return node ? new HingePart(node, AXIS_X, extraNumber(hinge, 'travel_min_deg', -60), extraNumber(hinge, 'travel_max_deg', 60)) : null;
   };
   const thrustLevers = [lever('Airbus_Cockpit_ThrustLever_L'), lever('Airbus_Cockpit_ThrustLever_R')];
   const flapLever = lever('Airbus_Cockpit_FlapLever');
@@ -229,15 +231,9 @@ export function bindAirbusModel(scene: THREE.Group): AirbusModel {
     const pitchNode = findNode(scene, `Airbus_Cockpit_Sidestick_${side}_Hinge_Pitch`, missing);
     const rollNode = findNode(scene, `Airbus_Cockpit_Sidestick_${side}_Hinge_Roll`, missing);
     if (!pitchNode || !rollNode) return null;
-    // v07 的 _Hinge_Roll 多轉了 90°，使側桿橫躺（桿身朝機內水平）。
-    // 偵測到此錯誤朝向時改為「本地 X 朝機頭、桿身朝上」（繞 Y 轉 90°），模型修正後自動停用。
-    const buggy = new THREE.Quaternion(0.5, 0.5, -0.5, 0.5);
-    if (Math.abs(rollNode.quaternion.dot(buggy)) > 0.999) {
-      rollNode.quaternion.setFromAxisAngle(AXIS_Y, Math.PI / 2);
-    }
     return {
-      pitch: new HingePart(pitchNode, AXIS_X, -16, 16),
-      roll: new HingePart(rollNode, AXIS_X, -20, 20),
+      pitch: new HingePart(pitchNode, AXIS_X, extraNumber(pitchNode, 'travel_min_deg', -16), extraNumber(pitchNode, 'travel_max_deg', 16)),
+      roll: new HingePart(rollNode, AXIS_X, extraNumber(rollNode, 'travel_min_deg', -20), extraNumber(rollNode, 'travel_max_deg', 20)),
     };
   });
 
@@ -337,12 +333,12 @@ export function bindAirbusModel(scene: THREE.Group): AirbusModel {
 
     // 7. 座艙桿件連動（僅座艙視角需要逐幀更新）
     if (!frame.isCockpitView) return;
-    for (const tl of thrustLevers) tl?.setAngle(-40 * physics.throttle); // 往前推 = 負角
+    for (const tl of thrustLevers) tl?.setAngle(-45 * physics.throttle); // 0 = 慢車、−45° ≈ 起飛推力
     flapLeverDeg = moveToward(flapLeverDeg, FLAP_LEVER_DETENTS[physics.flaps] ?? 0, 120 * dt);
     flapLever?.setAngle(flapLeverDeg);
     const sbHandle = Math.max(pilotInput?.speedbrake ?? 0, c.spoiler);
     speedbrakeLever?.setAngle(40 * sbHandle);
-    gearLeverDeg = moveToward(gearLeverDeg, physics.gearDeployed ? 0 : 60, 200 * dt);
+    gearLeverDeg = moveToward(gearLeverDeg, physics.gearDeployed ? 0 : -60, 200 * dt); // 0 = 放下、−60° = 收起
     gearLever?.setAngle(gearLeverDeg);
     const pitchIn = pilotInput?.pitch ?? 0;
     const rollIn = pilotInput?.roll ?? 0;
