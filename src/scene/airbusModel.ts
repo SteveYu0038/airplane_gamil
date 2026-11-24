@@ -1,7 +1,7 @@
 /**
- * Blender 客機模型（Airbus A320neo v08）載入與綁定。
+ * Blender 客機模型（Airbus A320neo 方案 B v09）載入與綁定。
  *
- * 模型來源：Mac mini「飛機遊戲開發/工作檔/Airbus_A320neo_v08.blend」，以 Blender glTF 匯出器
+ * 模型來源：Mac mini「飛機遊戲開發/工作檔/B/Airbus_A320neo_B_v09.blend」（方案 B，4096 烘焙貼圖，WebP 內嵌），以 Blender glTF 匯出器
  * 轉為 public/models/airbus_a320neo.glb（Y 軸朝上、保留自訂屬性 extras、移除 Collider_* 碰撞凸包）。
  *
  * 座標：Blender (x, y, z) → 遊戲 (x, z, −y)。Airbus_Airliner_Root 原點在地面（主輪接地點高度），

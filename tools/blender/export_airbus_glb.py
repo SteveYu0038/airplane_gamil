@@ -1,8 +1,18 @@
 # Blender 客機模型匯出（headless）
 # 用法：python -I export_airbus_glb.py <輸入 .blend> <輸出 .glb>（需 bpy 5.3，與模型檔 Blender 版本一致）
 # 只修改記憶體中的副本，不會回存 .blend。
-import bpy, sys
+import bpy, os, sys
 bpy.ops.wm.open_mainfile(filepath=sys.argv[-2])  # 唯讀開啟；腳本結束不存檔
+# 貼圖路徑改為 .blend 同層的 textures/（模型檔內存的是 Mac 絕對路徑）
+_tex_dir = os.path.join(os.path.dirname(os.path.abspath(sys.argv[-2])), 'textures')
+for img in bpy.data.images:
+    if img.filepath and not img.packed_file:
+        candidate = os.path.join(_tex_dir, os.path.basename(img.filepath))
+        if os.path.exists(candidate):
+            img.filepath = candidate
+            img.reload()
+            print('TEXTURE', img.name, img.size[:])
+EXPORTABLE = {'TEX_IMAGE', 'SEPARATE_COLOR', 'SEPARATE_RGB', 'NORMAL_MAP'}
 # 移除碰撞凸包（不參與繪製；物理端改用參考點）
 for o in list(bpy.data.objects):
     if o.name.startswith('Collider_'):
@@ -15,7 +25,7 @@ for m in bpy.data.materials:
     b = next((n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'), None)
     if not b: continue
     bc = b.inputs['Base Color']
-    if bc.is_linked:
+    if bc.is_linked and bc.links[0].from_node.type not in EXPORTABLE:
         mix = m.node_tree.nodes.get('Mix')
         ramp = next((n for n in m.node_tree.nodes if n.type == 'VALTORGB'), None)
         if mix is not None and not mix.inputs[6].is_linked and not mix.inputs[7].is_linked:
@@ -29,7 +39,7 @@ for m in bpy.data.materials:
         bc.default_value = col
         print('BASECOLOR', m.name, [round(x, 3) for x in col])
     r = b.inputs['Roughness']
-    if r.is_linked:
+    if r.is_linked and r.links[0].from_node.type not in EXPORTABLE:
         for lk in list(r.links): m.node_tree.links.remove(lk)
         r.default_value = ROUGH.get(m.name, 0.38 if m.name.startswith('M_Airbus') else 0.5)
 mods = {o.name:[m.type for m in o.modifiers] for o in bpy.data.objects if o.modifiers}
@@ -40,4 +50,4 @@ bpy.ops.export_scene.gltf(
     filepath=sys.argv[-1], export_format='GLB', export_yup=True, export_extras=True,
     export_apply=True, use_selection=False, use_visible=False, export_animations=False,
     export_cameras=False, export_lights=False, export_texcoords=True, export_normals=True,
-    export_materials='EXPORT')
+    export_materials='EXPORT', export_image_format='WEBP', export_image_quality=85)
