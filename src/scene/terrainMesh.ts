@@ -11,6 +11,7 @@ import {
   sampleTerrainHeight,
   sampleTerrainSlope,
 } from '../sim/terrainData';
+import { buildAirportLights } from './airportLights';
 import { buildSecondaryAirports } from './secondaryAirports';
 import { createTerrainStreamer } from './terrainStreamer';
 import type { ProceduralTexturePack } from './proceduralTextures';
@@ -240,47 +241,15 @@ export function buildIslandWorld(
   disposables.push(lightPostGeo, lightPostMat, lightBulbGeo, lightBulbMat);
 
   const lightPositions: Array<{ x: number; z: number; color: THREE.Color }> = [];
-  const halfW = RUNWAY_CONFIG.width * 0.5 + 2.0;
   const halfL = RUNWAY_CONFIG.length * 0.5;
   const edgeStep = 30;
 
-  // Runway side edge guide lights (white -> amber in final 180m caution zone)
-  for (let z = RUNWAY_CONFIG.centerZ - halfL; z <= RUNWAY_CONFIG.centerZ + halfL; z += edgeStep) {
-    const distFromNorthEnd = z - (RUNWAY_CONFIG.centerZ - halfL);
-    const isCautionZone = distFromNorthEnd < 600; // 跑道末端 600 m 黃燈（ICAO 精確進場跑道慣例，需驗證）
-    const col = new THREE.Color(isCautionZone ? 0xfbbf24 : 0xe0f2fe);
-    lightPositions.push({ x: RUNWAY_CONFIG.centerX - halfW, z, color: col });
-    lightPositions.push({ x: RUNWAY_CONFIG.centerX + halfW, z, color: col });
-  }
-
+  // 跑道邊燈、跑道頭燈與 PAPI 改由 airportLights.ts 統一建立（三座機場同一套命名）；此處只保留滑行道藍燈
   // Parallel Taxiway blue edge lights
   const blueCol = new THREE.Color(0x38bdf8);
   for (let z = RUNWAY_CONFIG.centerZ - halfL + 40; z <= RUNWAY_CONFIG.centerZ + halfL - 40; z += 44) {
     lightPositions.push({ x: taxiwayX - 10.2, z, color: blueCol });
     lightPositions.push({ x: taxiwayX + 10.2, z, color: blueCol });
-  }
-
-  // South threshold green lights & North overrun red lights
-  for (let x = -halfW + 3; x <= halfW - 3; x += 6.2) {
-    lightPositions.push({
-      x: RUNWAY_CONFIG.centerX + x,
-      z: RUNWAY_CONFIG.centerZ + halfL + 1.8,
-      color: new THREE.Color(0x22c55e),
-    });
-    lightPositions.push({
-      x: RUNWAY_CONFIG.centerX + x,
-      z: RUNWAY_CONFIG.centerZ - halfL - 1.8,
-      color: new THREE.Color(0xef4444),
-    });
-  }
-
-  // Left-side PAPI precision approach indicator (4 lights)
-  for (let p = 0; p < 4; p++) {
-    lightPositions.push({
-      x: RUNWAY_CONFIG.centerX - halfW - 5.5 - p * 2.8,
-      z: RUNWAY_CONFIG.centerZ + halfL - 300,
-      color: new THREE.Color(p < 2 ? 0xffffff : 0xef4444),
-    });
   }
 
   const postInst = new THREE.InstancedMesh(lightPostGeo, lightPostMat, lightPositions.length);
@@ -553,6 +522,10 @@ export function buildIslandWorld(
   const metropolis = buildUrbanMetropolis(textures);
   group.add(metropolis.group);
 
+  // 三座機場的跑道燈與 PAPI
+  const airportLights = buildAirportLights();
+  group.add(airportLights.group);
+
   // 松山、花蓮機場（階段 1 簡化版；高精細模型於後續階段替換）
   const secondaryAirports = buildSecondaryAirports(textures);
   group.add(secondaryAirports.group);
@@ -668,6 +641,7 @@ export function buildIslandWorld(
   const setTimeOfDay = (mode: 'day' | 'dusk') => {
     metropolis.setTimeOfDay(mode);
     secondaryAirports.setTimeOfDay(mode);
+    airportLights.setTimeOfDay(mode);
     if (mode === 'day') {
       oceanMat.color.setHex(0x0b5b7a);
       lightBulbMat.emissiveIntensity = 1.5;
@@ -686,6 +660,7 @@ export function buildIslandWorld(
     dispose: () => {
       metropolis.dispose();
       secondaryAirports.dispose();
+      airportLights.dispose();
       disposables.forEach((d) => d.dispose());
     },
   };

@@ -56,8 +56,20 @@ export interface WorldSoundZone {
   z: number;
   radius_m: number;
 }
+/** PAPI 進場角指示燈（每個進場端一筆；units 1 = 最外側、4 = 最靠跑道） */
+export interface WorldPapi {
+  airport: string;
+  runway: string;
+  x: number;
+  z: number;
+  y: number;
+  approach_heading_deg: number;
+  glide_deg: number;
+  units: Array<{ id: number; x: number; z: number }>;
+}
 export interface WorldLayout {
   version: string;
+  papi?: WorldPapi[];
   grid: { origin_x: number; origin_z: number; spacing_m: number; cols: number; rows: number };
   airports: WorldAirport[];
   landmarks: WorldLandmark[];
@@ -93,7 +105,7 @@ let worldData: WorldData | null = null;
 export async function loadWorldData(baseUrl = '/world/'): Promise<boolean> {
   try {
     const [layoutRes, hRes, cRes] = await Promise.all([
-      fetch(baseUrl + 'world_layout_v01.json'),
+      fetch(baseUrl + 'world_layout_v02.json'),
       fetch(baseUrl + 'world_height_v01.bin'),
       fetch(baseUrl + 'world_landcover_v01.bin'),
     ]);
@@ -140,6 +152,11 @@ export function getWorldLayout(): WorldLayout | null {
 export function getAirports(): WorldAirport[] {
   if (worldData) return worldData.layout.airports;
   return [{ id: 'main', x: 0, z: 1380, heading_deg: 360, length_m: 3000, width_m: 45, elevation_m: 8 }];
+}
+
+/** 所有 PAPI（world_layout v02 起提供；未載入時為空陣列） */
+export function getPapi(): WorldPapi[] {
+  return worldData?.layout.papi ?? [];
 }
 
 /** 取地表分類；世界外視為海 */

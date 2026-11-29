@@ -8,12 +8,13 @@ import {
   sampleLandcover,
   sampleTerrainHeight,
   setWorldDataForTesting,
+  getPapi,
   LANDCOVER,
   type WorldLayout,
 } from './terrainData';
 
 const base = new URL('../../public/world/', import.meta.url);
-const layout = JSON.parse(readFileSync(new URL('world_layout_v01.json', base), 'utf8')) as WorldLayout;
+const layout = JSON.parse(readFileSync(new URL('world_layout_v02.json', base), 'utf8')) as WorldLayout;
 const raw = readFileSync(new URL('world_height_v01.bin', base));
 const u16 = new Uint16Array(raw.buffer, raw.byteOffset, raw.byteLength / 2);
 const heights = new Float32Array(u16.length);
@@ -54,5 +55,29 @@ test('北台灣地形：地標與分類合理（101 在城市、南湖大山約 
   assert.ok(sampleTerrainHeight(lm('nanhu_dashan').x, lm('nanhu_dashan').z) > 2500);
   assert.ok(sampleTerrainHeight(-30000, 0) < 0);
   assert.equal(sampleLandcover(-30000, 0), LANDCOVER.sea);
+  setWorldDataForTesting(null);
+});
+
+test('PAPI：三座機場、六個進場端，各 4 盞且位於落地方向左側', () => {
+  setWorldDataForTesting({ layout, heights, cover });
+  const papi = getPapi();
+  assert.equal(papi.length, 6);
+  for (const p of papi) {
+    assert.equal(p.units.length, 4);
+    const t = (p.approach_heading_deg * Math.PI) / 180;
+    const fx = Math.sin(t);
+    const fz = -Math.cos(t);
+    for (const u of p.units) {
+      // 左側：(dx, dz) 與落地方向的叉積為負（+X 東、-Z 北）
+      const dx = u.x - p.x;
+      const dz = u.z - p.z;
+      const a = getAirports().find((ap) => ap.id === p.airport)!;
+      const cx = u.x - a.x;
+      const cz = u.z - a.z;
+      assert.ok(fx * cz - fz * cx < 0, `${p.airport} ${p.runway} 第 ${u.id} 盞應在左側`);
+      assert.ok(Math.hypot(dx, dz) < 40);
+    }
+    assert.ok(!isOnRunway(p.units[3].x, p.units[3].z), 'PAPI 不在跑道鋪面上');
+  }
   setWorldDataForTesting(null);
 });
