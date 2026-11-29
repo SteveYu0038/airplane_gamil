@@ -189,6 +189,15 @@ try {
     .then(() => true)
     .catch(() => false);
   const windText = await page.locator('[data-testid="hud-wind"]').textContent();
+  await page.locator('[data-testid="camera-shake-toggle"]').click();
+  const shakeSaved = await page
+    .waitForFunction(() => JSON.parse(localStorage.getItem('airplane-gamil.settings') ?? '{}')?.settings?.cameraShake === false, null, {
+      timeout: 5_000,
+    })
+    .then(() => true)
+    .catch(() => false);
+  if (shakeSaved) pass('鏡頭震動開關可切換並保存');
+  else fail('鏡頭震動開關沒有保存');
   await page.getByRole('button', { name: '環境與畫質設定' }).click();
   await page.keyboard.press('KeyK');
   const autobrakeOk = await page

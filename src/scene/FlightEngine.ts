@@ -31,6 +31,7 @@ import type { GameEvent } from '../game/gameEvents';
 import { PerfMonitor, type FullPerfStats } from '../game/perfMonitor';
 import { detectFlightEvents } from '../sim/flightEvents';
 import { FixedStepAccumulator } from '../sim/fixedStep';
+import { FlightFeedback } from './flightFeedback';
 import { CALM_WEATHER, type WeatherSettings } from '../sim/wind';
 
 export type { CameraMode } from './cameraRig';
@@ -70,6 +71,9 @@ export class FlightEngine {
   private readonly world: IslandWorldBundle;
   private readonly aircraft: AircraftRig;
   private readonly envRig: EnvironmentRig;
+  /** 鏡頭震動與粒子特效（訂閱遊戲事件） */
+  private readonly feedback: FlightFeedback;
+  private readonly _drawSize = new THREE.Vector2();
 
   private physics: AircraftPhysicsState;
   private timeOfDay: TimeOfDay = 'day';
@@ -176,6 +180,7 @@ export class FlightEngine {
     this.aircraft = createAircraftRig(this.textures);
     this.scene.add(this.aircraft.root);
     this.scene.add(this.aircraft.contactShadow);
+    this.feedback = new FlightFeedback(this.events, this.scene);
 
     // Initialize airliner parked cleanly on Runway 36 threshold
     this.physics = createInitialAircraftState();
@@ -290,6 +295,11 @@ export class FlightEngine {
 
   public setAudioMuted(muted: boolean): void {
     this.audio.setMuted(muted);
+  }
+
+  /** 鏡頭震動開關（設定面板） */
+  public setCameraShakeEnabled(enabled: boolean): void {
+    this.feedback.setShakeEnabled(enabled);
   }
 
   public setAudioVolumes(volumes: AudioVolumes): void {
@@ -568,6 +578,19 @@ export class FlightEngine {
 
     this.world.update(this.elapsedSec, simSpan);
     this.envRig.update(simSpan, this.renderRootPos);
+    this.renderer.getDrawingBufferSize(this._drawSize);
+    const shake = this.feedback.update(
+      {
+        dt: simSpan,
+        physics: this.physics,
+        onRunway: telemetry.onRunway,
+        rootPosition: this.renderRootPos,
+        rootQuaternion: this.renderQuat,
+        pixelScale: this._drawSize.y / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)),
+      },
+      this.physics.windWorld
+    );
+    this.cameraRig.setShake(shake);
     this.cameraRig.update(Math.min(simSpan, 0.08), this.pose, this.physics.velocity.length());
     this.audio.update({
       dt: simSpan,
@@ -615,6 +638,7 @@ export class FlightEngine {
     this.renderer.domElement.removeEventListener('wheel', this.onWheelBound);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLostBound);
 
+    this.feedback.dispose();
     this.events.clear();
     this.audio.dispose();
     this.aircraft.dispose();
