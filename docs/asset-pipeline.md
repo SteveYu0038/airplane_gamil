@@ -229,7 +229,7 @@ airplane_gamil/
 
 | 規則 | 說明 |
 | --- | --- |
-| 檔案負責人 | 地形、視距、雲層、城市、機場場景（`src/sim/terrainData.ts`、`src/scene/terrainMesh.ts`、`terrainStreamer.ts`、`secondaryAirports.ts`、`urbanCity.ts`、`taiwanCities.ts`、`environmentRig.ts`、`public/world/`）由「世界／資產」工作串負責；`FlightEngine.ts`、`cameraRig.ts`、`src/audio/`、`src/game/`、`App.tsx` 由「遊戲全面優化」工作串負責。 |
+| 檔案負責人 | 地形、視距、雲層、城市、機場場景（`src/sim/terrainData.ts`、`src/scene/terrainMesh.ts`、`terrainStreamer.ts`、`secondaryAirports.ts`、`urbanCity.ts`、`taiwanCities.ts`、`environmentRig.ts`、`public/world/`）由「世界／資產」工作串負責；`FlightEngine.ts`、`cameraRig.ts`、`src/audio/`、`src/game/`、`App.tsx`、`docs/audio.md`（音訊規範）由「遊戲全面優化」工作串負責。 |
 | 改動前先告知 | 要修改對方負責的檔案，先經協調者通知並取得同意；同意後在 PR 中註明。 |
 | 介面只增不改 | 對外匯出（`sampleTerrainHeight`、`sampleTerrainSlope`、`isOnRunway`、`WORLD_CONFIG`、`RUNWAY_CONFIG`、`getAirports`、`getWorldLayout`、`VIEW_CONFIG`）只新增欄位與函式；改名或改行為等同改介面，必須先協調。 |
 | 單一事實來源 | 機場、地標、環境音區域、碰撞體命名只在 `public/world/world_layout_vNN.json` 定義；遊戲端讀取，不另行定義。 |
