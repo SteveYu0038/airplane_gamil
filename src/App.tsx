@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AvionicsHUD } from './components/AvionicsHUD';
 import { ControlsHelpPanel } from './components/ControlsHelpPanel';
+import { CreditsPanel } from './components/CreditsPanel';
 import { PerfOverlay } from './components/PerfOverlay';
 import { SettingsPanel } from './components/SettingsPanel';
 import { loadSettings, saveSettings, type GameSettings } from './game/settings';
 import type { FullPerfStats } from './game/perfMonitor';
+import type { AudioBus, AudioVolumes } from './audio/audioMath';
 import {
   FlightEngine,
   type CameraMode,
@@ -58,6 +60,8 @@ export default function App() {
   const [mouseFlightEnabled, setMouseFlightEnabled] = useState(initialSettings.mouseFlight);
   const [audioMuted, setAudioMuted] = useState(initialSettings.audioMuted);
   const [showPerf, setShowPerf] = useState(initialSettings.showPerf);
+  const [volumes, setVolumes] = useState<AudioVolumes>(initialSettings.volumes);
+  const [showCredits, setShowCredits] = useState(false);
   const [perfStats, setPerfStats] = useState<FullPerfStats | null>(null);
   const [customModelInfo, setCustomModelInfo] = useState<{
     name: string;
@@ -71,6 +75,7 @@ export default function App() {
     if (!mountEl) return;
 
     document.body.dataset.state = 'playing';
+    document.body.dataset.audio = 'idle';
     document.body.dataset.camera = initialSettings.cameraMode;
     document.body.dataset.timeofday = initialSettings.timeOfDay;
 
@@ -91,6 +96,9 @@ export default function App() {
       },
       onWebglContextLost: () => {
         setWebglLost(true);
+      },
+      onAudioStatusChange: (status) => {
+        document.body.dataset.audio = status;
       },
     });
     engineRef.current = engine;
@@ -116,8 +124,8 @@ export default function App() {
 
   // 設定變更時保存
   useEffect(() => {
-    saveSettings({ cameraMode, timeOfDay, quality, mouseFlight: mouseFlightEnabled, audioMuted, showPerf });
-  }, [cameraMode, timeOfDay, quality, mouseFlightEnabled, audioMuted, showPerf]);
+    saveSettings({ cameraMode, timeOfDay, quality, mouseFlight: mouseFlightEnabled, audioMuted, showPerf, volumes });
+  }, [cameraMode, timeOfDay, quality, mouseFlightEnabled, audioMuted, showPerf, volumes]);
 
   // F3 切換效能面板
   useEffect(() => {
@@ -173,6 +181,25 @@ export default function App() {
     setMouseFlightEnabled(enabled);
     engineRef.current?.setMouseFlightEnabled(enabled);
   }, []);
+
+  const handleVolumeChange = useCallback((bus: AudioBus, value: number) => {
+    setVolumes((prev) => ({ ...prev, [bus]: value }));
+  }, []);
+
+  // 音量變更時套用到音訊系統
+  useEffect(() => {
+    engineRef.current?.setAudioVolumes(volumes);
+  }, [volumes]);
+
+  // Esc 關閉素材致謝頁
+  useEffect(() => {
+    if (!showCredits) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'Escape') setShowCredits(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showCredits]);
 
   const handleAudioMuteToggle = useCallback((muted: boolean) => {
     setAudioMuted(muted);
@@ -231,12 +258,17 @@ export default function App() {
         onToggleGear={handleToggleGear}
         onMouseFlightToggle={handleMouseFlightToggle}
         onAudioMuteToggle={handleAudioMuteToggle}
+        volumes={volumes}
+        onVolumeChange={handleVolumeChange}
+        onOpenCredits={() => setShowCredits(true)}
         onResetAircraft={handleResetAircraft}
         onImportGlb={handleImportGlb}
         onRestoreDefaultModel={handleRestoreDefaultModel}
       />
 
       {showPerf && <PerfOverlay stats={perfStats} />}
+
+      {showCredits && <CreditsPanel onClose={() => setShowCredits(false)} />}
 
       {/* Graceful WebGL Context Loss Fallback */}
       {webglLost && (

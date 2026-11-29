@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {
+  ACTIVE_AIRCRAFT_CONFIG,
   computeFlightTelemetry,
   createInitialAircraftState,
   cycleFlaps,
@@ -19,7 +20,9 @@ import { createAircraftRig, type AircraftRig } from './aircraftBuilder';
 import { createEnvironmentRig, type EnvironmentRig, type TimeOfDay } from './environmentRig';
 import { createProceduralTextures, type ProceduralTexturePack } from './proceduralTextures';
 import { buildIslandWorld, type IslandWorldBundle } from './terrainMesh';
-import { TurbofanAudioEngine } from '../audio/TurbofanAudioEngine';
+import { GameAudio } from '../audio/GameAudio';
+import type { AudioStatus } from '../audio/AudioMixer';
+import type { AudioVolumes, SoundZone } from '../audio/audioMath';
 import { CAMERA_MODES, CameraRig, type CameraMode, type CameraTargetPose } from './cameraRig';
 import { EventBus } from '../game/eventBus';
 import type { GameEvent } from '../game/gameEvents';
@@ -33,6 +36,8 @@ export interface EngineCallbacks {
   onTelemetry: (telemetry: FlightTelemetry) => void;
   onCameraModeChange: (mode: CameraMode) => void;
   onWebglContextLost?: () => void;
+  /** 音訊狀態改變（idle 尚未啟用、running 播放中、suspended 暫停、unavailable 不支援） */
+  onAudioStatusChange?: (status: AudioStatus) => void;
 }
 
 function detectSoftwareWebGL(): boolean {
@@ -61,7 +66,6 @@ export class FlightEngine {
   private readonly world: IslandWorldBundle;
   private readonly aircraft: AircraftRig;
   private readonly envRig: EnvironmentRig;
-  private readonly audio = new TurbofanAudioEngine();
 
   private physics: AircraftPhysicsState;
   private timeOfDay: TimeOfDay = 'day';
@@ -69,6 +73,11 @@ export class FlightEngine {
 
   /** 遊戲事件匯流排：聲音、回饋、教學、塔台由此訂閱 */
   public readonly events = new EventBus<GameEvent>();
+  /** 遊戲音訊（訂閱上方事件；引擎聲定位在機型設定的引擎位置） */
+  private readonly audio = new GameAudio(
+    this.events,
+    ACTIVE_AIRCRAFT_CONFIG.engines.map((e) => e.position),
+  );
   /** 上一幀遙測（事件比對用；重置後為 null） */
   private prevTelemetry: FlightTelemetry | null = null;
 
@@ -119,6 +128,7 @@ export class FlightEngine {
   constructor(container: HTMLElement, callbacks: EngineCallbacks) {
     this.container = container;
     this.callbacks = callbacks;
+    this.audio.onStatusChange = (status) => this.callbacks.onAudioStatusChange?.(status);
     this.isSoftwareGl = detectSoftwareWebGL();
 
     // Renderer configured with modern THREE.PCFShadowMap (0 deprecation warnings)
@@ -263,6 +273,19 @@ export class FlightEngine {
 
   public setAudioMuted(muted: boolean): void {
     this.audio.setMuted(muted);
+  }
+
+  public setAudioVolumes(volumes: AudioVolumes): void {
+    this.audio.setVolumes(volumes);
+  }
+
+  /** 環境音區域（世界資料 world_layout 的 sound_zones） */
+  public setSoundZones(zones: readonly SoundZone[]): void {
+    this.audio.setSoundZones(zones);
+  }
+
+  public getAudioStatus(): AudioStatus {
+    return this.audio.getStatus();
   }
 
   public resetAircraft(): void {
@@ -529,7 +552,17 @@ export class FlightEngine {
     this.world.update(this.elapsedSec, simSpan);
     this.envRig.update(simSpan, this.renderRootPos);
     this.cameraRig.update(Math.min(simSpan, 0.08), this.pose, this.physics.velocity.length());
-    this.audio.update(this.physics.actualThrust, this.physics.isStalling, this.elapsedSec);
+    this.audio.update({
+      dt: simSpan,
+      n1Ratio: this.physics.actualThrust,
+      telemetry,
+      groundSpeedMs: Math.hypot(this.physics.velocity.x, this.physics.velocity.z),
+      rootPosition: this.renderRootPos,
+      rootQuaternion: this.renderQuat,
+      listenerPosition: this.camera.position,
+      listenerQuaternion: this.camera.quaternion,
+      cameraMode: this.cameraMode,
+    });
 
     // 3. Render 3D scene
     this.renderer.render(this.scene, this.camera);

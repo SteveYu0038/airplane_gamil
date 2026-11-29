@@ -1,6 +1,8 @@
 // 玩家設定的讀取、驗證與保存（存於瀏覽器 localStorage）。
 // 讀取失敗、資料損毀或欄位不合法時，該欄位回到預設值，遊戲照常啟動。
 
+import { DEFAULT_AUDIO_VOLUMES, parseVolumes, type AudioVolumes } from '../audio/audioMath';
+
 export type SettingsCameraMode = 'chase' | 'cockpit' | 'orbit';
 export type SettingsTimeOfDay = 'day' | 'dusk';
 export type SettingsQuality = 'high' | 'medium' | 'low';
@@ -13,6 +15,8 @@ export interface GameSettings {
   audioMuted: boolean;
   /** 開發用效能面板（F3 切換） */
   showPerf: boolean;
+  /** 7 個音軌的音量（0..1） */
+  volumes: AudioVolumes;
 }
 
 export const SETTINGS_STORAGE_KEY = 'airplane-gamil.settings';
@@ -26,6 +30,7 @@ export const DEFAULT_SETTINGS: Readonly<GameSettings> = Object.freeze({
   mouseFlight: false,
   audioMuted: false,
   showPerf: false,
+  volumes: DEFAULT_AUDIO_VOLUMES,
 });
 
 type StorageReader = Pick<Storage, 'getItem'>;
@@ -50,6 +55,7 @@ export function parseSettings(raw: unknown): GameSettings {
     mouseFlight: pickBool(src.mouseFlight, d.mouseFlight),
     audioMuted: pickBool(src.audioMuted, d.audioMuted),
     showPerf: pickBool(src.showPerf, d.showPerf),
+    volumes: parseVolumes(src.volumes),
   };
 }
 
@@ -64,14 +70,14 @@ function defaultStorage(): Storage | null {
 
 /** 讀取設定；任何錯誤都回傳預設值 */
 export function loadSettings(storage: StorageReader | null = defaultStorage()): GameSettings {
-  if (!storage) return { ...DEFAULT_SETTINGS };
+  if (!storage) return parseSettings(null);
   try {
     const text = storage.getItem(SETTINGS_STORAGE_KEY);
-    if (!text) return { ...DEFAULT_SETTINGS };
+    if (!text) return parseSettings(null);
     const data = JSON.parse(text) as { version?: unknown; settings?: unknown };
     return parseSettings(data?.settings);
   } catch {
-    return { ...DEFAULT_SETTINGS };
+    return parseSettings(null);
   }
 }
 

@@ -53,8 +53,8 @@ try {
   pass(`預覽伺服器已啟動：${BASE_URL}`);
 
   browser = await chromium.launch({
-    // 無 GPU 環境以軟體 WebGL 繪製
-    args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
+    // 無 GPU 環境以軟體 WebGL 繪製；無音效卡環境以虛擬輸出播放聲音
+    args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'],
   });
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 
@@ -92,6 +92,15 @@ try {
   const throttle = Number(await page.evaluate(() => document.body.dataset.throttle ?? '0'));
   if (throttleOk) pass(`按住 W 後油門推到 ${throttle}%`);
   else fail(`按住 W ${THROTTLE_TIMEOUT_MS / 1000} 秒後油門只有 ${throttle}%`);
+
+  // 3b. 使用者按鍵後音訊系統啟動（瀏覽器規定須由使用者操作啟動聲音）
+  const audioOk = await page
+    .waitForFunction(() => document.body.dataset.audio === 'running', null, { timeout: 15_000, polling: 200 })
+    .then(() => true)
+    .catch(() => false);
+  const audioStatus = await page.evaluate(() => document.body.dataset.audio);
+  if (audioOk) pass('音訊系統已啟動（running）');
+  else fail(`音訊系統未啟動，狀態為 ${audioStatus}`);
 
   const accelOk = await page
     .waitForFunction((min) => Number(document.body.dataset.airspeed ?? '0') >= min, MIN_AIRSPEED_KT, {
@@ -139,7 +148,28 @@ try {
   if (cameraAfterReload === 'cockpit') pass('重新整理後保留上次的視角設定');
   else fail(`重新整理後視角為 ${cameraAfterReload}，設定沒有保存`);
 
-  // 7. 全程無執行期錯誤
+  // 7. 音量設定：調整引擎音量後重新整理應保留；素材致謝頁可開關
+  await page.getByRole('button', { name: '環境與畫質設定' }).click();
+  const engineSlider = page.locator('input[data-bus="engine"]');
+  await engineSlider.waitFor({ timeout: 5_000 });
+  await engineSlider.fill('40');
+  await page.waitForFunction(
+    () => JSON.parse(localStorage.getItem('airplane-gamil.settings') ?? '{}')?.settings?.volumes?.engine === 0.4,
+    null,
+    { timeout: 5_000 },
+  );
+  await page.getByRole('button', { name: '素材致謝' }).click();
+  await page.locator('[data-testid="credits-panel"]').waitFor({ timeout: 5_000 });
+  await page.keyboard.press('Escape');
+  await page.locator('[data-testid="credits-panel"]').waitFor({ state: 'detached', timeout: 5_000 });
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForFunction(() => document.body.dataset.airspeed !== undefined, null, { timeout: 20_000 });
+  await page.getByRole('button', { name: '環境與畫質設定' }).click();
+  const engineVolume = await page.locator('input[data-bus="engine"]').inputValue();
+  if (engineVolume === '40') pass('音量滑桿可調整並在重新整理後保留；素材致謝頁可開啟與關閉');
+  else fail(`重新整理後引擎音量為 ${engineVolume}，音量設定沒有保存`);
+
+  // 8. 全程無執行期錯誤
   if (pageErrors.length === 0) pass('全程無頁面例外、主控台錯誤或失敗請求');
   else pageErrors.forEach((e) => fail(e));
 } catch (err) {
