@@ -1,17 +1,25 @@
 # Blender 客機模型匯出（headless）
 # 用法：python -I export_airbus_glb.py <輸入 .blend> <輸出 .glb>（需 bpy 5.3，與模型檔 Blender 版本一致）
+# 資產管理規範與資料夾結構見 docs/asset-pipeline.md
 # 只修改記憶體中的副本，不會回存 .blend。
 import bpy, os, sys
 bpy.ops.wm.open_mainfile(filepath=sys.argv[-2])  # 唯讀開啟；腳本結束不存檔
-# 貼圖路徑改為 .blend 同層的 textures/（模型檔內存的是 Mac 絕對路徑）
-_tex_dir = os.path.join(os.path.dirname(os.path.abspath(sys.argv[-2])), 'textures')
+# 貼圖路徑重新指向（模型檔內存的可能是 Mac 絕對路徑），依序搜尋：
+#   1. .blend 同層的 textures/（舊結構：工作檔/B/textures/）
+#   2. 上一層的 textures/（新結構：物件/<物件>/工作檔/*.blend 對應 物件/<物件>/textures/）
+_blend_dir = os.path.dirname(os.path.abspath(sys.argv[-2]))
+_tex_dirs = [os.path.join(_blend_dir, 'textures'), os.path.join(os.path.dirname(_blend_dir), 'textures')]
 for img in bpy.data.images:
     if img.filepath and not img.packed_file:
-        candidate = os.path.join(_tex_dir, os.path.basename(img.filepath))
-        if os.path.exists(candidate):
-            img.filepath = candidate
-            img.reload()
-            print('TEXTURE', img.name, img.size[:])
+        for _tex_dir in _tex_dirs:
+            candidate = os.path.join(_tex_dir, os.path.basename(img.filepath))
+            if os.path.exists(candidate):
+                img.filepath = candidate
+                img.reload()
+                print('TEXTURE', img.name, img.size[:], candidate)
+                break
+        else:
+            print('TEXTURE_MISSING', img.name, img.filepath)
 EXPORTABLE = {'TEX_IMAGE', 'SEPARATE_COLOR', 'SEPARATE_RGB', 'NORMAL_MAP'}
 # 移除碰撞凸包（不參與繪製；物理端改用參考點）
 for o in list(bpy.data.objects):
