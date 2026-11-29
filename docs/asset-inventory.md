@@ -17,7 +17,7 @@
 | `airport_terminal` | 機場航廈（含空橋、塔台） | 機場 | — | 規劃中 | — | — | — | `物件/機場航廈/`（空） | 現由程式生成（`src/scene/terrainMesh.ts`） | — |
 | `city_buildings` | 城市建築套件 | 城市 | — | 建模中 | — | — | — | `物件/城市建築/`（空） | 階段 1 佔位：程式依地形分布（`src/scene/taiwanCities.ts`） | — |
 | `world_north_taiwan` | 北台灣世界地形（高度圖、地表分類、配置） | 世界 | world_v01 | 待整合 | 串流（約 30 萬～75 萬，依視點） | 4.5 MB（未壓縮） | — | `物件/世界地形/工作檔/build_world_v01.py`（來源：Copernicus DEM GLO-90） | `public/world/world_*_v01.*` | PR（本批次） |
-| `landmark_taipei_101` | 台北101 | 地標 | 佔位 | 規劃中（需高精細） | 約 200 | — | — | `物件/台北101/`（待建） | `src/scene/taiwanCities.ts` 暫代 | — |
+| `landmark_taipei_101` | 台北101（基座、8 節塔身、鋸齒轉角、如意紋、頂部尖塔、購物中心基座） | 地標 | v01 | 待整合 | LOD0 4,668／LOD1 132 | 0.31 MiB | 2 張 512² WebP（帷幕玻璃、夜間窗光） | `物件/台北101/工作檔/Taipei101_v01.blend`（腳本 `tools/blender/build_landmark_taipei_101.py`） | `public/models/landmark_taipei_101.glb` | PR（階段 2） |
 | `airport_songshan` | 台北松山機場（第三機場） | 機場 | 佔位 | 規劃中（需高精細） | — | — | — | `物件/松山機場/`（待建） | `src/scene/secondaryAirports.ts` 暫代 | — |
 | `airport_hualien` | 花蓮機場（第二機場） | 機場 | 佔位 | 規劃中（需高精細） | — | — | — | `物件/花蓮機場/`（待建） | `src/scene/secondaryAirports.ts` 暫代 | — |
 
@@ -26,6 +26,7 @@
 | 資產代碼 | 三角面（現況／上限） | GLB（現況／上限） | 判定 |
 | --- | --- | --- | --- |
 | `airbus_a320neo` | 54,482 ／ 100,000 | 4.68 ／ 10 MiB | 符合 |
+| `landmark_taipei_101` | 4,668 ／ 20,000（建議） | 0.31 ／ 5 MiB | 符合 |
 | `airport_runway` | — ／ 20,000 | — ／ 8 MiB | 未開始 |
 | `airport_terminal` | — ／ 60,000 | — ／ 10 MiB | 未開始 |
 | `city_buildings` | — ／ 每棟 2,000 | — ／ 15 MiB | 未開始 |
