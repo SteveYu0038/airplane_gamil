@@ -8,5 +8,7 @@
     "directory": "./dist",
     // 單頁應用程式：找不到的路徑一律回傳 index.html
     "not_found_handling": "single-page-application"
-  }
+  },
+  // 非 main 分支的預覽建置（npx wrangler preview）需要此區塊；沿用上方設定即可
+  "previews": {}
 }
