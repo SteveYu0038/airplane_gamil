@@ -1,0 +1,292 @@
+{
+ "version": "world_v01",
+ "generated": "2026-11-29",
+ "grid": {
+  "origin_x": -11800.0,
+  "origin_z": -12000.0,
+  "spacing_m": 50.0,
+  "cols": 961,
+  "rows": 1569,
+  "row_order": "row 0 = 最北（z 最小），往南遞增；col 0 = 最西（x 最小）"
+ },
+ "height_encoding": {
+  "file": "world_height_v01.bin",
+  "type": "uint16 little-endian",
+  "decode": "height_m = value / 10 - 100"
+ },
+ "landcover_encoding": {
+  "file": "world_landcover_v01.bin",
+  "type": "uint8",
+  "classes": {
+   "0": "海",
+   "1": "海岸沙灘",
+   "2": "農田（稻田、魚塭）",
+   "3": "城市",
+   "4": "森林",
+   "5": "高山草原與岩壁",
+   "7": "機場"
+  }
+ },
+ "projection": {
+  "type": "局部等距圓柱，主機場為參考點",
+  "ref_lon": 121.2328,
+  "ref_lat": 25.0777,
+  "ref_game_x": 0.0,
+  "ref_game_z": 1380.0,
+  "horizontal_scale": 0.5,
+  "vertical_scale": 0.8,
+  "axes": "+X = 東、-Z = 北、+Y = 上；單位公尺",
+  "note": "地理位置水平縮為 0.5 倍，但跑道、建築、飛機維持 1:1；高度 0.8 倍。為相對參照，非精確測繪。"
+ },
+ "airports": [
+  {
+   "id": "main",
+   "x": 0.0,
+   "z": 1380.0,
+   "heading_deg": 360.0,
+   "length_m": 3000,
+   "width_m": 45,
+   "elevation_m": 8.0
+  },
+  {
+   "id": "songshan",
+   "x": 16179.4,
+   "z": 1838.9,
+   "heading_deg": 96.0,
+   "length_m": 2605,
+   "width_m": 60,
+   "elevation_m": 6.0
+  },
+  {
+   "id": "hualien",
+   "x": 19484.1,
+   "z": 59685.7,
+   "heading_deg": 28.0,
+   "length_m": 2750,
+   "width_m": 45,
+   "elevation_m": 14.0
+  }
+ ],
+ "landmarks": [
+  {
+   "id": "taipei_101",
+   "name": "台北101",
+   "x": 16786.7,
+   "z": 3796.0,
+   "ground_m": 12.1,
+   "lon": 121.5645,
+   "lat": 25.034
+  },
+  {
+   "id": "yangmingshan",
+   "name": "陽明山（七星山）",
+   "x": 15951.7,
+   "z": -3833.6,
+   "ground_m": 734.9,
+   "lon": 121.548,
+   "lat": 25.172
+  },
+  {
+   "id": "keelung_harbor",
+   "name": "基隆港",
+   "x": 25820.2,
+   "z": -1677.4,
+   "ground_m": -5.1,
+   "lon": 121.743,
+   "lat": 25.133
+  },
+  {
+   "id": "tamsui_estuary",
+   "name": "淡水河口",
+   "x": 8967.8,
+   "z": -4441.7,
+   "ground_m": -29.3,
+   "lon": 121.41,
+   "lat": 25.183
+  },
+  {
+   "id": "xueshan_range",
+   "name": "雪山山脈（棲蘭一帶）",
+   "x": 13522.5,
+   "z": 27790.6,
+   "ground_m": 418.1,
+   "lon": 121.5,
+   "lat": 24.6
+  },
+  {
+   "id": "nanhu_dashan",
+   "name": "南湖大山",
+   "x": 10435.4,
+   "z": 41004.2,
+   "ground_m": 2958.3,
+   "lon": 121.439,
+   "lat": 24.361
+  },
+  {
+   "id": "taroko_gorge",
+   "name": "太魯閣峽谷口",
+   "x": 19595.4,
+   "z": 52227.5,
+   "ground_m": 39.6,
+   "lon": 121.62,
+   "lat": 24.158
+  },
+  {
+   "id": "qingshui_cliff",
+   "name": "清水斷崖",
+   "x": 21619.8,
+   "z": 48246.8,
+   "ground_m": 1380.4,
+   "lon": 121.66,
+   "lat": 24.23
+  },
+  {
+   "id": "lanyang_plain",
+   "name": "蘭陽平原",
+   "x": 26174.5,
+   "z": 22261.9,
+   "ground_m": 8.1,
+   "lon": 121.75,
+   "lat": 24.7
+  },
+  {
+   "id": "guishan_island",
+   "name": "龜山島",
+   "x": 36447.9,
+   "z": 14355.9,
+   "ground_m": 118.3,
+   "lon": 121.953,
+   "lat": 24.843
+  },
+  {
+   "id": "hualien_city",
+   "name": "花蓮市區",
+   "x": 18633.9,
+   "z": 62234.4,
+   "ground_m": 11.6,
+   "lon": 121.601,
+   "lat": 23.977
+  },
+  {
+   "id": "taoyuan_city",
+   "name": "桃園市區",
+   "x": 3451.5,
+   "z": 6062.8,
+   "ground_m": 83.0,
+   "lon": 121.301,
+   "lat": 24.993
+  }
+ ],
+ "sound_zones": [
+  {
+   "id": "airport_main",
+   "type": "airport",
+   "x": 0.0,
+   "z": 1380.0,
+   "radius_m": 1800
+  },
+  {
+   "id": "airport_songshan",
+   "type": "airport",
+   "x": 16179.4,
+   "z": 1838.9,
+   "radius_m": 1800
+  },
+  {
+   "id": "airport_hualien",
+   "type": "airport",
+   "x": 19484.1,
+   "z": 59685.7,
+   "radius_m": 1800
+  },
+  {
+   "id": "city_0",
+   "type": "city",
+   "name": "台北盆地",
+   "x": 15040.7,
+   "z": 2911.4,
+   "radius_m": 4500.0
+  },
+  {
+   "id": "city_1",
+   "type": "city",
+   "name": "板橋新莊",
+   "x": 10992.1,
+   "z": 4570.1,
+   "radius_m": 2500.0
+  },
+  {
+   "id": "city_2",
+   "type": "city",
+   "name": "桃園",
+   "x": 3906.9,
+   "z": 6228.7,
+   "radius_m": 2500.0
+  },
+  {
+   "id": "city_3",
+   "type": "city",
+   "name": "中壢",
+   "x": -647.8,
+   "z": 7887.3,
+   "radius_m": 2000.0
+  },
+  {
+   "id": "city_4",
+   "type": "city",
+   "name": "基隆",
+   "x": 25668.4,
+   "z": -1511.5,
+   "radius_m": 1250.0
+  },
+  {
+   "id": "city_5",
+   "type": "city",
+   "name": "淡水",
+   "x": 10739.0,
+   "z": -3723.0,
+   "radius_m": 1000.0
+  },
+  {
+   "id": "city_6",
+   "type": "city",
+   "name": "宜蘭",
+   "x": 26174.5,
+   "z": 19497.5,
+   "radius_m": 1500.0
+  },
+  {
+   "id": "city_7",
+   "type": "city",
+   "name": "羅東",
+   "x": 27186.7,
+   "z": 23367.6,
+   "radius_m": 1250.0
+  },
+  {
+   "id": "city_8",
+   "type": "city",
+   "name": "花蓮",
+   "x": 18583.3,
+   "z": 62068.5,
+   "radius_m": 1500.0
+  }
+ ],
+ "collider_naming": {
+  "building": "Collider_Bldg_<資產代碼>_<編號>",
+  "landmark": "Collider_LM_<地標代碼>",
+  "airport": "Collider_APT_<機場代碼>_<物件>"
+ },
+ "source": {
+  "dem": "Copernicus DEM GLO-90（ESA，Copernicus 計畫）",
+  "access": "https://registry.opendata.aws/copernicus-dem/",
+  "accessed": "2026-11-29",
+  "attribution": "Copernicus Digital Elevation Model (DEM) was accessed on 2026-11-29 from https://registry.opendata.aws/copernicus-dem."
+ },
+ "stats": {
+  "height_min": -45.0,
+  "height_max": 3079.4208690715127,
+  "land_ratio": 0.7367332334533088,
+  "urban_cells": 46904
+ }
+}

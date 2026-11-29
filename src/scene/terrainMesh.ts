@@ -1,16 +1,18 @@
 import * as THREE from 'three';
 import {
   AIRPORT_CONFIG,
+  LANDCOVER,
   RUNWAY_CONFIG,
   WORLD_CONFIG,
   getAirportBlendFactor,
-  getBayChannelFactor,
-  getUrbanDistrictFactor,
-  isInFlightCorridor,
-  sampleBiomeColor,
+  isInAnyRunwayCorridor,
+  isWorldDataLoaded,
+  sampleLandcover,
   sampleTerrainHeight,
   sampleTerrainSlope,
 } from '../sim/terrainData';
+import { buildSecondaryAirports } from './secondaryAirports';
+import { createTerrainStreamer } from './terrainStreamer';
 import type { ProceduralTexturePack } from './proceduralTextures';
 import { buildUrbanMetropolis } from './urbanCity';
 
@@ -33,59 +35,29 @@ export function buildIslandWorld(
 ): IslandWorldBundle {
   const group = new THREE.Group();
   const disposables: Array<{ dispose: () => void }> = [];
+  const _camPos = new THREE.Vector3();
 
   // ---------------------------------------------------------------------------
   // 1. Procedural Simplex-Noise Coastal Metropolis & Mountain Terrain Mesh
   // ---------------------------------------------------------------------------
-  const segments = 240;
-  const terrainGeo = new THREE.PlaneGeometry(
-    WORLD_CONFIG.terrainSize,
-    WORLD_CONFIG.terrainSize,
-    segments,
-    segments
-  );
-  terrainGeo.rotateX(-Math.PI / 2);
-
-  const posAttr = terrainGeo.attributes.position as THREE.BufferAttribute;
-  const colors = new Float32Array(posAttr.count * 3);
-  const linearColor = new THREE.Color();
-
-  for (let i = 0; i < posAttr.count; i++) {
-    const x = posAttr.getX(i);
-    const z = posAttr.getZ(i);
-    const y = sampleTerrainHeight(x, z);
-    posAttr.setY(i, y);
-
-    const slope = sampleTerrainSlope(x, z);
-    const col = sampleBiomeColor(y, slope, x, z);
-    linearColor.setRGB(col.r, col.g, col.b, THREE.SRGBColorSpace);
-    colors[i * 3] = linearColor.r;
-    colors[i * 3 + 1] = linearColor.g;
-    colors[i * 3 + 2] = linearColor.b;
-  }
-
-  terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  terrainGeo.computeVertexNormals();
-  disposables.push(terrainGeo);
-
+  // 北台灣地形分塊串流（階段 1）：取代原本 6.4 km 的單一網格
   const terrainMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    roughness: 0.9,
-    metalness: 0.04,
+    roughness: 0.92,
+    metalness: 0.02,
     bumpMap: textures.terrainBumpMap,
     bumpScale: 0.32,
   });
   disposables.push(terrainMat);
-
-  const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
-  terrainMesh.receiveShadow = true;
-  terrainMesh.castShadow = false;
-  group.add(terrainMesh);
+  const terrain = createTerrainStreamer(terrainMat);
+  terrain.primeAt(new THREE.Vector3(RUNWAY_CONFIG.centerX, 30, RUNWAY_CONFIG.spawnZ));
+  group.add(terrain.group);
+  disposables.push(terrain);
 
   // ---------------------------------------------------------------------------
   // 2. Coastal Bay & Ocean Surface with PBR Wave Ripples
   // ---------------------------------------------------------------------------
-  const oceanGeo = new THREE.PlaneGeometry(16000, 16000, 64, 64);
+  const oceanGeo = new THREE.PlaneGeometry(240000, 240000, 96, 96);
   oceanGeo.rotateX(-Math.PI / 2);
   disposables.push(oceanGeo);
 
@@ -113,8 +85,9 @@ export function buildIslandWorld(
         .replace(
           '#include <begin_vertex>',
           `#include <begin_vertex>
-          float w1 = sin(position.x * 0.015 + uTime * 1.15) * 0.42;
-          float w2 = cos(position.z * 0.018 - uTime * 0.92) * 0.36;
+          vec3 oceanWorld = (modelMatrix * vec4(position, 1.0)).xyz;
+          float w1 = sin(oceanWorld.x * 0.015 + uTime * 1.15) * 0.42;
+          float w2 = cos(oceanWorld.z * 0.018 - uTime * 0.92) * 0.36;
           transformed.y += w1 + w2;`
         );
     };
@@ -124,6 +97,20 @@ export function buildIslandWorld(
   const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
   oceanMesh.position.y = WORLD_CONFIG.waterLevel;
   oceanMesh.receiveShadow = true;
+  oceanMesh.frustumCulled = false;
+  // 每幀由海面的繪製前回呼取得相機位置：海面跟隨相機（以 2 km 為單位對齊），並驅動地形串流
+  oceanMesh.onBeforeRender = (_r, _s, camera) => {
+    if (!(camera as THREE.PerspectiveCamera).isPerspectiveCamera) return;
+    const cp = camera.getWorldPosition(_camPos);
+    const sx = Math.round(cp.x / 2000) * 2000;
+    const sz = Math.round(cp.z / 2000) * 2000;
+    if (oceanMesh.position.x !== sx || oceanMesh.position.z !== sz) {
+      oceanMesh.position.x = sx;
+      oceanMesh.position.z = sz;
+      oceanMesh.updateMatrixWorld();
+    }
+    terrain.update(cp);
+  };
   group.add(oceanMesh);
 
   // ---------------------------------------------------------------------------
@@ -565,6 +552,10 @@ export function buildIslandWorld(
   const metropolis = buildUrbanMetropolis(textures);
   group.add(metropolis.group);
 
+  // 松山、花蓮機場（階段 1 簡化版；高精細模型於後續階段替換）
+  const secondaryAirports = buildSecondaryAirports(textures);
+  group.add(secondaryAirports.group);
+
   // ---------------------------------------------------------------------------
   // 7. Instanced Distant Foothill & Mountain Conifer Forests
   // ---------------------------------------------------------------------------
@@ -575,28 +566,38 @@ export function buildIslandWorld(
     return (seed - 1) / 2147483646;
   };
 
-  for (let i = 0; i < 850 && treeCoords.length < 320; i++) {
-    const angle = nextRand() * Math.PI * 2;
-    const dist = 360 + Math.sqrt(nextRand()) * (WORLD_CONFIG.islandRadius * 0.78);
-    const tx = Math.cos(angle) * dist;
-    const tz = Math.sin(angle) * dist;
-
-    if (getAirportBlendFactor(tx, tz) < 0.85) continue;
-    if (getUrbanDistrictFactor(tx, tz) > 0.22) continue;
-    if (getBayChannelFactor(tx, tz) > 0.1) continue;
-    if (isInFlightCorridor(tx, tz)) continue;
-
-    const ty = sampleTerrainHeight(tx, tz);
-    const slope = sampleTerrainSlope(tx, tz);
-    if (ty > 10 && ty < 96 && slope < 0.44) {
-      treeCoords.push({
-        x: tx,
-        y: ty,
-        z: tz,
-        scale: 1.0 + nextRand() * 0.55,
-        rot: nextRand() * Math.PI * 2,
-        tint: nextRand(),
-      });
+  // 樹木：散布在主機場與台北盆地周邊的森林、田野邊緣（遠山以地表顏色呈現）
+  const treeCenters = isWorldDataLoaded()
+    ? [
+        { x: 2000, z: 3000, r: 9000, n: 2600 },
+        { x: 14000, z: 0, r: 9000, n: 2600 },
+      ]
+    : [{ x: 0, z: 0, r: WORLD_CONFIG.islandRadius * 0.78, n: 320 }];
+  for (const tc of treeCenters) {
+    let placed = 0;
+    for (let i = 0; i < tc.n * 4 && placed < tc.n; i++) {
+      const angle = nextRand() * Math.PI * 2;
+      const dist = 360 + Math.sqrt(nextRand()) * tc.r;
+      const tx = tc.x + Math.cos(angle) * dist;
+      const tz = tc.z + Math.sin(angle) * dist;
+      if (getAirportBlendFactor(tx, tz) < 0.85) continue;
+      if (isInAnyRunwayCorridor(tx, tz)) continue;
+      const cover = sampleLandcover(tx, tz);
+      if (cover !== LANDCOVER.forest && cover !== LANDCOVER.farmland) continue;
+      if (cover === LANDCOVER.farmland && nextRand() < 0.85) continue;
+      const ty = sampleTerrainHeight(tx, tz);
+      const slope = sampleTerrainSlope(tx, tz);
+      if (ty > 2 && ty < 1400 && slope < 0.6) {
+        treeCoords.push({
+          x: tx,
+          y: ty,
+          z: tz,
+          scale: 1.6 + nextRand() * 1.2,
+          rot: nextRand() * Math.PI * 2,
+          tint: nextRand(),
+        });
+        placed++;
+      }
     }
   }
 
@@ -656,6 +657,7 @@ export function buildIslandWorld(
   // Update loop for ocean ripples, airport radar, windsock, and tower beacon
   const update = (elapsedTime: number, dt: number) => {
     oceanUniforms.uTime.value = elapsedTime;
+    secondaryAirports.update(elapsedTime);
     radarPivot.rotation.y += dt * 1.15;
     sockMesh.rotation.y = 0.25 + Math.sin(elapsedTime * 2.4) * 0.16;
     sockMesh.rotation.z = Math.sin(elapsedTime * 3.8) * 0.07;
@@ -664,6 +666,7 @@ export function buildIslandWorld(
 
   const setTimeOfDay = (mode: 'day' | 'dusk') => {
     metropolis.setTimeOfDay(mode);
+    secondaryAirports.setTimeOfDay(mode);
     if (mode === 'day') {
       oceanMat.color.setHex(0x0b5b7a);
       lightBulbMat.emissiveIntensity = 1.5;
@@ -681,6 +684,7 @@ export function buildIslandWorld(
     setTimeOfDay,
     dispose: () => {
       metropolis.dispose();
+      secondaryAirports.dispose();
       disposables.forEach((d) => d.dispose());
     },
   };
