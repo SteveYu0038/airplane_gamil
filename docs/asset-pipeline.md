@@ -1,0 +1,255 @@
+# 遊戲資產管理規範
+
+> 版本：1.0（2026-11-29 建立）
+> 適用範圍：本專案所有 3D 物件（客機、機場、城市建築）由 Blender 原始檔到遊戲內 GLB 的完整流程。
+> 相關文件：[資產清單](asset-inventory.md)、資產批次 PR 範本（`.github/pull_request_template.md`）、統計工具 `tools/assets/glb-stats.mjs`
+
+---
+
+## 要點
+
+1. **原始檔與遊戲資產分離**：Blender 原始檔（`.blend`、未壓縮貼圖）只放在 Mac 資料夾「飛機遊戲開發/物件/」；儲存庫只收匯出後的 GLB 與匯出／綁定程式。
+2. **一物件一資料夾**：每個物件固定有 `工作檔/`、`textures/`、`匯出/`、`參考資料/` 四個子資料夾。
+3. **命名固定、版本只增不覆蓋**：原始檔 `<檔名前綴>_v<NN>.blend`；遊戲內 GLB 檔名固定為 `<資產代碼>.glb`，版本記錄在資產清單與 PR。
+4. **每批次一個 PR**：一個物件（或一組相關物件）的一次迭代＝一個 PR，PR 內附前後數據與截圖，合併 `main` 後 Cloudflare 自動部署。
+5. **資產清單是進度唯一依據**：每個 PR 必須同步更新 [資產清單](asset-inventory.md) 的版本、狀態、面數與檔案大小（以 `npm run assets:stats` 實測）。
+
+---
+
+## 1. 基本原則
+
+| 原則 | 說明 |
+| --- | --- |
+| 單一事實來源 | 規範與清單放在儲存庫 `docs/`，Mac 資料夾內的「資產管理說明.md」只做索引，避免兩邊內容分歧。 |
+| 原始檔不進儲存庫 | `.blend` 與 PNG 原始貼圖體積大、無法比對差異，留在 Mac 以版本號管理；儲存庫只保留遊戲實際載入的 GLB。 |
+| 可回溯 | 每個整合到遊戲的 GLB，都能從資產清單追溯到對應的 `.blend` 版本與 Git commit。 |
+| 不破壞既有綁定 | 遊戲程式依「物件名稱」綁定可動件與參考點，改名等同改介面，必須在 PR 中明列。 |
+
+---
+
+## 2. 資料夾結構
+
+### 2.1 Mac 本機（美術原始檔）
+
+```
+飛機遊戲開發/
+├── 資產管理說明.md            ← 索引，指向本文件與資產清單
+├── 物件/
+│   ├── A320neo/               ← 資產代碼 airbus_a320neo
+│   │   ├── 工作檔/            ← Airbus_A320neo_v10.blend …（只增不覆蓋）
+│   │   ├── textures/          ← T_Airbus_Ext_BaseColor.png …（烘焙或繪製的原始貼圖）
+│   │   ├── 匯出/              ← airbus_a320neo_v10.glb（帶版本號的匯出存檔）
+│   │   └── 參考資料/          ← 三視圖、照片、公開規格摘錄
+│   ├── 機場跑道/              ← 資產代碼 airport_runway
+│   ├── 機場航廈/              ← 資產代碼 airport_terminal
+│   └── 城市建築/              ← 資產代碼 city_buildings（模組化建築套件）
+├── 工作檔/                    ← 舊結構（v01–v08、B/ 方案），整理前維持原狀
+└── 備份_原始檔_2026-11-23/    ← 既有備份，不動
+```
+
+- `textures/` 與 `工作檔/` 為同層；匯出腳本會依序搜尋「`.blend` 同層的 `textures/`」與「上一層的 `textures/`」，新舊結構都能匯出。
+- Blender 內請使用**相對路徑**（「檔案 › 外部資料 › 將路徑設為相對」），避免搬移資料夾後貼圖遺失。
+- Blender 用的輔助腳本（`stage*.py`）屬於程式碼，後續版本統一收進儲存庫 `tools/blender/`。
+
+### 2.2 儲存庫（遊戲資產與工具）
+
+```
+airplane_gamil/
+├── public/models/<資產代碼>.glb     ← 遊戲執行時載入（Vite 原樣複製到 dist/）
+├── src/scene/<資產>Model.ts        ← 綁定程式（例：airbusModel.ts）
+├── tools/blender/export_<資產>_glb.py ← headless 匯出腳本
+├── tools/assets/glb-stats.mjs      ← GLB 面數／大小／貼圖統計
+└── docs/
+    ├── asset-pipeline.md           ← 本規範
+    └── asset-inventory.md          ← 資產清單
+```
+
+- GLB 放在 `public/models/` 而非 `src/`：Vite 會將 `public/` 內容原樣輸出，程式以 `${import.meta.env.BASE_URL}models/…` 取用（現行 `src/scene/airbusModel.ts` 即採此方式）。
+
+---
+
+## 3. 資產代碼與命名規則
+
+### 3.1 資產代碼對照
+
+| Mac 物件資料夾 | 資產代碼（GLB 檔名） | `.blend` 檔名前綴 | Blender 物件前綴 |
+| --- | --- | --- | --- |
+| A320neo | `airbus_a320neo` | `Airbus_A320neo` | `Airbus_` |
+| 機場跑道 | `airport_runway` | `APT_Runway` | `APT_Runway_` |
+| 機場航廈 | `airport_terminal` | `APT_Terminal` | `APT_Terminal_` |
+| 城市建築 | `city_buildings` | `CITY_Buildings` | `CITY_Bldg_` |
+
+新增物件時，先在本表與資產清單新增一列，再建立 Mac 資料夾。
+
+### 3.2 檔案命名
+
+| 類型 | 格式 | 範例 |
+| --- | --- | --- |
+| Blender 原始檔 | `<前綴>_v<NN>[_<後綴>].blend` | `Airbus_A320neo_v10.blend`、`APT_Terminal_v03_high.blend` |
+| 原始貼圖 | `T_<簡稱>_<部位>_<貼圖類型>.png` | `T_Airbus_Ext_BaseColor.png` |
+| 版本化匯出 | `<資產代碼>_v<NN>.glb`（存於 Mac `匯出/`） | `airbus_a320neo_v10.glb` |
+| 遊戲內 GLB | `<資產代碼>.glb`（存於 `public/models/`） | `airbus_a320neo.glb` |
+
+- 版本號固定兩位數（`v01`–`v99`）；檔名只用英數字與底線，避免中文造成網址與跨平台問題（資料夾名稱可用中文）。
+- 允許的後綴：`_high`（烘焙用高模）、`_low`（減面版）。比較方案時可暫用 `_A`／`_B` 分支（例：`Airbus_A320neo_B_v09`），**選定後回歸主線並接續下一個版本號**。
+- 貼圖類型固定為 `BaseColor`、`Normal`、`ORM`（R＝AO、G＝Roughness、B＝Metallic，符合 glTF 2.0 規格）、`Emission`。
+
+### 3.3 Blender 物件命名（綁定介面）
+
+| 前綴／後綴 | 用途 | 匯出時處理 |
+| --- | --- | --- |
+| `<物件前綴>*` | 可見網格 | 匯出 |
+| `*_Hinge` | 操縱面、桿件旋轉軸（原點在鉸鏈線、本地 X 為轉軸） | 匯出，程式設定 `rotation.x` |
+| `*_Axle`、`*_Pivot` | 輪軸自轉、轉向與收放樞軸 | 匯出 |
+| `Ref_*` | 參考點（Empty），提供物理與鏡頭幾何 | 匯出，程式讀取位置 |
+| `FX_*` | 燈光、特效掛點（Empty） | 匯出，程式掛載光源 |
+| `Collider_*` | 碰撞凸包（不繪製，extras `collider = true`） | 匯出時移除 |
+| `*_LOD0/1/2` | 細節層級（大型場景物件適用） | 匯出 |
+
+- **客機現行綁定規格維持不變**：操縱面 `Airbus_Aileron/Elevator/Rudder/Flap/Spoiler/Slat_*`、輪子 `Airbus_*Wheel_*` 與 `_Axle`、座艙可動件與螢幕平面等命名，以專案既有綁定規格與 `src/scene/airbusModel.ts` 為準；任何改名需在 PR 標示「綁定介面變更」。
+- 材質命名：`M_<簡稱>_<名稱>`（例：`M_Airbus_Exterior`、`M_Cockpit_Glass`）。
+- 自訂屬性（extras）用小寫蛇形命名並帶單位，例：`radius_m`、`travel_min_deg`、`deploy_translate_local_m`。
+
+---
+
+## 4. 版本管理
+
+| 項目 | 規則 |
+| --- | --- |
+| 何時升版 | 每次「交付整合」或「重大結構變更」（改拓樸、改命名、重新烘焙）就另存新版本；日常存檔可沿用同一版。 |
+| 不覆蓋 | 已整合進遊戲的版本視為凍結，後續修改一律另存新號。 |
+| 版本對應 | 資產清單記錄「`.blend` 版本 ↔ GLB 版本 ↔ Git commit／PR」三者對應。 |
+| GLB 檔名固定 | 遊戲內 GLB 不帶版本號，程式不需隨版本修改；歷史由 Git 保留。Cloudflare 靜態資源預設回應 `Cache-Control: public, max-age=0, must-revalidate` 並附 `ETag`，瀏覽器每次都會向伺服器確認，固定檔名不會讀到舊檔。 |
+| 封存 | 不再使用的舊版本可移入物件資料夾內的 `工作檔/_封存/`，不刪除。 |
+
+---
+
+## 5. 建模與技術規格
+
+### 5.1 座標與單位
+
+| 項目 | Blender | 遊戲（Three.js） |
+| --- | --- | --- |
+| 單位 | 1 單位＝1 m | 1 單位＝1 m |
+| 上方 | +Z | +Y（匯出時 `export_yup=True` 轉換） |
+| 客機機頭 | +Y | −Z |
+| 原點 | 客機：地面接觸面；場景物件：見下表 | — |
+
+| 物件 | 原點與方位約定（建議） |
+| --- | --- |
+| 機場跑道 | 原點＝跑道中心點、跑道面高度；跑道長軸沿 Blender ±Y。遊戲內對應 `RUNWAY_CONFIG`（中心 x 0、z 1,380，標高 8.0 m，長 3,000 m、寬 45 m）。 |
+| 機場航廈 | 原點＝航廈地面中心；空橋停機位以 `Ref_Gate_<NN>` 標示。 |
+| 城市建築 | 每棟建築原點＝地面中心，方便程式以實例化（InstancedMesh）大量擺放。 |
+
+### 5.2 效能預算（初始建議值，需在 MacBook Pro 實機驗證後調整）
+
+| 資產 | 三角面上限 | GLB 上限 | 貼圖 |
+| --- | --- | --- | --- |
+| A320neo（外觀＋駕駛艙） | 100,000 | 10 MiB | 外觀 4096²，座艙 2048² |
+| 機場跑道 | 20,000 | 8 MiB | 可重複貼圖 2048²，標線以貼花或貼圖處理 |
+| 機場航廈 | 60,000（LOD0） | 10 MiB | 2048²，玻璃與金屬共用材質 |
+| 城市建築（每棟） | 2,000（LOD0） | 套件合計 15 MiB | 共用圖集 2048²–4096² |
+
+- **硬性上限**：單一檔案不得超過 25 MiB（Cloudflare Workers 靜態資源單檔上限）。
+- 現況參考：`airbus_a320neo.glb` 為 54,482 三角面、4.68 MiB（2026-11-29 以 `npm run assets:stats` 實測）。
+- 顯示記憶體提醒：WebP 只縮小下載體積，進入 GPU 後仍會解壓縮。一張 4096² RGBA 貼圖約 64 MiB，含 mipmap 約 85 MiB；客機現有 4 張即約 340 MiB。若之後機場與城市加入後記憶體吃緊，優先評估改用 KTX2（Basis Universal）壓縮貼圖或降為 2048²。
+
+### 5.3 材質
+
+- 一律使用 Principled BSDF 並可對應 glTF PBR（金屬度／粗糙度工作流程）。
+- 程序化節點（雜訊、AO 節點等）無法匯出，必須**烘焙成貼圖**；未烘焙者匯出腳本會改設為代表色。
+- 色彩空間：`BaseColor`、`Emission` 為 sRGB；`Normal`、`ORM` 為 Non-Color。
+
+---
+
+## 6. 匯出規範
+
+| 項目 | 設定 |
+| --- | --- |
+| 格式 | GLB（單一二進位檔） |
+| 軸向 | Y 軸朝上（`export_yup=True`） |
+| 修改器 | 套用（`export_apply=True`） |
+| 自訂屬性 | 保留（`export_extras=True`） |
+| 貼圖格式 | WebP，品質 85（`EXT_texture_webp`） |
+| 不匯出 | 攝影機、燈光、動畫、`Collider_*` |
+
+**執行方式**：Mac 目前未安裝 Blender 命令列，匯出由 Claude 在雲端容器以 headless `bpy`（版本需與模型檔相同）執行：
+
+1. 從 Mac 讀取指定版本的 `.blend` 與 `textures/`。
+2. 執行 `tools/blender/export_<資產>_glb.py <輸入.blend> <輸出.glb>`（只讀取，不回存 `.blend`）。
+3. 以 `npm run assets:stats -- public/models/<資產代碼>.glb` 產生數據。
+4. 將帶版本號的 GLB 回存到 Mac「物件/<物件>/匯出/」。
+
+---
+
+## 7. 綁定規範
+
+1. 每個需要程式控制的資產，對應一支綁定程式 `src/scene/<資產>Model.ts`，**只依物件名稱查找**，不依索引或順序。
+2. 綁定程式找不到必要物件時應記錄警告並退回預設行為，不得讓遊戲當掉。
+3. 可動件角度定義（正負方向、行程）寫在 extras，並與綁定程式的註解一致；改定義需同步更新測試。
+4. 物理用幾何（重心、輪位、推力點、機尾觸地點）一律讀取 `Ref_*`，不在程式內寫死數值。
+5. 場景物件（跑道、航廈、城市）初期以靜態網格匯入，取代目前程式生成的對應部分（`src/scene/terrainMesh.ts`、`src/scene/urbanCity.ts`）；跑道燈、號誌等大量重複物件以 `FX_*` 或程式實例化產生。
+
+---
+
+## 8. 批次與 PR 流程
+
+### 8.1 批次定義
+
+- 一個批次＝一個物件的一次版本迭代，或一組必須一起驗收的相關物件（例：航廈＋空橋）。
+- 批次內容不混入無關的程式重構；物理或玩法調整另開 PR。
+
+### 8.2 流程
+
+| 步驟 | 負責 | 產出 |
+| --- | --- | --- |
+| 1. 建模／修改 | 老魚（Blender） | `物件/<物件>/工作檔/<前綴>_v<NN>.blend` |
+| 2. 通知 | 老魚 | 在專案中告知檔名與本次重點 |
+| 3. 匯出與統計 | Claude | GLB、面數／大小數據、版本化匯出回存 Mac |
+| 4. 綁定與測試 | Claude | 綁定程式更新、`npm run lint`、物理測試、`npm run build` |
+| 5. 開 PR | Claude | 依 PR 範本附數據表與截圖，資產清單同步更新 |
+| 6. 預覽驗收 | 老魚 | 於 Cloudflare 預覽網址實際試飛 |
+| 7. 合併 | 老魚 | 合併 `main` 後自動部署至 https://airplane-gamil.steveyu1127.workers.dev/ |
+
+### 8.3 PR 命名與內容
+
+- 標題：`[資產] <物件> v<NN>：<一句摘要>`，例：`[資產] A320neo v10：新增客艙窗戶貼圖`。
+- 內容依 `.github/pull_request_template.md`：變更摘要、來源 `.blend` 版本、前後數據（三角面、GLB 大小、貼圖）、綁定介面是否變更、截圖、測試結果。
+
+### 8.4 大型檔案策略
+
+- 現階段**不使用 Git LFS**：目前 GLB 為 4.68 MiB，遠低於 GitHub 單檔 50 MiB 警告值與 100 MiB 拒收值；且 Cloudflare Workers Builds 文件未說明支援 Git LFS（需驗證），使用 LFS 可能導致部署時取得的是指標檔而非模型。
+- 若單一 GLB 接近 25 MiB，優先拆檔（例：城市分區、LOD 分檔）或壓縮貼圖；確有需要再評估 Cloudflare R2 存放大型資產。
+
+---
+
+## 9. 驗收檢查表
+
+- [ ] `.blend` 已另存新版本，貼圖使用相對路徑
+- [ ] 物件、材質、貼圖命名符合第 3 章
+- [ ] 程序化材質已烘焙
+- [ ] 三角面、GLB 大小在第 5.2 節預算內（超出需於 PR 說明）
+- [ ] 必要的 `Ref_*`、`_Hinge`、`FX_*` 齊全，綁定程式無警告
+- [ ] `npm run lint`、物理測試、`npm run build` 通過
+- [ ] 資產清單已更新版本、狀態、面數、大小、對應 commit
+- [ ] 預覽網址實際檢視（外觀、座艙、操縱面動作、夜間燈光）
+
+---
+
+## 10. 依據與參考
+
+| 項目 | 來源 |
+| --- | --- |
+| glTF 2.0 PBR、ORM 通道配置 | Khronos Group，glTF 2.0 Specification（metallicRoughnessTexture：B＝金屬度、G＝粗糙度；occlusionTexture：R） |
+| Cloudflare 靜態資源單檔 25 MiB、免費方案每版本 20,000 檔 | Cloudflare Docs，Workers › Platform › Limits（Static Assets） |
+| Cloudflare 靜態資源預設快取標頭與 ETag | Cloudflare Docs，Workers › Static Assets › Headers |
+| GitHub 單檔 50 MiB 警告、100 MiB 拒收 | GitHub Docs，About large files on GitHub |
+| 專案現行綁定規格、匯出腳本 | `src/scene/airbusModel.ts`、`tools/blender/export_airbus_glb.py` |
+
+---
+
+## 11. 待確認事項
+
+1. 第 5.2 節效能預算為初始建議值，需在 MacBook Pro 實機量測畫面更新率後定案。
+2. 既有 `工作檔/` 內 v01–v08 與 `B/` 方案檔案是否搬入新結構，依搬移計畫經老魚確認後執行。
+3. 城市建築採「模組化套件＋程式擺放」或「整區建模」，待城市建模開始前決定。
