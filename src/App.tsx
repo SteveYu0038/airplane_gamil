@@ -32,6 +32,13 @@ const INITIAL_TELEMETRY: FlightTelemetry = {
   isStalling: false,
   isBraking: false,
   crashed: false,
+  overspeed: false,
+  crashReason: null,
+  gLoad: 1,
+  stallWarning: false,
+  controlLaw: 'normal',
+  tailStrike: false,
+  hardLanding: false,
 };
 
 export default function App() {

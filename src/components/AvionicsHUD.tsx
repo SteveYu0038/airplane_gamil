@@ -192,21 +192,39 @@ export const AvionicsHUD: React.FC<AvionicsHUDProps> = ({
           </div>
         )}
 
+        {telemetry.stallWarning && !telemetry.isStalling && !telemetry.crashed && (
+          <div role="alert" className="px-3 py-0.5 bg-[#3b2a0a]/90 border border-amber-400 text-amber-100 text-xs font-semibold whitespace-nowrap">
+            攻角過大 · 接近失速
+          </div>
+        )}
+
+        {telemetry.overspeed && !telemetry.crashed && (
+          <div role="alert" className="px-3 py-0.5 bg-[#3b0d0c]/92 border border-red-400 text-red-100 text-xs font-semibold whitespace-nowrap">
+            超速 OVERSPEED · 收油門或收回襟翼前先減速
+          </div>
+        )}
+
+        {telemetry.tailStrike && !telemetry.crashed && (
+          <div role="alert" className="px-3 py-0.5 bg-[#3b0d0c]/92 border border-red-400 text-red-100 text-xs font-semibold whitespace-nowrap">
+            機尾觸地 TAIL STRIKE · 減少抬頭角度
+          </div>
+        )}
+
         {!telemetry.onGround && !telemetry.isStalling && telemetry.inGroundEffect && (
           <div className="px-2.5 py-0.5 bg-[#051d24]/84 border border-cyan-400/65 text-[11px] font-telemetry font-semibold text-cyan-200 whitespace-nowrap">
-            地面效應作用中 GROUND EFFECT (&lt; 30 FT)
+            地面效應作用中 GROUND EFFECT
           </div>
         )}
 
         {telemetry.lastTouchdownFpm !== null && !telemetry.crashed && (
           <div
             className={`px-3 py-0.5 border text-xs font-telemetry font-semibold whitespace-nowrap ${
-              Math.abs(telemetry.lastTouchdownFpm) > 500
+              Math.abs(telemetry.lastTouchdownFpm) > 360
                 ? 'bg-[#3b1b0a]/90 border-amber-400 text-amber-100'
                 : 'bg-[#06241d]/90 border-emerald-400 text-emerald-100'
             }`}
           >
-            {Math.abs(telemetry.lastTouchdownFpm) > 500 ? '重著陸' : '平順接地'}{' '}
+            {telemetry.hardLanding ? '重落地' : Math.abs(telemetry.lastTouchdownFpm) > 360 ? '落地偏重' : '平順接地'}{' '}
             {telemetry.lastTouchdownFpm} FPM
           </div>
         )}
@@ -553,10 +571,22 @@ export const AvionicsHUD: React.FC<AvionicsHUDProps> = ({
             <span className="text-emerald-300/85">攻角 AoA</span>
             <span
               className={`font-bold ${
-                telemetry.aoaDeg > 14 ? 'text-amber-300' : 'text-emerald-100'
+                telemetry.stallWarning || telemetry.isStalling ? 'text-amber-300' : 'text-emerald-100'
               }`}
             >
               {telemetry.aoaDeg >= 0 ? `+${telemetry.aoaDeg.toFixed(1)}` : telemetry.aoaDeg.toFixed(1)}°
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-2" data-testid="hud-gload">
+            <span className="text-emerald-300/85">負載 G</span>
+            <span className={`font-bold ${telemetry.gLoad > 2.2 || telemetry.gLoad < 0 ? 'text-amber-300' : 'text-emerald-100'}`}>
+              {telemetry.gLoad.toFixed(2)}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-2" data-testid="hud-law">
+            <span className="text-emerald-300/85">飛控 (L)</span>
+            <span className={`font-bold ${telemetry.controlLaw === 'normal' ? 'text-cyan-200' : 'text-amber-300'}`}>
+              {telemetry.controlLaw === 'normal' ? '正常律' : '直接律'}
             </span>
           </div>
         </div>
@@ -574,10 +604,10 @@ export const AvionicsHUD: React.FC<AvionicsHUDProps> = ({
         <span className="text-emerald-500/60 hidden md:inline" aria-hidden="true">·</span>
         <span className="text-cyan-300 hidden md:inline">
           {telemetry.onGround
-            ? '按住 W 推滿油門 · 達 105 KT 後按 ↓ 仰頭離地'
+            ? '按住 W 推滿油門 · 約 140 KT 時按住 ↓ 抬輪（約 3–4°/s）'
             : telemetry.gearDeployed && telemetry.aglFeet > 50
               ? '已離地 · 可按 G 收起起落架以減少阻力'
-              : '方向鍵控制姿態 · F 調整襟翼 · C 切換視角'}
+              : '放手即保持航跡與坡度 · F/V 襟翼 · C 切換視角'}
         </span>
       </div>
 
@@ -591,8 +621,9 @@ export const AvionicsHUD: React.FC<AvionicsHUDProps> = ({
             <h2 className="text-xl font-bold text-amber-200 font-avionics mb-1.5">
               機體觸地受損
             </h2>
+            <p className="text-sm text-amber-100 mb-1.5">{telemetry.crashReason ?? '機體受損'}</p>
             <p className="text-sm text-emerald-100/80 mb-5">
-              著陸下降率過大、未放起落架或墜入海面。可立即重置客機返回跑道 36 起點重新起飛。
+              可立即重置客機返回跑道 36 起點重新起飛。
             </p>
             <button
               type="button"

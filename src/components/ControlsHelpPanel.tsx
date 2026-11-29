@@ -7,15 +7,28 @@ interface KeyRow {
 }
 
 const KEY_MAPPINGS: KeyRow[] = [
-  { keys: 'W / S', desc: '調整目標油門（N1% 平滑爬升）' },
-  { keys: '↓ / ↑', desc: '拉桿仰頭 / 推桿俯衝' },
-  { keys: '← / →', desc: '向左 / 向右滾轉' },
-  { keys: 'A / D', desc: '方向舵偏航 / 地面前輪轉向' },
-  { keys: 'F', desc: '切換襟翼（0 / 1 / 2 / FULL）' },
-  { keys: 'G', desc: '收放起落架（離地後可收起）' },
-  { keys: 'B', desc: '啟動機輪煞車（地面生效）' },
-  { keys: 'C', desc: '切換攝影機視角' },
-  { keys: 'R', desc: '重置客機至跑道 36 起點' },
+  { keys: 'W / S', desc: '油門桿增加 / 減少（引擎轉速會延遲跟上）' },
+  { keys: '↓ / ↑', desc: '拉桿 / 推桿（放手保持航跡）' },
+  { keys: '← / →', desc: '滾轉率指令（放手保持坡度）' },
+  { keys: 'A / D', desc: '方向舵 / 地面前輪轉向' },
+  { keys: 'F / V', desc: '襟翼放下一段 / 收上一段' },
+  { keys: 'G', desc: '收放起落架（輪上有重量時無法收起）' },
+  { keys: '/', desc: '空中減速板展開 / 收回' },
+  { keys: 'B', desc: '機輪煞車（按住）' },
+  { keys: 'L', desc: '切換飛控律：正常律 / 直接律' },
+  { keys: 'C', desc: '切換視角（追蹤 / 駕駛艙 / 繞機）' },
+  { keys: 'R', desc: '重置至 36 跑道頭' },
+];
+
+const GAMEPAD_MAPPINGS: KeyRow[] = [
+  { keys: '左搖桿', desc: '俯仰與滾轉' },
+  { keys: '右搖桿 X / LB RB', desc: '方向舵' },
+  { keys: 'RT / LT', desc: '油門增加 / 減少' },
+  { keys: 'A', desc: '機輪煞車' },
+  { keys: 'B', desc: '減速板' },
+  { keys: 'X', desc: '起落架' },
+  { keys: 'Y / 十字下 / 十字上', desc: '襟翼放下 / 放下 / 收上' },
+  { keys: '飛行搖桿', desc: '桿 = 俯仰滾轉、扭轉 = 方向舵、油門軸 = 油門桿' },
 ];
 
 export const ControlsHelpPanel: React.FC = () => {
@@ -29,7 +42,7 @@ export const ControlsHelpPanel: React.FC = () => {
     >
       <div
         className={`bg-[#06181e]/88 border border-emerald-400/45 text-emerald-100 shadow-lg ${
-          expanded ? 'w-[264px]' : 'w-auto'
+          expanded ? 'w-[300px] max-h-[80vh] overflow-y-auto' : 'w-auto'
         }`}
       >
         <button
@@ -66,8 +79,19 @@ export const ControlsHelpPanel: React.FC = () => {
                 <span className="text-emerald-100/90 text-right">{row.desc}</span>
               </div>
             ))}
+            <p className="pt-1.5 mt-1 border-t border-emerald-500/20 text-[11px] font-semibold text-cyan-200/90">
+              遊戲手把 / 飛行搖桿
+            </p>
+            {GAMEPAD_MAPPINGS.map((row) => (
+              <div key={row.keys} className="flex items-center justify-between gap-2 leading-snug">
+                <kbd className="px-1.5 py-0.5 bg-[#0a2630] border border-emerald-400/40 text-[11px] font-telemetry font-semibold text-cyan-200 whitespace-nowrap shrink-0">
+                  {row.keys}
+                </kbd>
+                <span className="text-emerald-100/90 text-right">{row.desc}</span>
+              </div>
+            ))}
             <p className="pt-1.5 mt-1 border-t border-emerald-500/20 text-[11px] text-emerald-300/75 leading-relaxed">
-              繞機視角可用滑鼠左鍵拖曳旋轉、滾輪縮放距離。
+              插上手把後按任一鍵即可啟用。繞機視角可用滑鼠左鍵拖曳旋轉、滾輪縮放距離。
             </p>
           </div>
         )}

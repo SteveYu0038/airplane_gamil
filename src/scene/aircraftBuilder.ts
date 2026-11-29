@@ -3,8 +3,12 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
   FLAP_PROFILES,
   PHYSICS_CONSTANTS,
+  type AircraftPhysicsState,
   type FlapSetting,
+  type FlightControlInput,
+  type FlightTelemetry,
 } from '../sim/flightPhysics';
+import { loadAirbusModel, type AirbusModel } from './airbusModel';
 import type { ProceduralTexturePack } from './proceduralTextures';
 import type { TimeOfDay } from './environmentRig';
 
@@ -28,7 +32,13 @@ export interface AircraftRig {
     groundY: number;
     aircraftPos: THREE.Vector3;
     isCockpitView: boolean;
+    /** Blender 模型可動件綁定所需的完整物理狀態與駕駛輸入 */
+    physics: AircraftPhysicsState;
+    pilotInput: FlightControlInput | null;
+    telemetry: FlightTelemetry | null;
   }) => void;
+  /** 目前顯示的機體模型：Blender 模型、程序化備援模型或使用者匯入檔 */
+  getModelSource: () => 'blender' | 'procedural' | 'custom';
   /** Loads a user-uploaded Blender .glb/.gltf file, auto-scales & aligns it */
   loadCustomGlb: (file: File) => Promise<{ name: string; triangleCount: number }>;
   /** Restores the default procedural Airbus commercial airliner */
@@ -49,6 +59,13 @@ function disposeObjectTree(root: THREE.Object3D): void {
     }
   });
 }
+
+/**
+ * 程序化備援模型以機身中心線為原點、輪底在 y = −3.15 m；物理根物件座標（Blender 模型）
+ * 原點在地面、主輪在 z = +2.0 m，因此以下列偏移對齊主輪接地點。
+ */
+const PROCEDURAL_GEAR_HEIGHT = 3.15;
+const PROCEDURAL_MODEL_OFFSET = new THREE.Vector3(0, PROCEDURAL_GEAR_HEIGHT, 0.6);
 
 /**
  * Builds an Airbus A320 / A350-style Commercial Airliner facing -Z (Forward).
@@ -592,7 +609,7 @@ function buildAirbusAirlinerModel(textures: ProceduralTexturePack): {
   // ---------------------------------------------------------------------------
   // 6. Retractable 3-Point Tricycle Landing Gear (Grounded to -3.15m) + Nose Landing Light
   // ---------------------------------------------------------------------------
-  const gearYBottom = -PHYSICS_CONSTANTS.gearHeight; // -3.15m
+  const gearYBottom = -PROCEDURAL_GEAR_HEIGHT; // -3.15m（程序化模型自身座標）
 
   // Nose Landing Gear (x=0, z=-11.2, retracts forward into nose bay)
   const noseGearPivot = new THREE.Group();
@@ -711,9 +728,29 @@ export function createAircraftRig(textures: ProceduralTexturePack): AircraftRig 
   root.add(modelContainer);
 
   const airbus = buildAirbusAirlinerModel(textures);
+  airbus.airlinerGroup.position.copy(PROCEDURAL_MODEL_OFFSET);
   modelContainer.add(airbus.airlinerGroup);
 
   let activeCustomModel: THREE.Group | null = null;
+  let blenderModel: AirbusModel | null = null;
+  let disposed = false;
+
+  // 非同步載入 Blender 客機模型；載入完成前與載入失敗時沿用程序化模型
+  loadAirbusModel()
+    .then((model) => {
+      if (disposed) {
+        model.dispose();
+        return;
+      }
+      blenderModel = model;
+      modelContainer.add(model.scene);
+      model.scene.visible = !activeCustomModel;
+      if (!activeCustomModel) airbus.airlinerGroup.visible = false;
+      console.info(`[Airbus 模型] 已載入 Blender 模型（${model.triangleCount.toLocaleString()} 個三角形）`);
+    })
+    .catch((err) => {
+      console.warn('[Airbus 模型] 無法載入 Blender 模型，改用程序化模型。', err);
+    });
   let currentFlapAngleRad = THREE.MathUtils.degToRad(FLAP_PROFILES[1].deflectionDeg);
 
   // Wide soft radial contact shadow placed in world space beneath the airliner
@@ -744,10 +781,20 @@ export function createAircraftRig(textures: ProceduralTexturePack): AircraftRig 
     groundY,
     aircraftPos,
     isCockpitView,
+    physics,
+    pilotInput,
+    telemetry,
   }) => {
-    airbus.airlinerGroup.visible = !activeCustomModel && !isCockpitView;
+    airbus.airlinerGroup.visible = !activeCustomModel && !blenderModel && !isCockpitView;
     if (activeCustomModel) {
       activeCustomModel.visible = !isCockpitView;
+    }
+    if (blenderModel) {
+      // Blender 模型自行處理座艙視角（隱藏外觀、顯示座艙內裝）
+      blenderModel.scene.visible = !activeCustomModel;
+      if (!activeCustomModel) {
+        blenderModel.update({ dt, elapsedTime, physics, pilotInput, telemetry, timeOfDay, isCockpitView });
+      }
     }
 
     // 1. Spin twin turbofan blades proportionally to actual spooled N1%
@@ -865,6 +912,7 @@ export function createAircraftRig(textures: ProceduralTexturePack): AircraftRig 
     activeCustomModel = wrapper;
     modelContainer.add(activeCustomModel);
     airbus.airlinerGroup.visible = false;
+    if (blenderModel) blenderModel.scene.visible = false;
 
     return {
       name: file.name,
@@ -878,8 +926,15 @@ export function createAircraftRig(textures: ProceduralTexturePack): AircraftRig 
       disposeObjectTree(activeCustomModel);
       activeCustomModel = null;
     }
-    airbus.airlinerGroup.visible = true;
+    if (blenderModel) {
+      blenderModel.scene.visible = true;
+    } else {
+      airbus.airlinerGroup.visible = true;
+    }
   };
+
+  const getModelSource: AircraftRig['getModelSource'] = () =>
+    activeCustomModel ? 'custom' : blenderModel ? 'blender' : 'procedural';
 
   return {
     root,
@@ -888,8 +943,11 @@ export function createAircraftRig(textures: ProceduralTexturePack): AircraftRig 
     updateVisuals,
     loadCustomGlb,
     restoreDefaultModel,
+    getModelSource,
     dispose: () => {
+      disposed = true;
       airbus.dispose();
+      blenderModel?.dispose();
       if (activeCustomModel) {
         disposeObjectTree(activeCustomModel);
       }
