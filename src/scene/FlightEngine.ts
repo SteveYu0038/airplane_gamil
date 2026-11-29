@@ -19,8 +19,14 @@ import { createAircraftRig, type AircraftRig } from './aircraftBuilder';
 import { createEnvironmentRig, type EnvironmentRig, type TimeOfDay } from './environmentRig';
 import { createProceduralTextures, type ProceduralTexturePack } from './proceduralTextures';
 import { buildIslandWorld, type IslandWorldBundle } from './terrainMesh';
+import { TurbofanAudioEngine } from '../audio/TurbofanAudioEngine';
+import { CAMERA_MODES, CameraRig, type CameraMode, type CameraTargetPose } from './cameraRig';
+import { EventBus } from '../game/eventBus';
+import type { GameEvent } from '../game/gameEvents';
+import { PerfMonitor, type FullPerfStats } from '../game/perfMonitor';
+import { detectFlightEvents } from '../sim/flightEvents';
 
-export type CameraMode = 'chase' | 'cockpit' | 'orbit';
+export type { CameraMode } from './cameraRig';
 export type QualityPreset = 'high' | 'medium' | 'low';
 
 export interface EngineCallbacks {
@@ -28,11 +34,6 @@ export interface EngineCallbacks {
   onCameraModeChange: (mode: CameraMode) => void;
   onWebglContextLost?: () => void;
 }
-
-const CAMERA_MODES: CameraMode[] = ['chase', 'cockpit', 'orbit'];
-const COCKPIT_NEAR = 0.12;
-const EXTERIOR_NEAR = 0.35;
-const COCKPIT_LOOK_DOWN = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -6 * THREE.MathUtils.DEG2RAD);
 
 function detectSoftwareWebGL(): boolean {
   try {
@@ -46,134 +47,6 @@ function detectSoftwareWebGL(): boolean {
     return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
   } catch {
     return true;
-  }
-}
-
-/**
- * Procedural Web Audio synthesizer for twin high-bypass turbofan spooling & stall warning.
- */
-class TurbofanAudioEngine {
-  private ctx: AudioContext | null = null;
-  private masterGain: GainNode | null = null;
-  private noiseGain: GainNode | null = null;
-  private turbineOsc: OscillatorNode | null = null;
-  private turbineGain: GainNode | null = null;
-  private filterNode: BiquadFilterNode | null = null;
-  private stallOsc: OscillatorNode | null = null;
-  private stallGain: GainNode | null = null;
-  private muted = false;
-  private initialized = false;
-
-  public unlock(): void {
-    if (this.initialized) {
-      if (this.ctx && this.ctx.state === 'suspended') {
-        void this.ctx.resume();
-      }
-      return;
-    }
-    try {
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return;
-      const ctx = new AudioCtx();
-      this.ctx = ctx;
-
-      const master = ctx.createGain();
-      master.gain.value = this.muted ? 0 : 0.22;
-      master.connect(ctx.destination);
-      this.masterGain = master;
-
-      const bufferSize = ctx.sampleRate * 2;
-      const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-      const data = noiseBuffer.getChannelData(0);
-      for (let i = 0; i < bufferSize; i++) {
-        data[i] = Math.random() * 2 - 1;
-      }
-      const noiseSrc = ctx.createBufferSource();
-      noiseSrc.buffer = noiseBuffer;
-      noiseSrc.loop = true;
-
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'lowpass';
-      filter.frequency.value = 260;
-      filter.Q.value = 0.9;
-      this.filterNode = filter;
-
-      const noiseGain = ctx.createGain();
-      noiseGain.gain.value = 0.04;
-      this.noiseGain = noiseGain;
-
-      noiseSrc.connect(filter);
-      filter.connect(noiseGain);
-      noiseGain.connect(master);
-      noiseSrc.start();
-
-      // Deep high-bypass turbofan fan-buzz hum
-      const osc = ctx.createOscillator();
-      osc.type = 'triangle';
-      osc.frequency.value = 95;
-      const oscGain = ctx.createGain();
-      oscGain.gain.value = 0.025;
-      osc.connect(oscGain);
-      oscGain.connect(master);
-      osc.start();
-      this.turbineOsc = osc;
-      this.turbineGain = oscGain;
-
-      // Intermittent Airbus stall cricket warning
-      const stallOsc = ctx.createOscillator();
-      stallOsc.type = 'sawtooth';
-      stallOsc.frequency.value = 640;
-      const stallGain = ctx.createGain();
-      stallGain.gain.value = 0;
-      stallOsc.connect(stallGain);
-      stallGain.connect(master);
-      stallOsc.start();
-      this.stallOsc = stallOsc;
-      this.stallGain = stallGain;
-
-      this.initialized = true;
-    } catch {
-      // Ignore audio errors on restricted environments
-    }
-  }
-
-  public setMuted(muted: boolean): void {
-    this.muted = muted;
-    if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.22, this.ctx.currentTime, 0.05);
-    }
-  }
-
-  public update(spooledThrust: number, isStalling: boolean, elapsedTime: number): void {
-    if (
-      !this.initialized ||
-      !this.ctx ||
-      !this.noiseGain ||
-      !this.filterNode ||
-      !this.turbineOsc ||
-      !this.turbineGain ||
-      !this.stallGain
-    ) {
-      return;
-    }
-    const now = this.ctx.currentTime;
-    this.filterNode.frequency.setTargetAtTime(190 + spooledThrust * 1250, now, 0.08);
-    this.noiseGain.gain.setTargetAtTime(0.035 + spooledThrust * 0.34, now, 0.08);
-    this.turbineOsc.frequency.setTargetAtTime(92 + spooledThrust * 215, now, 0.08);
-    this.turbineGain.gain.setTargetAtTime(0.02 + spooledThrust * 0.06, now, 0.08);
-
-    const beepOn = isStalling && Math.sin(elapsedTime * 16) > 0;
-    this.stallGain.gain.setTargetAtTime(beepOn ? 0.075 : 0, now, 0.02);
-  }
-
-  public dispose(): void {
-    if (this.ctx) {
-      void this.ctx.close();
-      this.ctx = null;
-    }
-    this.initialized = false;
   }
 }
 
@@ -191,9 +64,13 @@ export class FlightEngine {
   private readonly audio = new TurbofanAudioEngine();
 
   private physics: AircraftPhysicsState;
-  private cameraMode: CameraMode = 'chase';
   private timeOfDay: TimeOfDay = 'day';
   private mouseFlightEnabled = false;
+
+  /** 遊戲事件匯流排：聲音、回饋、教學、塔台由此訂閱 */
+  public readonly events = new EventBus<GameEvent>();
+  /** 上一幀遙測（事件比對用；重置後為 null） */
+  private prevTelemetry: FlightTelemetry | null = null;
 
   // Input state
   /** 鍵盤、滑鼠、手把與搖桿的整合輸入 */
@@ -208,27 +85,17 @@ export class FlightEngine {
   private readonly renderQuat = new THREE.Quaternion();
   /** 內插後的根節點位置 */
   private readonly renderRootPos = new THREE.Vector3();
+  /** 提供給相機的姿態（參照上方三個向量） */
+  private readonly pose: CameraTargetPose = {
+    position: this.renderPos,
+    quaternion: this.renderQuat,
+    rootPosition: this.renderRootPos,
+  };
 
-  // Spring-damped Chase Camera state
-  private readonly chaseCamPos = new THREE.Vector3();
-  private readonly chaseCamVel = new THREE.Vector3();
-  private readonly chaseLookTarget = new THREE.Vector3();
-
-  // Orbit Camera state (scaled for 35m commercial airliner)
-  private orbitYaw = 0.62;
-  private orbitPitch = 0.24;
-  private orbitRadius = 52;
-  private isOrbitDragging = false;
-  private lastPointerX = 0;
-  private lastPointerY = 0;
-
-  // Scratch vectors (zero GC allocation per frame)
-  private readonly _vForward = new THREE.Vector3();
-  private readonly _vUp = new THREE.Vector3();
-  private readonly _vRight = new THREE.Vector3();
-  private readonly _vDesiredCam = new THREE.Vector3();
-  private readonly _vDesiredLook = new THREE.Vector3();
-  private readonly _vSpringAcc = new THREE.Vector3();
+  /** 三種視角的相機控制 */
+  private readonly cameraRig: CameraRig;
+  /** 效能統計（F3 效能面板） */
+  private readonly perf = new PerfMonitor();
 
   // Loop & timing state
   private frameId = 0;
@@ -279,7 +146,8 @@ export class FlightEngine {
 
     // Scene & Camera
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(58, width / height, EXTERIOR_NEAR, 18000);
+    this.camera = new THREE.PerspectiveCamera(58, width / height, 0.35, 18000);
+    this.cameraRig = new CameraRig(this.camera);
 
     // Build textures, environment, coastal metropolis + airport, and Airbus commercial airliner
     this.textures = createProceduralTextures(
@@ -297,7 +165,7 @@ export class FlightEngine {
     this.physics = createInitialAircraftState();
     this.resetInterpolation();
     this.syncAircraftTransform();
-    this.snapChaseCamera();
+    this.cameraRig.snapChase(this.pose);
 
     if (!this.isSoftwareGl) {
       this.renderer.compile(this.scene, this.camera);
@@ -347,13 +215,19 @@ export class FlightEngine {
     this.envRig.setShadowQuality(quality, this.isSoftwareGl);
   }
 
+  private get cameraMode(): CameraMode {
+    return this.cameraRig.mode;
+  }
+
   public setCameraMode(mode: CameraMode): void {
-    this.cameraMode = mode;
+    const changed = this.cameraRig.mode !== mode;
+    this.cameraRig.mode = mode;
     this.input.setMouseEnabled(this.mouseFlightEnabled && mode !== 'orbit');
     if (mode === 'chase') {
-      this.snapChaseCamera();
+      this.cameraRig.snapChase(this.pose);
     }
     this.callbacks.onCameraModeChange(mode);
+    if (changed) this.events.emit({ type: 'cameraChanged', mode });
   }
 
   public cycleCameraMode(): void {
@@ -395,8 +269,24 @@ export class FlightEngine {
     this.physics = createInitialAircraftState();
     this.resetInterpolation();
     this.syncAircraftTransform();
-    this.snapChaseCamera();
+    this.cameraRig.snapChase(this.pose);
+    this.prevTelemetry = null;
+    this.perf.reset();
+    this.events.emit({ type: 'reset' });
     this.emitTelemetryNow();
+  }
+
+  /** 目前效能統計（F3 效能面板與效能基準量測用） */
+  public getPerfStats(): FullPerfStats {
+    const info = this.renderer.info;
+    return {
+      ...this.perf.stats(),
+      drawCalls: info.render.calls,
+      triangles: info.render.triangles,
+      geometries: info.memory.geometries,
+      textures: info.memory.textures,
+      softwareGl: this.isSoftwareGl,
+    };
   }
 
   public async loadCustomGlb(file: File): Promise<{ name: string; triangleCount: number }> {
@@ -409,7 +299,7 @@ export class FlightEngine {
 
   private clearInputs(): void {
     this.input.clear();
-    this.isOrbitDragging = false;
+    this.cameraRig.endOrbitDrag();
   }
 
   private handleResize(): void {
@@ -501,23 +391,11 @@ export class FlightEngine {
 
   private handlePointerDown(e: PointerEvent): void {
     this.audio.unlock();
-    if (this.cameraMode === 'orbit') {
-      this.isOrbitDragging = true;
-      this.lastPointerX = e.clientX;
-      this.lastPointerY = e.clientY;
-    }
+    this.cameraRig.beginOrbitDrag(e.clientX, e.clientY);
   }
 
   private handlePointerMove(e: PointerEvent): void {
-    if (this.cameraMode === 'orbit' && this.isOrbitDragging) {
-      const dx = e.clientX - this.lastPointerX;
-      const dy = e.clientY - this.lastPointerY;
-      this.lastPointerX = e.clientX;
-      this.lastPointerY = e.clientY;
-      this.orbitYaw -= dx * 0.0065;
-      this.orbitPitch = THREE.MathUtils.clamp(this.orbitPitch + dy * 0.0055, -0.35, 1.28);
-      return;
-    }
+    if (this.cameraRig.dragOrbit(e.clientX, e.clientY)) return;
 
     if (this.mouseFlightEnabled && this.cameraMode !== 'orbit') {
       const rect = this.renderer.domElement.getBoundingClientRect();
@@ -530,152 +408,17 @@ export class FlightEngine {
   }
 
   private handlePointerUp(): void {
-    this.isOrbitDragging = false;
+    this.cameraRig.endOrbitDrag();
   }
 
   private handleWheel(e: WheelEvent): void {
-    if (this.cameraMode === 'orbit') {
-      this.orbitRadius = THREE.MathUtils.clamp(this.orbitRadius + e.deltaY * 0.025, 22, 115);
-    }
+    this.cameraRig.zoomOrbit(e.deltaY);
   }
 
   /** 以內插後的姿態更新飛機根節點（物理位置為重心，需加回根節點偏移） */
   private syncAircraftTransform(): void {
     this.aircraft.root.position.copy(this.renderRootPos);
     this.aircraft.root.quaternion.copy(this.renderQuat);
-  }
-
-  private snapChaseCamera(): void {
-    this._vForward.set(0, 0, -1).applyQuaternion(this.renderQuat).normalize();
-    this._vUp.set(0, 1, 0).applyQuaternion(this.renderQuat).normalize();
-
-    // Framed behind and slightly above the Airbus vertical tail, showing runway, terminal & urban skyline
-    this.chaseCamPos
-      .copy(this.renderPos)
-      .addScaledVector(this._vForward, -47)
-      .addScaledVector(this._vUp, 13.5);
-    this.chaseCamVel.set(0, 0, 0);
-    this.chaseLookTarget
-      .copy(this.renderPos)
-      .addScaledVector(this._vForward, 36)
-      .addScaledVector(this._vUp, 2.5);
-
-    this.camera.position.copy(this.chaseCamPos);
-    this.camera.up.set(0, 1, 0);
-    this.camera.lookAt(this.chaseLookTarget);
-  }
-
-  private updateCamera(dt: number): void {
-    this._vForward.set(0, 0, -1).applyQuaternion(this.renderQuat).normalize();
-    this._vUp.set(0, 1, 0).applyQuaternion(this.renderQuat).normalize();
-    this._vRight.set(1, 0, 0).applyQuaternion(this.renderQuat).normalize();
-
-    const speed = this.physics.velocity.length();
-
-    if (this.cameraMode !== 'cockpit' && this.camera.near !== EXTERIOR_NEAR) {
-      this.camera.near = EXTERIOR_NEAR;
-      this.camera.updateProjectionMatrix();
-    }
-
-    if (this.cameraMode === 'chase') {
-      // Smooth dynamic FOV widening (58° -> 68°)
-      const targetFov = 58 + THREE.MathUtils.clamp((speed - 35) / 110, 0, 1) * 10;
-      if (Math.abs(this.camera.fov - targetFov) > 0.05) {
-        this.camera.fov = THREE.MathUtils.lerp(
-          this.camera.fov,
-          targetFov,
-          1 - Math.exp(-3.5 * dt)
-        );
-        this.camera.updateProjectionMatrix();
-      }
-
-      const followDist = 47 + THREE.MathUtils.clamp(speed / 28, 0, 7.5);
-      this._vDesiredCam
-        .copy(this.renderPos)
-        .addScaledVector(this._vForward, -followDist)
-        .addScaledVector(this._vUp, 13.2);
-
-      const camGroundY = Math.max(
-        sampleTerrainHeight(this._vDesiredCam.x, this._vDesiredCam.z),
-        WORLD_CONFIG.waterLevel
-      );
-      if (this._vDesiredCam.y < camGroundY + 3.5) {
-        this._vDesiredCam.y = camGroundY + 3.5;
-      }
-
-      // Weighty, cinematic spring-damper camera suitable for commercial airliners
-      const stiffness = 32;
-      const damping = 11.2;
-      this._vSpringAcc
-        .copy(this._vDesiredCam)
-        .sub(this.chaseCamPos)
-        .multiplyScalar(stiffness)
-        .addScaledVector(this.chaseCamVel, -damping);
-
-      this.chaseCamVel.addScaledVector(this._vSpringAcc, dt);
-      this.chaseCamPos.addScaledVector(this.chaseCamVel, dt);
-
-      this._vDesiredLook
-        .copy(this.renderPos)
-        .addScaledVector(this._vForward, 38)
-        .addScaledVector(this._vUp, 2.4);
-      const lookLerp = 1 - Math.exp(-9 * dt);
-      this.chaseLookTarget.lerp(this._vDesiredLook, lookLerp);
-
-      this.camera.position.copy(this.chaseCamPos);
-      // 相機上方向部分跟隨機體滾轉（與幀率無關的指數平滑）
-      const upTarget = this._vDesiredLook.set(0, 1, 0).lerp(this._vUp, 0.16).normalize();
-      this.camera.up.lerp(upTarget, 1 - Math.exp(-10 * dt)).normalize();
-      this._vDesiredLook
-        .copy(this.renderPos)
-        .addScaledVector(this._vForward, 38)
-        .addScaledVector(this._vUp, 2.4);
-      this.camera.lookAt(this.chaseLookTarget);
-    } else if (this.cameraMode === 'cockpit') {
-      // 第一人稱座艙視角：近裁切面縮小以顯示側桿與中央操縱台
-      if (this.camera.near !== COCKPIT_NEAR) {
-        this.camera.near = COCKPIT_NEAR;
-        this.camera.updateProjectionMatrix();
-      }
-      if (Math.abs(this.camera.fov - 66) > 0.05) {
-        this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 66, 1 - Math.exp(-8 * dt));
-        this.camera.updateProjectionMatrix();
-      }
-      // 機長設計眼位（Blender Ref_Pilot_Eye），視線略向下 6° 以同時看到外景與儀表板
-      this._vDesiredCam.set(...PHYSICS_CONSTANTS.pilotEye).applyQuaternion(this.renderQuat).add(this.renderRootPos);
-      this.camera.position.copy(this._vDesiredCam);
-      this.camera.quaternion.copy(this.renderQuat).multiply(COCKPIT_LOOK_DOWN);
-    } else {
-      // 360° Orbit Inspection Camera
-      if (Math.abs(this.camera.fov - 52) > 0.05) {
-        this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 52, 1 - Math.exp(-6 * dt));
-        this.camera.updateProjectionMatrix();
-      }
-      if (!this.isOrbitDragging) {
-        this.orbitYaw += dt * 0.13;
-      }
-      const horiz = Math.cos(this.orbitPitch) * this.orbitRadius;
-      const offsetX = Math.sin(this.orbitYaw) * horiz;
-      const offsetZ = Math.cos(this.orbitYaw) * horiz;
-      const offsetY = Math.sin(this.orbitPitch) * this.orbitRadius;
-
-      this._vDesiredCam.set(
-        this.renderPos.x + offsetX,
-        this.renderPos.y + offsetY,
-        this.renderPos.z + offsetZ
-      );
-      const camGroundY = Math.max(
-        sampleTerrainHeight(this._vDesiredCam.x, this._vDesiredCam.z),
-        WORLD_CONFIG.waterLevel
-      );
-      if (this._vDesiredCam.y < camGroundY + 2.5) {
-        this._vDesiredCam.y = camGroundY + 2.5;
-      }
-
-      this.camera.position.lerp(this._vDesiredCam, 1 - Math.exp(-10 * dt));
-      this.camera.up.set(0, 1, 0);
-      this.camera.lookAt(this.renderPos);
-    }
   }
 
   private emitTelemetryNow(): void {
@@ -724,15 +467,29 @@ export class FlightEngine {
 
     // 2. 固定步長物理（120 Hz）＋ 畫面內插（Gaffer on Games「Fix Your Timestep!」做法）
     this.physicsAccumulator += simSpan;
+    const physicsStartMs = performance.now();
     let steps = 0;
+    // 飛行事件逐步偵測：同一畫面幀內可能跑多個物理步，機尾觸地等短暫狀態
+    // 可能在中間某一步出現、下一步就清除，只比對幀尾會漏掉。
+    const pendingEvents: GameEvent[] = [];
+    let telemetry: FlightTelemetry | null = null;
     while (this.physicsAccumulator >= FIXED_TIME_STEP && steps < 40) {
       this.prevPos.copy(this.physics.position);
       this.prevQuat.copy(this.physics.quaternion);
       stepFlightPhysics(this.physics, input, FIXED_TIME_STEP);
       this.physicsAccumulator -= FIXED_TIME_STEP;
       steps++;
+      telemetry = computeFlightTelemetry(this.physics);
+      pendingEvents.push(...detectFlightEvents(this.prevTelemetry, telemetry));
+      this.prevTelemetry = telemetry;
     }
     if (steps >= 40) this.physicsAccumulator = 0;
+    const physicsMs = performance.now() - physicsStartMs;
+
+    // 本幀沒有物理步時沿用目前狀態；事件在物理全部跑完後才依序發送
+    if (!telemetry) telemetry = computeFlightTelemetry(this.physics);
+    if (!this.prevTelemetry) this.prevTelemetry = telemetry;
+    for (const event of pendingEvents) this.events.emit(event);
     const alpha = THREE.MathUtils.clamp(this.physicsAccumulator / FIXED_TIME_STEP, 0, 1);
     this.renderPos.lerpVectors(this.prevPos, this.physics.position, alpha);
     this.renderQuat.slerpQuaternions(this.prevQuat, this.physics.quaternion, alpha);
@@ -766,12 +523,12 @@ export class FlightEngine {
       isCockpitView: this.cameraMode === 'cockpit',
       physics: this.physics,
       pilotInput: input,
-      telemetry: this.cameraMode === 'cockpit' ? computeFlightTelemetry(this.physics) : null,
+      telemetry: this.cameraMode === 'cockpit' ? telemetry : null,
     });
 
     this.world.update(this.elapsedSec, simSpan);
     this.envRig.update(simSpan, this.renderRootPos);
-    this.updateCamera(Math.min(simSpan, 0.08));
+    this.cameraRig.update(Math.min(simSpan, 0.08), this.pose, this.physics.velocity.length());
     this.audio.update(this.physics.actualThrust, this.physics.isStalling, this.elapsedSec);
 
     // 3. Render 3D scene
@@ -780,8 +537,9 @@ export class FlightEngine {
     // 4. Emit throttled HUD telemetry (~16 Hz)
     if (nowMs - this.lastHudEmitMs >= 62) {
       this.lastHudEmitMs = nowMs;
-      this.emitTelemetryNow();
+      this.callbacks.onTelemetry(telemetry);
     }
+    this.perf.record(rawDt * 1000, physicsMs, steps);
 
     // 5. Schedule next frame
     if (this.isSoftwareGl) {
@@ -807,6 +565,7 @@ export class FlightEngine {
     this.renderer.domElement.removeEventListener('wheel', this.onWheelBound);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLostBound);
 
+    this.events.clear();
     this.audio.dispose();
     this.aircraft.dispose();
     this.world.dispose();

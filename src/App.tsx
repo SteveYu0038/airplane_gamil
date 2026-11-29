@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AvionicsHUD } from './components/AvionicsHUD';
 import { ControlsHelpPanel } from './components/ControlsHelpPanel';
+import { PerfOverlay } from './components/PerfOverlay';
 import { SettingsPanel } from './components/SettingsPanel';
+import { loadSettings, saveSettings, type GameSettings } from './game/settings';
+import type { FullPerfStats } from './game/perfMonitor';
 import {
   FlightEngine,
   type CameraMode,
@@ -45,12 +48,17 @@ export default function App() {
   const canvasMountRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<FlightEngine | null>(null);
 
+  // 啟動時讀取上次保存的設定（讀取失敗則使用預設值）
+  const [initialSettings] = useState<GameSettings>(() => loadSettings());
+
   const [telemetry, setTelemetry] = useState<FlightTelemetry>(INITIAL_TELEMETRY);
-  const [cameraMode, setCameraMode] = useState<CameraMode>('chase');
-  const [timeOfDay, setTimeOfDay] = useState<TimeOfDay>('day');
-  const [quality, setQuality] = useState<QualityPreset>('high');
-  const [mouseFlightEnabled, setMouseFlightEnabled] = useState(false);
-  const [audioMuted, setAudioMuted] = useState(false);
+  const [cameraMode, setCameraMode] = useState<CameraMode>(initialSettings.cameraMode);
+  const [timeOfDay, setTimeOfDay] = useState<TimeOfDay>(initialSettings.timeOfDay);
+  const [quality, setQuality] = useState<QualityPreset>(initialSettings.quality);
+  const [mouseFlightEnabled, setMouseFlightEnabled] = useState(initialSettings.mouseFlight);
+  const [audioMuted, setAudioMuted] = useState(initialSettings.audioMuted);
+  const [showPerf, setShowPerf] = useState(initialSettings.showPerf);
+  const [perfStats, setPerfStats] = useState<FullPerfStats | null>(null);
   const [customModelInfo, setCustomModelInfo] = useState<{
     name: string;
     triangleCount: number;
@@ -63,8 +71,8 @@ export default function App() {
     if (!mountEl) return;
 
     document.body.dataset.state = 'playing';
-    document.body.dataset.camera = 'chase';
-    document.body.dataset.timeofday = 'day';
+    document.body.dataset.camera = initialSettings.cameraMode;
+    document.body.dataset.timeofday = initialSettings.timeOfDay;
 
     const engine = new FlightEngine(mountEl, {
       onTelemetry: (next) => {
@@ -87,11 +95,56 @@ export default function App() {
     });
     engineRef.current = engine;
 
+    // 套用保存的設定
+    engine.setTimeOfDay(initialSettings.timeOfDay);
+    engine.setQuality(initialSettings.quality);
+    engine.setCameraMode(initialSettings.cameraMode);
+    engine.setMouseFlightEnabled(initialSettings.mouseFlight);
+    engine.setAudioMuted(initialSettings.audioMuted);
+
+    // 開發模式下把遊戲事件印在主控台，方便除錯
+    const offDebug = import.meta.env.DEV
+      ? engine.events.onAny((event) => console.debug('[事件]', event))
+      : () => {};
+
     return () => {
+      offDebug();
       engine.dispose();
       engineRef.current = null;
     };
   }, []);
+
+  // 設定變更時保存
+  useEffect(() => {
+    saveSettings({ cameraMode, timeOfDay, quality, mouseFlight: mouseFlightEnabled, audioMuted, showPerf });
+  }, [cameraMode, timeOfDay, quality, mouseFlightEnabled, audioMuted, showPerf]);
+
+  // F3 切換效能面板
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'F3' && !e.repeat) {
+        e.preventDefault();
+        setShowPerf((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // 效能面板開啟時每 0.5 秒更新統計；同時寫入 body 資料屬性供自動化量測讀取
+  useEffect(() => {
+    if (!showPerf) {
+      setPerfStats(null);
+      delete document.body.dataset.perf;
+      return;
+    }
+    const id = window.setInterval(() => {
+      const stats = engineRef.current?.getPerfStats() ?? null;
+      setPerfStats(stats);
+      if (stats) document.body.dataset.perf = JSON.stringify(stats);
+    }, 500);
+    return () => window.clearInterval(id);
+  }, [showPerf]);
 
   const handleTimeOfDayChange = useCallback((mode: TimeOfDay) => {
     setTimeOfDay(mode);
@@ -182,6 +235,8 @@ export default function App() {
         onImportGlb={handleImportGlb}
         onRestoreDefaultModel={handleRestoreDefaultModel}
       />
+
+      {showPerf && <PerfOverlay stats={perfStats} />}
 
       {/* Graceful WebGL Context Loss Fallback */}
       {webglLost && (

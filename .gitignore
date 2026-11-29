@@ -8,3 +8,4 @@ coverage/
 !.env.example
 package-lock.json
 .wrangler/
+test-results/
