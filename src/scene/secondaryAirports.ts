@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { getAirports, type WorldAirport } from '../sim/terrainData';
 import type { ProceduralTexturePack } from './proceduralTextures';
 
@@ -164,11 +165,77 @@ export function buildSecondaryAirports(textures: ProceduralTexturePack): Seconda
     ap.add(inst);
 
     group.add(ap);
+    placeholders.push({ a, ap, terminal, tower, termX: W / 2 + 325, termZ: L * 0.12, termLen, towerX: W / 2 + 300, towerZ: -L * 0.08 });
   };
+  const placeholders: Array<{
+    a: WorldAirport;
+    ap: THREE.Group;
+    terminal: THREE.Group;
+    tower: THREE.Group;
+    termX: number;
+    termZ: number;
+    termLen: number;
+    towerX: number;
+    towerZ: number;
+  }> = [];
 
   getAirports()
     .filter((a) => a.id !== 'main')
     .forEach(build);
+
+  // 高精細機場套件（物件/機場套件 v01）：載入後取代簡化的航廈與塔台，並加上空橋與棚廠
+  const kitEmissive: THREE.MeshStandardMaterial[] = [];
+  let timeOfDay: 'day' | 'dusk' = 'day';
+  const applyKitEmissive = () => kitEmissive.forEach((m) => (m.emissiveIntensity = timeOfDay === 'day' ? 0 : 1.0));
+  new GLTFLoader()
+    .loadAsync('/models/airport_kit.glb')
+    .then((gltf) => {
+      const get = (n: string) => gltf.scene.getObjectByName(n) as THREE.Object3D | undefined;
+      const termL = get('APT_Terminal_L');
+      const termS = get('APT_Terminal_S');
+      const bridge = get('APT_JetBridge');
+      const towerKit = get('APT_Tower');
+      const hangar = get('APT_Hangar');
+      if (!termL || !termS || !bridge || !towerKit || !hangar) return;
+      gltf.scene.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh) return;
+        m.castShadow = true;
+        m.receiveShadow = true;
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        mats.forEach((mm) => {
+          const sm = mm as THREE.MeshStandardMaterial;
+          if (sm.emissiveMap) kitEmissive.push(sm);
+          disposables.push(sm);
+        });
+        disposables.push(m.geometry);
+      });
+      const place = (src: THREE.Object3D, parent: THREE.Group, name: string, x: number, z: number, rotY = 0) => {
+        const o = src.clone(true);
+        o.name = name;
+        o.position.set(x, 0, z);
+        o.rotation.set(0, rotY, 0);
+        parent.add(o);
+        return o;
+      };
+      for (const p of placeholders) {
+        const big = p.a.length_m >= 2600 && p.a.id === 'songshan';
+        const tLen = big ? 300 : 160;
+        p.ap.remove(p.terminal);
+        p.ap.remove(p.tower);
+        place(big ? termL : termS, p.ap, `Collider_APT_${p.a.id}_Terminal`, p.termX + 10, p.termZ);
+        // 空橋：沿航廈空側等距排列，伸向停機坪
+        const gates = big ? 6 : 3;
+        for (let g = 0; g < gates; g++) {
+          const zz = p.termZ - tLen / 2 + (tLen / (gates + 1)) * (g + 1);
+          place(bridge, p.ap, `APT_${p.a.id}_JetBridge_${g + 1}`, p.termX + 10 - 31, zz);
+        }
+        place(towerKit, p.ap, `Collider_APT_${p.a.id}_Tower`, p.towerX, p.towerZ);
+        place(hangar, p.ap, `Collider_APT_${p.a.id}_Hangar`, p.termX + 10, p.termZ + tLen / 2 + 120);
+      }
+      applyKitEmissive();
+    })
+    .catch((err) => console.warn('[secondaryAirports] 機場套件載入失敗，保留簡化模型：', err));
 
   return {
     group,
@@ -176,6 +243,8 @@ export function buildSecondaryAirports(textures: ProceduralTexturePack): Seconda
       beaconMat.emissiveIntensity = 1.0 + Math.max(0, Math.sin(t * 3.0)) * 2.0;
     },
     setTimeOfDay: (mode) => {
+      timeOfDay = mode;
+      applyKitEmissive();
       lightMat.emissiveIntensity = mode === 'day' ? 1.5 : 3.6;
       glassMat.emissiveIntensity = mode === 'day' ? 0.06 : 1.1;
     },
