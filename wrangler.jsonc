@@ -1,0 +1,12 @@
+// Cloudflare Workers 靜態資源部署設定
+// 建置後的 dist/ 目錄由 Cloudflare 全球邊緣網路直接提供，不需要伺服器程式碼。
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "airplane-gamil",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./dist",
+    // 單頁應用程式：找不到的路徑一律回傳 index.html
+    "not_found_handling": "single-page-application"
+  }
+}
