@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createCityDetail, type CityBuildingRef, type CitySpecialSite } from './cityDetail';
 import {
   LANDCOVER,
   getAirportBlendFactor,
@@ -18,6 +19,8 @@ import {
  */
 export interface TaiwanCitiesBundle {
   group: THREE.Group;
+  /** 每幀傳入相機位置：近處城市換成套件細模 */
+  update?: (cam: THREE.Vector3) => void;
   setTimeOfDay: (mode: 'day' | 'dusk') => void;
   dispose: () => void;
 }
@@ -69,8 +72,8 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
   disposables.push(bldgMat, towerMat, shedMat, tankMat);
 
   const dummy = new THREE.Object3D();
-  const addInstanced = (name: string, boxes: Box[], mat: THREE.Material) => {
-    if (!boxes.length) return;
+  const addInstanced = (name: string, boxes: Box[], mat: THREE.Material): THREE.InstancedMesh | null => {
+    if (!boxes.length) return null;
     const inst = new THREE.InstancedMesh(boxGeo, mat, boxes.length);
     inst.name = name;
     boxes.forEach((b, i) => {
@@ -87,6 +90,23 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
     inst.castShadow = false;
     inst.receiveShadow = true;
     group.add(inst);
+    return inst;
+  };
+  const boxMatrix = (b: Box) => {
+    dummy.position.set(b.x, b.y, b.z);
+    dummy.rotation.set(0, b.rot, 0);
+    dummy.scale.set(b.w, b.h, b.d);
+    dummy.updateMatrix();
+    return dummy.matrix.clone();
+  };
+  const allRefs: CityBuildingRef[] = [];
+  const specials: CitySpecialSite[] = [];
+  /** 每座城市的廟宇、校園數量（需實機驗證） */
+  const SPECIAL_COUNT: Record<string, { temple: number; school: number }> = {
+    台北盆地: { temple: 10, school: 8 },
+    板橋新莊: { temple: 4, school: 4 },
+    桃園: { temple: 3, school: 3 },
+    中壢: { temple: 3, school: 3 },
   };
 
   const cities = layout.sound_zones.filter((z) => z.type === 'city');
@@ -107,6 +127,29 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
         cells.push({ x: gx, z: gz, dc });
       }
     }
+    // 廟宇與校園：先選址並保留空間（彼此相距 300 m 以上）
+    const sc = SPECIAL_COUNT[name] ?? { temple: 1, school: 1 };
+    const reserved: Array<{ x: number; z: number; r: number }> = [];
+    for (const type of ['temple', 'school'] as const) {
+      const want = type === 'temple' ? sc.temple : sc.school;
+      let got = 0;
+      for (let tries = 0; tries < want * 40 && got < want; tries++) {
+        const c = cells[Math.floor(rand() * cells.length)];
+        if (!c) break;
+        const sx = c.x;
+        const sz = c.z;
+        const rr = type === 'temple' ? 40 : 95;
+        if (sampleLandcover(sx, sz) !== LANDCOVER.urban) continue;
+        if (getAirportBlendFactor(sx, sz) < 0.95 || isInAnyRunwayCorridor(sx, sz)) continue;
+        if (sampleTerrainSlope(sx, sz) > 0.08) continue;
+        if (tower101 && Math.hypot(sx - tower101.x, sz - tower101.z) < 300) continue;
+        if (reserved.some((q) => Math.hypot(q.x - sx, q.z - sz) < 300)) continue;
+        reserved.push({ x: sx, z: sz, r: rr });
+        specials.push({ type, x: sx, y: sampleTerrainHeight(sx, sz) - 0.2, z: sz, rot: (Math.floor(rand() * 4) * Math.PI) / 2 });
+        got++;
+      }
+    }
+    const refs: Array<CityBuildingRef & { _i: number; _shed: number; _tank: number }> = [];
     // 由市中心往外，越外圍越稀疏
     cells.sort((a, b) => a.dc - b.dc);
     let count = 0;
@@ -120,6 +163,7 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
       if (isInAnyRunwayCorridor(jx, jz)) continue;
       if (sampleTerrainSlope(jx, jz) > 0.18) continue;
       if (tower101 && Math.hypot(jx - tower101.x, jz - tower101.z) < 120) continue;
+      if (reserved.some((q) => Math.hypot(q.x - jx, q.z - jz) < q.r)) continue;
       const y = sampleTerrainHeight(jx, jz) - 0.5;
       const rot = (Math.floor(rand() * 4) * Math.PI) / 2 + (rand() - 0.5) * 0.08;
       // 台北信義一帶（101 周邊 3 km）與市中心較多高樓
@@ -128,7 +172,9 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
       if (rand() < highChance) {
         const h = 40 + rand() * (near101 < 2500 ? 110 : 50);
         const w = 22 + rand() * 18;
-        towers.push({ x: jx, y, z: jz, w, h, d: w * (0.8 + rand() * 0.4), rot, color: pick(TOWER_COLORS) });
+        const d = w * (0.8 + rand() * 0.4);
+        towers.push({ x: jx, y, z: jz, w, h, d, rot, color: pick(TOWER_COLORS) });
+        refs.push({ kind: 'tower', x: jx, y, z: jz, w, d, h, floors: Math.round(h / 3.3), rot, boxes: [], _i: towers.length - 1, _shed: -1, _tank: -1 });
       } else {
         // 公寓、透天厝：4–8 層；外圍較矮
         const floors = Math.max(2, Math.round(4 + rand() * 4 - c.dc * 2));
@@ -136,6 +182,8 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
         const w = 14 + rand() * 16;
         const d = 12 + rand() * 18;
         lows.push({ x: jx, y, z: jz, w, h, d, rot, color: pick(WALL_COLORS) });
+        const ref = { kind: 'low' as const, x: jx, y, z: jz, w, d, h, floors, rot, boxes: [], _i: lows.length - 1, _shed: -1, _tank: -1 };
+        refs.push(ref);
         // 頂樓鐵皮加蓋
         if (rand() < 0.62) {
           sheds.push({
@@ -148,6 +196,7 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
             rot,
             color: pick(SHED_COLORS),
           });
+          ref._shed = sheds.length - 1;
         }
         // 水塔
         if (rand() < 0.55) {
@@ -162,15 +211,27 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
             rot,
             color: pick(TANK_COLORS),
           });
+          ref._tank = tanks.length - 1;
         }
       }
       count++;
     }
-    addInstanced(`City_${city.id}_Low`, lows, bldgMat);
-    addInstanced(`City_${city.id}_Tower`, towers, towerMat);
-    addInstanced(`City_${city.id}_RoofShed`, sheds, shedMat);
-    addInstanced(`City_${city.id}_WaterTank`, tanks, tankMat);
+    const mLow = addInstanced(`City_${city.id}_Low`, lows, bldgMat);
+    const mTower = addInstanced(`City_${city.id}_Tower`, towers, towerMat);
+    const mShed = addInstanced(`City_${city.id}_RoofShed`, sheds, shedMat);
+    const mTank = addInstanced(`City_${city.id}_WaterTank`, tanks, tankMat);
+    for (const r of refs) {
+      if (r.kind === 'tower' && mTower) r.boxes.push({ mesh: mTower, index: r._i, matrix: boxMatrix(towers[r._i]) });
+      if (r.kind === 'low' && mLow) r.boxes.push({ mesh: mLow, index: r._i, matrix: boxMatrix(lows[r._i]) });
+      if (r._shed >= 0 && mShed) r.boxes.push({ mesh: mShed, index: r._shed, matrix: boxMatrix(sheds[r._shed]) });
+      if (r._tank >= 0 && mTank) r.boxes.push({ mesh: mTank, index: r._tank, matrix: boxMatrix(tanks[r._tank]) });
+      allRefs.push(r);
+    }
   }
+  // 近景細模（台灣城市建築套件）與廟宇、校園
+  const detail = createCityDetail(allRefs, specials);
+  group.add(detail.group);
+  disposables.push(detail);
 
   // ---------------------------------------------------------------------------
   // 台北101 暫代模型：基座、8 節外擴的塔身、頂部與尖塔，總高約 508 m
@@ -261,8 +322,10 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
 
   return {
     group,
+    update: (cam) => detail.update(cam),
     setTimeOfDay: (mode) => {
       timeOfDay = mode;
+      detail.setTimeOfDay(mode);
       applyEmissive();
       lm101Mat.emissiveIntensity = mode === 'day' ? 0.0 : 0.45;
       towerMat.emissive.setHex(mode === 'day' ? 0x000000 : 0x2a2112);

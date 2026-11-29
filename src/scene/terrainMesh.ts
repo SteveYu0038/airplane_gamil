@@ -110,6 +110,7 @@ export function buildIslandWorld(
       oceanMesh.updateMatrixWorld();
     }
     terrain.update(cp);
+    metropolis.update?.(cp);
   };
   group.add(oceanMesh);
 

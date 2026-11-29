@@ -15,7 +15,7 @@
 | `airbus_a320neo` | 空中巴士 A320neo（外觀＋駕駛艙） | 載具 | v10（＝B_v09） | 已整合 | 54,482 | 4.68 MiB | 4 張 4096² WebP | `物件/A320neo/工作檔/Airbus_A320neo_v10.blend` | `public/models/airbus_a320neo.glb` | 2026-11-24（commit `759f5e3`，PR #1） |
 | `airport_runway` | 機場跑道 3,000 × 45 m | 機場 | — | 規劃中 | — | — | — | `物件/機場跑道/`（空） | 現由程式生成（`src/scene/terrainMesh.ts`） | — |
 | `airport_terminal` | 機場航廈（含空橋、塔台） | 機場 | — | 規劃中 | — | — | — | `物件/機場航廈/`（空） | 現由程式生成（`src/scene/terrainMesh.ts`） | — |
-| `city_buildings` | 城市建築套件 | 城市 | — | 建模中 | — | — | — | `物件/城市建築/`（空） | 階段 1 佔位：程式依地形分布（`src/scene/taiwanCities.ts`） | — |
+| `city_buildings` | 台灣城市建築套件（公寓 4/5/6F、透天厝、騎樓街屋、住宅大樓、辦公大樓、廟宇、校園） | 城市 | v01 | 待整合 | 每棟 130～1,804（公寓約 150～240） | 0.38 MiB | 1 張 1024² 圖集（底色＋夜間窗光）WebP | `物件/城市建築/工作檔/CityKit_v01.blend`（腳本 `tools/blender/build_city_kit.py`） | `public/models/city_kit.glb`；`src/scene/cityDetail.ts` 近景 1 km 分格合併、遠景方塊 | PR（階段 2 第二批） |
 | `world_north_taiwan` | 北台灣世界地形（高度圖、地表分類、配置） | 世界 | world_v01 | 待整合 | 串流（約 30 萬～75 萬，依視點） | 4.5 MB（未壓縮） | — | `物件/世界地形/工作檔/build_world_v01.py`（來源：Copernicus DEM GLO-90） | `public/world/world_*_v01.*` | PR（本批次） |
 | `landmark_taipei_101` | 台北101（基座、8 節塔身、鋸齒轉角、如意紋、頂部尖塔、購物中心基座） | 地標 | v01 | 待整合 | LOD0 4,668／LOD1 132 | 0.31 MiB | 2 張 512² WebP（帷幕玻璃、夜間窗光） | `物件/台北101/工作檔/Taipei101_v01.blend`（腳本 `tools/blender/build_landmark_taipei_101.py`） | `public/models/landmark_taipei_101.glb` | PR（階段 2） |
 | `airport_songshan` | 台北松山機場（第三機場） | 機場 | v01（機場套件） | 待整合 | 航廈 412＋空橋 220×6＋塔台 348＋棚廠 82 | 共用 `airport_kit.glb` 0.10 MiB | 2 張 256² WebP | `物件/機場套件/工作檔/AirportKit_v01.blend`（腳本 `tools/blender/build_airport_kit.py`） | `src/scene/secondaryAirports.ts` 擺放 | PR（階段 2） |
@@ -29,7 +29,7 @@
 | `landmark_taipei_101` | 4,668 ／ 20,000（建議） | 0.31 ／ 5 MiB | 符合 |
 | `airport_runway` | — ／ 20,000 | — ／ 8 MiB | 未開始 |
 | `airport_terminal` | — ／ 60,000 | — ／ 10 MiB | 未開始 |
-| `city_buildings` | — ／ 每棟 2,000 | — ／ 15 MiB | 未開始 |
+| `city_buildings` | 每棟 ≤ 1,804 ／ 每棟 2,000 | 0.38 ／ 15 MiB | 符合 |
 
 > 上限為初始建議值，需於 MacBook Pro 實機驗證（見規範第 5.2 節）。
 
