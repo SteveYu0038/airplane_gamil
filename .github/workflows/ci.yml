@@ -1,0 +1,55 @@
+# 持續整合：每個 PR 與推送到 main 時執行型別檢查、單元測試、建置與瀏覽器煙霧測試。
+# 套件安裝與 Cloudflare Workers Builds 相同，使用 bun 與 bun.lock（--frozen-lockfile）。
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: 型別檢查、測試、建置、煙霧測試
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: 安裝套件
+        run: bun install --frozen-lockfile
+
+      - name: 型別檢查
+        run: bun run lint
+
+      - name: 單元測試
+        run: bun run test
+
+      - name: 建置
+        run: bun run build
+
+      - name: 資產統計
+        run: bun run assets:stats
+
+      - name: 安裝 Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: 瀏覽器煙霧測試
+        run: bun run test:smoke
+
+      - name: 上傳煙霧測試截圖
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-screenshot
+          path: test-results/
+          if-no-files-found: ignore
