@@ -3,11 +3,13 @@ import {
   ACTIVE_AIRCRAFT_CONFIG,
   computeFlightTelemetry,
   createInitialAircraftState,
+  cycleAutobrake,
   cycleFlaps,
   FIXED_TIME_STEP,
   PHYSICS_CONSTANTS,
   ROOT_OFFSET_FROM_CG,
   setControlLaw,
+  setWeather,
   stepFlaps,
   stepFlightPhysics,
   toggleLandingGear,
@@ -28,6 +30,8 @@ import { EventBus } from '../game/eventBus';
 import type { GameEvent } from '../game/gameEvents';
 import { PerfMonitor, type FullPerfStats } from '../game/perfMonitor';
 import { detectFlightEvents } from '../sim/flightEvents';
+import { FixedStepAccumulator } from '../sim/fixedStep';
+import { CALM_WEATHER, type WeatherSettings } from '../sim/wind';
 
 export type { CameraMode } from './cameraRig';
 export type QualityPreset = 'high' | 'medium' | 'low';
@@ -84,8 +88,10 @@ export class FlightEngine {
   // Input state
   /** 鍵盤、滑鼠、手把與搖桿的整合輸入 */
   public readonly input = new FlightInputController();
-  /** 固定步長累積器（s） */
-  private physicsAccumulator = 0;
+  /** 固定步長累加器（120 Hz） */
+  private readonly stepper = new FixedStepAccumulator(FIXED_TIME_STEP, 40);
+  /** 目前天氣設定（重置飛機時保留） */
+  private weather: WeatherSettings = { ...CALM_WEATHER };
   /** 上一個與目前物理步的重心位置與姿態，用於畫面內插 */
   private readonly prevPos = new THREE.Vector3();
   private readonly prevQuat = new THREE.Quaternion();
@@ -256,6 +262,17 @@ export class FlightEngine {
     this.emitTelemetryNow();
   }
 
+  public cycleAutobrakeSetting(): void {
+    cycleAutobrake(this.physics);
+    this.emitTelemetryNow();
+  }
+
+  /** 套用天氣（風向、風速、陣風、亂流）；重置飛機後仍保留 */
+  public setWeather(weather: WeatherSettings): void {
+    this.weather = { ...weather };
+    setWeather(this.physics, this.weather);
+  }
+
   public toggleControlLaw(): void {
     setControlLaw(this.physics, this.physics.controlLaw === 'normal' ? 'direct' : 'normal');
     this.emitTelemetryNow();
@@ -290,6 +307,7 @@ export class FlightEngine {
 
   public resetAircraft(): void {
     this.physics = createInitialAircraftState();
+    setWeather(this.physics, this.weather, true);
     this.resetInterpolation();
     this.syncAircraftTransform();
     this.cameraRig.snapChase(this.pose);
@@ -390,6 +408,9 @@ export class FlightEngine {
       case 'toggleControlLaw':
         this.toggleControlLaw();
         break;
+      case 'cycleAutobrake':
+        this.cycleAutobrakeSetting();
+        break;
     }
   }
 
@@ -404,7 +425,7 @@ export class FlightEngine {
   }
 
   private resetInterpolation(): void {
-    this.physicsAccumulator = 0;
+    this.stepper.reset();
     this.prevPos.copy(this.physics.position);
     this.prevQuat.copy(this.physics.quaternion);
     this.renderPos.copy(this.physics.position);
@@ -489,31 +510,27 @@ export class FlightEngine {
     for (const action of actions) this.performAction(action);
 
     // 2. 固定步長物理（120 Hz）＋ 畫面內插（Gaffer on Games「Fix Your Timestep!」做法）
-    this.physicsAccumulator += simSpan;
     const physicsStartMs = performance.now();
-    let steps = 0;
     // 飛行事件逐步偵測：同一畫面幀內可能跑多個物理步，機尾觸地等短暫狀態
     // 可能在中間某一步出現、下一步就清除，只比對幀尾會漏掉。
     const pendingEvents: GameEvent[] = [];
     let telemetry: FlightTelemetry | null = null;
-    while (this.physicsAccumulator >= FIXED_TIME_STEP && steps < 40) {
+    const steps = this.stepper.run(simSpan, () => {
       this.prevPos.copy(this.physics.position);
       this.prevQuat.copy(this.physics.quaternion);
       stepFlightPhysics(this.physics, input, FIXED_TIME_STEP);
-      this.physicsAccumulator -= FIXED_TIME_STEP;
-      steps++;
-      telemetry = computeFlightTelemetry(this.physics);
-      pendingEvents.push(...detectFlightEvents(this.prevTelemetry, telemetry));
-      this.prevTelemetry = telemetry;
-    }
-    if (steps >= 40) this.physicsAccumulator = 0;
+      const next = computeFlightTelemetry(this.physics);
+      pendingEvents.push(...detectFlightEvents(this.prevTelemetry, next));
+      this.prevTelemetry = next;
+      telemetry = next;
+    });
     const physicsMs = performance.now() - physicsStartMs;
 
     // 本幀沒有物理步時沿用目前狀態；事件在物理全部跑完後才依序發送
     if (!telemetry) telemetry = computeFlightTelemetry(this.physics);
     if (!this.prevTelemetry) this.prevTelemetry = telemetry;
     for (const event of pendingEvents) this.events.emit(event);
-    const alpha = THREE.MathUtils.clamp(this.physicsAccumulator / FIXED_TIME_STEP, 0, 1);
+    const alpha = this.stepper.alpha;
     this.renderPos.lerpVectors(this.prevPos, this.physics.position, alpha);
     this.renderQuat.slerpQuaternions(this.prevQuat, this.physics.quaternion, alpha);
     this.renderRootPos.copy(ROOT_OFFSET_FROM_CG).applyQuaternion(this.renderQuat).add(this.renderPos);

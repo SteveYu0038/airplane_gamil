@@ -2,6 +2,7 @@
 // 讀取失敗、資料損毀或欄位不合法時，該欄位回到預設值，遊戲照常啟動。
 
 import { DEFAULT_AUDIO_VOLUMES, parseVolumes, type AudioVolumes } from '../audio/audioMath';
+import { CALM_WEATHER, parseWeather, type WeatherSettings } from '../sim/wind';
 
 export type SettingsCameraMode = 'chase' | 'cockpit' | 'orbit';
 export type SettingsTimeOfDay = 'day' | 'dusk';
@@ -17,6 +18,8 @@ export interface GameSettings {
   showPerf: boolean;
   /** 7 個音軌的音量（0..1） */
   volumes: AudioVolumes;
+  /** 天氣：風向、風速、陣風、亂流 */
+  weather: WeatherSettings;
 }
 
 export const SETTINGS_STORAGE_KEY = 'airplane-gamil.settings';
@@ -31,6 +34,7 @@ export const DEFAULT_SETTINGS: Readonly<GameSettings> = Object.freeze({
   audioMuted: false,
   showPerf: false,
   volumes: DEFAULT_AUDIO_VOLUMES,
+  weather: CALM_WEATHER,
 });
 
 type StorageReader = Pick<Storage, 'getItem'>;
@@ -56,6 +60,7 @@ export function parseSettings(raw: unknown): GameSettings {
     audioMuted: pickBool(src.audioMuted, d.audioMuted),
     showPerf: pickBool(src.showPerf, d.showPerf),
     volumes: parseVolumes(src.volumes),
+    weather: parseWeather(src.weather),
   };
 }
 

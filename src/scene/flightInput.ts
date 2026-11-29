@@ -62,7 +62,8 @@ export type FlightAction =
   | 'flapsUp'
   | 'toggleGear'
   | 'toggleSpeedbrake'
-  | 'toggleControlLaw';
+  | 'toggleControlLaw'
+  | 'cycleAutobrake';
 
 export type InputDevice = 'keyboard' | 'mouse' | 'gamepad' | 'joystick';
 
@@ -86,7 +87,11 @@ const STANDARD_BUTTON = {
   START: 9,
   DPAD_UP: 12,
   DPAD_DOWN: 13,
+  DPAD_LEFT: 14,
 } as const;
+
+/** 標準手把 LT 壓過此值視為要求反推力 */
+const REVERSE_TRIGGER_THRESHOLD = 0.6;
 
 export class FlightInputController {
   public settings: FlightInputSettings = { ...DEFAULT_INPUT_SETTINGS };
@@ -163,6 +168,7 @@ export class FlightInputController {
     this.kbYaw = rampAxis(this.kbYaw, keyAxis(['KeyD', 'KeyX'], ['KeyA', 'KeyZ']), dt, s.keyboardRampRate, s.keyboardReturnRate);
     let throttleDelta = keyAxis(['KeyW', 'PageUp'], ['KeyS', 'PageDown']);
     let brake = this.keys.has('KeyB') || this.keys.has('Period');
+    let reverse = this.keys.has('KeyQ');
 
     let pitch = this.kbPitch;
     let roll = this.kbRoll;
@@ -198,6 +204,7 @@ export class FlightInputController {
         const padThrottle = btn(STANDARD_BUTTON.RT).value - btn(STANDARD_BUTTON.LT).value;
         if (Math.abs(padThrottle) > 0.05) throttleDelta = padThrottle;
         if (btn(STANDARD_BUTTON.A).pressed) brake = true;
+        if (btn(STANDARD_BUTTON.LT).value > REVERSE_TRIGGER_THRESHOLD) reverse = true;
       } else {
         // 飛行搖桿：扭轉軸通常在 5，其次 3；油門軸通常在 2（推到底為 −1）
         const twistIndex = pad.axes.length > 5 ? 5 : 3;
@@ -229,6 +236,7 @@ export class FlightInputController {
         if (edge(STANDARD_BUTTON.Y) || edge(STANDARD_BUTTON.DPAD_DOWN)) actions.push('flapsDown');
         if (edge(STANDARD_BUTTON.DPAD_UP)) actions.push('flapsUp');
         if (edge(STANDARD_BUTTON.BACK)) actions.push('cycleCamera');
+        if (edge(STANDARD_BUTTON.DPAD_LEFT)) actions.push('cycleAutobrake');
       } else {
         if (edge(1)) actions.push('toggleGear');
         if (edge(2)) actions.push('flapsDown');
@@ -255,6 +263,7 @@ export class FlightInputController {
         roll: clamp1(roll),
         yaw: clamp1(yaw),
         brake,
+        reverse,
         speedbrake: this.speedbrake,
       },
       actions,
@@ -271,4 +280,5 @@ export const KEYBOARD_ACTIONS: Record<string, FlightAction> = {
   KeyG: 'toggleGear',
   Slash: 'toggleSpeedbrake',
   KeyL: 'toggleControlLaw',
+  KeyK: 'cycleAutobrake',
 };

@@ -159,6 +159,13 @@ export class GameAudio {
       case 'cameraChanged':
         this.uiClick(1200);
         break;
+      case 'reverserChanged':
+        this.airframe?.reverserMoved(event.deployed);
+        break;
+      case 'autobrakeChanged':
+        // 切換檔位、開始作用、關閉各用不同音高的提示音（遊戲提示，非原廠警示音）
+        this.uiClick(event.active ? 880 : event.mode === 'off' ? 520 : 1000);
+        break;
       default:
         break;
     }

@@ -180,6 +180,16 @@ export class AirframeSounds {
     playTone(ctx, dest, { type: 'square', freq: down ? 70 : 85, freqEnd: 50, duration: 0.12, gain: 0.08 });
   }
 
+  /** 反推門展開或收回到位的液壓作動聲 */
+  public reverserMoved(deployed: boolean): void {
+    const ctx = this.mixer.ctx;
+    const dest = this.mixer.bus('environment');
+    const noise = this.mixer.noiseBuffer();
+    if (!ctx || !dest || !noise) return;
+    playNoiseBurst(ctx, noise, dest, { duration: 0.35, gain: 0.22, filter: 'lowpass', freq: deployed ? 520 : 420, freqEnd: 110, attack: 0.02 });
+    playTone(ctx, dest, { type: 'square', freq: 62, freqEnd: 45, duration: 0.1, gain: 0.06, delay: 0.25 });
+  }
+
   /** 機尾觸地刮擦聲 */
   public tailScrape(): void {
     const ctx = this.mixer.ctx;
