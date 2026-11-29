@@ -469,20 +469,27 @@ export class FlightEngine {
     this.physicsAccumulator += simSpan;
     const physicsStartMs = performance.now();
     let steps = 0;
+    // 飛行事件逐步偵測：同一畫面幀內可能跑多個物理步，機尾觸地等短暫狀態
+    // 可能在中間某一步出現、下一步就清除，只比對幀尾會漏掉。
+    const pendingEvents: GameEvent[] = [];
+    let telemetry: FlightTelemetry | null = null;
     while (this.physicsAccumulator >= FIXED_TIME_STEP && steps < 40) {
       this.prevPos.copy(this.physics.position);
       this.prevQuat.copy(this.physics.quaternion);
       stepFlightPhysics(this.physics, input, FIXED_TIME_STEP);
       this.physicsAccumulator -= FIXED_TIME_STEP;
       steps++;
+      telemetry = computeFlightTelemetry(this.physics);
+      pendingEvents.push(...detectFlightEvents(this.prevTelemetry, telemetry));
+      this.prevTelemetry = telemetry;
     }
     if (steps >= 40) this.physicsAccumulator = 0;
     const physicsMs = performance.now() - physicsStartMs;
 
-    // 由前後兩幀遙測比對出飛行事件並發送
-    const telemetry = computeFlightTelemetry(this.physics);
-    for (const event of detectFlightEvents(this.prevTelemetry, telemetry)) this.events.emit(event);
-    this.prevTelemetry = telemetry;
+    // 本幀沒有物理步時沿用目前狀態；事件在物理全部跑完後才依序發送
+    if (!telemetry) telemetry = computeFlightTelemetry(this.physics);
+    if (!this.prevTelemetry) this.prevTelemetry = telemetry;
+    for (const event of pendingEvents) this.events.emit(event);
     const alpha = THREE.MathUtils.clamp(this.physicsAccumulator / FIXED_TIME_STEP, 0, 1);
     this.renderPos.lerpVectors(this.prevPos, this.physics.position, alpha);
     this.renderQuat.slerpQuaternions(this.prevQuat, this.physics.quaternion, alpha);
