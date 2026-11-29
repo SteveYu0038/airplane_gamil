@@ -1,0 +1,87 @@
+// 玩家設定的讀取、驗證與保存（存於瀏覽器 localStorage）。
+// 讀取失敗、資料損毀或欄位不合法時，該欄位回到預設值，遊戲照常啟動。
+
+export type SettingsCameraMode = 'chase' | 'cockpit' | 'orbit';
+export type SettingsTimeOfDay = 'day' | 'dusk';
+export type SettingsQuality = 'high' | 'medium' | 'low';
+
+export interface GameSettings {
+  cameraMode: SettingsCameraMode;
+  timeOfDay: SettingsTimeOfDay;
+  quality: SettingsQuality;
+  mouseFlight: boolean;
+  audioMuted: boolean;
+  /** 開發用效能面板（F3 切換） */
+  showPerf: boolean;
+}
+
+export const SETTINGS_STORAGE_KEY = 'airplane-gamil.settings';
+/** 資料格式版本；日後欄位不相容時遞增並在 parseSettings 轉換 */
+export const SETTINGS_VERSION = 1;
+
+export const DEFAULT_SETTINGS: Readonly<GameSettings> = Object.freeze({
+  cameraMode: 'chase',
+  timeOfDay: 'day',
+  quality: 'high',
+  mouseFlight: false,
+  audioMuted: false,
+  showPerf: false,
+});
+
+type StorageReader = Pick<Storage, 'getItem'>;
+type StorageWriter = Pick<Storage, 'setItem'>;
+
+function pickEnum<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
+  return typeof value === 'string' && (allowed as readonly string[]).includes(value) ? (value as T) : fallback;
+}
+
+function pickBool(value: unknown, fallback: boolean): boolean {
+  return typeof value === 'boolean' ? value : fallback;
+}
+
+/** 將任意資料轉為合法設定；不合法的欄位使用預設值 */
+export function parseSettings(raw: unknown): GameSettings {
+  const src = raw !== null && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const d = DEFAULT_SETTINGS;
+  return {
+    cameraMode: pickEnum(src.cameraMode, ['chase', 'cockpit', 'orbit'] as const, d.cameraMode),
+    timeOfDay: pickEnum(src.timeOfDay, ['day', 'dusk'] as const, d.timeOfDay),
+    quality: pickEnum(src.quality, ['high', 'medium', 'low'] as const, d.quality),
+    mouseFlight: pickBool(src.mouseFlight, d.mouseFlight),
+    audioMuted: pickBool(src.audioMuted, d.audioMuted),
+    showPerf: pickBool(src.showPerf, d.showPerf),
+  };
+}
+
+/** 取得瀏覽器 localStorage；不可用（隱私模式、權限封鎖）時回傳 null */
+function defaultStorage(): Storage | null {
+  try {
+    return typeof window !== 'undefined' ? window.localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 讀取設定；任何錯誤都回傳預設值 */
+export function loadSettings(storage: StorageReader | null = defaultStorage()): GameSettings {
+  if (!storage) return { ...DEFAULT_SETTINGS };
+  try {
+    const text = storage.getItem(SETTINGS_STORAGE_KEY);
+    if (!text) return { ...DEFAULT_SETTINGS };
+    const data = JSON.parse(text) as { version?: unknown; settings?: unknown };
+    return parseSettings(data?.settings);
+  } catch {
+    return { ...DEFAULT_SETTINGS };
+  }
+}
+
+/** 保存設定；失敗時靜默略過（不影響遊戲），回傳是否成功 */
+export function saveSettings(settings: GameSettings, storage: StorageWriter | null = defaultStorage()): boolean {
+  if (!storage) return false;
+  try {
+    storage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ version: SETTINGS_VERSION, settings }));
+    return true;
+  } catch {
+    return false;
+  }
+}
