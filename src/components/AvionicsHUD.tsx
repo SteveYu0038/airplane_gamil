@@ -1,6 +1,6 @@
 import React from 'react';
 import { AlertTriangle, RotateCcw } from 'lucide-react';
-import { FLAP_LABELS, type FlightTelemetry } from '../sim/flightPhysics';
+import { AUTOBRAKE_LABELS, FLAP_LABELS, type FlightTelemetry } from '../sim/flightPhysics';
 import type { CameraMode } from '../scene/FlightEngine';
 
 interface AvionicsHUDProps {
@@ -498,9 +498,27 @@ export const AvionicsHUD: React.FC<AvionicsHUDProps> = ({
             </div>
           </div>
 
+          <div className="mt-1 px-2 py-0.5 bg-[#051419]/82 border border-emerald-400/35 text-[10.5px] font-telemetry text-emerald-100 whitespace-nowrap" data-testid="hud-wind">
+            GS {Math.round(telemetry.groundSpeedKnots)}
+            {telemetry.windSpeedKt >= 1 && (
+              <span className="ml-1.5 text-cyan-200">
+                風 {String(Math.round(telemetry.windFromDeg / 10) * 10 || 360).padStart(3, '0')}/{Math.round(telemetry.windSpeedKt)}
+              </span>
+            )}
+          </div>
           {telemetry.isBraking && (
             <div className="mt-1 px-2 py-0.5 bg-[#3b1f08]/92 border border-amber-400/85 text-[10.5px] font-semibold text-amber-100 whitespace-nowrap">
-              煞車啟動
+              煞車啟動{telemetry.brakeFraction < 0.95 ? ` ${Math.round(telemetry.brakeFraction * 100)}%` : ''}
+            </div>
+          )}
+          {telemetry.reverserPosition > 0.02 && (
+            <div
+              className={`mt-1 px-2 py-0.5 border text-[10.5px] font-semibold whitespace-nowrap ${
+                telemetry.reverserDeployed ? 'bg-[#0b3a1d]/92 border-emerald-300 text-emerald-100' : 'bg-[#3b1f08]/92 border-amber-400/85 text-amber-100'
+              }`}
+              data-testid="hud-reverser"
+            >
+              REV {telemetry.reverserDeployed ? '反推展開' : '作動中'}
             </div>
           )}
         </div>
@@ -581,6 +599,17 @@ export const AvionicsHUD: React.FC<AvionicsHUDProps> = ({
             <span className="text-emerald-300/85">負載 G</span>
             <span className={`font-bold ${telemetry.gLoad > 2.2 || telemetry.gLoad < 0 ? 'text-amber-300' : 'text-emerald-100'}`}>
               {telemetry.gLoad.toFixed(2)}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-2" data-testid="hud-autobrake">
+            <span className="text-emerald-300/85">自動煞車 (K)</span>
+            <span
+              className={`font-bold ${
+                telemetry.autobrakeActive ? 'text-emerald-300' : telemetry.autobrake === 'off' ? 'text-emerald-100/60' : 'text-cyan-200'
+              }`}
+            >
+              {AUTOBRAKE_LABELS[telemetry.autobrake]}
+              {telemetry.autobrakeActive ? ' 作用中' : ''}
             </span>
           </div>
           <div className="flex items-center justify-between gap-2" data-testid="hud-law">

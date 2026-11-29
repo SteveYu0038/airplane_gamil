@@ -7,6 +7,7 @@ import { SettingsPanel } from './components/SettingsPanel';
 import { loadSettings, saveSettings, type GameSettings } from './game/settings';
 import type { FullPerfStats } from './game/perfMonitor';
 import type { AudioBus, AudioVolumes } from './audio/audioMath';
+import type { WeatherSettings } from './sim/wind';
 import {
   FlightEngine,
   type CameraMode,
@@ -44,6 +45,14 @@ const INITIAL_TELEMETRY: FlightTelemetry = {
   controlLaw: 'normal',
   tailStrike: false,
   hardLanding: false,
+  groundSpeedKnots: 0,
+  windFromDeg: 0,
+  windSpeedKt: 0,
+  reverserPosition: 0,
+  reverserDeployed: false,
+  autobrake: 'off',
+  autobrakeActive: false,
+  brakeFraction: 1,
 };
 
 export default function App() {
@@ -61,6 +70,7 @@ export default function App() {
   const [audioMuted, setAudioMuted] = useState(initialSettings.audioMuted);
   const [showPerf, setShowPerf] = useState(initialSettings.showPerf);
   const [volumes, setVolumes] = useState<AudioVolumes>(initialSettings.volumes);
+  const [weather, setWeather] = useState<WeatherSettings>(initialSettings.weather);
   const [showCredits, setShowCredits] = useState(false);
   const [perfStats, setPerfStats] = useState<FullPerfStats | null>(null);
   const [customModelInfo, setCustomModelInfo] = useState<{
@@ -124,8 +134,8 @@ export default function App() {
 
   // 設定變更時保存
   useEffect(() => {
-    saveSettings({ cameraMode, timeOfDay, quality, mouseFlight: mouseFlightEnabled, audioMuted, showPerf, volumes });
-  }, [cameraMode, timeOfDay, quality, mouseFlightEnabled, audioMuted, showPerf, volumes]);
+    saveSettings({ cameraMode, timeOfDay, quality, mouseFlight: mouseFlightEnabled, audioMuted, showPerf, volumes, weather });
+  }, [cameraMode, timeOfDay, quality, mouseFlightEnabled, audioMuted, showPerf, volumes, weather]);
 
   // F3 切換效能面板
   useEffect(() => {
@@ -190,6 +200,15 @@ export default function App() {
   useEffect(() => {
     engineRef.current?.setAudioVolumes(volumes);
   }, [volumes]);
+
+  const handleWeatherChange = useCallback((patch: Partial<WeatherSettings>) => {
+    setWeather((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  // 天氣變更時套用到物理（重置飛機後仍保留）
+  useEffect(() => {
+    engineRef.current?.setWeather(weather);
+  }, [weather]);
 
   // Esc 關閉素材致謝頁
   useEffect(() => {
@@ -261,6 +280,8 @@ export default function App() {
         volumes={volumes}
         onVolumeChange={handleVolumeChange}
         onOpenCredits={() => setShowCredits(true)}
+        weather={weather}
+        onWeatherChange={handleWeatherChange}
         onResetAircraft={handleResetAircraft}
         onImportGlb={handleImportGlb}
         onRestoreDefaultModel={handleRestoreDefaultModel}

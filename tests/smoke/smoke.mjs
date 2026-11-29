@@ -169,7 +169,38 @@ try {
   if (engineVolume === '40') pass('音量滑桿可調整並在重新整理後保留；素材致謝頁可開啟與關閉');
   else fail(`重新整理後引擎音量為 ${engineVolume}，音量設定沒有保存`);
 
-  // 8. 全程無執行期錯誤
+  // 8. 天氣：設定 090° / 15 kt 正側風後 HUD 顯示風向風速，並保存到設定；K 鍵切換自動煞車
+  await page.locator('input[data-weather="windFromDeg"]').fill('90');
+  await page.locator('input[data-weather="windSpeedKt"]').fill('15');
+  await page.locator('[data-turbulence="light"]').click();
+  await page.waitForFunction(
+    () => {
+      const w = JSON.parse(localStorage.getItem('airplane-gamil.settings') ?? '{}')?.settings?.weather;
+      return w?.windFromDeg === 90 && w?.windSpeedKt === 15 && w?.turbulence === 'light';
+    },
+    null,
+    { timeout: 5_000 },
+  );
+  const windShown = await page
+    .waitForFunction(() => /風 \d{3}\/\d+/.test(document.querySelector('[data-testid="hud-wind"]')?.textContent ?? ''), null, {
+      timeout: 15_000,
+      polling: 250,
+    })
+    .then(() => true)
+    .catch(() => false);
+  const windText = await page.locator('[data-testid="hud-wind"]').textContent();
+  await page.getByRole('button', { name: '環境與畫質設定' }).click();
+  await page.keyboard.press('KeyK');
+  const autobrakeOk = await page
+    .waitForFunction(() => (document.querySelector('[data-testid="hud-autobrake"]')?.textContent ?? '').includes('LO'), null, {
+      timeout: 5_000,
+    })
+    .then(() => true)
+    .catch(() => false);
+  if (windShown && autobrakeOk) pass(`天氣設定保存且 HUD 顯示「${windText?.trim()}」；K 鍵切換自動煞車為 LO`);
+  else fail(`天氣或自動煞車顯示異常：HUD「${windText}」、自動煞車 ${autobrakeOk ? '正常' : '未切換'}`);
+
+  // 9. 全程無執行期錯誤
   if (pageErrors.length === 0) pass('全程無頁面例外、主控台錯誤或失敗請求');
   else pageErrors.forEach((e) => fail(e));
 } catch (err) {

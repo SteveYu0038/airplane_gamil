@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RUNWAY_CONFIG, WORLD_CONFIG, isOnRunway, sampleTerrainHeight } from './terrainData';
 import { createAtmosphereSample, ISA, sampleAtmosphere } from './atmosphere';
 import { A320_CONFIG, type AeroSurfaceConfig, type AircraftConfig } from './aircraftConfig';
+import { CALM_WEATHER, createWindState, snapMeanWind, stepWind, type WeatherSettings, type WindState } from './wind';
 
 /**
  * 飛行物理核心（六自由度剛體 + 逐翼面氣動模型）。
@@ -19,6 +20,10 @@ import { A320_CONFIG, type AeroSurfaceConfig, type AircraftConfig } from './airc
 
 export type FlapSetting = 0 | 1 | 2 | 3; // 0 = UP, 1 = CONF 1, 2 = CONF 2, 3 = FULL
 export type ControlLaw = 'normal' | 'direct';
+/** 自動煞車檔位（MAX 為中止起飛用的全力煞車） */
+export type AutobrakeMode = 'off' | 'lo' | 'med' | 'max';
+export const AUTOBRAKE_MODES: readonly AutobrakeMode[] = ['off', 'lo', 'med', 'max'];
+export const AUTOBRAKE_LABELS: Record<AutobrakeMode, string> = { off: 'OFF', lo: 'LO', med: 'MED', max: 'MAX' };
 
 const CONFIG: AircraftConfig = A320_CONFIG;
 
@@ -58,6 +63,8 @@ export interface FlightControlInput {
   throttleSet?: number;
   /** 空中減速板手柄（0..1） */
   speedbrake?: number;
+  /** 按住反推力（Q）：僅在地面且油門慢車時展開 */
+  reverse?: boolean;
 }
 
 export interface FlightTelemetry {
@@ -97,6 +104,20 @@ export interface FlightTelemetry {
   stallWarning: boolean;
   /** 目前飛控律 */
   controlLaw: ControlLaw;
+  /** 地速（kt） */
+  groundSpeedKnots: number;
+  /** 飛機所在位置的水平風：風吹來的方向（度）與風速（kt），含陣風與亂流 */
+  windFromDeg: number;
+  windSpeedKt: number;
+  /** 反推力裝置位置（0 收起、1 全展） */
+  reverserPosition: number;
+  /** 反推力已展開（位置 ≥ 0.9） */
+  reverserDeployed: boolean;
+  autobrake: AutobrakeMode;
+  /** 自動煞車正在作用 */
+  autobrakeActive: boolean;
+  /** 實際煞車量（0..1，人工與自動合計） */
+  brakeFraction: number;
   /** 機尾觸地 */
   tailStrike: boolean;
   /** 最近一次觸地為重落地 */
@@ -187,6 +208,24 @@ export interface AircraftPhysicsState {
   wingLiftCoefficient: number;
   /** 模擬累積時間（s） */
   simTime: number;
+  /** 天氣設定（風、陣風、亂流） */
+  weather: WeatherSettings;
+  /** 風場模型內部狀態（含亂數種子，可重現） */
+  wind: WindState;
+  /** 目前所在位置的世界座標風速（m/s，空氣相對地面） */
+  windWorld: THREE.Vector3;
+  /** 反推力裝置位置（0..1） */
+  reverserPosition: number;
+  autobrake: AutobrakeMode;
+  autobrakeActive: boolean;
+  /** 地面擾流板展開後經過的時間（s，自動煞車延遲用） */
+  autobrakeTimer: number;
+  /** 實際煞車量（0..1） */
+  brakeFraction: number;
+  /** 濾波後的地速減速度（m/s²，自動煞車回授用） */
+  decelFiltered: number;
+  /** 上一步地速（m/s） */
+  prevGroundSpeed: number;
 }
 
 export const FIXED_TIME_STEP = 1 / 120;
@@ -444,8 +483,36 @@ export function createInitialAircraftState(): AircraftPhysicsState {
     contactCompression: CONTACTS.map(() => 0),
     wingLiftCoefficient: 0,
     simTime: 0,
+    weather: { ...CALM_WEATHER },
+    wind: createWindState(),
+    windWorld: new THREE.Vector3(),
+    reverserPosition: 0,
+    autobrake: 'off',
+    autobrakeActive: false,
+    autobrakeTimer: 0,
+    brakeFraction: 0,
+    decelFiltered: 0,
+    prevGroundSpeed: 0,
   };
 }
+
+/**
+ * 套用天氣設定（保留風場亂數狀態，讓同一次飛行可重現）。
+ * 預設平均風以約 8 秒過渡；`immediate` 為 true 時立即生效（重置飛機、測試用）。
+ */
+export function setWeather(state: AircraftPhysicsState, weather: WeatherSettings, immediate = false): void {
+  state.weather = { ...weather };
+  if (immediate) snapMeanWind(state.wind, state.weather);
+}
+
+/** 循環切換自動煞車：OFF → LO → MED → MAX → OFF；作用中切換會立即改用新檔位 */
+export function cycleAutobrake(state: AircraftPhysicsState): AutobrakeMode {
+  const i = AUTOBRAKE_MODES.indexOf(state.autobrake);
+  state.autobrake = AUTOBRAKE_MODES[(i + 1) % AUTOBRAKE_MODES.length];
+  if (state.autobrake === 'off') state.autobrakeActive = false;
+  return state.autobrake;
+}
+
 
 /** 循環切換襟翼：0 → 1 → 2 → FULL → 0 */
 export function cycleFlaps(state: AircraftPhysicsState): FlapSetting {
@@ -697,9 +764,18 @@ function integrateStep(
     state.throttle = THREE.MathUtils.clamp(state.throttle + input.throttleDelta * 0.55 * dt, 0, 1);
   }
   if (state.parkingBrake && state.throttle > 0.05) state.parkingBrake = false;
-  const spoolTau = state.throttle >= state.actualThrust ? CONFIG.engine.spoolUpTau : CONFIG.engine.spoolDownTau;
-  state.actualThrust += (state.throttle - state.actualThrust) * (1 - Math.exp(-dt / spoolTau));
-  if (Math.abs(state.throttle - state.actualThrust) < 0.0005) state.actualThrust = state.throttle;
+
+  // 反推力：地面、油門慢車時按住才展開；放開後待引擎回到慢車附近才收回。
+  // 反推展開期間正推力指令視為慢車，避免同時推油門產生大反推。
+  const eng = CONFIG.engine;
+  const reverseRequest = !!input.reverse && state.onGround && state.throttle < 0.05;
+  const reverserTarget = reverseRequest ? 1 : state.actualThrust > 0.08 && state.reverserPosition > 0 ? state.reverserPosition : 0;
+  state.reverserPosition = moveToward(state.reverserPosition, reverserTarget, dt / eng.reverserDeployTime);
+  const reverseThrustCommand = reverseRequest && state.reverserPosition >= 0.98 ? eng.reverseMaxOutput : 0;
+  const n1Target = state.reverserPosition > 0.02 ? reverseThrustCommand : state.throttle;
+  const spoolTau = n1Target >= state.actualThrust ? eng.spoolUpTau : eng.spoolDownTau;
+  state.actualThrust += (n1Target - state.actualThrust) * (1 - Math.exp(-dt / spoolTau));
+  if (Math.abs(n1Target - state.actualThrust) < 0.0005) state.actualThrust = n1Target;
 
   // 2. 起落架收放
   const targetGear = state.gearDeployed ? 1 : 0;
@@ -717,7 +793,11 @@ function integrateStep(
   const atmo = sampleAtmosphere(state.position.y, _atmo);
   const rho = atmo.density;
   _qInv.copy(state.quaternion).invert();
-  _vBodyAir.copy(state.velocity).applyQuaternion(_qInv); // 目前無風：相對空氣速度 = 地速
+  // 風：相對空氣速度 = 地速 − 風速
+  const windAgl = Math.max(0, state.position.y - Math.max(heightSampler(state.position.x, state.position.z), WORLD_CONFIG.waterLevel));
+  stepWind(state.wind, state.weather, windAgl, state.trueAirspeed, dt, state.windWorld);
+  _vBodyAir.copy(state.velocity).sub(state.windWorld).applyQuaternion(_qInv);
+  const groundSpeed = Math.hypot(state.velocity.x, state.velocity.z);
   const tas = _vBodyAir.length();
   state.trueAirspeed = tas;
   state.indicatedAirspeed = tas * Math.sqrt(atmo.densityRatio);
@@ -733,14 +813,14 @@ function integrateStep(
   c.rudderDeg = moveToward(c.rudderDeg, cmd.rudder, rate);
   c.flapDeg = moveToward(c.flapDeg, CONFIG.flapSettings[state.flaps].flapDeg, 2.0 * dt);
 
-  // 地面擾流板：輪上有重量、油門慢車、速度高於約 30 kt 時自動展開
+  // 地面擾流板：輪上有重量、油門慢車、地速（輪速）高於約 30 kt 時自動展開
   // 空中減速板：手柄量的一半（空中最大偏角受限），襟翼 FULL 時禁用【簡化，需驗證】
-  const groundSpoilerArmed = state.onGround && state.throttle < 0.05 && tas > 15;
+  const groundSpoilerArmed = state.onGround && state.throttle < 0.05 && groundSpeed > 15;
   const flightSpoiler = state.flaps === 3 ? 0 : 0.5 * THREE.MathUtils.clamp(input.speedbrake ?? 0, 0, 1);
   c.spoiler = moveToward(c.spoiler, groundSpoilerArmed ? 1 : flightSpoiler, 1.5 * dt);
 
-  // 鼻輪轉向：低速大角度（舵柄），高速只剩踏板小角度
-  const steerBlend = THREE.MathUtils.clamp((tas - 5) / 25, 0, 1);
+  // 鼻輪轉向：低速大角度（舵柄），高速只剩踏板小角度（依地速）
+  const steerBlend = THREE.MathUtils.clamp((groundSpeed - 5) / 25, 0, 1);
   const steerMax = THREE.MathUtils.lerp(CONFIG.controls.noseSteerLowSpeedDeg, CONFIG.controls.noseSteerHighSpeedDeg, steerBlend);
   c.noseSteerDeg = moveToward(c.noseSteerDeg, THREE.MathUtils.clamp(input.yaw, -1, 1) * steerMax, 40 * dt);
 
@@ -866,8 +946,10 @@ function integrateStep(
   const machNumber = tas / atmo.speedOfSound;
   const lapse = Math.pow(atmo.densityRatio, CONFIG.engine.densityExponent) * Math.max(0.4, 1 - CONFIG.engine.machLapse * machNumber);
   const thrustFraction = CONFIG.engine.idleFraction + (1 - CONFIG.engine.idleFraction) * state.actualThrust;
+  // 反推門展開時，正推力逐漸轉為向後（全展時為 −效率 × 推力）
+  const thrustDirection = 1 - state.reverserPosition * (1 + CONFIG.engine.reverseEfficiency);
   for (const engine of CONFIG.engines) {
-    const thrust = engine.maxStaticThrust * thrustFraction * lapse;
+    const thrust = engine.maxStaticThrust * thrustFraction * lapse * thrustDirection;
     _tmp2.set(0, 0, -thrust);
     _forceBody.add(_tmp2);
     _tmp.set(engine.position[0], engine.position[1], engine.position[2]).sub(_cg);
@@ -878,7 +960,8 @@ function integrateStep(
   _forceWorld.copy(_forceBody).applyQuaternion(state.quaternion);
   const aeroPropForceWorldY = _forceWorld.clone();
 
-  // 7. 起落架與結構接觸（世界座標力，轉回機體力矩）
+  // 7. 煞車（人工＋自動煞車）與起落架、結構接觸（世界座標力，轉回機體力矩）
+  updateBrakes(state, input, groundSpeed, dt);
   const contactResult = applyGroundContacts(state, input, dt, heightSampler);
   if (state.crashed) return;
 
@@ -922,6 +1005,45 @@ function integrateStep(
 }
 
 /**
+ * 煞車量：人工煞車（B）直接全力；自動煞車在地面擾流板展開並經過延遲後，
+ * 以減速度回授調整煞車量（LO、MED），MAX 直接全力。
+ * 人工煞車或推油門超過慢車會解除自動煞車（參考 Airbus 公開描述，需以 FCOM 驗證）。
+ */
+function updateBrakes(state: AircraftPhysicsState, input: FlightControlInput, groundSpeed: number, dt: number): void {
+  const ab = CONFIG.autobrake;
+  // 地速減速度（一階低通，時間常數約 0.25 s）
+  const rawDecel = (state.prevGroundSpeed - groundSpeed) / dt;
+  state.decelFiltered += (rawDecel - state.decelFiltered) * (1 - Math.exp(-dt / 0.25));
+  state.prevGroundSpeed = groundSpeed;
+
+  // 作用中才會被解除：預位時（進場或起飛滾行）油門高於慢車屬正常，不解除
+  if (state.autobrakeActive && (input.brake || state.throttle > 0.05)) {
+    state.autobrake = 'off';
+    state.autobrakeActive = false;
+  }
+
+  const spoilersOut = state.onGround && state.controls.spoiler > 0.5;
+  state.autobrakeTimer = spoilersOut ? state.autobrakeTimer + dt : 0;
+  const delay = state.autobrake === 'lo' ? ab.delayLo : state.autobrake === 'med' ? ab.delayMed : 0;
+  if (state.autobrake !== 'off' && spoilersOut && state.autobrakeTimer >= delay) state.autobrakeActive = true;
+  if (!state.onGround) state.autobrakeActive = false;
+
+  let auto = 0;
+  if (state.autobrakeActive) {
+    if (state.autobrake === 'max') {
+      auto = 1;
+    } else {
+      const target = state.autobrake === 'lo' ? ab.decelLo : ab.decelMed;
+      // 積分式回授：減速不足就加煞車，超過就放鬆；停住後保持煞車
+      const prev = state.brakeFraction;
+      auto = groundSpeed < 1 ? Math.max(prev, 0.3) : THREE.MathUtils.clamp(prev + (target - state.decelFiltered) * 0.6 * dt, 0, 1);
+    }
+  }
+  const manual = input.brake ? 1 : 0;
+  state.brakeFraction = state.onGround || manual ? Math.max(manual, auto) : 0;
+}
+
+/**
  * 計算所有接觸點的彈簧阻尼力與摩擦力。
  * 世界座標合力寫入 `_contactForce`，回傳機體座標力矩。
  */
@@ -943,7 +1065,8 @@ function applyGroundContacts(
   let mainLoad = false;
   let maxMainCompression = 0;
   let tailStrike = false;
-  const brakeActive = input.brake;
+  const brakeFraction = state.parkingBrake ? 1 : state.brakeFraction;
+  const brakeActive = brakeFraction > 0.01;
   const gearDown = state.gearProgress > 0.98;
   const ground = CONFIG.ground;
   const sinkRate = -state.velocity.y;
@@ -1007,7 +1130,7 @@ function applyGroundContacts(
     if (isWheel) {
       const paved = isOnRunway(_pointWorld.x, _pointWorld.z) || Math.abs(terrainY - RUNWAY_CONFIG.elevation) < 0.05;
       longMu = paved ? ground.rollingPaved : ground.rollingGrass;
-      if (contact.braked && (brakeActive || state.parkingBrake)) longMu += ground.brakeFriction;
+      if (contact.braked && brakeActive) longMu += ground.brakeFriction * brakeFraction;
       sideMu = ground.lateralFriction;
     } else {
       longMu = 0.45;
@@ -1015,7 +1138,7 @@ function applyGroundContacts(
     }
     // 平滑化庫侖摩擦，避免低速抖動
     // 煞車時以較小的平滑速度近似靜摩擦，讓飛機能在慢車推力下停住
-    const smoothV = contact.braked && (brakeActive || state.parkingBrake) ? 0.05 : 0.4;
+    const smoothV = contact.braked && brakeActive ? THREE.MathUtils.lerp(0.4, 0.05, brakeFraction) : 0.4;
     const longForce = -longMu * normal * THREE.MathUtils.clamp(vRoll / smoothV, -1, 1);
     const sideForce = -sideMu * normal * THREE.MathUtils.clamp(vSide / 0.3, -1, 1);
 
@@ -1040,7 +1163,7 @@ function applyGroundContacts(
     state.touchdownTimer = 5.5;
   }
   state.onGround = wheelLoad || state.contactCompression.some((v, i) => v > 0 && CONTACTS[i].kind === 'belly');
-  state.isBraking = state.onGround && (brakeActive || state.parkingBrake);
+  state.isBraking = state.onGround && brakeFraction > 0.05;
   state.tailStrike = tailStrike;
   state.gearCompression = THREE.MathUtils.clamp(maxMainCompression, 0, 1);
   void dt;
@@ -1125,7 +1248,24 @@ export function computeFlightTelemetry(
     controlLaw: state.controlLaw,
     tailStrike: state.tailStrike,
     hardLanding: state.hardLanding,
+    groundSpeedKnots: Math.hypot(state.velocity.x, state.velocity.z) * PHYSICS_CONSTANTS.msToKnots,
+    ...horizontalWind(state.windWorld),
+    reverserPosition: state.reverserPosition,
+    reverserDeployed: state.reverserPosition >= 0.9,
+    autobrake: state.autobrake,
+    autobrakeActive: state.autobrakeActive,
+    brakeFraction: state.parkingBrake ? 1 : state.brakeFraction,
   };
+}
+
+/** 世界風速 → 風吹來的方向（度，0 = 北）與水平風速（kt） */
+function horizontalWind(w: THREE.Vector3): { windFromDeg: number; windSpeedKt: number } {
+  const speed = Math.hypot(w.x, w.z);
+  if (speed < 0.05) return { windFromDeg: 0, windSpeedKt: 0 };
+  // 空氣流向為 (−sinθ, cosθ)（θ = 風吹來的方向），反推 θ
+  let deg = THREE.MathUtils.radToDeg(Math.atan2(-w.x, w.z));
+  if (deg < 0) deg += 360;
+  return { windFromDeg: deg % 360, windSpeedKt: speed * PHYSICS_CONSTANTS.msToKnots };
 }
 
 /** 機型設定（供 HUD 或設定介面讀取） */

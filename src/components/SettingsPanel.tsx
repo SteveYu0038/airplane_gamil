@@ -16,6 +16,16 @@ import type { CameraMode, QualityPreset } from '../scene/FlightEngine';
 import type { TimeOfDay } from '../scene/environmentRig';
 import { FLAP_LABELS, type FlapSetting } from '../sim/flightPhysics';
 import { AUDIO_BUSES, AUDIO_BUS_LABELS, type AudioBus, type AudioVolumes } from '../audio/audioMath';
+import { TURBULENCE_LEVELS, type TurbulenceLevel, type WeatherSettings } from '../sim/wind';
+
+const TURBULENCE_LABELS: Record<TurbulenceLevel, string> = { none: '無', light: '輕度', moderate: '中度' };
+
+/** 天氣滑桿定義：欄位、標籤、範圍、單位 */
+const WEATHER_SLIDERS: ReadonlyArray<{ key: 'windFromDeg' | 'windSpeedKt' | 'gustKt'; label: string; min: number; max: number; step: number; unit: string }> = [
+  { key: 'windFromDeg', label: '風向', min: 0, max: 350, step: 10, unit: '°' },
+  { key: 'windSpeedKt', label: '風速', min: 0, max: 40, step: 1, unit: 'kt' },
+  { key: 'gustKt', label: '陣風增量', min: 0, max: 25, step: 1, unit: 'kt' },
+];
 
 interface SettingsPanelProps {
   timeOfDay: TimeOfDay;
@@ -37,6 +47,8 @@ interface SettingsPanelProps {
   onAudioMuteToggle: (muted: boolean) => void;
   onVolumeChange: (bus: AudioBus, value: number) => void;
   onOpenCredits: () => void;
+  weather: WeatherSettings;
+  onWeatherChange: (patch: Partial<WeatherSettings>) => void;
   onResetAircraft: () => void;
   onImportGlb: (file: File) => Promise<void>;
   onRestoreDefaultModel: () => void;
@@ -62,6 +74,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   onAudioMuteToggle,
   onVolumeChange,
   onOpenCredits,
+  weather,
+  onWeatherChange,
   onResetAircraft,
   onImportGlb,
   onRestoreDefaultModel,
@@ -314,7 +328,62 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             </button>
           </div>
 
-          {/* 6. 音量（7 個音軌，自動保存） */}
+          {/* 6. 天氣（風向、風速、陣風、亂流，自動保存；重置飛機後仍保留） */}
+          <div className="pt-2.5 border-t border-emerald-500/25 space-y-1.5" data-testid="weather-settings">
+            <div className="flex items-center justify-between text-[11px] font-medium text-emerald-300/90">
+              <span>天氣</span>
+              <span className="text-[10px] text-emerald-300/60">起飛方向朝北，風向 90° 為右側正側風</span>
+            </div>
+            {WEATHER_SLIDERS.map((w) => (
+              <label key={w.key} className="grid grid-cols-[88px_1fr_42px] items-center gap-2 text-[11px] text-emerald-200/90">
+                <span className="truncate">{w.label}</span>
+                <input
+                  type="range"
+                  min={w.min}
+                  max={w.max}
+                  step={w.step}
+                  tabIndex={-1}
+                  value={Math.round(weather[w.key])}
+                  data-weather={w.key}
+                  aria-label={w.label}
+                  onChange={(e) => onWeatherChange({ [w.key]: Number(e.currentTarget.value) })}
+                  onPointerUp={(e) => e.currentTarget.blur()}
+                  className="w-full accent-cyan-400 cursor-pointer"
+                />
+                <span className="font-telemetry text-right text-emerald-300/80">
+                  {Math.round(weather[w.key])}
+                  {w.unit}
+                </span>
+              </label>
+            ))}
+            <div className="grid grid-cols-[88px_1fr] items-center gap-2 text-[11px] text-emerald-200/90">
+              <span>亂流</span>
+              <div className="grid grid-cols-3 gap-1">
+                {TURBULENCE_LEVELS.map((level) => (
+                  <button
+                    key={level}
+                    type="button"
+                    tabIndex={-1}
+                    aria-pressed={weather.turbulence === level}
+                    data-turbulence={level}
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onWeatherChange({ turbulence: level });
+                    }}
+                    className={`py-1 border text-[11px] transition-colors cursor-pointer ${
+                      weather.turbulence === level
+                        ? 'bg-cyan-500/25 border-cyan-400 text-cyan-100'
+                        : 'bg-[#082028]/70 border-emerald-500/30 text-emerald-300/75 hover:border-emerald-400/50'
+                    }`}
+                  >
+                    {TURBULENCE_LABELS[level]}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* 7. 音量（7 個音軌，自動保存） */}
           <div className="pt-2.5 border-t border-emerald-500/25 space-y-1.5" data-testid="volume-settings">
             <div className="flex items-center justify-between text-[11px] font-medium text-emerald-300/90">
               <span>音量</span>
@@ -353,7 +422,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             </button>
           </div>
 
-          {/* 7. Blender Custom Aircraft (.glb) Import Section */}
+          {/* 8. Blender Custom Aircraft (.glb) Import Section */}
           <div className="pt-2.5 border-t border-emerald-500/25 space-y-2">
             <div className="text-[11px] font-medium text-emerald-300/90">
               Blender 外部模型銜接

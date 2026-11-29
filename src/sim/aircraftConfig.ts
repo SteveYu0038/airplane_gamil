@@ -141,6 +141,12 @@ export interface AircraftConfig {
     densityExponent: number;
     /** 推力隨馬赫數線性下降係數 T ∝ (1 − k·M)【調校】 */
     machLapse: number;
+    /** 反推力裝置展開或收回時間（s）【調校，需驗證】 */
+    reverserDeployTime: number;
+    /** 最大反推時的引擎輸出（0..1，相當於油門比例）【調校】 */
+    reverseMaxOutput: number;
+    /** 反推效率：最大反推時向後淨推力占同輸出正推力的比例【調校，需驗證】 */
+    reverseEfficiency: number;
   };
   flapSettings: FlapSettingConfig[];
   controls: {
@@ -166,6 +172,14 @@ export interface AircraftConfig {
     crashSinkRate: number;
     /** 視為重落地的下沉率（m/s）：600 fpm ≈ 3.05 m/s【需驗證】 */
     hardLandingSinkRate: number;
+  };
+  autobrake: {
+    /** LO、MED 目標減速度（m/s²）【公開資料常見值，需驗證】 */
+    decelLo: number;
+    decelMed: number;
+    /** 地面擾流板展開後到開始煞車的延遲（s）【公開資料常見值，需驗證】 */
+    delayLo: number;
+    delayMed: number;
   };
   /** 起落架收放時間（s） */
   gearCycleTime: number;
@@ -250,7 +264,7 @@ export const A320_CONFIG: AircraftConfig = {
   reference: {
     wingArea: 122.6, // 【公開規格，需驗證】
     span: A320_SPAN,
-    mac: 4.47, // 沿用階段 1 調校基準（模型 MAC 3.83 m、公開資料約 4.29 m，差異可能來自定義，需驗證）【調校】
+    mac: 4.29, // 改用公開資料常見值約 4.29 m（模型量測 MAC 3.83 m，差異可能來自定義方式，需驗證）
   },
   fuselageCd0: 0.009,
   fuselageCmAlpha: 1.0,
@@ -382,6 +396,9 @@ export const A320_CONFIG: AircraftConfig = {
     spoolDownTau: 2.25,
     densityExponent: 0.8,
     machLapse: 0.45,
+    reverserDeployTime: 2.0,
+    reverseMaxOutput: 0.7,
+    reverseEfficiency: 0.35,
   },
   flapSettings: [
     // 限速：VMO 350 kt、VFE CONF1 230 / CONF2 200 / FULL 177 kt【公開資料常見數值，需以 FCOM 驗證】
@@ -405,6 +422,13 @@ export const A320_CONFIG: AircraftConfig = {
     lateralFriction: 0.7,
     crashSinkRate: 5.0,
     hardLandingSinkRate: 3.05,
+  },
+  // 自動煞車：LO 約 1.7 m/s²、MED 約 3 m/s²，延遲 4 s／2 s；MAX 為中止起飛用的全力煞車【需以 FCOM 驗證】
+  autobrake: {
+    decelLo: 1.7,
+    decelMed: 3.0,
+    delayLo: 4,
+    delayMed: 2,
   },
   gearCycleTime: 3.2,
   gearHeight: 0,

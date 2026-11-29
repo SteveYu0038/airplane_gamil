@@ -1,4 +1,4 @@
-import type { ControlLaw, FlapSetting, FlightTelemetry } from './flightPhysics';
+import type { AutobrakeMode, ControlLaw, FlapSetting, FlightTelemetry } from './flightPhysics';
 
 // 由前後兩幀遙測比對出飛行事件（純函式，可單元測試）。
 // 聲音、操作回饋、教學、塔台都以這些事件為依據，不直接讀物理細節。
@@ -28,7 +28,11 @@ export type FlightEvent =
   /** 墜毀 */
   | { type: 'crash'; reason: string }
   /** 飛控律切換 */
-  | { type: 'controlLawChanged'; law: ControlLaw };
+  | { type: 'controlLawChanged'; law: ControlLaw }
+  /** 反推力展開或收回到位 */
+  | { type: 'reverserChanged'; deployed: boolean }
+  /** 自動煞車檔位改變，或開始／停止作用 */
+  | { type: 'autobrakeChanged'; mode: AutobrakeMode; active: boolean };
 
 export type FlightEventType = FlightEvent['type'];
 
@@ -88,6 +92,13 @@ export function detectFlightEvents(prev: FlightTelemetry | null, next: FlightTel
   }
   if (prev.overspeed !== next.overspeed) {
     events.push({ type: 'overspeed', active: next.overspeed });
+  }
+
+  if (prev.reverserDeployed !== next.reverserDeployed) {
+    events.push({ type: 'reverserChanged', deployed: next.reverserDeployed });
+  }
+  if (prev.autobrake !== next.autobrake || prev.autobrakeActive !== next.autobrakeActive) {
+    events.push({ type: 'autobrakeChanged', mode: next.autobrake, active: next.autobrakeActive });
   }
 
   return events;
