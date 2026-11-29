@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import {
   Camera,
   ChevronDown,
+  Award,
   ChevronUp,
   RotateCcw,
   SlidersHorizontal,
@@ -14,6 +15,7 @@ import {
 import type { CameraMode, QualityPreset } from '../scene/FlightEngine';
 import type { TimeOfDay } from '../scene/environmentRig';
 import { FLAP_LABELS, type FlapSetting } from '../sim/flightPhysics';
+import { AUDIO_BUSES, AUDIO_BUS_LABELS, type AudioBus, type AudioVolumes } from '../audio/audioMath';
 
 interface SettingsPanelProps {
   timeOfDay: TimeOfDay;
@@ -24,6 +26,7 @@ interface SettingsPanelProps {
   onGround: boolean;
   mouseFlightEnabled: boolean;
   audioMuted: boolean;
+  volumes: AudioVolumes;
   customModelInfo: { name: string; triangleCount: number } | null;
   onTimeOfDayChange: (mode: TimeOfDay) => void;
   onQualityChange: (quality: QualityPreset) => void;
@@ -32,6 +35,8 @@ interface SettingsPanelProps {
   onToggleGear: () => void;
   onMouseFlightToggle: (enabled: boolean) => void;
   onAudioMuteToggle: (muted: boolean) => void;
+  onVolumeChange: (bus: AudioBus, value: number) => void;
+  onOpenCredits: () => void;
   onResetAircraft: () => void;
   onImportGlb: (file: File) => Promise<void>;
   onRestoreDefaultModel: () => void;
@@ -46,6 +51,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   onGround,
   mouseFlightEnabled,
   audioMuted,
+  volumes,
   customModelInfo,
   onTimeOfDayChange,
   onQualityChange,
@@ -54,6 +60,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   onToggleGear,
   onMouseFlightToggle,
   onAudioMuteToggle,
+  onVolumeChange,
+  onOpenCredits,
   onResetAircraft,
   onImportGlb,
   onRestoreDefaultModel,
@@ -96,7 +104,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           type="button"
           tabIndex={-1}
           title="切換音效靜音"
-          aria-label={audioMuted ? '開啟引擎音效' : '靜音引擎音效'}
+          aria-label={audioMuted ? '開啟全部聲音' : '全部靜音'}
           onClick={(e) => {
             e.currentTarget.blur();
             onAudioMuteToggle(!audioMuted);
@@ -306,7 +314,46 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             </button>
           </div>
 
-          {/* 6. Blender Custom Aircraft (.glb) Import Section */}
+          {/* 6. 音量（7 個音軌，自動保存） */}
+          <div className="pt-2.5 border-t border-emerald-500/25 space-y-1.5" data-testid="volume-settings">
+            <div className="flex items-center justify-between text-[11px] font-medium text-emerald-300/90">
+              <span>音量</span>
+              {audioMuted && <span className="text-[10px] text-amber-300">目前全部靜音</span>}
+            </div>
+            {AUDIO_BUSES.map((bus) => (
+              <label key={bus} className="grid grid-cols-[88px_1fr_30px] items-center gap-2 text-[11px] text-emerald-200/90">
+                <span className="truncate">{AUDIO_BUS_LABELS[bus]}</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={5}
+                  tabIndex={-1}
+                  value={Math.round(volumes[bus] * 100)}
+                  data-bus={bus}
+                  aria-label={`${AUDIO_BUS_LABELS[bus]}音量`}
+                  onChange={(e) => onVolumeChange(bus, Number(e.currentTarget.value) / 100)}
+                  onPointerUp={(e) => e.currentTarget.blur()}
+                  className="w-full accent-emerald-400 cursor-pointer"
+                />
+                <span className="font-telemetry text-right text-emerald-300/80">{Math.round(volumes[bus] * 100)}</span>
+              </label>
+            ))}
+            <button
+              type="button"
+              tabIndex={-1}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onOpenCredits();
+              }}
+              className="w-full mt-1 flex items-center justify-center gap-1.5 py-1.5 px-2 bg-[#082028]/80 hover:bg-emerald-950/75 border border-emerald-500/35 text-[11px] text-emerald-200 transition-colors cursor-pointer"
+            >
+              <Award className="w-3.5 h-3.5 text-cyan-300" />
+              素材致謝
+            </button>
+          </div>
+
+          {/* 7. Blender Custom Aircraft (.glb) Import Section */}
           <div className="pt-2.5 border-t border-emerald-500/25 space-y-2">
             <div className="text-[11px] font-medium text-emerald-300/90">
               Blender 外部模型銜接
