@@ -223,6 +223,20 @@ airplane_gamil/
 
 ---
 
+## 8.5 跨工作串協作規範（開發重點，2026-11-29 使用者要求）
+
+> 使用者原則：「任何修正請跟遊戲城市工作串互相配合，避免衝突或設計不一致」。本節適用所有工作串。
+
+| 規則 | 說明 |
+| --- | --- |
+| 檔案負責人 | 地形、視距、雲層、城市、機場場景（`src/sim/terrainData.ts`、`src/scene/terrainMesh.ts`、`terrainStreamer.ts`、`secondaryAirports.ts`、`urbanCity.ts`、`taiwanCities.ts`、`environmentRig.ts`、`public/world/`）由「世界／資產」工作串負責；`FlightEngine.ts`、`cameraRig.ts`、`src/audio/`、`src/game/`、`App.tsx` 由「遊戲全面優化」工作串負責。 |
+| 改動前先告知 | 要修改對方負責的檔案，先經協調者通知並取得同意；同意後在 PR 中註明。 |
+| 介面只增不改 | 對外匯出（`sampleTerrainHeight`、`sampleTerrainSlope`、`isOnRunway`、`WORLD_CONFIG`、`RUNWAY_CONFIG`、`getAirports`、`getWorldLayout`、`VIEW_CONFIG`）只新增欄位與函式；改名或改行為等同改介面，必須先協調。 |
+| 單一事實來源 | 機場、地標、環境音區域、碰撞體命名只在 `public/world/world_layout_vNN.json` 定義；遊戲端讀取，不另行定義。 |
+| PR 必列影響範圍 | 每個 PR 列出改動的檔案、新增或變更的介面、需要對方配合的事項。 |
+| 合併順序 | 有重疊檔案時，後合併的一方在最新 `main` 上 rebase 並解衝突，不得覆蓋對方已合併的改動。 |
+| 設計一致 | 座標慣例（+X 東、−Z 北、+Y 上、公尺）、命名規則（第 3.3 節與 world_layout 的 `collider_naming`）、效能預算（第 5.2 節）全體共用。 |
+
 ## 9. 驗收檢查表
 
 - [ ] `.blend` 已另存新版本，貼圖使用相對路徑
