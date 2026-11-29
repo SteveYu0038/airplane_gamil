@@ -19,7 +19,7 @@ import {
 import { FlightInputController, KEYBOARD_ACTIONS, type FlightAction, type GamepadSnapshot } from './flightInput';
 import { sampleTerrainHeight, WORLD_CONFIG } from '../sim/terrainData';
 import { createAircraftRig, type AircraftRig } from './aircraftBuilder';
-import { createEnvironmentRig, type EnvironmentRig, type TimeOfDay } from './environmentRig';
+import { VIEW_CONFIG, createEnvironmentRig, type EnvironmentRig, type TimeOfDay } from './environmentRig';
 import { createProceduralTextures, type ProceduralTexturePack } from './proceduralTextures';
 import { buildIslandWorld, type IslandWorldBundle } from './terrainMesh';
 import { GameAudio } from '../audio/GameAudio';
@@ -145,6 +145,8 @@ export class FlightEngine {
     this.renderer = new THREE.WebGLRenderer({
       antialias: !this.isSoftwareGl,
       powerPreference: 'high-performance',
+      // 北台灣大世界：對數深度緩衝避免 90 km 視距下遠處地形閃爍（與遊戲優化工作串協調後加入）
+      logarithmicDepthBuffer: VIEW_CONFIG.logarithmicDepth,
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -166,7 +168,7 @@ export class FlightEngine {
 
     // Scene & Camera
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(58, width / height, 0.35, 18000);
+    this.camera = new THREE.PerspectiveCamera(58, width / height, 0.35, VIEW_CONFIG.far);
     this.cameraRig = new CameraRig(this.camera);
 
     // Build textures, environment, coastal metropolis + airport, and Airbus commercial airliner
