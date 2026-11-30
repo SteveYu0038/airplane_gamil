@@ -18,8 +18,8 @@
 | `city_buildings` | 台灣城市建築套件（公寓 4/5/6F、透天厝、騎樓街屋、住宅大樓、辦公大樓、廟宇、校園） | 城市 | v01 | 待整合 | 每棟 130～1,804（公寓約 150～240） | 0.38 MiB | 1 張 1024² 圖集（底色＋夜間窗光）WebP | `物件/城市建築/工作檔/CityKit_v01.blend`（腳本 `tools/blender/build_city_kit.py`） | `public/models/city_kit.glb`；`src/scene/cityDetail.ts` 近景 1 km 分格合併、遠景方塊 | PR（階段 2 第二批） |
 | `world_north_taiwan` | 北台灣世界地形（高度圖、地表分類、配置、PAPI） | 世界 | world_v02 | 待整合 | 串流（約 30 萬～75 萬，依視點） | 4.5 MB（未壓縮） | — | `物件/世界地形/工作檔/build_world_v02.py`（v02 = v01 + 松山 28 進場走廊壓低；來源：Copernicus DEM GLO-90） | `public/world/world_*_v02.*` | PR #12 |
 | `landmark_taipei_101` | 台北101（基座、8 節外傾塔身與每層窗台帶、雙階梯轉角、古錢幣、轉角如意、91 樓觀景平台、頂部收分與尖塔、航空障礙燈、弧頂裙樓） | 地標 | v02 | 待整合 | LOD0 20,652／LOD1 1,386 | 1.27 MiB | 4 張 1024² WebP（帷幕玻璃 BaseColor／ORM／Normal／夜間窗光）＋2 張 512² WebP（裙樓） | `物件/台北101/工作檔/Taipei101_v02.blend`（貼圖 `textures/v02/`；腳本 `tools/blender/build_landmark_taipei_101.py`；v01 保留） | `public/models/landmark_taipei_101.glb` | PR（精修 v02） |
-| `airport_songshan` | 台北松山機場（第三機場） | 機場 | v02（機場套件） | 待整合 | 航廈 3,726＋空橋 456×6＋塔台 832＋棚廠 1,456 | 共用 `airport_kit.glb` 0.59 MiB | 10 張 512²／256² WebP（帷幕玻璃 4 張、屋面、清水模、空橋外殼各含 Normal） | `物件/機場套件/工作檔/AirportKit_v02.blend`（貼圖 `textures/v02/`；腳本 `tools/blender/build_airport_kit.py`；v01 保留） | `src/scene/secondaryAirports.ts` 擺放 | PR（精修 v02） |
-| `airport_hualien` | 花蓮機場（第二機場） | 機場 | v02（機場套件） | 待整合 | 航廈 2,070＋空橋 456×3＋塔台 832＋棚廠 1,456 | 共用 `airport_kit.glb` 0.59 MiB | 10 張 512²／256² WebP（帷幕玻璃 4 張、屋面、清水模、空橋外殼各含 Normal） | `物件/機場套件/工作檔/AirportKit_v02.blend`（貼圖 `textures/v02/`；腳本 `tools/blender/build_airport_kit.py`；v01 保留） | `src/scene/secondaryAirports.ts` 擺放 | PR（精修 v02） |
+| `airport_songshan` | 台北松山機場（第三機場）：依 OSM 實際配置的場站 `APT_Site_songshan`（國際線第一航廈＋觀景台、國內線第二航廈、6 座空橋與固定連通道、塔台、10 座棚廠、1／3 號停機坪與直升機坪、機位標線、照明桿、地勤車輛） | 機場 | v03（機場套件） | 待整合 | 場站合計 30,851（第一航廈 4,323、第二航廈 1,032、空橋 456×6、塔台 832、棚廠 12,448、標線 496、地勤 8,368、照明 616） | 共用 `airport_kit.glb` 3.13 MiB | 13 張 WebP（v02 的 10 張＋停機坪 BaseColor／Normal 512²、照明 4²） | `物件/機場套件/工作檔/AirportKit_v03.blend`（新增貼圖 `textures/v03/`；腳本 `tools/blender/build_airport_kit.py`；配置資料 `tools/blender/data/airport_layout_osm.json`，© OpenStreetMap contributors，ODbL 1.0） | `src/scene/secondaryAirports.ts` 載入 `APT_Site_songshan`，放在 `Airport_songshan` 群組 (0,0,0) | 精修 PR 第二輪 |
+| `airport_hualien` | 花蓮機場（第二機場）：依 OSM 實際配置的場站 `APT_Site_hualien`（跑道西側航廈與圓形大廳、3 座空橋、貨運站、塔台、民航停機坪與聯絡道、機位標線、照明桿、地勤車輛；東側與北側軍用區未建模） | 機場 | v03（機場套件） | 待整合 | 場站合計 8,192（航廈 1,974、貨運站 314、空橋 456×3、塔台 832、標線 236、地勤 3,028、照明 440） | 共用 `airport_kit.glb` 3.13 MiB | 同上 | 同上 | `src/scene/secondaryAirports.ts` 載入 `APT_Site_hualien` | 精修 PR 第二輪 |
 
 ### 1.1 預算對照
 
@@ -29,7 +29,7 @@
 | `landmark_taipei_101` | LOD0 20,652 ／ 40,000（建議，依精修目標 2–4 萬面調整） | 1.27 ／ 5 MiB | 符合 |
 | `airport_runway` | — ／ 20,000 | — ／ 8 MiB | 未開始 |
 | `airport_terminal` | — ／ 60,000 | — ／ 10 MiB | 未開始 |
-| `airport_kit`（松山、花蓮共用） | 松山場景 8,750（航廈＋6 空橋＋塔台＋棚廠；花蓮 5,726）／ 60,000 | 0.59 ／ 10 MiB | 符合 |
+| `airport_kit`（松山、花蓮共用） | 松山場站 30,851（約 79 次繪製呼叫）；花蓮場站 8,192（約 51 次）；v02 通用元件保留作後備 ／ 60,000 | 3.13 ／ 10 MiB | 符合（繪製呼叫偏多，需 MacBook 實機確認） |
 | `city_buildings` | 每棟 ≤ 1,804 ／ 每棟 2,000 | 0.38 ／ 15 MiB | 符合 |
 
 > 上限為初始建議值，需於 MacBook Pro 實機驗證（見規範第 5.2 節）。
@@ -110,3 +110,4 @@
 | 2026-11-29 | 建立資產清單，盤點 A320neo 現況與規劃中的機場、城市資產 | #3 |
 | 2026-11-29 | A320neo 原始檔遷入新結構（B_v09 → v10），舊工作檔封存保留 | #3 |
 | 2026-11-29 | 台北101 v02 與機場套件 v02 精修（介面不變，遊戲端程式未改） | 精修 PR |
+| 2026-11-30 | 機場套件 v03：新增 `APT_Site_songshan`／`APT_Site_hualien`，依 OpenStreetMap 實際配置（© OpenStreetMap contributors，ODbL 1.0；遊戲內需標示，致謝頁由優化串處理）；`secondaryAirports.ts` 載入段改為優先使用場站物件；樓高、空橋數、塔台位置等推估值需驗證 | 精修 PR 第二輪 |

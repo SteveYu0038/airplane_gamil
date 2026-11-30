@@ -154,13 +154,14 @@ export function buildSecondaryAirports(textures: ProceduralTexturePack): Seconda
 
     // 跑道燈與 PAPI 由 airportLights.ts 統一建立
     group.add(ap);
-    placeholders.push({ a, ap, terminal, tower, termX: W / 2 + 325, termZ: L * 0.12, termLen, towerX: W / 2 + 300, towerZ: -L * 0.08 });
+    placeholders.push({ a, ap, terminal, tower, apron, termX: W / 2 + 325, termZ: L * 0.12, termLen, towerX: W / 2 + 300, towerZ: -L * 0.08 });
   };
   const placeholders: Array<{
     a: WorldAirport;
     ap: THREE.Group;
     terminal: THREE.Group;
     tower: THREE.Group;
+    apron: THREE.Mesh;
     termX: number;
     termZ: number;
     termLen: number;
@@ -208,6 +209,15 @@ export function buildSecondaryAirports(textures: ProceduralTexturePack): Seconda
         return o;
       };
       for (const p of placeholders) {
+        // 依實際配置的場站（OSM，原點＝跑道中點、本地 −Z＝航向）：取代簡化航廈、塔台與停機坪
+        const site = get(`APT_Site_${p.a.id}`);
+        if (site) {
+          p.ap.remove(p.terminal);
+          p.ap.remove(p.tower);
+          p.apron.visible = false;
+          place(site, p.ap, `APT_Site_${p.a.id}`, 0, 0);
+          continue;
+        }
         const big = p.a.length_m >= 2600 && p.a.id === 'songshan';
         const tLen = big ? 300 : 160;
         p.ap.remove(p.terminal);
