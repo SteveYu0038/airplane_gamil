@@ -15,11 +15,11 @@ import {
 
 const base = new URL('../../public/world/', import.meta.url);
 const layout = JSON.parse(readFileSync(new URL('world_layout_v02.json', base), 'utf8')) as WorldLayout;
-const raw = readFileSync(new URL('world_height_v01.bin', base));
+const raw = readFileSync(new URL('world_height_v02.bin', base));
 const u16 = new Uint16Array(raw.buffer, raw.byteOffset, raw.byteLength / 2);
 const heights = new Float32Array(u16.length);
 for (let i = 0; i < u16.length; i++) heights[i] = u16[i] / 10 - 100;
-const coverBuf = readFileSync(new URL('world_landcover_v01.bin', base));
+const coverBuf = readFileSync(new URL('world_landcover_v02.bin', base));
 const cover = new Uint8Array(coverBuf.buffer, coverBuf.byteOffset, coverBuf.byteLength);
 
 test('北台灣地形：主跑道全段平坦且維持原標高', () => {
@@ -78,6 +78,25 @@ test('PAPI：三座機場、六個進場端，各 4 盞且位於落地方向左�
       assert.ok(Math.hypot(dx, dz) < 40);
     }
     assert.ok(!isOnRunway(p.units[3].x, p.units[3].z), 'PAPI 不在跑道鋪面上');
+  }
+  setWorldDataForTesting(null);
+});
+
+test('進場淨空：六個進場端的 3° 下滑道（跑道頭越過高 15 m）在 15 km 內都不被地形擋住', () => {
+  setWorldDataForTesting({ layout, heights, cover });
+  for (const a of getAirports()) {
+    for (const dir of [1, -1]) {
+      const t = (a.heading_deg * Math.PI) / 180;
+      const fx = Math.sin(t) * dir;
+      const fz = -Math.cos(t) * dir;
+      const thx = a.x - (fx * a.length_m) / 2;
+      const thz = a.z - (fz * a.length_m) / 2;
+      for (let d = 200; d <= 15000; d += 100) {
+        const glide = a.elevation_m + 15 + d * Math.tan((3 * Math.PI) / 180);
+        const ground = sampleTerrainHeight(thx - fx * d, thz - fz * d);
+        assert.ok(ground < glide, `${a.id} ${dir > 0 ? '正向' : '反向'} 進場 ${d} m 處地形 ${ground.toFixed(0)} m 高於下滑道 ${glide.toFixed(0)} m`);
+      }
+    }
   }
   setWorldDataForTesting(null);
 });

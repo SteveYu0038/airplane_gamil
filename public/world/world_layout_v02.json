@@ -10,12 +10,12 @@
   "row_order": "row 0 = 最北（z 最小），往南遞增；col 0 = 最西（x 最小）"
  },
  "height_encoding": {
-  "file": "world_height_v01.bin",
+  "file": "world_height_v02.bin",
   "type": "uint16 little-endian",
   "decode": "height_m = value / 10 - 100"
  },
  "landcover_encoding": {
-  "file": "world_landcover_v01.bin",
+  "file": "world_landcover_v02.bin",
   "type": "uint8",
   "classes": {
    "0": "海",

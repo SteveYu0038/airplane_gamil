@@ -21,7 +21,7 @@ export const WORLD_CONFIG = {
   islandRadius: 2050,
   waterLevel: 0,
   maxPeakHeight: 3080,
-  /** 北台灣世界範圍（world_v01，公尺；+X = 東、-Z = 北） */
+  /** 北台灣世界範圍（world_v02，公尺；+X = 東、-Z = 北） */
   minX: -11800,
   maxX: 36200,
   minZ: -12000,
@@ -78,7 +78,7 @@ export interface WorldLayout {
   source: { dem: string; attribution: string };
 }
 
-/** 地表分類（world_landcover_v01.bin） */
+/** 地表分類（world_landcover_v02.bin） */
 export const LANDCOVER = {
   sea: 0,
   beach: 1,
@@ -106,8 +106,8 @@ export async function loadWorldData(baseUrl = '/world/'): Promise<boolean> {
   try {
     const [layoutRes, hRes, cRes] = await Promise.all([
       fetch(baseUrl + 'world_layout_v02.json'),
-      fetch(baseUrl + 'world_height_v01.bin'),
-      fetch(baseUrl + 'world_landcover_v01.bin'),
+      fetch(baseUrl + 'world_height_v02.bin'),
+      fetch(baseUrl + 'world_landcover_v02.bin'),
     ]);
     if (!layoutRes.ok || !hRes.ok || !cRes.ok) throw new Error('world data http error');
     const layout = (await layoutRes.json()) as WorldLayout;
