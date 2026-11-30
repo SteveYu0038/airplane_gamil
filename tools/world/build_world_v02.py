@@ -124,7 +124,7 @@ meta={'version':'world_v02','generated':'2026-11-29',
  'airports':AIR,'landmarks':lm,'sound_zones':SOUND,
  'collider_naming':{'building':'Collider_Bldg_<資產代碼>_<編號>','landmark':'Collider_LM_<地標代碼>','airport':'Collider_APT_<機場代碼>_<物件>'},
  'source':{'dem':'Copernicus DEM GLO-90（ESA，Copernicus 計畫）','access':'https://registry.opendata.aws/copernicus-dem/','accessed':'2026-11-29',
-   'attribution':'Copernicus Digital Elevation Model (DEM) was accessed on 2026-11-29 from https://registry.opendata.aws/copernicus-dem.'},
+   'attribution':'produced using Copernicus WorldDEM-90 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved'},
  'stats':{'height_min':float(h.min()),'height_max':float(h.max()),'land_ratio':float((land>0.5).mean()),'urban_cells':int((LC==3).sum())}}
 json.dump(meta,open(os.path.join(OUT,'world_layout_v02.json'),'w'),ensure_ascii=False,indent=1)
 # ---- 預覽圖：山影＋分類色 ----

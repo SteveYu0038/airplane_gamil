@@ -281,7 +281,8 @@
   "dem": "Copernicus DEM GLO-90（ESA，Copernicus 計畫）",
   "access": "https://registry.opendata.aws/copernicus-dem/",
   "accessed": "2026-11-29",
-  "attribution": "Copernicus Digital Elevation Model (DEM) was accessed on 2026-11-29 from https://registry.opendata.aws/copernicus-dem."
+  "attribution": "produced using Copernicus WorldDEM-90 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved",
+  "note": "遊戲內地形經重新取樣、縮製與進場走廊修整，屬修改後資料，依授權（COP-DEM-GLO-90-F 第 6 條）使用修改版署名"
  },
  "stats": {
   "height_min": -45.0,
