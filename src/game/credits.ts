@@ -10,6 +10,8 @@ export interface CreditEntry {
   url?: string;
   /** 補充說明（例如修改方式） */
   note?: string;
+  /** 授權指定的完整署名文字；有值時取代預設的「© 作者」顯示 */
+  notice?: string;
 }
 
 /** 本遊戲自製或程式生成、不需外部署名的內容說明 */
@@ -19,6 +21,26 @@ export const IN_HOUSE_NOTES: readonly string[] = [
 ];
 
 export const CREDITS: readonly CreditEntry[] = [
+  // 開放資料庫授權（ODbL 1.0）要求以「© OpenStreetMap contributors」署名，並連到版權頁
+  {
+    category: '地圖資料',
+    title: 'OpenStreetMap',
+    author: 'OpenStreetMap contributors',
+    license: 'ODbL 1.0',
+    url: 'https://www.openstreetmap.org/copyright',
+    note: '城市、道路與機場細節參考 OpenStreetMap 資料製作',
+  },
+  // Copernicus DEM 授權（COP-DEM-GLO-90-F）第 6 條：經修改的資料須使用「produced using Copernicus WorldDEM-90 …」署名
+  {
+    category: '地圖資料',
+    title: 'Copernicus DEM GLO-90',
+    author: 'DLR e.V.、Airbus Defence and Space GmbH',
+    notice:
+      'produced using Copernicus WorldDEM-90 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved',
+    license: 'Copernicus DEM 授權（GLO-90，免費）',
+    url: 'https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM',
+    note: '地形高程經重新取樣、縮製與進場走廊修整；Copernicus Digital Elevation Model (DEM) was accessed on 2026-11-29 from https://registry.opendata.aws/copernicus-dem.',
+  },
   { category: '程式庫', title: 'three.js', author: 'three.js authors', license: 'MIT', url: 'https://github.com/mrdoob/three.js' },
   { category: '程式庫', title: 'React', author: 'Meta Platforms, Inc. and affiliates', license: 'MIT', url: 'https://github.com/facebook/react' },
   { category: '程式庫', title: 'Lucide 圖示（lucide-react）', author: 'Lucide Contributors', license: 'ISC', url: 'https://github.com/lucide-icons/lucide' },

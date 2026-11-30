@@ -56,7 +56,7 @@ export const CreditsPanel: React.FC<CreditsPanelProps> = ({ onClose }) => {
                   ) : (
                     <span className="text-cyan-300">{c.title}</span>
                   )}
-                  <span>© {c.author}</span>
+                  <span>{c.notice ?? `© ${c.author}`}</span>
                   <span className="font-telemetry text-emerald-400/80">{c.license}</span>
                   {c.note && <span className="text-emerald-300/70">（{c.note}）</span>}
                 </li>
