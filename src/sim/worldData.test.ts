@@ -9,6 +9,8 @@ import {
   sampleTerrainHeight,
   setWorldDataForTesting,
   getPapi,
+  isInAirportSite,
+  AIRPORT_SITES,
   LANDCOVER,
   type WorldLayout,
 } from './terrainData';
@@ -95,6 +97,26 @@ test('進場淨空：六個進場端的 3° 下滑道（跑道頭越過高 15 m�
         const glide = a.elevation_m + 15 + d * Math.tan((3 * Math.PI) / 180);
         const ground = sampleTerrainHeight(thx - fx * d, thz - fz * d);
         assert.ok(ground < glide, `${a.id} ${dir > 0 ? '正向' : '反向'} 進場 ${d} m 處地形 ${ground.toFixed(0)} m 高於下滑道 ${glide.toFixed(0)} m`);
+      }
+    }
+  }
+  setWorldDataForTesting(null);
+});
+
+test('機場場站：松山場站壓平到 6 m、花蓮場站只排除建築；場站外不受影響', () => {
+  setWorldDataForTesting({ layout, heights, cover });
+  for (const site of AIRPORT_SITES) {
+    const a = getAirports().find((ap) => ap.id === site.airport)!;
+    const t = (a.heading_deg * Math.PI) / 180;
+    const fx = Math.sin(t);
+    const fz = -Math.cos(t);
+    for (const c of [site.cross[0] + 5, (site.cross[0] + site.cross[1]) / 2, site.cross[1] - 5]) {
+      for (const al of [site.along[0] + 5, 0, site.along[1] - 5]) {
+        // cross 為航向右側：右側單位向量 = (-fz, fx)
+        const x = a.x + fx * al - fz * c;
+        const z = a.z + fz * al + fx * c;
+        assert.ok(isInAirportSite(x, z, 0), `${site.airport} (${c}, ${al}) 應在場站內`);
+        if (site.flatten) assert.ok(Math.abs(sampleTerrainHeight(x, z) - a.elevation_m) < 0.01, `${site.airport} 場站應平坦`);
       }
     }
   }

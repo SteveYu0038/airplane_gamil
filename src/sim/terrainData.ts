@@ -294,6 +294,38 @@ export function isOnRunway(x: number, z: number): boolean {
   return false;
 }
 
+/**
+ * 機場場站範圍（跑道座標：cross = 航向右側、along = 沿航向，原點 = 跑道中點）。
+ * 依精修工作串第二輪提案（OSM 實際配置，需驗證）：範圍內不放城市建築與樹木；flatten = true 時地形壓平到機場標高。
+ */
+export const AIRPORT_SITES: ReadonlyArray<{
+  airport: string;
+  cross: readonly [number, number];
+  along: readonly [number, number];
+  flatten: boolean;
+}> = [
+  { airport: 'songshan', cross: [150, 780], along: [-720, 1200], flatten: true },
+  { airport: 'hualien', cross: [-540, -170], along: [-200, 250], flatten: false },
+];
+
+/** 與機場場站矩形的距離（公尺，內部為 0） */
+function siteDistance(site: (typeof AIRPORT_SITES)[number], a: WorldAirport, x: number, z: number): number {
+  const { along, across } = runwayLocal(a, x, z);
+  const dc = Math.max(site.cross[0] - across, 0, across - site.cross[1]);
+  const da = Math.max(site.along[0] - along, 0, along - site.along[1]);
+  return Math.hypot(dc, da);
+}
+
+/** 是否在機場場站範圍內（含 margin 外擴），城市建築、樹木不放置 */
+export function isInAirportSite(x: number, z: number, margin = 30): boolean {
+  if (!worldData) return false;
+  for (const site of AIRPORT_SITES) {
+    const a = worldData.layout.airports.find((ap) => ap.id === site.airport);
+    if (a && siteDistance(site, a, x, z) <= margin) return true;
+  }
+  return false;
+}
+
 /** 是否在任一機場的跑道淨空走廊內（城市、樹木不放置） */
 export function isInAnyRunwayCorridor(x: number, z: number): boolean {
   if (isInFlightCorridor(x, z)) return true;
@@ -326,6 +358,14 @@ export function sampleTerrainHeight(x: number, z: number): number {
     if (h > 40) {
       const c = sampleLandcover(x, z);
       if (c === LANDCOVER.forest || c === LANDCOVER.alpine) h += detailNoise.fbm(x * 0.006, z * 0.006, 3) * 6;
+    }
+    // 機場場站壓平（松山航廈與停機坪一帶）：場站內精確平坦，外緣 150 m 平滑過渡
+    for (const site of AIRPORT_SITES) {
+      if (!site.flatten) continue;
+      const a = worldData.layout.airports.find((ap) => ap.id === site.airport);
+      if (!a) continue;
+      const f = smoothstep(0, 150, siteDistance(site, a, x, z));
+      if (f < 1) h = a.elevation_m * (1 - f) + h * f;
     }
     // 主機場沿用既有平台形狀（精確平坦）
     const airportBlend = getAirportBlendFactor(x, z);

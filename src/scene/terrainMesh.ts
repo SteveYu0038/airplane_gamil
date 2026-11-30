@@ -5,6 +5,7 @@ import {
   RUNWAY_CONFIG,
   WORLD_CONFIG,
   getAirportBlendFactor,
+  isInAirportSite,
   isInAnyRunwayCorridor,
   isWorldDataLoaded,
   sampleLandcover,
@@ -555,7 +556,7 @@ export function buildIslandWorld(
       const tx = tc.x + Math.cos(angle) * dist;
       const tz = tc.z + Math.sin(angle) * dist;
       if (getAirportBlendFactor(tx, tz) < 0.85) continue;
-      if (isInAnyRunwayCorridor(tx, tz)) continue;
+      if (isInAnyRunwayCorridor(tx, tz) || isInAirportSite(tx, tz)) continue;
       const cover = sampleLandcover(tx, tz);
       if (cover !== LANDCOVER.forest && cover !== LANDCOVER.farmland) continue;
       if (cover === LANDCOVER.farmland && nextRand() < 0.85) continue;
