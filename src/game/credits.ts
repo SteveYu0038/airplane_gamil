@@ -19,6 +19,15 @@ export const IN_HOUSE_NOTES: readonly string[] = [
 ];
 
 export const CREDITS: readonly CreditEntry[] = [
+  // 開放資料庫授權（ODbL 1.0）要求以「© OpenStreetMap contributors」署名，並連到版權頁
+  {
+    category: '地圖資料',
+    title: 'OpenStreetMap',
+    author: 'OpenStreetMap contributors',
+    license: 'ODbL 1.0',
+    url: 'https://www.openstreetmap.org/copyright',
+    note: '城市、道路與機場細節參考 OpenStreetMap 資料製作',
+  },
   { category: '程式庫', title: 'three.js', author: 'three.js authors', license: 'MIT', url: 'https://github.com/mrdoob/three.js' },
   { category: '程式庫', title: 'React', author: 'Meta Platforms, Inc. and affiliates', license: 'MIT', url: 'https://github.com/facebook/react' },
   { category: '程式庫', title: 'Lucide 圖示（lucide-react）', author: 'Lucide Contributors', license: 'ISC', url: 'https://github.com/lucide-icons/lucide' },
