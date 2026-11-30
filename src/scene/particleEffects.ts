@@ -73,7 +73,7 @@ const FRAGMENT = /* glsl */ `
   void main() {
     #include <logdepthbuf_fragment>
     float d = length(gl_PointCoord - 0.5);
-    float a = vAlpha * smoothstep(0.5, 0.15, d);
+    float a = vAlpha * (1.0 - smoothstep(0.15, 0.5, d));
     if (a < 0.004) discard;
     gl_FragColor = vec4(vColor, a);
   }
