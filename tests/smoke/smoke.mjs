@@ -160,8 +160,9 @@ try {
   );
   await page.getByRole('button', { name: '素材致謝' }).click();
   await page.locator('[data-testid="credits-panel"]').waitFor({ timeout: 5_000 });
-  // ODbL 署名必須出現在致謝頁
+  // OpenStreetMap（ODbL）與 Copernicus DEM 署名必須出現在致謝頁
   await page.locator('[data-testid="credits-panel"]').getByText('© OpenStreetMap contributors').waitFor({ timeout: 5_000 });
+  await page.locator('[data-testid="credits-panel"]').getByText('produced using Copernicus WorldDEM-90', { exact: false }).waitFor({ timeout: 5_000 });
   await page.keyboard.press('Escape');
   await page.locator('[data-testid="credits-panel"]').waitFor({ state: 'detached', timeout: 5_000 });
   await page.reload({ waitUntil: 'load' });
