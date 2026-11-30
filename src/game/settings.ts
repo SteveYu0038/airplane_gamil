@@ -20,6 +20,8 @@ export interface GameSettings {
   volumes: AudioVolumes;
   /** 天氣：風向、風速、陣風、亂流 */
   weather: WeatherSettings;
+  /** 鏡頭震動（滾行、接地、抖振） */
+  cameraShake: boolean;
 }
 
 export const SETTINGS_STORAGE_KEY = 'airplane-gamil.settings';
@@ -35,6 +37,7 @@ export const DEFAULT_SETTINGS: Readonly<GameSettings> = Object.freeze({
   showPerf: false,
   volumes: DEFAULT_AUDIO_VOLUMES,
   weather: CALM_WEATHER,
+  cameraShake: true,
 });
 
 type StorageReader = Pick<Storage, 'getItem'>;
@@ -61,6 +64,7 @@ export function parseSettings(raw: unknown): GameSettings {
     showPerf: pickBool(src.showPerf, d.showPerf),
     volumes: parseVolumes(src.volumes),
     weather: parseWeather(src.weather),
+    cameraShake: pickBool(src.cameraShake, d.cameraShake),
   };
 }
 

@@ -49,6 +49,8 @@ interface SettingsPanelProps {
   onOpenCredits: () => void;
   weather: WeatherSettings;
   onWeatherChange: (patch: Partial<WeatherSettings>) => void;
+  cameraShake: boolean;
+  onCameraShakeToggle: (enabled: boolean) => void;
   onResetAircraft: () => void;
   onImportGlb: (file: File) => Promise<void>;
   onRestoreDefaultModel: () => void;
@@ -76,6 +78,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   onOpenCredits,
   weather,
   onWeatherChange,
+  cameraShake,
+  onCameraShakeToggle,
   onResetAircraft,
   onImportGlb,
   onRestoreDefaultModel,
@@ -325,6 +329,28 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               }`}
             >
               {mouseFlightEnabled ? '已開啟' : '已關閉'}
+            </button>
+          </div>
+
+          {/* 5b. 鏡頭震動（跑道滾行、接地衝擊、失速抖振；容易暈眩可關閉） */}
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] text-emerald-200/90">鏡頭震動</span>
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-pressed={cameraShake}
+              data-testid="camera-shake-toggle"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onCameraShakeToggle(!cameraShake);
+              }}
+              className={`px-2.5 py-1 border text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                cameraShake
+                  ? 'bg-cyan-500/25 border-cyan-400 text-cyan-100'
+                  : 'bg-[#082028]/70 border-emerald-500/30 text-emerald-300/75 hover:border-emerald-400/50'
+              }`}
+            >
+              {cameraShake ? '已開啟' : '已關閉'}
             </button>
           </div>
 

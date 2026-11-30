@@ -45,7 +45,28 @@ export class CameraRig {
   private readonly _vDesiredLook = new THREE.Vector3();
   private readonly _vSpringAcc = new THREE.Vector3();
 
+  /** 鏡頭震動（由 CameraShake 計算，每幀設定） */
+  private readonly shake = { pitch: 0, yaw: 0, roll: 0, dy: 0 };
+  private readonly _shakeEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+  private readonly _shakeQuat = new THREE.Quaternion();
+
   constructor(private readonly camera: THREE.PerspectiveCamera) {}
+
+  /** 設定本幀的鏡頭震動（小角度 rad、垂直位移 m）；繞機視角不套用 */
+  public setShake(offset: { pitch: number; yaw: number; roll: number; dy: number }): void {
+    this.shake.pitch = offset.pitch;
+    this.shake.yaw = offset.yaw;
+    this.shake.roll = offset.roll;
+    this.shake.dy = offset.dy;
+  }
+
+  private applyShake(scale: number, dyScale: number): void {
+    const sh = this.shake;
+    if (sh.pitch === 0 && sh.yaw === 0 && sh.roll === 0 && sh.dy === 0) return;
+    this.camera.position.addScaledVector(this._vUp, sh.dy * dyScale);
+    this._shakeEuler.set(sh.pitch * scale, sh.yaw * scale, sh.roll * scale);
+    this.camera.quaternion.multiply(this._shakeQuat.setFromEuler(this._shakeEuler));
+  }
 
   public get isOrbitDragging(): boolean {
     return this.orbitDragging;
@@ -160,6 +181,8 @@ export class CameraRig {
       const upTarget = this._vDesiredLook.set(0, 1, 0).lerp(this._vUp, 0.16).normalize();
       this.camera.up.lerp(upTarget, 1 - Math.exp(-10 * dt)).normalize();
       this.camera.lookAt(this.chaseLookTarget);
+      // 追蹤視角離機身較遠，只套用一半的角度震動
+      this.applyShake(0.5, 1);
     } else if (this.mode === 'cockpit') {
       // 第一人稱座艙視角：近裁切面縮小以顯示側桿與中央操縱台
       if (this.camera.near !== COCKPIT_NEAR) {
@@ -174,6 +197,7 @@ export class CameraRig {
       this._vDesiredCam.set(...PHYSICS_CONSTANTS.pilotEye).applyQuaternion(pose.quaternion).add(pose.rootPosition);
       this.camera.position.copy(this._vDesiredCam);
       this.camera.quaternion.copy(pose.quaternion).multiply(COCKPIT_LOOK_DOWN);
+      this.applyShake(1, 1);
     } else {
       // 360° 繞機檢視
       if (Math.abs(this.camera.fov - 52) > 0.05) {

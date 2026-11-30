@@ -17,6 +17,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { ACTIVE_AIRCRAFT_CONFIG, type AircraftPhysicsState, type FlightControlInput, type FlightTelemetry } from '../sim/flightPhysics';
 import { CockpitDisplays } from './cockpitDisplays';
+import { beaconFlash, ExteriorLights, type ExteriorLightState } from './exteriorLights';
+import { isOnRunway } from '../sim/terrainData';
 import type { TimeOfDay } from './environmentRig';
 
 export const AIRBUS_MODEL_URL = `${import.meta.env.BASE_URL}models/airbus_a320neo.glb`;
@@ -43,6 +45,8 @@ export interface AirbusModel {
   triangleCount: number;
   /** 依物理狀態更新可動件、燈光與座艙 */
   update: (frame: AirbusVisualFrame) => void;
+  /** 目前機外燈光開關狀態（HUD 與測試用） */
+  lights: () => ExteriorLightState;
   dispose: () => void;
 }
 
@@ -215,6 +219,7 @@ export function bindAirbusModel(scene: THREE.Group): AirbusModel {
   const landingMats = cloneMaterialOf('Airbus_LandingLight_Nose');
   const beaconBase = beaconMats.map((m) => m.emissiveIntensity || 1);
   const landingBase = landingMats.map((m) => m.emissiveIntensity || 1);
+  const exteriorLights = new ExteriorLights(scene);
 
   // ---- 座艙 ----
   /** 座艙桿件：行程取自鉸鏈 extras（travel_min_deg／travel_max_deg） */
@@ -325,10 +330,22 @@ export function bindAirbusModel(scene: THREE.Group): AirbusModel {
       f.part.setAngle(f.angleDeg);
     }
 
-    // 6. 燈光：防撞燈閃爍、起落架放下時開啟著陸燈
-    const beaconOn = Math.sin(frame.elapsedTime * 5.2) > 0.78;
+    // 6. 機外燈光：依飛行階段自動開關（導航、防撞、頻閃、著陸、滑行）
+    const lightState = exteriorLights.update(
+      frame.elapsedTime,
+      {
+        onGround: physics.onGround,
+        onRunway: physics.onGround && isOnRunway(physics.position.x, physics.position.z),
+        groundSpeedKnots: Math.hypot(physics.velocity.x, physics.velocity.z) * 1.943844,
+        throttle: physics.throttle,
+        gearProgress: physics.gearProgress,
+        altitudeFeet: physics.position.y * 3.28084,
+      },
+      frame.timeOfDay === 'dusk'
+    );
+    const beaconOn = lightState.beacon && beaconFlash(frame.elapsedTime);
     beaconMats.forEach((m, i) => (m.emissiveIntensity = beaconOn ? beaconBase[i] : beaconBase[i] * 0.05));
-    const landingOn = physics.gearProgress > 0.75;
+    const landingOn = lightState.landing || lightState.taxi;
     landingMats.forEach((m, i) => (m.emissiveIntensity = landingOn ? landingBase[i] : 0));
 
     // 7. 座艙桿件連動（僅座艙視角需要逐幀更新）
@@ -351,6 +368,7 @@ export function bindAirbusModel(scene: THREE.Group): AirbusModel {
 
   const dispose = () => {
     displays?.dispose();
+    exteriorLights.dispose();
     ownedMaterials.forEach((m) => m.dispose());
     scene.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
@@ -367,5 +385,5 @@ export function bindAirbusModel(scene: THREE.Group): AirbusModel {
     });
   };
 
-  return { scene, triangleCount, update, dispose };
+  return { scene, triangleCount, update, dispose, lights: () => exteriorLights.state };
 }

@@ -71,6 +71,7 @@ export default function App() {
   const [showPerf, setShowPerf] = useState(initialSettings.showPerf);
   const [volumes, setVolumes] = useState<AudioVolumes>(initialSettings.volumes);
   const [weather, setWeather] = useState<WeatherSettings>(initialSettings.weather);
+  const [cameraShake, setCameraShake] = useState(initialSettings.cameraShake);
   const [showCredits, setShowCredits] = useState(false);
   const [perfStats, setPerfStats] = useState<FullPerfStats | null>(null);
   const [customModelInfo, setCustomModelInfo] = useState<{
@@ -134,8 +135,8 @@ export default function App() {
 
   // 設定變更時保存
   useEffect(() => {
-    saveSettings({ cameraMode, timeOfDay, quality, mouseFlight: mouseFlightEnabled, audioMuted, showPerf, volumes, weather });
-  }, [cameraMode, timeOfDay, quality, mouseFlightEnabled, audioMuted, showPerf, volumes, weather]);
+    saveSettings({ cameraMode, timeOfDay, quality, mouseFlight: mouseFlightEnabled, audioMuted, showPerf, volumes, weather, cameraShake });
+  }, [cameraMode, timeOfDay, quality, mouseFlightEnabled, audioMuted, showPerf, volumes, weather, cameraShake]);
 
   // F3 切換效能面板
   useEffect(() => {
@@ -210,6 +211,10 @@ export default function App() {
     engineRef.current?.setWeather(weather);
   }, [weather]);
 
+  useEffect(() => {
+    engineRef.current?.setCameraShakeEnabled(cameraShake);
+  }, [cameraShake]);
+
   // Esc 關閉素材致謝頁
   useEffect(() => {
     if (!showCredits) return;
@@ -282,6 +287,8 @@ export default function App() {
         onOpenCredits={() => setShowCredits(true)}
         weather={weather}
         onWeatherChange={handleWeatherChange}
+        cameraShake={cameraShake}
+        onCameraShakeToggle={setCameraShake}
         onResetAircraft={handleResetAircraft}
         onImportGlb={handleImportGlb}
         onRestoreDefaultModel={handleRestoreDefaultModel}
