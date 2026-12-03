@@ -33,6 +33,12 @@ import { detectFlightEvents } from '../sim/flightEvents';
 import { FixedStepAccumulator } from '../sim/fixedStep';
 import { FlightFeedback } from './flightFeedback';
 import { CALM_WEATHER, type WeatherSettings } from '../sim/wind';
+import { MissionRunner } from '../game/missions/missionRunner';
+import { buildMissionCatalog, missionSpawnSpec } from '../game/missions/missionCatalog';
+import type { MissionDefinition } from '../game/missions/missionTypes';
+import { getAirports, getWorldLayout } from '../sim/terrainData';
+import { createSpawnState } from '../sim/spawn';
+import { MissionMarker } from './missionMarker';
 
 export type { CameraMode } from './cameraRig';
 export type QualityPreset = 'high' | 'medium' | 'low';
@@ -86,6 +92,11 @@ export class FlightEngine {
     this.events,
     ACTIVE_AIRCRAFT_CONFIG.engines.map((e) => e.position),
   );
+  /** 飛行任務（訂閱上方事件判定進度，並發送任務事件） */
+  public readonly missions = new MissionRunner(this.events, getAirports);
+  /** 任務目標的 3D 標記 */
+  private readonly missionMarker = new MissionMarker();
+  private missionCatalog: MissionDefinition[] | null = null;
   /** 上一幀遙測（事件比對用；重置後為 null） */
   private prevTelemetry: FlightTelemetry | null = null;
 
@@ -183,6 +194,7 @@ export class FlightEngine {
     this.scene.add(this.aircraft.root);
     this.scene.add(this.aircraft.contactShadow);
     this.feedback = new FlightFeedback(this.events, this.scene);
+    this.scene.add(this.missionMarker.group);
 
     // Initialize airliner parked cleanly on Runway 36 threshold
     this.physics = createInitialAircraftState();
@@ -317,8 +329,43 @@ export class FlightEngine {
     return this.audio.getStatus();
   }
 
+  /** 重置飛機；任務進行中或剛結算時改為回到任務起點並重新開始任務 */
   public resetAircraft(): void {
-    this.physics = createInitialAircraftState();
+    const def = this.missions.definition;
+    if (def && this.startMission(def.id)) return;
+    this.respawn(createInitialAircraftState());
+  }
+
+  /** 任務清單（依目前載入的世界資料產生） */
+  public getMissionCatalog(): MissionDefinition[] {
+    if (!this.missionCatalog) {
+      this.missionCatalog = buildMissionCatalog({ airports: getAirports(), landmarks: getWorldLayout()?.landmarks ?? [] });
+    }
+    return this.missionCatalog;
+  }
+
+  /** 把飛機放到任務起點並開始任務；找不到任務或起點時回傳 false */
+  public startMission(id: string): boolean {
+    const def = this.getMissionCatalog().find((m) => m.id === id);
+    const spec = def ? missionSpawnSpec(def, getAirports()) : null;
+    if (!def || !spec) return false;
+    this.respawn(createSpawnState(spec));
+    this.missions.start(def);
+    return true;
+  }
+
+  /** 放棄進行中的任務，回到自由飛行（飛機留在原地） */
+  public abortMission(): void {
+    this.missions.abort();
+  }
+
+  /** 關閉任務結算，回到自由飛行 */
+  public clearMission(): void {
+    this.missions.clear();
+  }
+
+  private respawn(state: AircraftPhysicsState): void {
+    this.physics = state;
     setWeather(this.physics, this.weather, true);
     this.resetInterpolation();
     this.syncAircraftTransform();
@@ -542,6 +589,7 @@ export class FlightEngine {
     if (!telemetry) telemetry = computeFlightTelemetry(this.physics);
     if (!this.prevTelemetry) this.prevTelemetry = telemetry;
     for (const event of pendingEvents) this.events.emit(event);
+    this.missions.update({ dt: simSpan, x: this.physics.position.x, z: this.physics.position.z, telemetry });
     const alpha = this.stepper.alpha;
     this.renderPos.lerpVectors(this.prevPos, this.physics.position, alpha);
     this.renderQuat.slerpQuaternions(this.prevQuat, this.physics.quaternion, alpha);
@@ -594,6 +642,7 @@ export class FlightEngine {
     );
     this.cameraRig.setShake(shake);
     this.cameraRig.update(Math.min(simSpan, 0.08), this.pose, this.physics.velocity.length());
+    this.missionMarker.update(this.missions.getGuidance(), this.camera.position, this.elapsedSec);
     this.audio.update({
       dt: simSpan,
       n1Ratio: this.physics.actualThrust,
@@ -641,6 +690,8 @@ export class FlightEngine {
     this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLostBound);
 
     this.feedback.dispose();
+    this.missions.dispose();
+    this.missionMarker.dispose();
     this.events.clear();
     this.audio.dispose();
     this.aircraft.dispose();
