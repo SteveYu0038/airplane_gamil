@@ -33,7 +33,7 @@ import { detectFlightEvents } from '../sim/flightEvents';
 import { FixedStepAccumulator } from '../sim/fixedStep';
 import { FlightFeedback } from './flightFeedback';
 import { CALM_WEATHER, type WeatherSettings } from '../sim/wind';
-import { MissionRunner } from '../game/missions/missionRunner';
+import { MissionRunner, type MissionFrame } from '../game/missions/missionRunner';
 import { buildMissionCatalog, missionSpawnSpec } from '../game/missions/missionCatalog';
 import type { MissionDefinition } from '../game/missions/missionTypes';
 import { getAirports, getWorldLayout } from '../sim/terrainData';
@@ -574,12 +574,18 @@ export class FlightEngine {
     // 可能在中間某一步出現、下一步就清除，只比對幀尾會漏掉。
     const pendingEvents: GameEvent[] = [];
     let telemetry: FlightTelemetry | null = null;
+    /** 本幀接地那一步的位置與遙測（任務落地評分用） */
+    let touchdown: MissionFrame['touchdown'];
     const steps = this.stepper.run(simSpan, () => {
       this.prevPos.copy(this.physics.position);
       this.prevQuat.copy(this.physics.quaternion);
       stepFlightPhysics(this.physics, input, FIXED_TIME_STEP);
       const next = computeFlightTelemetry(this.physics);
-      pendingEvents.push(...detectFlightEvents(this.prevTelemetry, next));
+      const stepEvents = detectFlightEvents(this.prevTelemetry, next);
+      if (stepEvents.some((e) => e.type === 'touchdown')) {
+        touchdown = { x: this.physics.position.x, z: this.physics.position.z, telemetry: next };
+      }
+      pendingEvents.push(...stepEvents);
       this.prevTelemetry = next;
       telemetry = next;
     });
@@ -589,7 +595,7 @@ export class FlightEngine {
     if (!telemetry) telemetry = computeFlightTelemetry(this.physics);
     if (!this.prevTelemetry) this.prevTelemetry = telemetry;
     for (const event of pendingEvents) this.events.emit(event);
-    this.missions.update({ dt: simSpan, x: this.physics.position.x, z: this.physics.position.z, telemetry });
+    this.missions.update({ dt: simSpan, x: this.physics.position.x, z: this.physics.position.z, telemetry, touchdown });
     const alpha = this.stepper.alpha;
     this.renderPos.lerpVectors(this.prevPos, this.physics.position, alpha);
     this.renderQuat.slerpQuaternions(this.prevQuat, this.physics.quaternion, alpha);

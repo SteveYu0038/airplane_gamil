@@ -35,6 +35,11 @@ export interface MissionFrame {
   x: number;
   z: number;
   telemetry: FlightTelemetry;
+  /**
+   * 本幀接地那一個物理步的位置與遙測（同一幀可能跑多個物理步，幀尾狀態已在接地之後）。
+   * 省略時以幀尾狀態代替。
+   */
+  touchdown?: { x: number; z: number; telemetry: FlightTelemetry };
 }
 
 /** 起飛判定：離地高度（呎） */
@@ -421,14 +426,15 @@ export class MissionRunner {
     const def = this.def;
     if (!def) return;
     const obj = def.objectives[this.index];
-    const t = frame.telemetry;
 
     if (item.type === 'liftoff') {
       if (obj?.kind === 'land' && this.landing.touchdown) this.landing.liftoffAt = this.elapsed;
       return;
     }
 
-    // 接地
+    // 接地：優先使用接地那一步的快照
+    const snap = frame.touchdown ?? frame;
+    const t = snap.telemetry;
     if (!this.tookOff) return;
     if (!obj || obj.kind !== 'land') {
       this.fail('尚未完成航線就落地');
@@ -442,16 +448,16 @@ export class MissionRunner {
       this.fail('未放下起落架就接地');
       return;
     }
-    if (!isOnAirportRunway(airport, frame.x, frame.z, 3)) {
-      const otherAirport = this.getAirports().find((a) => a.id !== airport.id && isOnAirportRunway(a, frame.x, frame.z, 3));
+    if (!isOnAirportRunway(airport, snap.x, snap.z, 3)) {
+      const otherAirport = this.getAirports().find((a) => a.id !== airport.id && isOnAirportRunway(a, snap.x, snap.z, 3));
       this.fail(otherAirport ? `降落在錯誤的機場（目標：${obj.airportName}）` : '未在跑道上接地');
       return;
     }
 
-    const end = this.pickRunwayEnd(airport, frame.x, frame.z, t.headingDeg);
+    const end = this.pickRunwayEnd(airport, snap.x, snap.z, t.headingDeg);
     const f = headingVector(end.headingDeg);
-    const touchdownDistanceM = (frame.x - end.thresholdX) * f.x + (frame.z - end.thresholdZ) * f.z;
-    const { across } = runwayLocal(airport, frame.x, frame.z);
+    const touchdownDistanceM = (snap.x - end.thresholdX) * f.x + (snap.z - end.thresholdZ) * f.z;
+    const { across } = runwayLocal(airport, snap.x, snap.z);
     this.landing.touchdown = {
       at: this.elapsed,
       sinkRateFpm: item.sinkRateFpm ?? Math.abs(Math.min(0, t.verticalSpeedFpm)),

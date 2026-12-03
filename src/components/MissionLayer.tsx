@@ -62,30 +62,42 @@ export const MissionLayer: React.FC<MissionLayerProps> = ({ engineRef }) => {
   const [newBest, setNewBest] = useState(false);
   const savedResultRef = useRef<MissionResult | null>(null);
 
-  // 輪詢任務狀態
+  // 輪詢任務狀態；引擎建立後訂閱結算事件，在結果產生當下保存紀錄
+  // （若只靠輪詢，結算後 100 ms 內按 R 重新開始會清掉結果而漏存）
   useEffect(() => {
+    let subscribedEngine: FlightEngine | null = null;
+    let unsubscribe: (() => void) | null = null;
+    const persist = () => {
+      const r = subscribedEngine?.missions.getResult();
+      if (!r || savedResultRef.current === r) return;
+      savedResultRef.current = r;
+      const saved = saveMissionResult(r);
+      setRecords(saved.records);
+      setNewBest(saved.isNewBest);
+    };
     const id = window.setInterval(() => {
       const engine = engineRef.current;
       if (!engine) return;
+      if (engine !== subscribedEngine) {
+        unsubscribe?.();
+        subscribedEngine = engine;
+        const offDone = engine.events.on('missionCompleted', persist);
+        const offFail = engine.events.on('missionFailed', persist);
+        unsubscribe = () => {
+          offDone();
+          offFail();
+        };
+      }
       const next = engine.missions.getHudState();
       setHud(next);
       document.body.dataset.mission = next.status === 'idle' ? 'none' : `${next.missionId}:${next.status}`;
     }, POLL_MS);
     return () => {
       window.clearInterval(id);
+      unsubscribe?.();
       delete document.body.dataset.mission;
     };
   }, [engineRef]);
-
-  // 結算時保存紀錄（每個結果只保存一次）
-  const result = hud?.result ?? null;
-  useEffect(() => {
-    if (!result || savedResultRef.current === result) return;
-    savedResultRef.current = result;
-    const saved = saveMissionResult(result);
-    setRecords(saved.records);
-    setNewBest(saved.isNewBest);
-  }, [result]);
 
   const openMenu = useCallback(() => {
     const engine = engineRef.current;

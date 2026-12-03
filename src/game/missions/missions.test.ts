@@ -355,6 +355,23 @@ test('任務進度：在指定跑道接地並減速後依落地品質評分', ()
   assert.equal(r.score, 100);
 });
 
+test('任務進度：落地評分使用接地那一個物理步的位置，而非幀尾位置', () => {
+  const { runner, bus, frame } = setup();
+  runner.start(landingMission());
+  const songshan = AIRPORTS.find((a) => a.id === 'songshan')!;
+  const rwy28 = runwayEnd(songshan, true);
+  const td = pointOnCenterline(rwy28, -400);
+  const later = pointOnCenterline(rwy28, -460);
+  bus.emit({ type: 'touchdown', sinkRateFpm: 150, hard: false, onRunway: true, airspeedKnots: 135 });
+  runner.update({
+    ...frame(later.x, later.z, { onGround: true, headingDeg: 276, groundSpeedKnots: 130, gearProgress: 1 }),
+    touchdown: { x: td.x, z: td.z, telemetry: tel({ onGround: true, headingDeg: 276, pitchDeg: 4, gearProgress: 1 }) },
+  });
+  runner.update(frame(later.x, later.z, { onGround: true, headingDeg: 276, groundSpeedKnots: 20 }));
+  const item = runner.getResult()!.landing!.items[1];
+  assert.equal(item.value, '400 m');
+});
+
 test('任務進度：降落在錯誤機場、跑道外接地、提前落地或墜毀都判定失敗', () => {
   const main = AIRPORTS.find((a) => a.id === 'main')!;
   {
