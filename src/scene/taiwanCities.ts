@@ -5,6 +5,7 @@ import {
   LANDCOVER,
   getAirportBlendFactor,
   getWorldLayout,
+  isInAirportSite,
   isInAnyRunwayCorridor,
   sampleLandcover,
   sampleTerrainHeight,
@@ -140,7 +141,7 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
         const sz = c.z;
         const rr = type === 'temple' ? 40 : 95;
         if (sampleLandcover(sx, sz) !== LANDCOVER.urban) continue;
-        if (getAirportBlendFactor(sx, sz) < 0.95 || isInAnyRunwayCorridor(sx, sz)) continue;
+        if (getAirportBlendFactor(sx, sz) < 0.95 || isInAnyRunwayCorridor(sx, sz) || isInAirportSite(sx, sz, 100)) continue;
         if (sampleTerrainSlope(sx, sz) > 0.08) continue;
         if (tower101 && Math.hypot(sx - tower101.x, sz - tower101.z) < 300) continue;
         if (reserved.some((q) => Math.hypot(q.x - sx, q.z - sz) < 300)) continue;
@@ -160,7 +161,7 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
       if (sampleLandcover(jx, jz) !== LANDCOVER.urban) continue;
       if (rand() < 0.25 + c.dc * 0.35) continue; // 街道與空地
       if (getAirportBlendFactor(jx, jz) < 0.95) continue;
-      if (isInAnyRunwayCorridor(jx, jz)) continue;
+      if (isInAnyRunwayCorridor(jx, jz) || isInAirportSite(jx, jz)) continue;
       if (sampleTerrainSlope(jx, jz) > 0.18) continue;
       if (tower101 && Math.hypot(jx - tower101.x, jz - tower101.z) < 120) continue;
       if (reserved.some((q) => Math.hypot(q.x - jx, q.z - jz) < q.r)) continue;

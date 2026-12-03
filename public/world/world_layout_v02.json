@@ -1,5 +1,5 @@
 {
- "version": "world_v01",
+ "version": "world_v02",
  "generated": "2026-11-29",
  "grid": {
   "origin_x": -11800.0,
@@ -10,12 +10,12 @@
   "row_order": "row 0 = 最北（z 最小），往南遞增；col 0 = 最西（x 最小）"
  },
  "height_encoding": {
-  "file": "world_height_v01.bin",
+  "file": "world_height_v02.bin",
   "type": "uint16 little-endian",
   "decode": "height_m = value / 10 - 100"
  },
  "landcover_encoding": {
-  "file": "world_landcover_v01.bin",
+  "file": "world_landcover_v02.bin",
   "type": "uint8",
   "classes": {
    "0": "海",
@@ -281,12 +281,202 @@
   "dem": "Copernicus DEM GLO-90（ESA，Copernicus 計畫）",
   "access": "https://registry.opendata.aws/copernicus-dem/",
   "accessed": "2026-11-29",
-  "attribution": "Copernicus Digital Elevation Model (DEM) was accessed on 2026-11-29 from https://registry.opendata.aws/copernicus-dem."
+  "attribution": "produced using Copernicus WorldDEM-90 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved",
+  "note": "遊戲內地形經重新取樣、縮製與進場走廊修整，屬修改後資料，依授權（COP-DEM-GLO-90-F 第 6 條）使用修改版署名"
  },
  "stats": {
   "height_min": -45.0,
   "height_max": 3079.4208690715127,
   "land_ratio": 0.7367332334533088,
   "urban_cells": 46904
- }
+ },
+ "papi": [
+  {
+   "airport": "main",
+   "runway": "36",
+   "x": -51.0,
+   "z": 2580.0,
+   "y": 8.5,
+   "approach_heading_deg": 360.0,
+   "glide_deg": 3.0,
+   "units": [
+    {
+     "id": 1,
+     "x": -64.5,
+     "z": 2580.0
+    },
+    {
+     "id": 2,
+     "x": -55.5,
+     "z": 2580.0
+    },
+    {
+     "id": 3,
+     "x": -46.5,
+     "z": 2580.0
+    },
+    {
+     "id": 4,
+     "x": -37.5,
+     "z": 2580.0
+    }
+   ]
+  },
+  {
+   "airport": "main",
+   "runway": "18",
+   "x": 51.0,
+   "z": 180.0,
+   "y": 8.5,
+   "approach_heading_deg": 180.0,
+   "glide_deg": 3.0,
+   "units": [
+    {
+     "id": 1,
+     "x": 64.5,
+     "z": 180.0
+    },
+    {
+     "id": 2,
+     "x": 55.5,
+     "z": 180.0
+    },
+    {
+     "id": 3,
+     "x": 46.5,
+     "z": 180.0
+    },
+    {
+     "id": 4,
+     "x": 37.5,
+     "z": 180.0
+    }
+   ]
+  },
+  {
+   "airport": "songshan",
+   "runway": "10",
+   "x": 15188.51,
+   "z": 1675.93,
+   "y": 6.5,
+   "approach_heading_deg": 96.0,
+   "glide_deg": 3.0,
+   "units": [
+    {
+     "id": 1,
+     "x": 15189.92,
+     "z": 1662.5
+    },
+    {
+     "id": 2,
+     "x": 15188.98,
+     "z": 1671.46
+    },
+    {
+     "id": 3,
+     "x": 15188.04,
+     "z": 1680.41
+    },
+    {
+     "id": 4,
+     "x": 15187.1,
+     "z": 1689.36
+    }
+   ]
+  },
+  {
+   "airport": "songshan",
+   "runway": "28",
+   "x": 17170.29,
+   "z": 2001.87,
+   "y": 6.5,
+   "approach_heading_deg": 276.0,
+   "glide_deg": 3.0,
+   "units": [
+    {
+     "id": 1,
+     "x": 17168.88,
+     "z": 2015.3
+    },
+    {
+     "id": 2,
+     "x": 17169.82,
+     "z": 2006.34
+    },
+    {
+     "id": 3,
+     "x": 17170.76,
+     "z": 1997.39
+    },
+    {
+     "id": 4,
+     "x": 17171.7,
+     "z": 1988.44
+    }
+   ]
+  },
+  {
+   "airport": "hualien",
+   "runway": "03",
+   "x": 18934.39,
+   "z": 60610.93,
+   "y": 14.5,
+   "approach_heading_deg": 28.0,
+   "glide_deg": 3.0,
+   "units": [
+    {
+     "id": 1,
+     "x": 18922.47,
+     "z": 60604.59
+    },
+    {
+     "id": 2,
+     "x": 18930.41,
+     "z": 60608.81
+    },
+    {
+     "id": 3,
+     "x": 18938.36,
+     "z": 60613.04
+    },
+    {
+     "id": 4,
+     "x": 18946.31,
+     "z": 60617.26
+    }
+   ]
+  },
+  {
+   "airport": "hualien",
+   "runway": "21",
+   "x": 20033.82,
+   "z": 58760.47,
+   "y": 14.5,
+   "approach_heading_deg": 208.0,
+   "glide_deg": 3.0,
+   "units": [
+    {
+     "id": 1,
+     "x": 20045.73,
+     "z": 58766.81
+    },
+    {
+     "id": 2,
+     "x": 20037.79,
+     "z": 58762.59
+    },
+    {
+     "id": 3,
+     "x": 20029.84,
+     "z": 58758.36
+    },
+    {
+     "id": 4,
+     "x": 20021.89,
+     "z": 58754.14
+    }
+   ]
+  }
+ ],
+ "papi_note": "位置為 ICAO 一般配置的暫定值（需驗證）；物件名稱 APT_<機場>_PAPI_<跑道>_<1-4>"
 }

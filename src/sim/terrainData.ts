@@ -21,7 +21,7 @@ export const WORLD_CONFIG = {
   islandRadius: 2050,
   waterLevel: 0,
   maxPeakHeight: 3080,
-  /** 北台灣世界範圍（world_v01，公尺；+X = 東、-Z = 北） */
+  /** 北台灣世界範圍（world_v02，公尺；+X = 東、-Z = 北） */
   minX: -11800,
   maxX: 36200,
   minZ: -12000,
@@ -56,8 +56,20 @@ export interface WorldSoundZone {
   z: number;
   radius_m: number;
 }
+/** PAPI 進場角指示燈（每個進場端一筆；units 1 = 最外側、4 = 最靠跑道） */
+export interface WorldPapi {
+  airport: string;
+  runway: string;
+  x: number;
+  z: number;
+  y: number;
+  approach_heading_deg: number;
+  glide_deg: number;
+  units: Array<{ id: number; x: number; z: number }>;
+}
 export interface WorldLayout {
   version: string;
+  papi?: WorldPapi[];
   grid: { origin_x: number; origin_z: number; spacing_m: number; cols: number; rows: number };
   airports: WorldAirport[];
   landmarks: WorldLandmark[];
@@ -66,7 +78,7 @@ export interface WorldLayout {
   source: { dem: string; attribution: string };
 }
 
-/** 地表分類（world_landcover_v01.bin） */
+/** 地表分類（world_landcover_v02.bin） */
 export const LANDCOVER = {
   sea: 0,
   beach: 1,
@@ -93,9 +105,9 @@ let worldData: WorldData | null = null;
 export async function loadWorldData(baseUrl = '/world/'): Promise<boolean> {
   try {
     const [layoutRes, hRes, cRes] = await Promise.all([
-      fetch(baseUrl + 'world_layout_v01.json'),
-      fetch(baseUrl + 'world_height_v01.bin'),
-      fetch(baseUrl + 'world_landcover_v01.bin'),
+      fetch(baseUrl + 'world_layout_v02.json'),
+      fetch(baseUrl + 'world_height_v02.bin'),
+      fetch(baseUrl + 'world_landcover_v02.bin'),
     ]);
     if (!layoutRes.ok || !hRes.ok || !cRes.ok) throw new Error('world data http error');
     const layout = (await layoutRes.json()) as WorldLayout;
@@ -140,6 +152,11 @@ export function getWorldLayout(): WorldLayout | null {
 export function getAirports(): WorldAirport[] {
   if (worldData) return worldData.layout.airports;
   return [{ id: 'main', x: 0, z: 1380, heading_deg: 360, length_m: 3000, width_m: 45, elevation_m: 8 }];
+}
+
+/** 所有 PAPI（world_layout v02 起提供；未載入時為空陣列） */
+export function getPapi(): WorldPapi[] {
+  return worldData?.layout.papi ?? [];
 }
 
 /** 取地表分類；世界外視為海 */
@@ -277,6 +294,38 @@ export function isOnRunway(x: number, z: number): boolean {
   return false;
 }
 
+/**
+ * 機場場站範圍（跑道座標：cross = 航向右側、along = 沿航向，原點 = 跑道中點）。
+ * 依精修工作串第二輪提案（OSM 實際配置，需驗證）：範圍內不放城市建築與樹木；flatten = true 時地形壓平到機場標高。
+ */
+export const AIRPORT_SITES: ReadonlyArray<{
+  airport: string;
+  cross: readonly [number, number];
+  along: readonly [number, number];
+  flatten: boolean;
+}> = [
+  { airport: 'songshan', cross: [150, 780], along: [-720, 1200], flatten: true },
+  { airport: 'hualien', cross: [-540, -170], along: [-200, 250], flatten: false },
+];
+
+/** 與機場場站矩形的距離（公尺，內部為 0） */
+function siteDistance(site: (typeof AIRPORT_SITES)[number], a: WorldAirport, x: number, z: number): number {
+  const { along, across } = runwayLocal(a, x, z);
+  const dc = Math.max(site.cross[0] - across, 0, across - site.cross[1]);
+  const da = Math.max(site.along[0] - along, 0, along - site.along[1]);
+  return Math.hypot(dc, da);
+}
+
+/** 是否在機場場站範圍內（含 margin 外擴），城市建築、樹木不放置 */
+export function isInAirportSite(x: number, z: number, margin = 30): boolean {
+  if (!worldData) return false;
+  for (const site of AIRPORT_SITES) {
+    const a = worldData.layout.airports.find((ap) => ap.id === site.airport);
+    if (a && siteDistance(site, a, x, z) <= margin) return true;
+  }
+  return false;
+}
+
 /** 是否在任一機場的跑道淨空走廊內（城市、樹木不放置） */
 export function isInAnyRunwayCorridor(x: number, z: number): boolean {
   if (isInFlightCorridor(x, z)) return true;
@@ -309,6 +358,14 @@ export function sampleTerrainHeight(x: number, z: number): number {
     if (h > 40) {
       const c = sampleLandcover(x, z);
       if (c === LANDCOVER.forest || c === LANDCOVER.alpine) h += detailNoise.fbm(x * 0.006, z * 0.006, 3) * 6;
+    }
+    // 機場場站壓平（松山航廈與停機坪一帶）：場站內精確平坦，外緣 150 m 平滑過渡
+    for (const site of AIRPORT_SITES) {
+      if (!site.flatten) continue;
+      const a = worldData.layout.airports.find((ap) => ap.id === site.airport);
+      if (!a) continue;
+      const f = smoothstep(0, 150, siteDistance(site, a, x, z));
+      if (f < 1) h = a.elevation_m * (1 - f) + h * f;
     }
     // 主機場沿用既有平台形狀（精確平坦）
     const airportBlend = getAirportBlendFactor(x, z);

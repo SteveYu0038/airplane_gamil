@@ -152,18 +152,7 @@ export function buildSecondaryAirports(textures: ProceduralTexturePack): Seconda
     tower.position.set(W / 2 + 300, 0, -L * 0.08);
     ap.add(tower);
 
-    // 跑道邊燈（每 60 m）
-    const pts: THREE.Vector3[] = [];
-    for (let d = -L / 2; d <= L / 2; d += 60) {
-      pts.push(new THREE.Vector3(-W / 2 - 1.5, 0.5, d), new THREE.Vector3(W / 2 + 1.5, 0.5, d));
-    }
-    const inst = new THREE.InstancedMesh(lightGeo, lightMat, pts.length);
-    const m = new THREE.Matrix4();
-    pts.forEach((p, i) => inst.setMatrixAt(i, m.makeTranslation(p.x, p.y, p.z)));
-    inst.instanceMatrix.needsUpdate = true;
-    inst.computeBoundingSphere();
-    ap.add(inst);
-
+    // 跑道燈與 PAPI 由 airportLights.ts 統一建立
     group.add(ap);
     placeholders.push({ a, ap, terminal, tower, termX: W / 2 + 325, termZ: L * 0.12, termLen, towerX: W / 2 + 300, towerZ: -L * 0.08 });
   };
