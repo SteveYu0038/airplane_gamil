@@ -1,7 +1,39 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-export type TimeOfDay = 'day' | 'dusk';
+export type TimeOfDay = 'day' | 'dusk' | 'night';
+/** 世界與機體燈光模式：夜間與低能見度時使用 dusk（燈光全亮） */
+export type LightingMode = 'day' | 'dusk';
+
+/**
+ * 天候對天空、霧、光照與積雲的影響（由 FlightEngine 依天候系統每幀計算後帶入）。
+ * 全部為 0 時即原本的晴空外觀。
+ */
+export interface WeatherLook {
+  /** 天空遮蔽程度（0..1）：天空與霧色變灰、陽光減弱 */
+  overcast: number;
+  /** 相機處能見度（m） */
+  visibilityM: number;
+  /** 在雲中的程度（0..1） */
+  inCloud: number;
+  /** 閃電閃光亮度（0..1） */
+  flash: number;
+  /** 低空積雲與高層雲雲量（0..1） */
+  cumulusCover: number;
+  highCover: number;
+  /** 積雲變灰程度（降雨、雷雨） */
+  cloudGrey: number;
+}
+
+export const CLEAR_WEATHER_LOOK: Readonly<WeatherLook> = Object.freeze({
+  overcast: 0,
+  visibilityM: 60000,
+  inCloud: 0,
+  flash: 0,
+  cumulusCover: 0.15,
+  highCover: 0.3,
+  cloudGrey: 0,
+});
 
 /** 視距設定（北台灣 48 × 78 km 世界）：FlightEngine 的相機遠平面與對數深度緩衝讀取此值 */
 export const VIEW_CONFIG = {
@@ -13,6 +45,8 @@ export interface EnvironmentRig {
   sunLight: THREE.DirectionalLight;
   hemiLight: THREE.HemisphereLight;
   setTimeOfDay: (mode: TimeOfDay) => void;
+  /** 套用天候外觀（每幀呼叫亦可，成本為數個顏色運算） */
+  setWeatherLook: (look: WeatherLook) => void;
   setShadowQuality: (quality: 'high' | 'medium' | 'low', isSoftwareGl: boolean) => void;
   update: (dt: number, focusPos: THREE.Vector3) => void;
   dispose: () => void;
@@ -33,6 +67,8 @@ const DAY_PALETTE = {
   cloudColor: new THREE.Color(0xf8fafc),
   // 北台灣大世界：霧在約 25 km 達 50%（原 5.7 km）
   fogDensity: 0.000033,
+  /** 環境反射（RoomEnvironment）強度：代表天空散射光，夜間須大幅調低，否則地面與機身仍像白天 */
+  envIntensity: 1,
 };
 
 const DUSK_PALETTE = {
@@ -49,8 +85,31 @@ const DUSK_PALETTE = {
   hemiIntensity: 0.56,
   cloudColor: new THREE.Color(0xfecba1),
   fogDensity: 0.000048,
+  envIntensity: 0.7,
 };
 
+// 夜間：月光為微弱冷色主光，地平線保留城市光害的暖灰色（數值為視覺調校值）
+const NIGHT_PALETTE = {
+  zenith: new THREE.Color(0x02050d),
+  midSky: new THREE.Color(0x07112a),
+  horizon: new THREE.Color(0x1d2436),
+  fog: new THREE.Color(0x111827),
+  sunColor: new THREE.Color(0x9fb6e0),
+  sunDisc: new THREE.Color(0xc9d6f0),
+  sunIntensity: 0.28,
+  sunDir: new THREE.Vector3(0.35, 0.62, 0.45).normalize(),
+  hemiSky: new THREE.Color(0x30416a),
+  hemiGround: new THREE.Color(0x0b0d14),
+  hemiIntensity: 0.34,
+  cloudColor: new THREE.Color(0x4a5368),
+  fogDensity: 0.00005,
+  envIntensity: 0.08,
+};
+
+type Palette = typeof DAY_PALETTE;
+const PALETTES: Record<TimeOfDay, Palette> = { day: DAY_PALETTE, dusk: DUSK_PALETTE, night: NIGHT_PALETTE };
+/** Koschmieder 定律（2% 對比門檻）換算 FogExp2 霧密度：ρ = √3.912 / V */
+const KOSCHMIEDER = Math.sqrt(3.912);
 /**
  * Sets up the procedural Sky Dome, RoomEnvironment PBR reflections, directional Sun with
  * tracking shadow frustum, cool HemisphereLight fill, FogExp2, and multi-layer drifting clouds.
@@ -76,6 +135,15 @@ export function createEnvironmentRig(
     uHorizon: { value: DAY_PALETTE.horizon.clone() },
     uSunDir: { value: DAY_PALETTE.sunDir.clone() },
     uSunDisc: { value: DAY_PALETTE.sunDisc.clone() },
+    uFogColor: { value: DAY_PALETTE.fog.clone() },
+    /** 天空被雲層遮蔽程度 */
+    uOvercast: { value: 0 },
+    /** 低能見度時天空與霧色融合程度 */
+    uHaze: { value: 0 },
+    /** 星空亮度（夜間） */
+    uStars: { value: 0 },
+    /** 閃電閃光 */
+    uFlash: { value: 0 },
   };
 
   const skyGeo = new THREE.SphereGeometry(VIEW_CONFIG.far * 0.9, 32, 20);
@@ -98,7 +166,18 @@ export function createEnvironmentRig(
       uniform vec3 uHorizon;
       uniform vec3 uSunDir;
       uniform vec3 uSunDisc;
+      uniform vec3 uFogColor;
+      uniform float uOvercast;
+      uniform float uHaze;
+      uniform float uStars;
+      uniform float uFlash;
       varying vec3 vWorldDir;
+
+      float hash13(vec3 p) {
+        p = fract(p * 0.1031);
+        p += dot(p, p.zyx + 31.32);
+        return fract((p.x + p.y) * p.z);
+      }
 
       void main() {
         vec3 dir = normalize(vWorldDir);
@@ -111,10 +190,29 @@ export function createEnvironmentRig(
         col += uSunDisc * pow(sunAmt, 14.0) * 0.28;
         col += uSunDisc * smoothstep(0.9975, 0.9993, sunAmt) * 0.95;
 
+        // 星空（以方向格點雜湊產生，夜間且無雲時可見）
+        if (uStars > 0.001 && h > 0.02) {
+          vec3 cell = floor(dir * 420.0);
+          float star = step(0.9965, hash13(cell));
+          float twinkle = 0.6 + 0.4 * hash13(cell + 7.0);
+          col += vec3(0.85, 0.9, 1.0) * star * twinkle * uStars * smoothstep(0.02, 0.25, h);
+        }
+
         // Below horizon smoothly matches haze
         if (dir.y < 0.0) {
           col = mix(uHorizon, uHorizon * 0.72, clamp(-dir.y * 4.0, 0.0, 1.0));
         }
+
+        // 霧色須經與場景物件相同的色調映射與色彩空間轉換，天空才會與霧化的地景無縫相接
+        vec3 fogOut = uFogColor;
+        #ifdef TONE_MAPPING
+          fogOut = toneMapping(fogOut);
+        #endif
+        fogOut = linearToOutputTexel(vec4(fogOut, 1.0)).rgb;
+        // 陰天：整片天空轉為霧色（雲底灰），低能見度時地平線附近融入霧色
+        col = mix(col, fogOut, uOvercast);
+        col = mix(col, fogOut, uHaze * (1.0 - smoothstep(0.0, 0.6, h) * (1.0 - uOvercast)));
+        col += vec3(0.75, 0.8, 1.0) * uFlash;
 
         gl_FragColor = vec4(col, 1.0);
       }
@@ -214,14 +312,26 @@ export function createEnvironmentRig(
   scene.add(cloudInst);
 
   const dummy = new THREE.Object3D();
+  // 雲量：依叢集順序（位置為隨機分布）只顯示前段比例，其餘縮為 0；邊界叢集逐步放大避免突然出現
+  const LOW_CLUSTERS = 170;
+  const HIGH_CLUSTERS = totalClusters - LOW_CLUSTERS;
+  let lowCover = CLEAR_WEATHER_LOOK.cumulusCover;
+  let highCover = CLEAR_WEATHER_LOOK.highCover;
+  const clusterScale = (c: number) => {
+    const isHigh = c >= LOW_CLUSTERS;
+    const visible = isHigh ? highCover * HIGH_CLUSTERS : lowCover * LOW_CLUSTERS;
+    const k = isHigh ? c - LOW_CLUSTERS : c;
+    return Math.min(1, Math.max(0, visible - k));
+  };
   const syncClouds = () => {
     let idx = 0;
     for (let c = 0; c < clusters.length; c++) {
       const cl = clusters[c];
+      const cs = clusterScale(c);
       for (let p = 0; p < cl.puffs.length; p++) {
         const pf = cl.puffs[p];
         dummy.position.set(cl.x + pf.ox, cl.y + pf.oy, cl.z + pf.oz);
-        dummy.scale.set(pf.sx, pf.sy, pf.sz);
+        dummy.scale.set(pf.sx * cs, pf.sy * cs, pf.sz * cs);
         dummy.rotation.set(0, 0, 0);
         dummy.updateMatrix();
         cloudInst.setMatrixAt(idx++, dummy.matrix);
@@ -232,28 +342,61 @@ export function createEnvironmentRig(
   syncClouds();
 
   let currentSunDir = DAY_PALETTE.sunDir.clone();
+  let palette: Palette = DAY_PALETTE;
+  let timeOfDay: TimeOfDay = 'day';
+  const look: WeatherLook = { ...CLEAR_WEATHER_LOOK };
+  const _grey = new THREE.Color();
+  const _cloudFog = new THREE.Color();
 
-  const setTimeOfDay = (mode: TimeOfDay) => {
-    const p = mode === 'day' ? DAY_PALETTE : DUSK_PALETTE;
+  /** 依目前時段調色盤與天候外觀，計算天空、霧、光照與積雲的實際參數 */
+  const applyLook = () => {
+    const p = palette;
+    const oc = THREE.MathUtils.clamp(look.overcast, 0, 1);
     skyUniforms.uZenith.value.copy(p.zenith);
     skyUniforms.uMidSky.value.copy(p.midSky);
     skyUniforms.uHorizon.value.copy(p.horizon);
     skyUniforms.uSunDir.value.copy(p.sunDir);
-    skyUniforms.uSunDisc.value.copy(p.sunDisc);
+    skyUniforms.uSunDisc.value.copy(p.sunDisc).multiplyScalar(1 - oc);
 
-    fog.color.copy(p.fog);
-    fog.density = p.fogDensity;
-    if (scene.background instanceof THREE.Color) {
-      scene.background.copy(p.fog);
-    }
+    // 霧色：陰天時轉為同亮度的灰色（略暗），雲中轉為雲色
+    const lum = p.fog.r * 0.2126 + p.fog.g * 0.7152 + p.fog.b * 0.0722;
+    _grey.setRGB(lum, lum * 1.01, lum * 1.04).multiplyScalar(0.82);
+    fog.color.copy(p.fog).lerp(_grey, oc);
+    _cloudFog.copy(p.cloudColor).multiplyScalar(timeOfDay === 'day' ? 0.86 : 0.7);
+    fog.color.lerp(_cloudFog, THREE.MathUtils.clamp(look.inCloud, 0, 1));
+    fog.density = Math.max(p.fogDensity, KOSCHMIEDER / Math.max(1, look.visibilityM));
+    if (scene.background instanceof THREE.Color) scene.background.copy(fog.color);
+    skyUniforms.uFogColor.value.copy(fog.color);
+    skyUniforms.uOvercast.value = Math.max(oc * 0.92, look.inCloud);
+    // 能見度 20 km 以下開始讓天空融入霧色，1 km 以下幾乎全為霧色
+    skyUniforms.uHaze.value = 1 - THREE.MathUtils.smoothstep(look.visibilityM, 1000, 20000);
+    skyUniforms.uStars.value = timeOfDay === 'night' ? 1 - oc : 0;
+    skyUniforms.uFlash.value = look.flash * 0.55;
 
     sunLight.color.copy(p.sunColor);
-    sunLight.intensity = p.sunIntensity;
-    hemiLight.color.copy(p.hemiSky);
+    sunLight.intensity = p.sunIntensity * (1 - 0.9 * oc) * (1 - 0.6 * look.inCloud);
+    hemiLight.color.copy(p.hemiSky).lerp(_grey.copy(fog.color).multiplyScalar(1.25), oc);
     hemiLight.groundColor.copy(p.hemiGround);
-    hemiLight.intensity = p.hemiIntensity;
-    cloudMat.color.copy(p.cloudColor);
-    currentSunDir = p.sunDir.clone();
+    hemiLight.intensity = p.hemiIntensity * (1 - 0.3 * oc) + look.flash * 2.2;
+    // 陰天：天空散射光較弱且無方向性（數值為視覺調校值）
+    scene.environmentIntensity = p.envIntensity * (1 - 0.5 * oc) + look.flash * 0.8;
+
+    cloudMat.color.copy(p.cloudColor).multiplyScalar(1 - 0.55 * THREE.MathUtils.clamp(look.cloudGrey, 0, 1));
+    cloudMat.emissive.setScalar(look.flash * 0.6);
+    lowCover = THREE.MathUtils.clamp(look.cumulusCover, 0, 1);
+    highCover = THREE.MathUtils.clamp(look.highCover, 0, 1);
+    currentSunDir = p.sunDir;
+  };
+
+  const setTimeOfDay = (mode: TimeOfDay) => {
+    timeOfDay = mode;
+    palette = PALETTES[mode];
+    applyLook();
+  };
+
+  const setWeatherLook = (next: WeatherLook) => {
+    Object.assign(look, next);
+    applyLook();
   };
 
   const setShadowQuality = (quality: 'high' | 'medium' | 'low', swGl: boolean) => {
@@ -299,6 +442,7 @@ export function createEnvironmentRig(
     sunLight,
     hemiLight,
     setTimeOfDay,
+    setWeatherLook,
     setShadowQuality,
     update,
     dispose: () => {
