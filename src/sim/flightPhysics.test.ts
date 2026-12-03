@@ -6,6 +6,7 @@ import {
   RUNWAY_CONFIG,
   RUNWAY_NORTH_END_Z,
   RUNWAY_SOUTH_END_Z,
+  WORLD_CONFIG,
   isInFlightCorridor,
   isOnRunway,
   sampleBiomeColor,
@@ -468,4 +469,14 @@ test('Blender 模型幾何：停放姿態、機尾觸地角與短艙離地', () 
   const cg = new THREE.Vector3(...ACTIVE_AIRCRAFT_CONFIG.cg);
   const podWorld = new THREE.Vector3(...pod.position).sub(cg).applyQuaternion(s.quaternion).add(s.position);
   assert.ok(podWorld.y - sampleTerrainHeight(podWorld.x, podWorld.z) > 0.08, '短艙離地裕度不足');
+});
+
+test('世界邊界：可飛出主機場 7.5 km 以外，只在北台灣地形範圍邊緣被擋下', () => {
+  const s = airborneState({ altitude: 1500 });
+  s.position.set(15000, 1500, 1800); // 松山機場附近
+  stepFlightPhysics(s, neutral(), DT);
+  assert.ok(s.position.x > 14900, `飛機被拉回到 x = ${s.position.x.toFixed(0)}`);
+  s.position.set(WORLD_CONFIG.maxX + 500, 1500, WORLD_CONFIG.maxZ + 500);
+  stepFlightPhysics(s, neutral(), DT);
+  assert.ok(s.position.x <= WORLD_CONFIG.maxX && s.position.z <= WORLD_CONFIG.maxZ, '應停在世界範圍內');
 });
