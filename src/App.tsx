@@ -14,7 +14,28 @@ import {
   type QualityPreset,
 } from './scene/FlightEngine';
 import type { TimeOfDay } from './scene/environmentRig';
-import { FLAP_LABELS, type FlightTelemetry } from './sim/flightPhysics';
+import { FLAP_LABELS, PHYSICS_CONSTANTS, type FlightTelemetry } from './sim/flightPhysics';
+import { getAirports, getWorldLayout } from './sim/terrainData';
+import { buildPois, TrackRecorder, type NavPoi } from './game/navMath';
+import { MiniMap } from './components/map/MiniMap';
+import { WorldMapPanel } from './components/map/WorldMapPanel';
+import type { MapDataSource, MissionMapOverlay } from './components/map/mapDraw';
+
+/** 小地圖方向偏好（北方朝上／航向朝上）只存在本機瀏覽器 */
+const MINIMAP_NORTH_UP_KEY = 'airplane.minimap.northUp';
+function loadNorthUp(): boolean {
+  try {
+    return window.localStorage.getItem(MINIMAP_NORTH_UP_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/** 其他系統（任務、指引）可選擇性提供的介面；尚未合併時為 undefined */
+interface OptionalEngineExtensions {
+  missions?: { getMapOverlay?: () => MissionMapOverlay | null };
+  guidance?: { setDestination?: (airportId: string | null) => void };
+}
 
 const INITIAL_TELEMETRY: FlightTelemetry = {
   airspeedKnots: 0,
@@ -80,6 +101,25 @@ export default function App() {
   } | null>(null);
   const [webglLost, setWebglLost] = useState(false);
 
+  // 全景地圖與小地圖
+  const [showWorldMap, setShowWorldMap] = useState(false);
+  const [miniMapNorthUp, setMiniMapNorthUp] = useState(loadNorthUp);
+  const [navTarget, setNavTarget] = useState<NavPoi | null>(null);
+  const [mapSource] = useState<MapDataSource>(() => ({
+    getPose: () => engineRef.current?.getNavPose() ?? null,
+    getMissionOverlay: () => {
+      try {
+        const ext = engineRef.current as unknown as OptionalEngineExtensions | null;
+        return ext?.missions?.getMapOverlay?.() ?? null;
+      } catch {
+        return null;
+      }
+    },
+    track: new TrackRecorder(),
+    pois: buildPois(getWorldLayout(), getAirports()),
+    boundaryRadiusM: PHYSICS_CONSTANTS.worldBoundary,
+  }));
+
   // Mount Three.js FlightEngine strictly once in an isolated ref container
   useEffect(() => {
     const mountEl = canvasMountRef.current;
@@ -121,6 +161,13 @@ export default function App() {
     engine.setMouseFlightEnabled(initialSettings.mouseFlight);
     engine.setAudioMuted(initialSettings.audioMuted);
 
+    // 飛行航跡：每 0.25 秒取樣一次；重置飛機時清除
+    const offTrackReset = engine.events.on('reset', () => mapSource.track.clear());
+    const trackTimer = window.setInterval(() => {
+      const pose = engine.getNavPose();
+      mapSource.track.push(pose.x, pose.z);
+    }, 250);
+
     // 開發模式下把遊戲事件印在主控台，方便除錯
     const offDebug = import.meta.env.DEV
       ? engine.events.onAny((event) => console.debug('[事件]', event))
@@ -128,6 +175,8 @@ export default function App() {
 
     return () => {
       offDebug();
+      offTrackReset();
+      window.clearInterval(trackTimer);
       engine.dispose();
       engineRef.current = null;
     };
@@ -148,6 +197,38 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // M 開關全景地圖、N 切換小地圖方向、Esc 關閉地圖
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.repeat) return;
+      if (e.code === 'KeyM') setShowWorldMap((v) => !v);
+      else if (e.code === 'KeyN') setMiniMapNorthUp((v) => !v);
+      else if (e.code === 'Escape') setShowWorldMap(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(MINIMAP_NORTH_UP_KEY, miniMapNorthUp ? '1' : '0');
+    } catch {
+      // 無法寫入（私密模式等）時忽略
+    }
+  }, [miniMapNorthUp]);
+
+  /** 選定目的地；機場目的地同步給飛行指引（若已提供） */
+  const handleSelectNavTarget = useCallback((poi: NavPoi | null) => {
+    setNavTarget(poi);
+    try {
+      const ext = engineRef.current as unknown as OptionalEngineExtensions | null;
+      ext?.guidance?.setDestination?.(poi?.kind === 'airport' ? poi.id.replace(/^apt_/, '') : null);
+    } catch (err) {
+      console.warn('[地圖] 無法設定指引目的地', err);
+    }
   }, []);
 
   // 效能面板開啟時每 0.5 秒更新統計；同時寫入 body 資料屬性供自動化量測讀取
@@ -261,6 +342,15 @@ export default function App() {
         onReset={handleResetAircraft}
       />
 
+      {/* 右下角小地圖（羅盤＋最近機場／目的地方位） */}
+      <MiniMap
+        source={mapSource}
+        target={navTarget}
+        northUp={miniMapNorthUp}
+        onToggleNorthUp={() => setMiniMapNorthUp((v) => !v)}
+        onOpenMap={() => setShowWorldMap(true)}
+      />
+
       {/* Bottom-Left Collapsible Keyboard Controls Help (Collapsed by default) */}
       <ControlsHelpPanel />
 
@@ -293,6 +383,15 @@ export default function App() {
         onImportGlb={handleImportGlb}
         onRestoreDefaultModel={handleRestoreDefaultModel}
       />
+
+      {showWorldMap && (
+        <WorldMapPanel
+          source={mapSource}
+          target={navTarget}
+          onSelectTarget={handleSelectNavTarget}
+          onClose={() => setShowWorldMap(false)}
+        />
+      )}
 
       {showPerf && <PerfOverlay stats={perfStats} />}
 
