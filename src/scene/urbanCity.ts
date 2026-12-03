@@ -9,6 +9,8 @@ import {
   sampleTerrainSlope,
 } from '../sim/terrainData';
 import type { ProceduralTexturePack } from './proceduralTextures';
+import { isWorldDataLoaded } from '../sim/terrainData';
+import { buildTaiwanCities } from './taiwanCities';
 
 export interface UrbanMetropolisBundle {
   group: THREE.Group;
@@ -36,6 +38,8 @@ interface BuildingSpec {
 export function buildUrbanMetropolis(
   textures: ProceduralTexturePack
 ): UrbanMetropolisBundle {
+  // 已載入北台灣地形：改用依真實地形分布的台灣城市（舊的虛構都會只在退回程序地形時使用）
+  if (isWorldDataLoaded()) return buildTaiwanCities();
   const group = new THREE.Group();
   const disposables: Array<{ dispose: () => void }> = [];
 

@@ -3,6 +3,12 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 export type TimeOfDay = 'day' | 'dusk';
 
+/** 視距設定（北台灣 48 × 78 km 世界）：FlightEngine 的相機遠平面與對數深度緩衝讀取此值 */
+export const VIEW_CONFIG = {
+  far: 90000,
+  logarithmicDepth: true,
+} as const;
+
 export interface EnvironmentRig {
   sunLight: THREE.DirectionalLight;
   hemiLight: THREE.HemisphereLight;
@@ -25,7 +31,8 @@ const DAY_PALETTE = {
   hemiGround: new THREE.Color(0x2d3e2e),
   hemiIntensity: 0.62,
   cloudColor: new THREE.Color(0xf8fafc),
-  fogDensity: 0.000145,
+  // 北台灣大世界：霧在約 25 km 達 50%（原 5.7 km）
+  fogDensity: 0.000033,
 };
 
 const DUSK_PALETTE = {
@@ -41,7 +48,7 @@ const DUSK_PALETTE = {
   hemiGround: new THREE.Color(0x1e1830),
   hemiIntensity: 0.56,
   cloudColor: new THREE.Color(0xfecba1),
-  fogDensity: 0.00021,
+  fogDensity: 0.000048,
 };
 
 /**
@@ -71,7 +78,7 @@ export function createEnvironmentRig(
     uSunDisc: { value: DAY_PALETTE.sunDisc.clone() },
   };
 
-  const skyGeo = new THREE.SphereGeometry(9500, 32, 20);
+  const skyGeo = new THREE.SphereGeometry(VIEW_CONFIG.far * 0.9, 32, 20);
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
@@ -173,19 +180,19 @@ export function createEnvironmentRig(
     return (cSeed - 1) / 2147483646;
   };
 
-  // Layer 1 (Lower cumulus: 155–230m) + Layer 2 (Higher sunlit deck: 320–420m)
-  const totalClusters = 42;
+  // 兩層雲：積雲雲底約 1,500 m、高層雲約 4,000 m，分布在整個北台灣世界上空
+  const totalClusters = 260;
   let totalPuffs = 0;
   for (let i = 0; i < totalClusters; i++) {
-    const isHighLayer = i >= 24;
+    const isHighLayer = i >= 170;
     const puffCount = isHighLayer ? 3 : 4 + Math.floor(rand() * 3);
     const puffs: CloudCluster['puffs'] = [];
     for (let p = 0; p < puffCount; p++) {
-      const spread = isHighLayer ? 54 : 36;
-      const baseScale = isHighLayer ? 32 + rand() * 24 : 20 + rand() * 18;
+      const spread = isHighLayer ? 900 : 420;
+      const baseScale = isHighLayer ? 520 + rand() * 380 : 200 + rand() * 180;
       puffs.push({
         ox: (rand() - 0.5) * spread * 1.8,
-        oy: (rand() - 0.5) * (isHighLayer ? 7 : 10),
+        oy: (rand() - 0.5) * (isHighLayer ? 60 : 140),
         oz: (rand() - 0.5) * spread * 1.3,
         sx: baseScale * (1.2 + rand() * 0.6),
         sy: baseScale * (0.42 + rand() * 0.22),
@@ -194,10 +201,10 @@ export function createEnvironmentRig(
     }
     totalPuffs += puffCount;
     clusters.push({
-      x: (rand() - 0.5) * 4400,
-      y: isHighLayer ? 320 + rand() * 100 : 155 + rand() * 75,
-      z: (rand() - 0.5) * 4400,
-      speed: isHighLayer ? 8.5 + rand() * 4.5 : 4.5 + rand() * 3.5,
+      x: -11800 + rand() * 48000,
+      y: isHighLayer ? 3900 + rand() * 400 : 1450 + rand() * 250,
+      z: -12000 + rand() * 78400,
+      speed: isHighLayer ? 9 + rand() * 5 : 5 + rand() * 4,
       puffs,
     });
   }
@@ -281,8 +288,8 @@ export function createEnvironmentRig(
     // Drift cloud clusters gently eastward with seamless wrap-around
     for (let i = 0; i < clusters.length; i++) {
       clusters[i].x += clusters[i].speed * dt;
-      if (clusters[i].x > 2400) {
-        clusters[i].x = -2400;
+      if (clusters[i].x > 36200) {
+        clusters[i].x = -11800;
       }
     }
     syncClouds();

@@ -16,11 +16,167 @@ export const AIRPORT_CONFIG = {
 } as const;
 
 export const WORLD_CONFIG = {
+  /** 舊版程序地形（未載入真實地形資料時的退回值與單元測試用） */
   terrainSize: 6400,
   islandRadius: 2050,
   waterLevel: 0,
-  maxPeakHeight: 280,
+  maxPeakHeight: 3080,
+  /** 北台灣世界範圍（world_v01，公尺；+X = 東、-Z = 北） */
+  minX: -11800,
+  maxX: 36200,
+  minZ: -12000,
+  maxZ: 66400,
 } as const;
+
+// ---------------------------------------------------------------------------
+// 北台灣真實地形資料（public/world/，由 Copernicus DEM GLO-90 產生）
+// 地理位置水平縮 0.5 倍、高度 0.8 倍；跑道、建築、飛機維持 1:1
+// ---------------------------------------------------------------------------
+export interface WorldAirport {
+  id: string;
+  x: number;
+  z: number;
+  heading_deg: number;
+  length_m: number;
+  width_m: number;
+  elevation_m: number;
+}
+export interface WorldLandmark {
+  id: string;
+  name: string;
+  x: number;
+  z: number;
+  ground_m: number;
+}
+export interface WorldSoundZone {
+  id: string;
+  type: 'airport' | 'city' | 'coast';
+  name?: string;
+  x: number;
+  z: number;
+  radius_m: number;
+}
+export interface WorldLayout {
+  version: string;
+  grid: { origin_x: number; origin_z: number; spacing_m: number; cols: number; rows: number };
+  airports: WorldAirport[];
+  landmarks: WorldLandmark[];
+  sound_zones: WorldSoundZone[];
+  collider_naming: Record<string, string>;
+  source: { dem: string; attribution: string };
+}
+
+/** 地表分類（world_landcover_v01.bin） */
+export const LANDCOVER = {
+  sea: 0,
+  beach: 1,
+  farmland: 2,
+  urban: 3,
+  forest: 4,
+  alpine: 5,
+  airport: 7,
+} as const;
+
+interface WorldData {
+  layout: WorldLayout;
+  ox: number;
+  oz: number;
+  sp: number;
+  cols: number;
+  rows: number;
+  heights: Float32Array;
+  cover: Uint8Array;
+}
+let worldData: WorldData | null = null;
+
+/** 載入北台灣地形資料；必須在建場景與物理之前呼叫。失敗時保留程序地形。 */
+export async function loadWorldData(baseUrl = '/world/'): Promise<boolean> {
+  try {
+    const [layoutRes, hRes, cRes] = await Promise.all([
+      fetch(baseUrl + 'world_layout_v01.json'),
+      fetch(baseUrl + 'world_height_v01.bin'),
+      fetch(baseUrl + 'world_landcover_v01.bin'),
+    ]);
+    if (!layoutRes.ok || !hRes.ok || !cRes.ok) throw new Error('world data http error');
+    const layout = (await layoutRes.json()) as WorldLayout;
+    const raw = new Uint16Array(await hRes.arrayBuffer());
+    const cover = new Uint8Array(await cRes.arrayBuffer());
+    const { origin_x, origin_z, spacing_m, cols, rows } = layout.grid;
+    if (raw.length !== cols * rows || cover.length !== cols * rows) throw new Error('world data size mismatch');
+    const heights = new Float32Array(raw.length);
+    for (let i = 0; i < raw.length; i++) heights[i] = raw[i] / 10 - 100;
+    worldData = { layout, ox: origin_x, oz: origin_z, sp: spacing_m, cols, rows, heights, cover };
+    return true;
+  } catch (err) {
+    console.warn('[terrainData] 無法載入北台灣地形資料，改用程序地形：', err);
+    worldData = null;
+    return false;
+  }
+}
+
+/** 測試與工具用：直接注入地形資料 */
+export function setWorldDataForTesting(data: {
+  layout: WorldLayout;
+  heights: Float32Array;
+  cover: Uint8Array;
+} | null): void {
+  if (!data) {
+    worldData = null;
+    return;
+  }
+  const g = data.layout.grid;
+  worldData = { layout: data.layout, ox: g.origin_x, oz: g.origin_z, sp: g.spacing_m, cols: g.cols, rows: g.rows, heights: data.heights, cover: data.cover };
+}
+
+export function isWorldDataLoaded(): boolean {
+  return worldData !== null;
+}
+
+export function getWorldLayout(): WorldLayout | null {
+  return worldData ? worldData.layout : null;
+}
+
+/** 所有機場（未載入資料時只有主機場） */
+export function getAirports(): WorldAirport[] {
+  if (worldData) return worldData.layout.airports;
+  return [{ id: 'main', x: 0, z: 1380, heading_deg: 360, length_m: 3000, width_m: 45, elevation_m: 8 }];
+}
+
+/** 取地表分類；世界外視為海 */
+export function sampleLandcover(x: number, z: number): number {
+  if (!worldData) return getUrbanDistrictFactor(x, z) > 0.5 ? LANDCOVER.urban : LANDCOVER.forest;
+  const w = worldData;
+  const j = Math.round((x - w.ox) / w.sp);
+  const i = Math.round((z - w.oz) / w.sp);
+  if (i < 0 || j < 0 || i >= w.rows || j >= w.cols) return LANDCOVER.sea;
+  return w.cover[i * w.cols + j];
+}
+
+function sampleWorldGrid(x: number, z: number): number {
+  const w = worldData!;
+  const fx = (x - w.ox) / w.sp;
+  const fz = (z - w.oz) / w.sp;
+  if (fx < 0 || fz < 0 || fx > w.cols - 1 || fz > w.rows - 1) return -45;
+  const j = Math.min(Math.floor(fx), w.cols - 2);
+  const i = Math.min(Math.floor(fz), w.rows - 2);
+  const tx = fx - j;
+  const tz = fz - i;
+  const k = i * w.cols + j;
+  const h = w.heights;
+  return (
+    h[k] * (1 - tx) * (1 - tz) + h[k + 1] * tx * (1 - tz) + h[k + w.cols] * (1 - tx) * tz + h[k + w.cols + 1] * tx * tz
+  );
+}
+
+/** 跑道局部座標：along = 沿跑道（正向為航向）、across = 橫向 */
+function runwayLocal(a: WorldAirport, x: number, z: number): { along: number; across: number } {
+  const t = (a.heading_deg * Math.PI) / 180;
+  const fx = Math.sin(t);
+  const fz = -Math.cos(t);
+  const dx = x - a.x;
+  const dz = z - a.z;
+  return { along: dx * fx + dz * fz, across: -dx * fz + dz * fx };
+}
 
 export const RUNWAY_CONFIG: RunwayConfig = {
   centerX: 0,
@@ -111,10 +267,25 @@ export function getBayChannelFactor(x: number, z: number): number {
 export function isOnRunway(x: number, z: number): boolean {
   const halfW = RUNWAY_CONFIG.width * 0.5;
   const halfL = RUNWAY_CONFIG.length * 0.5;
-  return (
-    Math.abs(x - RUNWAY_CONFIG.centerX) <= halfW &&
-    Math.abs(z - RUNWAY_CONFIG.centerZ) <= halfL
-  );
+  if (Math.abs(x - RUNWAY_CONFIG.centerX) <= halfW && Math.abs(z - RUNWAY_CONFIG.centerZ) <= halfL) return true;
+  if (!worldData) return false;
+  for (const a of worldData.layout.airports) {
+    if (a.id === 'main') continue;
+    const { along, across } = runwayLocal(a, x, z);
+    if (Math.abs(along) <= a.length_m * 0.5 && Math.abs(across) <= a.width_m * 0.5) return true;
+  }
+  return false;
+}
+
+/** 是否在任一機場的跑道淨空走廊內（城市、樹木不放置） */
+export function isInAnyRunwayCorridor(x: number, z: number): boolean {
+  if (isInFlightCorridor(x, z)) return true;
+  for (const a of getAirports()) {
+    if (a.id === 'main') continue;
+    const { along, across } = runwayLocal(a, x, z);
+    if (Math.abs(along) < a.length_m * 0.5 + 1500 && Math.abs(across) < 260) return true;
+  }
+  return false;
 }
 
 /**
@@ -132,6 +303,22 @@ export function isInFlightCorridor(x: number, z: number): boolean {
  * Samples deterministic metropolis + coastal mountain terrain height at (x, z).
  */
 export function sampleTerrainHeight(x: number, z: number): number {
+  if (worldData) {
+    let h = sampleWorldGrid(x, z);
+    // 細部起伏：只加在森林與高山，避免影響城市、農田、機場的平坦地面
+    if (h > 40) {
+      const c = sampleLandcover(x, z);
+      if (c === LANDCOVER.forest || c === LANDCOVER.alpine) h += detailNoise.fbm(x * 0.006, z * 0.006, 3) * 6;
+    }
+    // 主機場沿用既有平台形狀（精確平坦）
+    const airportBlend = getAirportBlendFactor(x, z);
+    return RUNWAY_CONFIG.elevation * (1 - airportBlend) + h * airportBlend;
+  }
+  return sampleProceduralHeight(x, z);
+}
+
+/** 舊版程序地形（無地形資料時使用） */
+function sampleProceduralHeight(x: number, z: number): number {
   const r = Math.hypot(x, z);
   const normR = r / WORLD_CONFIG.islandRadius;
 
@@ -224,6 +411,7 @@ export function sampleBiomeColor(
   x: number,
   z: number
 ): RGBColor {
+  if (worldData) return sampleWorldBiomeColor(height, slope, x, z);
   const variation = detailNoise.noise2D(x * 0.007, z * 0.007) * 0.03;
 
   let base: RGBColor;
@@ -264,6 +452,67 @@ export function sampleBiomeColor(
     base = lerpColor(base, COL_SNOW, snowCap);
   }
 
+  return {
+    r: Math.max(0, Math.min(1, base.r + variation)),
+    g: Math.max(0, Math.min(1, base.g + variation)),
+    b: Math.max(0, Math.min(1, base.b + variation)),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 北台灣地表配色（依地表分類）
+// ---------------------------------------------------------------------------
+// 田區配色（重複項目代表出現比例：以稻田為主，魚塭、埤塘較少）
+const FARM_PATCHES: RGBColor[] = [
+  { r: 0.33, g: 0.52, b: 0.2 }, // 稻田（成熟綠）
+  { r: 0.33, g: 0.52, b: 0.2 },
+  { r: 0.36, g: 0.55, b: 0.21 },
+  { r: 0.47, g: 0.62, b: 0.27 }, // 秧苗（淺綠）
+  { r: 0.47, g: 0.62, b: 0.27 },
+  { r: 0.58, g: 0.55, b: 0.35 }, // 收割後
+  { r: 0.4, g: 0.5, b: 0.24 }, // 旱作
+  { r: 0.4, g: 0.5, b: 0.24 },
+  { r: 0.3, g: 0.42, b: 0.45 }, // 魚塭、埤塘
+];
+const COL_URBAN: RGBColor = { r: 0.43, g: 0.43, b: 0.44 };
+const COL_PARK: RGBColor = { r: 0.24, g: 0.44, b: 0.2 };
+const COL_FOREST_LOW: RGBColor = { r: 0.16, g: 0.36, b: 0.16 };
+const COL_FOREST_HIGH: RGBColor = { r: 0.12, g: 0.27, b: 0.15 };
+const COL_ALPINE_GRASS: RGBColor = { r: 0.44, g: 0.46, b: 0.33 };
+const COL_AIRFIELD: RGBColor = { r: 0.4, g: 0.53, b: 0.28 };
+
+function hash2(ix: number, iz: number): number {
+  let h = (ix * 374761393 + iz * 668265263) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+}
+
+function sampleWorldBiomeColor(height: number, slope: number, x: number, z: number): RGBColor {
+  const variation = detailNoise.noise2D(x * 0.004, z * 0.004) * 0.035;
+  const c = sampleLandcover(x, z);
+  let base: RGBColor;
+  if (height < -1.0 || c === LANDCOVER.sea) {
+    base = lerpColor(COL_DEEP_BED, COL_SAND, smoothstep(-20, -1.0, height));
+  } else if (c === LANDCOVER.beach) {
+    base = COL_SAND;
+  } else if (c === LANDCOVER.farmland) {
+    // 田區拼布：以約 140 m 的格子隨機配色，格子略為歪斜
+    const px = Math.floor((x + z * 0.18) / 140);
+    const pz = Math.floor((z - x * 0.12) / 110);
+    base = FARM_PATCHES[Math.floor(hash2(px, pz) * FARM_PATCHES.length) % FARM_PATCHES.length];
+  } else if (c === LANDCOVER.urban) {
+    const park = detailNoise.noise2D(x * 0.003 + 4.2, z * 0.003 - 1.9);
+    base = park > 0.55 ? COL_PARK : COL_URBAN;
+  } else if (c === LANDCOVER.airport) {
+    base = COL_AIRFIELD;
+  } else if (c === LANDCOVER.alpine) {
+    base = lerpColor(COL_ALPINE_GRASS, COL_ROCK, smoothstep(0.3, 0.7, slope));
+  } else {
+    base = lerpColor(COL_FOREST_LOW, COL_FOREST_HIGH, smoothstep(200, 1600, height));
+    base = lerpColor(base, COL_ALPINE_GRASS, smoothstep(2100, 2500, height) * 0.6);
+  }
+  const cliff = smoothstep(0.55, 1.1, slope);
+  if (height > 3 && cliff > 0.01) base = lerpColor(base, height > 1200 ? COL_ROCK_DARK : COL_ROCK, cliff * 0.75);
   return {
     r: Math.max(0, Math.min(1, base.r + variation)),
     g: Math.max(0, Math.min(1, base.g + variation)),

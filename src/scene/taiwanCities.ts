@@ -1,0 +1,234 @@
+import * as THREE from 'three';
+import {
+  LANDCOVER,
+  getAirportBlendFactor,
+  getWorldLayout,
+  isInAnyRunwayCorridor,
+  sampleLandcover,
+  sampleTerrainHeight,
+  sampleTerrainSlope,
+} from '../sim/terrainData';
+
+/**
+ * 北台灣城市（階段 1 佔位版）：
+ * - 依 world_layout 的城市中心與地表分類「城市」格，以實例化方塊鋪出街廓。
+ * - 台灣特色先從空中最明顯的元素做起：公寓頂樓鐵皮加蓋（藍、綠、紅褐）與水塔、磁磚外牆配色。
+ * - 台北101 以分段外形的暫代模型標示位置與高度，高精細模型於後續階段以 Blender 資產替換。
+ */
+export interface TaiwanCitiesBundle {
+  group: THREE.Group;
+  setTimeOfDay: (mode: 'day' | 'dusk') => void;
+  dispose: () => void;
+}
+
+interface Box {
+  x: number;
+  y: number;
+  z: number;
+  w: number;
+  h: number;
+  d: number;
+  rot: number;
+  color: THREE.Color;
+}
+
+const WALL_COLORS = [0xd9cfbf, 0xe8e4dc, 0xbfb6a8, 0xcdbba0, 0xd8c8c0, 0xa9a9a6, 0xe2d6c2, 0xc4c9cc].map(
+  (c) => new THREE.Color(c)
+);
+const TOWER_COLORS = [0x8fa6b8, 0x9fb3c2, 0x7f95a6, 0xb7c3cc, 0x6f8796].map((c) => new THREE.Color(c));
+const SHED_COLORS = [0x2f6fa6, 0x3d8c6a, 0x2a7f8f, 0x8a4b36, 0x5d7fa8, 0x9aa4ad].map((c) => new THREE.Color(c));
+const TANK_COLORS = [0xd8dde2, 0xc8ced4, 0x3b6fb0, 0xe6e6e6].map((c) => new THREE.Color(c));
+
+/** 每座城市的建築上限（避免面數失控；數值需實機驗證） */
+const CITY_CAP: Record<string, number> = { 台北盆地: 7000, 板橋新莊: 2600, 桃園: 2200, 中壢: 1800 };
+const DEFAULT_CAP = 1200;
+
+export function buildTaiwanCities(): TaiwanCitiesBundle {
+  const group = new THREE.Group();
+  group.name = 'TaiwanCities';
+  const disposables: Array<{ dispose: () => void }> = [];
+  const layout = getWorldLayout();
+  if (!layout) return { group, setTimeOfDay: () => {}, dispose: () => {} };
+
+  let seed = 20261129;
+  const rand = () => {
+    seed = (seed * 48271) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  const pick = <T,>(arr: T[]) => arr[Math.floor(rand() * arr.length) % arr.length];
+
+  const tower101 = layout.landmarks.find((l) => l.id === 'taipei_101');
+  const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+  boxGeo.translate(0, 0.5, 0);
+  disposables.push(boxGeo);
+  const bldgMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82, metalness: 0.02 });
+  const towerMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35, metalness: 0.45 });
+  const shedMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55, metalness: 0.35 });
+  const tankMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4, metalness: 0.6 });
+  disposables.push(bldgMat, towerMat, shedMat, tankMat);
+
+  const dummy = new THREE.Object3D();
+  const addInstanced = (name: string, boxes: Box[], mat: THREE.Material) => {
+    if (!boxes.length) return;
+    const inst = new THREE.InstancedMesh(boxGeo, mat, boxes.length);
+    inst.name = name;
+    boxes.forEach((b, i) => {
+      dummy.position.set(b.x, b.y, b.z);
+      dummy.rotation.set(0, b.rot, 0);
+      dummy.scale.set(b.w, b.h, b.d);
+      dummy.updateMatrix();
+      inst.setMatrixAt(i, dummy.matrix);
+      inst.setColorAt(i, b.color);
+    });
+    inst.instanceMatrix.needsUpdate = true;
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+    inst.computeBoundingSphere();
+    inst.castShadow = false;
+    inst.receiveShadow = true;
+    group.add(inst);
+  };
+
+  const cities = layout.sound_zones.filter((z) => z.type === 'city');
+  const SPACING = 70;
+  for (const city of cities) {
+    const name = city.name ?? city.id;
+    const cap = CITY_CAP[name] ?? DEFAULT_CAP;
+    const r = city.radius_m * 1.4;
+    const lows: Box[] = [];
+    const towers: Box[] = [];
+    const sheds: Box[] = [];
+    const tanks: Box[] = [];
+    const cells: Array<{ x: number; z: number; dc: number }> = [];
+    for (let gx = city.x - r; gx <= city.x + r; gx += SPACING) {
+      for (let gz = city.z - r; gz <= city.z + r; gz += SPACING) {
+        const dc = Math.hypot(gx - city.x, gz - city.z) / r;
+        if (dc > 1) continue;
+        cells.push({ x: gx, z: gz, dc });
+      }
+    }
+    // 由市中心往外，越外圍越稀疏
+    cells.sort((a, b) => a.dc - b.dc);
+    let count = 0;
+    for (const c of cells) {
+      if (count >= cap) break;
+      const jx = c.x + (rand() - 0.5) * 22;
+      const jz = c.z + (rand() - 0.5) * 22;
+      if (sampleLandcover(jx, jz) !== LANDCOVER.urban) continue;
+      if (rand() < 0.25 + c.dc * 0.35) continue; // 街道與空地
+      if (getAirportBlendFactor(jx, jz) < 0.95) continue;
+      if (isInAnyRunwayCorridor(jx, jz)) continue;
+      if (sampleTerrainSlope(jx, jz) > 0.18) continue;
+      if (tower101 && Math.hypot(jx - tower101.x, jz - tower101.z) < 120) continue;
+      const y = sampleTerrainHeight(jx, jz) - 0.5;
+      const rot = (Math.floor(rand() * 4) * Math.PI) / 2 + (rand() - 0.5) * 0.08;
+      // 台北信義一帶（101 周邊 3 km）與市中心較多高樓
+      const near101 = tower101 ? Math.hypot(jx - tower101.x, jz - tower101.z) : 1e9;
+      const highChance = name === '台北盆地' ? (near101 < 2500 ? 0.12 : 0.05 * (1 - c.dc)) : 0.02 * (1 - c.dc);
+      if (rand() < highChance) {
+        const h = 40 + rand() * (near101 < 2500 ? 110 : 50);
+        const w = 22 + rand() * 18;
+        towers.push({ x: jx, y, z: jz, w, h, d: w * (0.8 + rand() * 0.4), rot, color: pick(TOWER_COLORS) });
+      } else {
+        // 公寓、透天厝：4–8 層；外圍較矮
+        const floors = Math.max(2, Math.round(4 + rand() * 4 - c.dc * 2));
+        const h = floors * 3.2;
+        const w = 14 + rand() * 16;
+        const d = 12 + rand() * 18;
+        lows.push({ x: jx, y, z: jz, w, h, d, rot, color: pick(WALL_COLORS) });
+        // 頂樓鐵皮加蓋
+        if (rand() < 0.62) {
+          sheds.push({
+            x: jx + (rand() - 0.5) * w * 0.2,
+            y: y + h,
+            z: jz + (rand() - 0.5) * d * 0.2,
+            w: w * (0.6 + rand() * 0.3),
+            h: 2.6 + rand() * 0.8,
+            d: d * (0.6 + rand() * 0.3),
+            rot,
+            color: pick(SHED_COLORS),
+          });
+        }
+        // 水塔
+        if (rand() < 0.55) {
+          const s = 2.2 + rand() * 1.2;
+          tanks.push({
+            x: jx + (rand() - 0.5) * w * 0.5,
+            y: y + h + (rand() < 0.5 ? 3.2 : 0),
+            z: jz + (rand() - 0.5) * d * 0.5,
+            w: s,
+            h: s * 1.1,
+            d: s,
+            rot,
+            color: pick(TANK_COLORS),
+          });
+        }
+      }
+      count++;
+    }
+    addInstanced(`City_${city.id}_Low`, lows, bldgMat);
+    addInstanced(`City_${city.id}_Tower`, towers, towerMat);
+    addInstanced(`City_${city.id}_RoofShed`, sheds, shedMat);
+    addInstanced(`City_${city.id}_WaterTank`, tanks, tankMat);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 台北101 暫代模型：基座、8 節外擴的塔身、頂部與尖塔，總高約 508 m
+  // ---------------------------------------------------------------------------
+  const lm101Mat = new THREE.MeshStandardMaterial({
+    color: 0x4e8a8a,
+    roughness: 0.25,
+    metalness: 0.55,
+    emissive: 0x9fe8d8,
+    emissiveIntensity: 0.0,
+  });
+  const lmBaseMat = new THREE.MeshStandardMaterial({ color: 0x9aa8ad, roughness: 0.6, metalness: 0.2 });
+  const spireMat = new THREE.MeshStandardMaterial({ color: 0xd8dde2, roughness: 0.3, metalness: 0.8 });
+  disposables.push(lm101Mat, lmBaseMat, spireMat);
+  if (tower101) {
+    const t = new THREE.Group();
+    t.name = 'Landmark_taipei_101';
+    const gy = sampleTerrainHeight(tower101.x, tower101.z);
+    t.position.set(tower101.x, gy, tower101.z);
+    const add = (geo: THREE.BufferGeometry, mat: THREE.Material, y: number) => {
+      disposables.push(geo);
+      const m = new THREE.Mesh(geo, mat);
+      m.position.y = y;
+      m.castShadow = true;
+      m.receiveShadow = true;
+      t.add(m);
+      return m;
+    };
+    // 方形截錐：CylinderGeometry 4 邊並旋轉 45°
+    const frustum = (rTop: number, rBot: number, h: number) => {
+      const g = new THREE.CylinderGeometry(rTop, rBot, h, 4, 1);
+      g.rotateY(Math.PI / 4);
+      return g;
+    };
+    add(new THREE.BoxGeometry(150, 30, 110), lmBaseMat, 15); // 購物中心基座
+    add(frustum(24, 30, 100), lm101Mat, 30 + 50); // 塔基（向上略收）
+    let y = 130;
+    for (let i = 0; i < 8; i++) {
+      add(frustum(31, 24, 30), lm101Mat, y + 15); // 8 節向上外擴
+      y += 30;
+    }
+    add(frustum(14, 18, 30), lm101Mat, y + 15);
+    y += 30;
+    add(frustum(9, 11, 18), lm101Mat, y + 9);
+    y += 18;
+    add(new THREE.CylinderGeometry(0.8, 2.2, 508 - y, 8), spireMat, y + (508 - y) / 2);
+    const col = new THREE.Group();
+    col.name = 'Collider_LM_taipei_101';
+    t.add(col);
+    group.add(t);
+  }
+
+  return {
+    group,
+    setTimeOfDay: (mode) => {
+      lm101Mat.emissiveIntensity = mode === 'day' ? 0.0 : 0.45;
+      towerMat.emissive.setHex(mode === 'day' ? 0x000000 : 0x2a2112);
+      bldgMat.emissive.setHex(mode === 'day' ? 0x000000 : 0x1a140c);
+    },
+    dispose: () => disposables.forEach((d) => d.dispose()),
+  };
+}
