@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
   LANDCOVER,
   getAirportBlendFactor,
@@ -184,6 +185,10 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
   const lmBaseMat = new THREE.MeshStandardMaterial({ color: 0x9aa8ad, roughness: 0.6, metalness: 0.2 });
   const spireMat = new THREE.MeshStandardMaterial({ color: 0xd8dde2, roughness: 0.3, metalness: 0.8 });
   disposables.push(lm101Mat, lmBaseMat, spireMat);
+  // 台北101 高精細模型的夜間窗光：白天關閉、黃昏開啟
+  const glbEmissive: THREE.MeshStandardMaterial[] = [];
+  let timeOfDay: 'day' | 'dusk' = 'day';
+  const applyEmissive = () => glbEmissive.forEach((m) => (m.emissiveIntensity = timeOfDay === 'day' ? 0 : 1.1));
   if (tower101) {
     const t = new THREE.Group();
     t.name = 'Landmark_taipei_101';
@@ -220,11 +225,45 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
     col.name = 'Collider_LM_taipei_101';
     t.add(col);
     group.add(t);
+    // 高精細模型（物件/台北101，v01）：載入完成後取代暫代模型；LOD0 近景、LOD1 2.5 km 以外
+    new GLTFLoader()
+      .loadAsync('/models/landmark_taipei_101.glb')
+      .then((gltf) => {
+        const lod0 = gltf.scene.getObjectByName('LM_101_LOD0');
+        const lod1 = gltf.scene.getObjectByName('LM_101_LOD1');
+        if (!lod0 || !lod1) return;
+        const lod = new THREE.LOD();
+        lod.name = 'Landmark_taipei_101';
+        lod.position.copy(t.position);
+        lod0.position.set(0, 0, 0);
+        lod1.position.set(0, 0, 0);
+        lod.addLevel(lod0, 0);
+        lod.addLevel(lod1, 2500);
+        lod.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (!m.isMesh) return;
+          m.castShadow = true;
+          m.receiveShadow = true;
+          const mats = Array.isArray(m.material) ? m.material : [m.material];
+          mats.forEach((mm) => {
+            const sm = mm as THREE.MeshStandardMaterial;
+            if (sm.emissiveMap) glbEmissive.push(sm);
+            disposables.push(sm);
+          });
+          disposables.push(m.geometry);
+        });
+        applyEmissive();
+        group.remove(t);
+        group.add(lod);
+      })
+      .catch((err) => console.warn('[taiwanCities] 台北101 模型載入失敗，保留暫代模型：', err));
   }
 
   return {
     group,
     setTimeOfDay: (mode) => {
+      timeOfDay = mode;
+      applyEmissive();
       lm101Mat.emissiveIntensity = mode === 'day' ? 0.0 : 0.45;
       towerMat.emissive.setHex(mode === 'day' ? 0x000000 : 0x2a2112);
       bldgMat.emissive.setHex(mode === 'day' ? 0x000000 : 0x1a140c);
