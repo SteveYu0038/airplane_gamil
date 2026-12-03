@@ -329,6 +329,7 @@ export class FlightEngine {
     this.resetInterpolation();
     this.syncAircraftTransform();
     this.cameraRig.snapChase(this.pose);
+    this.cameraRig.resetCockpitView();
     this.prevTelemetry = null;
     this.perf.reset();
     this.events.emit({ type: 'reset' });
