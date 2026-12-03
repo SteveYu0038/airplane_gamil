@@ -361,3 +361,28 @@ test('整合：T 開選單、1 請求起飛，滿推力滾行抬輪後依序經�
   assert.equal(gearToggles, 1, '語音「收起落架」觸發一次');
   g.dispose();
 });
+
+test('整合：重飛後取消原落地跑道並改為爬升，1,500 呎以上才恢復進場判定', () => {
+  const events = new EventBus<GameEvent>();
+  const g = new GuidanceSystem(
+    events,
+    { toggleGear: () => {}, stepFlaps: () => {}, cycleAutobrake: () => {}, toggleSpeedbrake: () => {} },
+    { speech: null, speechInput: false, airports: () => AIRPORTS },
+  );
+  // 36 跑道五邊 4 km、約 700 呎，航向 360
+  const x = 0;
+  const z = 2880 + 4000;
+  const fly = (patch: Partial<FlightTelemetry>) =>
+    g.update({ dt: 0.3, telemetry: telemetry({ onGround: false, onRunway: false, headingDeg: 0, gearDeployed: true, flaps: 3, ...patch }), x, z });
+  fly({ aglFeet: 700, altitudeFeet: 726, verticalSpeedFpm: -700 });
+  g.requestTower('landing');
+  fly({ aglFeet: 690, altitudeFeet: 716, verticalSpeedFpm: -700 });
+  assert.equal(g.getPhase(), 'final');
+  g.requestTower('goAround');
+  fly({ aglFeet: 750, altitudeFeet: 776, verticalSpeedFpm: 1500 });
+  assert.equal(g.getPhase(), 'climb', '重飛後仍在進場錐形內也應為爬升');
+  assert.equal(g.getSnapshot().approach, null);
+  fly({ aglFeet: 1600, altitudeFeet: 1626, verticalSpeedFpm: -800 });
+  assert.notEqual(g.getPhase(), 'climb', '1,500 呎以上恢復進場判定');
+  g.dispose();
+});

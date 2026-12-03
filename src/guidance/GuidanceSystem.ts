@@ -87,6 +87,8 @@ export class GuidanceSystem {
   private destinationId: string | null = null;
   private weatherReporter: (() => string | null) | null = null;
   private missionActive = false;
+  /** 重飛後、爬升到 1,500 ft AGL 前不判定進場 */
+  private goAroundHold = false;
   private unlocked = false;
 
   private menuOpen = false;
@@ -242,8 +244,16 @@ export class GuidanceSystem {
     this.center.post({ text: reply.pilot.text, speech: '', channel: 'pilot', priority: 'info' });
     this.center.post({ text: reply.tower.text, speech: reply.tower.speech, channel: 'tower', priority: 'advice', durationSec: 9 });
     if (request === 'takeoff' && reply.granted) this.takeoffCleared = true;
-    if ((request === 'landing' || request === 'goAround') && reply.landingEnd) this.landingEnd = reply.landingEnd;
+    if (request === 'landing' && reply.landingEnd) this.landingEnd = reply.landingEnd;
     if (request === 'goAround' && reply.granted) {
+      // 重飛：取消原落地跑道，爬升離開進場錐形區前不再判定為進場，改給爬升指引
+      this.landingEnd = null;
+      this.approach = null;
+      this.goAroundHold = true;
+      if (this.phase === 'approach' || this.phase === 'final' || this.phase === 'descent') {
+        this.events.emit({ type: 'flightPhaseChanged', from: this.phase, to: 'climb' });
+        this.phase = 'climb';
+      }
       this.callouts.reset();
       this.center.clearCooldown('unstable');
     }
@@ -377,13 +387,16 @@ export class GuidanceSystem {
     const altM = t.altitudeFeet * 0.3048;
     // 進場幾何：塔台指定的跑道優先，否則自動偵測
     let g: ApproachGeometry | null = null;
-    if (this.landingEnd) {
+    if (this.goAroundHold && (t.onGround || t.aglFeet >= 1500)) this.goAroundHold = false;
+    if (this.goAroundHold) {
+      // 重飛爬升中：略過進場偵測
+    } else if (this.landingEnd) {
       const lg = approachGeometry(this.landingEnd, f.x, f.z, altM);
       if (lg.along < 0 && -lg.along < 25_000 && Math.abs(lg.locDevDeg) < 25 && Math.abs(headingDiff(t.headingDeg, this.landingEnd.headingDeg)) < 60) {
         g = lg;
       }
     }
-    if (!g && !t.onGround) g = detectApproachEnd(this.getAirportList(), f.x, f.z, altM, t.headingDeg);
+    if (!g && !t.onGround && !this.goAroundHold) g = detectApproachEnd(this.getAirportList(), f.x, f.z, altM, t.headingDeg);
     if (g?.end.airportId !== this.approach?.end.airportId || g?.end.runway !== this.approach?.end.runway) this.snapshotDirty = true;
     else if (g) this.snapshotDirty = true;
     this.approach = g;
@@ -536,6 +549,7 @@ export class GuidanceSystem {
         this.takeoffCleared = false;
         this.landingEnd = null;
         this.approach = null;
+        this.goAroundHold = false;
         this.lastNextStepText = null;
         this.closeMenu();
         return;
@@ -584,8 +598,11 @@ export class GuidanceSystem {
       case 'missionAborted':
         this.missionActive = false;
         return;
-      case 'missionPrompt':
-      case 'missionObjective': {
+      case 'missionObjective':
+        // 目標文字只供狀態判斷；字幕與朗讀統一用 missionPrompt，避免每個目標念兩次（與任務串約定）
+        this.missionActive = true;
+        return;
+      case 'missionPrompt': {
         const text = str(e.text);
         if (text) {
           this.center.post({

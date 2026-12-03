@@ -53,7 +53,7 @@ engine.guidance.setWeatherReporter(() => '小雨，能見度 5 公里'); // 天�
 - `landingReport { sinkRateFpm, airspeedKnots, onRunway, airportId, runway, centerlineOffsetM, touchdownDistanceM, grade, score }`
 - `radioTransmission`（聲音系統播放無線電雜訊音）
 
-指引系統也會監聽其他工作串事件（不引入其型別，欄位不存在時略過）：`missionPrompt`／`missionObjective`（轉為任務字幕並朗讀）、`missionStarted`～`missionAborted`（任務中降低一般提示頻率）、`weatherChanged`（塔台提醒天氣轉變）。
+指引系統也會監聽其他工作串事件（不引入其型別，欄位不存在時略過）：`missionPrompt`（轉為任務字幕並朗讀；`missionObjective` 只用於判斷任務狀態，不重複朗讀）、`missionStarted`～`missionAborted`（任務中降低一般提示頻率）、`weatherChanged`（塔台提醒天氣轉變）。
 
 ## 按鍵與畫面位置
 
