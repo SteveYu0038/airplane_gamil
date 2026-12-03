@@ -14,6 +14,8 @@ import { buildTaiwanCities } from './taiwanCities';
 
 export interface UrbanMetropolisBundle {
   group: THREE.Group;
+  /** 每幀傳入相機位置（台灣城市近景細模用；舊版虛構都會沒有） */
+  update?: (cam: THREE.Vector3) => void;
   setTimeOfDay: (mode: 'day' | 'dusk') => void;
   dispose: () => void;
 }
