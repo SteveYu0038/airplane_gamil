@@ -117,7 +117,8 @@ export default function App() {
     },
     track: new TrackRecorder(),
     pois: buildPois(getWorldLayout(), getAirports()),
-    boundaryRadiusM: PHYSICS_CONSTANTS.worldBoundary,
+    // 圓形可飛行範圍（若物理改為北台灣矩形範圍、此常數不存在時，地圖不畫邊界）
+    boundaryRadiusM: Number((PHYSICS_CONSTANTS as Record<string, unknown>).worldBoundary) || 0,
   }));
 
   // Mount Three.js FlightEngine strictly once in an isolated ref container
