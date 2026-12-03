@@ -3,6 +3,7 @@
 
 import { DEFAULT_AUDIO_VOLUMES, parseVolumes, type AudioVolumes } from '../audio/audioMath';
 import { CALM_WEATHER, parseWeather, type WeatherSettings } from '../sim/wind';
+import { DEFAULT_GUIDANCE_SETTINGS, parseGuidanceSettings, type GuidanceSettings } from '../guidance/guidanceTypes';
 
 export type SettingsCameraMode = 'chase' | 'cockpit' | 'orbit';
 export type SettingsTimeOfDay = 'day' | 'dusk';
@@ -22,6 +23,8 @@ export interface GameSettings {
   weather: WeatherSettings;
   /** 鏡頭震動（滾行、接地、抖振） */
   cameraShake: boolean;
+  /** 飛行指引與語音互動 */
+  guidance: GuidanceSettings;
 }
 
 export const SETTINGS_STORAGE_KEY = 'airplane-gamil.settings';
@@ -38,6 +41,7 @@ export const DEFAULT_SETTINGS: Readonly<GameSettings> = Object.freeze({
   volumes: DEFAULT_AUDIO_VOLUMES,
   weather: CALM_WEATHER,
   cameraShake: true,
+  guidance: DEFAULT_GUIDANCE_SETTINGS,
 });
 
 type StorageReader = Pick<Storage, 'getItem'>;
@@ -65,6 +69,7 @@ export function parseSettings(raw: unknown): GameSettings {
     volumes: parseVolumes(src.volumes),
     weather: parseWeather(src.weather),
     cameraShake: pickBool(src.cameraShake, d.cameraShake),
+    guidance: parseGuidanceSettings(src.guidance),
   };
 }
 

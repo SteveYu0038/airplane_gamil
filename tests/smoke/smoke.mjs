@@ -212,6 +212,27 @@ try {
   if (windShown && autobrakeOk) pass(`天氣設定保存且 HUD 顯示「${windText?.trim()}」；K 鍵切換自動煞車為 LO`);
   else fail(`天氣或自動煞車顯示異常：HUD「${windText}」、自動煞車 ${autobrakeOk ? '正常' : '未切換'}`);
 
+  // 8b. 飛行指引與塔台無線電：下一步提示出現；T 開選單、1 請求起飛後出現塔台字幕
+  const nextStepShown = await page
+    .waitForSelector('[data-testid="guidance-next-step"]', { timeout: 20_000 })
+    .then(() => true)
+    .catch(() => false);
+  await page.keyboard.press('KeyT');
+  const menuShown = await page
+    .waitForSelector('[data-testid="radio-menu"]', { timeout: 10_000 })
+    .then(() => true)
+    .catch(() => false);
+  await page.keyboard.press('Digit1');
+  const towerShown = await page
+    .waitForSelector('[data-testid="guidance-subtitles"] [data-channel="tower"]', { timeout: 15_000 })
+    .then(() => true)
+    .catch(() => false);
+  const towerText = towerShown
+    ? await page.locator('[data-testid="guidance-subtitles"] [data-channel="tower"]').first().textContent()
+    : null;
+  if (nextStepShown && menuShown && towerShown) pass(`指引提示與塔台無線電正常：「${towerText?.trim()}」`);
+  else fail(`指引或塔台異常：下一步 ${nextStepShown}、選單 ${menuShown}、塔台字幕 ${towerShown}`);
+
   // 9. 全程無執行期錯誤
   if (pageErrors.length === 0) pass('全程無頁面例外、主控台錯誤或失敗請求');
   else pageErrors.forEach((e) => fail(e));
