@@ -1,0 +1,304 @@
+import type { WorldAirport, WorldLandmark } from '../../sim/terrainData';
+import { glideAltitudeFt, pointOnCenterline, runwayEnd } from './geo';
+import type { SpawnSpec } from '../../sim/spawn';
+import type { MissionDefinition, MissionObjective } from './missionTypes';
+
+// 任務清單（資料驅動）：航點座標由世界資料的機場與地標推算，世界資料更新後任務跟著移動。
+// 缺少所需機場或地標（例如地形資料載入失敗）的任務會自動略過。
+// 各航段最低高度已以地形資料檢查（見 missions.test.ts「航段淨空」），保留至少 500 呎餘裕。
+
+export const AIRPORT_NAMES: Readonly<Record<string, string>> = {
+  main: '主機場',
+  songshan: '松山機場',
+  hualien: '花蓮機場',
+};
+
+export function airportName(id: string): string {
+  return AIRPORT_NAMES[id] ?? id;
+}
+
+interface CatalogInput {
+  airports: readonly WorldAirport[];
+  landmarks: readonly WorldLandmark[];
+}
+
+const fmt = (n: number) => n.toLocaleString('en-US');
+
+function landObjective(airport: WorldAirport): MissionObjective {
+  const name = airportName(airport.id);
+  return { kind: 'land', text: `在${name}落地並減速到 30 kt 以下`, airportId: airport.id, airportName: name };
+}
+
+function waypoint(
+  name: string,
+  x: number,
+  z: number,
+  opts: { radiusM?: number; minFt?: number; maxFt?: number } = {},
+): MissionObjective {
+  const { radiusM = 1200, minFt, maxFt } = opts;
+  let alt = '';
+  if (minFt !== undefined && maxFt !== undefined) alt = `，高度 ${fmt(minFt)}～${fmt(maxFt)} 呎`;
+  else if (minFt !== undefined) alt = `，高度 ${fmt(minFt)} 呎以上`;
+  else if (maxFt !== undefined) alt = `，高度 ${fmt(maxFt)} 呎以下`;
+  return { kind: 'waypoint', text: `通過航點「${name}」${alt}`, name, x, z, radiusM, minFt, maxFt };
+}
+
+export function buildMissionCatalog({ airports, landmarks }: CatalogInput): MissionDefinition[] {
+  const ap = (id: string) => airports.find((a) => a.id === id);
+  const lm = (id: string) => landmarks.find((l) => l.id === id);
+  const missions: MissionDefinition[] = [];
+
+  const main = ap('main');
+  const songshan = ap('songshan');
+  const hualien = ap('hualien');
+  const t101 = lm('taipei_101');
+  const tamsui = lm('tamsui_estuary');
+  const keelung = lm('keelung_harbor');
+  const guishan = lm('guishan_island');
+
+  // 1. 起飛與爬升（入門）
+  if (main) {
+    const rwy = runwayEnd(main, false);
+    missions.push({
+      id: 'takeoff-climb',
+      title: '起飛與爬升',
+      summary: `從${airportName('main')} ${rwy.designator} 跑道起飛，完成收輪、收襟翼並爬升到 3,000 呎。`,
+      briefing: [
+        '按住 W 把油門推到 100%（起飛推力），飛機會自動解除停留煞車開始滑跑。',
+        '空速約 145 kt 時輕拉桿（↓ 鍵）抬輪，俯仰 10°～15° 爬升，注意抬頭過大會機尾觸地。',
+        '正爬升率建立後按 G 收起落架，速度超過 210 kt 前按 V 逐段收襟翼。',
+        '持續爬升到 3,000 呎即完成任務。',
+      ],
+      difficulty: 'intro',
+      estMinutes: 3,
+      parTimeSec: 180,
+      start: { kind: 'runway', airportId: 'main', reverse: false, label: `${airportName('main')} ${rwy.designator} 跑道` },
+      objectives: [
+        { kind: 'takeoff', text: '起飛滑跑並抬輪離地' },
+        { kind: 'configure', text: '收起落架（G）與襟翼（V）', gearUp: true, flapsUp: true },
+        { kind: 'altitude', text: '爬升到 3,000 呎', minFt: 3000 },
+      ],
+    });
+  }
+
+  // 2. 主機場起落航線（初級）：左航線（離場向北，左轉向西、向南的下風邊，再左轉對正 36 跑道）
+  if (main) {
+    const rwy = runwayEnd(main, false);
+    const depEnd = pointOnCenterline(rwy, -(rwy.lengthM + 2400)); // 跑道北端外 2.4 km
+    const f = { x: Math.sin((rwy.headingDeg * Math.PI) / 180), z: -Math.cos((rwy.headingDeg * Math.PI) / 180) };
+    const left = { x: f.z, z: -f.x }; // 航向左側
+    const offset = 3000;
+    const crosswind = { x: depEnd.x + left.x * offset, z: depEnd.z + left.z * offset };
+    const finalDist = 5000;
+    const finalFix = pointOnCenterline(rwy, finalDist);
+    const downwindEnd = { x: finalFix.x + left.x * offset, z: finalFix.z + left.z * offset };
+    const finalAlt = Math.round(glideAltitudeFt(rwy, finalDist) / 100) * 100;
+    missions.push({
+      id: 'circuit-main',
+      title: '主機場起落航線',
+      summary: `從 ${rwy.designator} 跑道起飛，飛一圈左航線（離場、側風、下風、基線、五邊）後回到原跑道落地。`,
+      briefing: [
+        '起落航線是飛行員最基本的訓練：起飛後依序通過四個航點，最後對正跑道落地。',
+        '航點以洋紅色光柱標示，畫面左上角顯示距離與方位；箭頭指向目標方向。',
+        '下風邊保持 1,500～3,000 呎，下風邊尾端開始減速、放襟翼與起落架。',
+        `五邊航點高度約 ${fmt(finalAlt)} 呎，之後沿 3° 下滑道（PAPI 兩紅兩白）進場。`,
+      ],
+      difficulty: 'easy',
+      estMinutes: 8,
+      parTimeSec: 540,
+      start: { kind: 'runway', airportId: 'main', reverse: false, label: `${airportName('main')} ${rwy.designator} 跑道` },
+      objectives: [
+        { kind: 'takeoff', text: '起飛離地' },
+        waypoint('離場點', depEnd.x, depEnd.z, { radiusM: 900, minFt: 800 }),
+        waypoint('側風邊', crosswind.x, crosswind.z, { radiusM: 1000, minFt: 1500, maxFt: 3500 }),
+        waypoint('下風邊', downwindEnd.x, downwindEnd.z, { radiusM: 1000, minFt: 1500, maxFt: 3500 }),
+        waypoint('五邊進場點', finalFix.x, finalFix.z, { radiusM: 800, minFt: finalAlt - 200, maxFt: finalAlt + 900 }),
+        landObjective(main),
+      ],
+    });
+  }
+
+  // 3. 花蓮 21 跑道海上進場（初級）：空中起點，從海上直線進場
+  if (hualien) {
+    const rwy = runwayEnd(hualien, true); // 21 跑道（航向 208°），進場側在東北方海上
+    const dist = 9000;
+    const p = pointOnCenterline(rwy, dist);
+    const alt = Math.round(glideAltitudeFt(rwy, dist) / 100) * 100;
+    missions.push({
+      id: 'approach-hualien',
+      title: `花蓮 ${rwy.designator} 跑道海上進場`,
+      summary: `從花蓮外海 ${dist / 1000} 公里、${fmt(alt)} 呎開始，沿下滑道進場落地並接受落地評分。`,
+      briefing: [
+        `起點已在 ${rwy.designator} 跑道延長線上，起落架放下、襟翼 2。`,
+        '按 F 放到襟翼 FULL，保持約 140 kt；下降率約 700～800 fpm 可維持 3° 下滑道。',
+        '跑道左側的 PAPI 燈兩紅兩白代表在下滑道上，全白太高、全紅太低。',
+        '離地 30 呎左右收油門並輕拉桿拉平，接地後按 Q 反推、B 煞車。',
+      ],
+      difficulty: 'easy',
+      estMinutes: 3,
+      start: {
+        kind: 'air',
+        x: p.x,
+        z: p.z,
+        altitudeFt: alt,
+        headingDeg: rwy.headingDeg,
+        speedKt: 155,
+        flaps: 2,
+        gearDown: true,
+        throttle: 0.42,
+        label: `花蓮外海 ${rwy.designator} 跑道五邊`,
+      },
+      objectives: [landObjective(hualien)],
+    });
+  }
+
+  // 4. 松山 28 跑道進場挑戰（中級）：東側山區夾道進場
+  if (songshan) {
+    const rwy = runwayEnd(songshan, true); // 28 跑道（航向 276°），進場側在東邊
+    const dist = 6500;
+    const p = pointOnCenterline(rwy, dist);
+    const alt = Math.round(glideAltitudeFt(rwy, dist) / 100) * 100 + 100;
+    missions.push({
+      id: 'approach-songshan',
+      title: `松山 ${rwy.designator} 跑道進場挑戰`,
+      summary: `從南港山區上空 ${dist / 1000} 公里處開始，越過山脊後在台北市區中的松山機場落地。`,
+      briefing: [
+        `起點在 ${rwy.designator} 跑道延長線上 ${fmt(alt)} 呎，下方是丘陵與市區，不要提早下降。`,
+        '松山跑道較短（約 2,600 m），請保持 140 kt 左右並在接地區接地。',
+        '進場距離短，請立即放襟翼 FULL，並用 PAPI 修正下滑道。',
+        '接地後按 Q 反推、B 煞車，或預先按 K 設定自動煞車。',
+      ],
+      difficulty: 'medium',
+      estMinutes: 2,
+      start: {
+        kind: 'air',
+        x: p.x,
+        z: p.z,
+        altitudeFt: alt,
+        headingDeg: rwy.headingDeg,
+        speedKt: 160,
+        flaps: 2,
+        gearDown: true,
+        throttle: 0.42,
+        label: `松山 ${rwy.designator} 跑道五邊`,
+      },
+      objectives: [landObjective(songshan)],
+    });
+  }
+
+  // 5. 台北 101 環繞觀光（中級）：主機場起飛，經淡水河口到台北 101 繞一圈，降落松山
+  if (main && songshan && t101 && tamsui) {
+    const dep = runwayEnd(main, false);
+    const arr = runwayEnd(songshan, true);
+    const finalDist = 6000;
+    const finalFix = pointOnCenterline(arr, finalDist);
+    const finalAlt = Math.round(glideAltitudeFt(arr, finalDist) / 100) * 100;
+    missions.push({
+      id: 'tour-taipei-101',
+      title: '台北 101 環繞觀光',
+      summary: `從${airportName('main')}起飛，經淡水河口飛抵台北 101 環繞一圈，再從東側進場降落松山機場。`,
+      briefing: [
+        '起飛後向東北飛往淡水河口，沿河道進入台北盆地。',
+        '台北 101 高 508 m（約 1,670 呎），環繞時請保持 2,500～4,500 呎、距大樓 600～2,500 m。',
+        '環繞方向不限，累積繞行 360° 即完成；離開環帶或高度範圍時暫停計算。',
+        `最後飛到松山 ${arr.designator} 跑道東側的五邊進場點（約 ${fmt(finalAlt)} 呎）並落地。`,
+      ],
+      difficulty: 'medium',
+      estMinutes: 12,
+      parTimeSec: 780,
+      start: { kind: 'runway', airportId: 'main', reverse: false, label: `${airportName('main')} ${dep.designator} 跑道` },
+      objectives: [
+        { kind: 'takeoff', text: '起飛離地' },
+        waypoint(tamsui.name, tamsui.x, tamsui.z, { radiusM: 1500, minFt: 1500 }),
+        {
+          kind: 'orbit',
+          text: `環繞「${t101.name}」一圈（2,500～4,500 呎）`,
+          name: t101.name,
+          x: t101.x,
+          z: t101.z,
+          minRadiusM: 600,
+          maxRadiusM: 2500,
+          minFt: 2500,
+          maxFt: 4500,
+          degrees: 360,
+        },
+        waypoint(`松山 ${arr.designator} 五邊進場點`, finalFix.x, finalFix.z, {
+          radiusM: 900,
+          minFt: finalAlt - 100,
+          maxFt: finalAlt + 1200,
+        }),
+        landObjective(songshan),
+      ],
+    });
+  }
+
+  // 6. 松山—花蓮東海岸航線（高級）：松山 10 跑道起飛，沿北海岸、龜山島、蘇花海岸南下，花蓮 21 跑道落地
+  if (songshan && hualien && keelung && guishan) {
+    const dep = runwayEnd(songshan, false);
+    const arr = runwayEnd(hualien, true);
+    const finalDist = 9000;
+    const finalFix = pointOnCenterline(arr, finalDist);
+    const finalAlt = Math.round(glideAltitudeFt(arr, finalDist) / 100) * 100;
+    // 蘇花海岸外海航點：以花蓮 21 跑道五邊與龜山島之間的海面為準（地形檢查見測試）
+    const suao = { x: 33000, z: 30000 };
+    const nanao = { x: 30500, z: 40000 };
+    const qingshui = { x: 26000, z: 47000 };
+    missions.push({
+      id: 'route-songshan-hualien',
+      title: '松山—花蓮東海岸航線',
+      summary: '模擬國內線：松山起飛，經基隆港、龜山島，沿蘇花海岸外海南下，在花蓮機場落地。',
+      briefing: [
+        `由松山 ${dep.designator} 跑道向東起飛，前方是南港山區，起飛後請持續爬升到 3,000 呎以上。`,
+        '經基隆港出海後轉向東南飛往龜山島，接著沿蘇澳、南澳外海南下。',
+        '清水斷崖一帶山高超過 2,000 呎，請保持在海面上空並維持 2,500 呎以上。',
+        `最後在花蓮 ${arr.designator} 跑道外海 ${finalDist / 1000} 公里的五邊進場點（約 ${fmt(finalAlt)} 呎）對正跑道落地。`,
+      ],
+      difficulty: 'hard',
+      estMinutes: 15,
+      parTimeSec: 1080,
+      start: { kind: 'runway', airportId: 'songshan', reverse: false, label: `松山 ${dep.designator} 跑道` },
+      objectives: [
+        { kind: 'takeoff', text: '起飛離地' },
+        waypoint(keelung.name, keelung.x, keelung.z, { radiusM: 1500, minFt: 3000 }),
+        waypoint(guishan.name, guishan.x, guishan.z, { radiusM: 1500, minFt: 2500 }),
+        waypoint('蘇澳外海', suao.x, suao.z, { radiusM: 1500, minFt: 2500 }),
+        waypoint('南澳外海', nanao.x, nanao.z, { radiusM: 1500, minFt: 2500 }),
+        waypoint('清水斷崖外海', qingshui.x, qingshui.z, { radiusM: 1500, minFt: 2500 }),
+        waypoint(`花蓮 ${arr.designator} 五邊進場點`, finalFix.x, finalFix.z, {
+          radiusM: 900,
+          minFt: finalAlt - 300,
+          maxFt: finalAlt + 1200,
+        }),
+        landObjective(hualien),
+      ],
+    });
+  }
+
+  return missions;
+}
+
+/** 跑道起點：重心在跑道頭內 60 m（與預設起點相同） */
+const RUNWAY_SPAWN_INSET_M = 60;
+
+/** 任務起點 → 物理起點；找不到機場時回傳 null */
+export function missionSpawnSpec(def: MissionDefinition, airports: readonly WorldAirport[]): SpawnSpec | null {
+  const s = def.start;
+  if (s.kind === 'air') {
+    return {
+      kind: 'air',
+      x: s.x,
+      z: s.z,
+      altitudeFt: s.altitudeFt,
+      headingDeg: s.headingDeg,
+      speedKt: s.speedKt,
+      flaps: s.flaps,
+      gearDown: s.gearDown,
+      throttle: s.throttle,
+    };
+  }
+  const airport = airports.find((a) => a.id === s.airportId);
+  if (!airport) return null;
+  const end = runwayEnd(airport, s.reverse);
+  const p = pointOnCenterline(end, -RUNWAY_SPAWN_INSET_M);
+  return { kind: 'runway', x: p.x, z: p.z, headingDeg: end.headingDeg };
+}

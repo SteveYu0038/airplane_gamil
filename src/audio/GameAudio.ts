@@ -178,9 +178,32 @@ export class GameAudio {
         // 切換檔位、開始作用、關閉各用不同音高的提示音（遊戲提示，非原廠警示音）
         this.uiClick(event.active ? 880 : event.mode === 'off' ? 520 : 1000);
         break;
+      // 任務提示音（遊戲提示，非原廠音效）：目標完成雙音、任務完成上行琶音、失敗下行音
+      case 'missionStarted':
+        this.uiChime([660, 880]);
+        break;
+      case 'missionObjectiveComplete':
+        this.uiChime([880, 1320]);
+        break;
+      case 'missionCompleted':
+        this.uiChime([660, 880, 1100, 1320]);
+        break;
+      case 'missionFailed':
+        this.uiChime([520, 390]);
+        break;
       default:
         break;
     }
+  }
+
+  /** 依序播放的短提示音（任務用） */
+  private uiChime(freqs: readonly number[]): void {
+    const ctx = this.mixer.ctx;
+    const dest = this.mixer.bus('ui');
+    if (!ctx || !dest) return;
+    freqs.forEach((freq, i) => {
+      playTone(ctx, dest, { type: 'sine', freq, duration: 0.22, gain: 0.11, attack: 0.004, delay: i * 0.11 });
+    });
   }
 
   /** 塔台發話前的無線電按鍵雜訊（短促雙音，遊戲提示音，非真實設備錄音） */

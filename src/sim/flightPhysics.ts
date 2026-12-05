@@ -246,8 +246,8 @@ export const PHYSICS_CONSTANTS = {
   metersToFeet: 3.28084,
   /** 數值安全上限（m/s），正常飛行不會觸及 */
   safetySpeedLimit: 400,
-  /** 世界水平邊界半徑（m） */
-  worldBoundary: 7500,
+  /** 世界水平邊界：距地形資料邊緣的內縮距離（m）；邊界本身取 WORLD_CONFIG 的北台灣範圍 */
+  worldBoundaryInset: 200,
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -979,12 +979,10 @@ function integrateStep(
   }
   state.position.addScaledVector(state.velocity, dt);
 
-  const horizDist = Math.hypot(state.position.x, state.position.z);
-  if (horizDist > PHYSICS_CONSTANTS.worldBoundary) {
-    const k = PHYSICS_CONSTANTS.worldBoundary / horizDist;
-    state.position.x *= k;
-    state.position.z *= k;
-  }
+  // 世界邊界：北台灣地形範圍（原本為 7.5 km 半徑圓，飛不到松山與花蓮機場）
+  const inset = PHYSICS_CONSTANTS.worldBoundaryInset;
+  state.position.x = THREE.MathUtils.clamp(state.position.x, WORLD_CONFIG.minX + inset, WORLD_CONFIG.maxX - inset);
+  state.position.z = THREE.MathUtils.clamp(state.position.z, WORLD_CONFIG.minZ + inset, WORLD_CONFIG.maxZ - inset);
 
   // 9. 轉動積分：I·ω̇ = M − ω × (I·ω)
   _momentBody.add(contactResult);

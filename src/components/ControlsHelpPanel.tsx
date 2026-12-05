@@ -21,7 +21,8 @@ const KEY_MAPPINGS: KeyRow[] = [
   { keys: 'C', desc: '切換視角（追蹤 / 駕駛艙 / 繞機）' },
   { keys: 'T', desc: '塔台無線電選單（數字鍵 1～5 選擇）；開啟語音指令時按住說話' },
   { keys: 'H', desc: '重複目前的「下一步」指引' },
-  { keys: 'R', desc: '重置至 36 跑道頭' },
+  { keys: 'R', desc: '重置至 36 跑道頭（任務中：重新開始任務）' },
+  { keys: 'J', desc: '飛行任務選單' },
 ];
 
 const GAMEPAD_MAPPINGS: KeyRow[] = [

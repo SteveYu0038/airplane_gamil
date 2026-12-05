@@ -33,6 +33,12 @@ import { detectFlightEvents } from '../sim/flightEvents';
 import { FixedStepAccumulator } from '../sim/fixedStep';
 import { FlightFeedback } from './flightFeedback';
 import { CALM_WEATHER, type WeatherSettings } from '../sim/wind';
+import { MissionRunner, type MissionFrame } from '../game/missions/missionRunner';
+import { buildMissionCatalog, missionSpawnSpec } from '../game/missions/missionCatalog';
+import type { MissionDefinition } from '../game/missions/missionTypes';
+import { getAirports, getWorldLayout } from '../sim/terrainData';
+import { createSpawnState } from '../sim/spawn';
+import { MissionMarker } from './missionMarker';
 import { GuidanceSystem } from '../guidance/GuidanceSystem';
 import type { GuidanceSettings } from '../guidance/guidanceTypes';
 import { DEFAULT_AUDIO_VOLUMES } from '../audio/audioMath';
@@ -119,6 +125,11 @@ export class FlightEngine {
     this.events,
     ACTIVE_AIRCRAFT_CONFIG.engines.map((e) => e.position),
   );
+  /** 飛行任務（訂閱上方事件判定進度，並發送任務事件） */
+  public readonly missions = new MissionRunner(this.events, getAirports);
+  /** 任務目標的 3D 標記 */
+  private readonly missionMarker = new MissionMarker();
+  private missionCatalog: MissionDefinition[] | null = null;
   /** 上一幀遙測（事件比對用；重置後為 null） */
   private prevTelemetry: FlightTelemetry | null = null;
 
@@ -233,6 +244,7 @@ export class FlightEngine {
     this.scene.add(this.aircraft.root);
     this.scene.add(this.aircraft.contactShadow);
     this.feedback = new FlightFeedback(this.events, this.scene);
+    this.scene.add(this.missionMarker.group);
     this.weatherFx = new WeatherEffects(this.scene);
     // 塔台通話附上目前天候（PR #17／#18 約定：後合併者補接）
     this.guidance.setWeatherReporter(() => this.getWeatherReport());
@@ -503,8 +515,43 @@ export class FlightEngine {
     return this.audio.getStatus();
   }
 
+  /** 重置飛機；任務進行中或剛結算時改為回到任務起點並重新開始任務 */
   public resetAircraft(): void {
-    this.physics = createInitialAircraftState();
+    const def = this.missions.definition;
+    if (def && this.startMission(def.id)) return;
+    this.respawn(createInitialAircraftState());
+  }
+
+  /** 任務清單（依目前載入的世界資料產生） */
+  public getMissionCatalog(): MissionDefinition[] {
+    if (!this.missionCatalog) {
+      this.missionCatalog = buildMissionCatalog({ airports: getAirports(), landmarks: getWorldLayout()?.landmarks ?? [] });
+    }
+    return this.missionCatalog;
+  }
+
+  /** 把飛機放到任務起點並開始任務；找不到任務或起點時回傳 false */
+  public startMission(id: string): boolean {
+    const def = this.getMissionCatalog().find((m) => m.id === id);
+    const spec = def ? missionSpawnSpec(def, getAirports()) : null;
+    if (!def || !spec) return false;
+    this.respawn(createSpawnState(spec));
+    this.missions.start(def);
+    return true;
+  }
+
+  /** 放棄進行中的任務，回到自由飛行（飛機留在原地） */
+  public abortMission(): void {
+    this.missions.abort();
+  }
+
+  /** 關閉任務結算，回到自由飛行 */
+  public clearMission(): void {
+    this.missions.clear();
+  }
+
+  private respawn(state: AircraftPhysicsState): void {
+    this.physics = state;
     this.applyWeatherToPhysics(true);
     this.resetInterpolation();
     this.syncAircraftTransform();
@@ -727,12 +774,18 @@ export class FlightEngine {
     // 可能在中間某一步出現、下一步就清除，只比對幀尾會漏掉。
     const pendingEvents: GameEvent[] = [];
     let telemetry: FlightTelemetry | null = null;
+    /** 本幀接地那一步的位置與遙測（任務落地評分用） */
+    let touchdown: MissionFrame['touchdown'];
     const steps = this.stepper.run(simSpan, () => {
       this.prevPos.copy(this.physics.position);
       this.prevQuat.copy(this.physics.quaternion);
       stepFlightPhysics(this.physics, input, FIXED_TIME_STEP);
       const next = computeFlightTelemetry(this.physics);
-      pendingEvents.push(...detectFlightEvents(this.prevTelemetry, next));
+      const stepEvents = detectFlightEvents(this.prevTelemetry, next);
+      if (stepEvents.some((e) => e.type === 'touchdown')) {
+        touchdown = { x: this.physics.position.x, z: this.physics.position.z, telemetry: next };
+      }
+      pendingEvents.push(...stepEvents);
       this.prevTelemetry = next;
       telemetry = next;
     });
@@ -742,6 +795,7 @@ export class FlightEngine {
     if (!telemetry) telemetry = computeFlightTelemetry(this.physics);
     if (!this.prevTelemetry) this.prevTelemetry = telemetry;
     for (const event of pendingEvents) this.events.emit(event);
+    this.missions.update({ dt: simSpan, x: this.physics.position.x, z: this.physics.position.z, telemetry, touchdown });
     const alpha = this.stepper.alpha;
     this.renderPos.lerpVectors(this.prevPos, this.physics.position, alpha);
     this.renderQuat.slerpQuaternions(this.prevQuat, this.physics.quaternion, alpha);
@@ -794,6 +848,7 @@ export class FlightEngine {
     );
     this.cameraRig.setShake(shake);
     this.cameraRig.update(Math.min(simSpan, 0.08), this.pose, this.physics.velocity.length());
+    this.missionMarker.update(this.missions.getGuidance(), this.camera.position, this.elapsedSec);
     this.updateWeather(simSpan);
     this.audio.update({
       dt: simSpan,
@@ -845,6 +900,8 @@ export class FlightEngine {
     this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLostBound);
 
     this.feedback.dispose();
+    this.missions.dispose();
+    this.missionMarker.dispose();
     this.guidance.dispose();
     this.weatherFx.dispose();
     this.events.clear();

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AvionicsHUD } from './components/AvionicsHUD';
 import { ControlsHelpPanel } from './components/ControlsHelpPanel';
 import { CreditsPanel } from './components/CreditsPanel';
+import { MissionLayer } from './components/MissionLayer';
 import { GuidanceOverlay } from './components/GuidanceOverlay';
 import type { GuidanceSettings, GuidanceSnapshot } from './guidance/guidanceTypes';
 import { PerfOverlay } from './components/PerfOverlay';
@@ -300,6 +301,9 @@ export default function App() {
 
       {/* Bottom-Left Collapsible Keyboard Controls Help (Collapsed by default) */}
       <ControlsHelpPanel />
+
+      {/* 飛行任務：選單（J）、任務面板、結算畫面 */}
+      <MissionLayer engineRef={engineRef} />
 
       {/* Top-Right Environment, Quality & Blender (.glb) Importer */}
       <SettingsPanel
