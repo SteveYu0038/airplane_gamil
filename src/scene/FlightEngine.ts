@@ -163,6 +163,10 @@ export class FlightEngine {
   private readonly onPointerMoveBound: (e: PointerEvent) => void;
   private readonly onPointerUpBound: () => void;
   private readonly onWheelBound: (e: WheelEvent) => void;
+  /** 駕駛艙右鍵環視時不跳出瀏覽器選單 */
+  private readonly onContextMenuBound = (e: Event): void => {
+    if (this.cameraMode === 'cockpit') e.preventDefault();
+  };
   private readonly onContextLostBound: (e: Event) => void;
 
   constructor(container: HTMLElement, callbacks: EngineCallbacks) {
@@ -251,6 +255,7 @@ export class FlightEngine {
     window.addEventListener('pointermove', this.onPointerMoveBound);
     window.addEventListener('pointerup', this.onPointerUpBound);
     this.renderer.domElement.addEventListener('wheel', this.onWheelBound, { passive: true });
+    this.renderer.domElement.addEventListener('contextmenu', this.onContextMenuBound);
     this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLostBound);
 
     this.emitTelemetryNow();
@@ -393,6 +398,7 @@ export class FlightEngine {
   public setCameraMode(mode: CameraMode): void {
     const changed = this.cameraRig.mode !== mode;
     this.cameraRig.mode = mode;
+    if (changed) this.cameraRig.resetCockpitView();
     this.input.setMouseEnabled(this.mouseFlightEnabled && mode !== 'orbit');
     if (mode === 'chase') {
       this.cameraRig.snapChase(this.pose);
@@ -471,6 +477,7 @@ export class FlightEngine {
     this.resetInterpolation();
     this.syncAircraftTransform();
     this.cameraRig.snapChase(this.pose);
+    this.cameraRig.resetCockpitView();
     this.prevTelemetry = null;
     this.perf.reset();
     this.events.emit({ type: 'reset' });
@@ -596,10 +603,15 @@ export class FlightEngine {
   private handlePointerDown(e: PointerEvent): void {
     this.audio.unlock();
     this.cameraRig.beginOrbitDrag(e.clientX, e.clientY);
+    // 駕駛艙環視：右鍵拖曳；未啟用滑鼠飛行時左鍵亦可
+    if (e.button === 2 || (e.button === 0 && !this.mouseFlightEnabled)) {
+      this.cameraRig.beginCockpitLook(e.clientX, e.clientY);
+    }
   }
 
   private handlePointerMove(e: PointerEvent): void {
     if (this.cameraRig.dragOrbit(e.clientX, e.clientY)) return;
+    if (this.cameraRig.dragCockpitLook(e.clientX, e.clientY)) return;
 
     if (this.mouseFlightEnabled && this.cameraMode !== 'orbit') {
       const rect = this.renderer.domElement.getBoundingClientRect();
@@ -788,6 +800,7 @@ export class FlightEngine {
     window.removeEventListener('pointermove', this.onPointerMoveBound);
     window.removeEventListener('pointerup', this.onPointerUpBound);
     this.renderer.domElement.removeEventListener('wheel', this.onWheelBound);
+    this.renderer.domElement.removeEventListener('contextmenu', this.onContextMenuBound);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLostBound);
 
     this.feedback.dispose();

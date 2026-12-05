@@ -17,6 +17,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { ACTIVE_AIRCRAFT_CONFIG, type AircraftPhysicsState, type FlightControlInput, type FlightTelemetry } from '../sim/flightPhysics';
 import { CockpitDisplays } from './cockpitDisplays';
+import { applyCockpitWindowWarp } from './cockpitWindowWarp';
 import { beaconFlash, ExteriorLights, type ExteriorLightState } from './exteriorLights';
 import { isOnRunway } from '../sim/terrainData';
 import type { TimeOfDay } from './environmentRig';
@@ -113,6 +114,8 @@ export function bindAirbusModel(scene: THREE.Group): AirbusModel {
   const missing: string[] = [];
   const airlinerRoot = findNode(scene, 'Airbus_Airliner_Root', missing) ?? scene;
   const cockpitRoot = findNode(scene, 'Airbus_Cockpit_Root', missing);
+  // 前窗開口修正（只改座艙內裝，詳見 cockpitWindowWarp.ts）
+  if (cockpitRoot) applyCockpitWindowWarp(airlinerRoot);
 
   // ---- 材質、陰影、三角形數 ----
   let triangleCount = 0;
