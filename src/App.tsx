@@ -4,10 +4,12 @@ import { ControlsHelpPanel } from './components/ControlsHelpPanel';
 import { CreditsPanel } from './components/CreditsPanel';
 import { PerfOverlay } from './components/PerfOverlay';
 import { SettingsPanel } from './components/SettingsPanel';
+import { WeatherBadge } from './components/WeatherBadge';
 import { loadSettings, saveSettings, type GameSettings } from './game/settings';
 import type { FullPerfStats } from './game/perfMonitor';
 import type { AudioBus, AudioVolumes } from './audio/audioMath';
 import type { WeatherSettings } from './sim/wind';
+import type { WeatherMode, WeatherStatus } from './sim/weather';
 import {
   FlightEngine,
   type CameraMode,
@@ -71,6 +73,8 @@ export default function App() {
   const [showPerf, setShowPerf] = useState(initialSettings.showPerf);
   const [volumes, setVolumes] = useState<AudioVolumes>(initialSettings.volumes);
   const [weather, setWeather] = useState<WeatherSettings>(initialSettings.weather);
+  const [weatherMode, setWeatherMode] = useState<WeatherMode>(initialSettings.weatherMode);
+  const [weatherStatus, setWeatherStatus] = useState<WeatherStatus | null>(null);
   const [cameraShake, setCameraShake] = useState(initialSettings.cameraShake);
   const [showCredits, setShowCredits] = useState(false);
   const [perfStats, setPerfStats] = useState<FullPerfStats | null>(null);
@@ -111,10 +115,15 @@ export default function App() {
       onAudioStatusChange: (status) => {
         document.body.dataset.audio = status;
       },
+      onWeatherStatus: (status) => {
+        setWeatherStatus(status);
+        document.body.dataset.weather = status.preset;
+      },
     });
     engineRef.current = engine;
 
     // 套用保存的設定
+    engine.setWeatherMode(initialSettings.weatherMode, true);
     engine.setTimeOfDay(initialSettings.timeOfDay);
     engine.setQuality(initialSettings.quality);
     engine.setCameraMode(initialSettings.cameraMode);
@@ -135,8 +144,8 @@ export default function App() {
 
   // 設定變更時保存
   useEffect(() => {
-    saveSettings({ cameraMode, timeOfDay, quality, mouseFlight: mouseFlightEnabled, audioMuted, showPerf, volumes, weather, cameraShake });
-  }, [cameraMode, timeOfDay, quality, mouseFlightEnabled, audioMuted, showPerf, volumes, weather, cameraShake]);
+    saveSettings({ cameraMode, timeOfDay, quality, mouseFlight: mouseFlightEnabled, audioMuted, showPerf, volumes, weather, weatherMode, cameraShake });
+  }, [cameraMode, timeOfDay, quality, mouseFlightEnabled, audioMuted, showPerf, volumes, weather, weatherMode, cameraShake]);
 
   // F3 切換效能面板
   useEffect(() => {
@@ -206,6 +215,11 @@ export default function App() {
     setWeather((prev) => ({ ...prev, ...patch }));
   }, []);
 
+  const handleWeatherModeChange = useCallback((mode: WeatherMode) => {
+    setWeatherMode(mode);
+    engineRef.current?.setWeatherMode(mode);
+  }, []);
+
   // 天氣變更時套用到物理（重置飛機後仍保留）
   useEffect(() => {
     engineRef.current?.setWeather(weather);
@@ -261,6 +275,9 @@ export default function App() {
         onReset={handleResetAircraft}
       />
 
+      {/* 天候狀態小標（左上角） */}
+      <WeatherBadge status={weatherStatus} />
+
       {/* Bottom-Left Collapsible Keyboard Controls Help (Collapsed by default) */}
       <ControlsHelpPanel />
 
@@ -287,6 +304,8 @@ export default function App() {
         onOpenCredits={() => setShowCredits(true)}
         weather={weather}
         onWeatherChange={handleWeatherChange}
+        weatherMode={weatherMode}
+        onWeatherModeChange={handleWeatherModeChange}
         cameraShake={cameraShake}
         onCameraShakeToggle={setCameraShake}
         onResetAircraft={handleResetAircraft}
