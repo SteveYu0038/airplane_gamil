@@ -168,6 +168,9 @@ export class GameAudio {
       case 'reverserChanged':
         this.airframe?.reverserMoved(event.deployed);
         break;
+      case 'radioTransmission':
+        this.radioSquelch();
+        break;
       case 'lightning':
         this.weather?.thunder(event.distanceM);
         break;
@@ -178,6 +181,15 @@ export class GameAudio {
       default:
         break;
     }
+  }
+
+  /** 塔台發話前的無線電按鍵雜訊（短促雙音，遊戲提示音，非真實設備錄音） */
+  private radioSquelch(): void {
+    const ctx = this.mixer.ctx;
+    const dest = this.mixer.bus('radio');
+    if (!ctx || !dest) return;
+    playTone(ctx, dest, { type: 'square', freq: 1400, freqEnd: 1100, duration: 0.05, gain: 0.05, attack: 0.002 });
+    playTone(ctx, dest, { type: 'sine', freq: 950, duration: 0.06, gain: 0.06, attack: 0.002, delay: 0.06 });
   }
 
   private uiClick(freq: number): void {

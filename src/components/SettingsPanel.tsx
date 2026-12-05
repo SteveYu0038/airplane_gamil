@@ -18,6 +18,8 @@ import type { TimeOfDay } from '../scene/environmentRig';
 import { FLAP_LABELS, type FlapSetting } from '../sim/flightPhysics';
 import { AUDIO_BUSES, AUDIO_BUS_LABELS, type AudioBus, type AudioVolumes } from '../audio/audioMath';
 import { TURBULENCE_LEVELS, type TurbulenceLevel, type WeatherSettings } from '../sim/wind';
+import type { GuidanceSettings } from '../guidance/guidanceTypes';
+import { GuidanceSettingsSection } from './GuidanceSettingsSection';
 import { WEATHER_LABELS, WEATHER_MODES, type WeatherMode } from '../sim/weather';
 
 const TURBULENCE_LABELS: Record<TurbulenceLevel, string> = { none: '無', light: '輕度', moderate: '中度' };
@@ -58,6 +60,9 @@ interface SettingsPanelProps {
   onResetAircraft: () => void;
   onImportGlb: (file: File) => Promise<void>;
   onRestoreDefaultModel: () => void;
+  /** 飛行指引與語音互動設定 */
+  guidance: GuidanceSettings;
+  onGuidanceChange: (patch: Partial<GuidanceSettings>) => void;
 }
 
 export const SettingsPanel: React.FC<SettingsPanelProps> = ({
@@ -89,6 +94,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   onResetAircraft,
   onImportGlb,
   onRestoreDefaultModel,
+  guidance,
+  onGuidanceChange,
 }) => {
   const [expanded, setExpanded] = useState(false);
   const [loadingGlb, setLoadingGlb] = useState(false);
@@ -458,6 +465,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               </div>
             </div>
           </div>
+
+          {/* 6b. 飛行指引與語音互動 */}
+          <GuidanceSettingsSection settings={guidance} onChange={onGuidanceChange} />
 
           {/* 7. 音量（7 個音軌，自動保存） */}
           <div className="pt-2.5 border-t border-emerald-500/25 space-y-1.5" data-testid="volume-settings">
