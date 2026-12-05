@@ -28,6 +28,7 @@ import type { AudioVolumes, SoundZone } from '../audio/audioMath';
 import { CAMERA_MODES, CameraRig, type CameraMode, type CameraTargetPose } from './cameraRig';
 import { EventBus } from '../game/eventBus';
 import type { GameEvent } from '../game/gameEvents';
+import type { NavPose } from '../game/navMath';
 import { PerfMonitor, type FullPerfStats } from '../game/perfMonitor';
 import { detectFlightEvents } from '../sim/flightEvents';
 import { FixedStepAccumulator } from '../sim/fixedStep';
@@ -573,6 +574,27 @@ export class FlightEngine {
       geometries: info.memory.geometries,
       textures: info.memory.textures,
       softwareGl: this.isSoftwareGl,
+    };
+  }
+
+  /** 全景地圖與小地圖用：飛機目前位置、航向、航跡方向與地速（畫面內插後的位置） */
+  public getNavPose(): NavPose {
+    const v = this.physics.velocity;
+    const gsMs = Math.hypot(v.x, v.z);
+    const t = this.prevTelemetry;
+    const headingDeg = t ? t.headingDeg : 0;
+    let trackDeg = headingDeg;
+    if (gsMs > 2) {
+      trackDeg = THREE.MathUtils.radToDeg(Math.atan2(v.x, -v.z));
+      if (trackDeg < 0) trackDeg += 360;
+    }
+    return {
+      x: this.renderPos.x,
+      z: this.renderPos.z,
+      headingDeg,
+      trackDeg,
+      groundSpeedKt: gsMs / (1852 / 3600),
+      altitudeFt: this.renderPos.y * 3.28084,
     };
   }
 

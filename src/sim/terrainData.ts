@@ -159,6 +159,21 @@ export function getPapi(): WorldPapi[] {
   return worldData?.layout.papi ?? [];
 }
 
+/** 地圖繪製用：唯讀取得高度與地表分類網格（未載入北台灣資料時為 null；請勿修改內容） */
+export function getWorldGrid(): {
+  originX: number;
+  originZ: number;
+  spacing: number;
+  cols: number;
+  rows: number;
+  heights: Float32Array;
+  cover: Uint8Array;
+} | null {
+  if (!worldData) return null;
+  const w = worldData;
+  return { originX: w.ox, originZ: w.oz, spacing: w.sp, cols: w.cols, rows: w.rows, heights: w.heights, cover: w.cover };
+}
+
 /** 取地表分類；世界外視為海 */
 export function sampleLandcover(x: number, z: number): number {
   if (!worldData) return getUrbanDistrictFactor(x, z) > 0.5 ? LANDCOVER.urban : LANDCOVER.forest;

@@ -23,6 +23,8 @@ const KEY_MAPPINGS: KeyRow[] = [
   { keys: 'H', desc: '重複目前的「下一步」指引' },
   { keys: 'R', desc: '重置至 36 跑道頭（任務中：重新開始任務）' },
   { keys: 'J', desc: '飛行任務選單' },
+  { keys: 'M', desc: '開關全景地圖（點選機場或地標設為目的地）' },
+  { keys: 'N', desc: '小地圖切換北方朝上 / 航向朝上' },
 ];
 
 const GAMEPAD_MAPPINGS: KeyRow[] = [
