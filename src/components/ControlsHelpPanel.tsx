@@ -96,7 +96,7 @@ export const ControlsHelpPanel: React.FC = () => {
               </div>
             ))}
             <p className="pt-1.5 mt-1 border-t border-emerald-500/20 text-[11px] text-emerald-300/75 leading-relaxed">
-              插上手把後按任一鍵即可啟用。繞機視角可用滑鼠左鍵拖曳旋轉、滾輪縮放距離。
+              插上手把後按任一鍵即可啟用。繞機視角可用滑鼠左鍵拖曳旋轉、滾輪縮放距離。駕駛艙視角按住滑鼠右鍵拖曳可轉頭環視（未開啟滑鼠飛行時左鍵亦可），放開後自動回正；滾輪調整視野寬窄。
             </p>
           </div>
         )}

@@ -10,7 +10,45 @@ export const CAMERA_MODES: readonly CameraMode[] = ['chase', 'cockpit', 'orbit']
 
 export const COCKPIT_NEAR = 0.12;
 export const EXTERIOR_NEAR = 0.35;
-const COCKPIT_LOOK_DOWN = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -6 * THREE.MathUtils.DEG2RAD);
+
+/**
+ * 駕駛艙視角參數（第一人稱，左座機長）。
+ *
+ * 依據：
+ * - 眼位以 Blender 參考點 Ref_Pilot_Eye (−0.55, 4.68, −13.83) 為基準（根物件座標，m）。
+ *   模型實測：眼睛到主儀表板約 1.46 m、遮光罩前緣只在水平線下約 12.8°，
+ *   與一般客機「伸手可及儀表板、機頭遮蔽角約 18～20°（需驗證）」的配置差距偏大，
+ *   因此套用「前傾坐姿」偏移，讓視野接近真實座位上看到的比例。
+ * - 視野以「水平視角」設定，再依畫面寬高比換算垂直視角（Three.js 的 fov 為垂直角），
+ *   避免寬螢幕時水平視角過大（原 66° 垂直 ≈ 16:9 下 98° 水平）造成魚眼拉伸。
+ */
+export const COCKPIT_VIEW = {
+  /** 相對 Ref_Pilot_Eye 的眼位偏移（根物件座標，m；−Z 朝機頭、+Y 朝上） */
+  eyeOffset: [0.0, 0.06, -0.2] as const,
+  /** 預設水平視角（度） */
+  hFovDeg: 78,
+  /** 滾輪縮放範圍（水平視角，度） */
+  hFovMinDeg: 40,
+  hFovMaxDeg: 100,
+  /** 垂直視角上下限（度），避免直立螢幕或超寬螢幕時失真 */
+  vFovMinDeg: 34,
+  vFovMaxDeg: 75,
+  /** 預設視線下俯角（度）：水平線落在畫面上方約 1/3，下方可見 PFD／ND */
+  lookDownDeg: 9,
+  /** 自由視角範圍（度） */
+  yawLimitDeg: 135,
+  pitchUpLimitDeg: 40,
+  pitchDownLimitDeg: 55,
+} as const;
+
+const DEG2RAD = THREE.MathUtils.DEG2RAD;
+
+/** 依水平視角與寬高比換算 Three.js 垂直視角（度） */
+export function cockpitVerticalFov(hFovDeg: number, aspect: number): number {
+  const a = aspect > 0 && Number.isFinite(aspect) ? aspect : 16 / 9;
+  const v = 2 * Math.atan(Math.tan((hFovDeg * DEG2RAD) / 2) / a) / DEG2RAD;
+  return THREE.MathUtils.clamp(v, COCKPIT_VIEW.vFovMinDeg, COCKPIT_VIEW.vFovMaxDeg);
+}
 
 /** 相機跟隨的飛機姿態（內插後） */
 export interface CameraTargetPose {
@@ -36,6 +74,16 @@ export class CameraRig {
   private orbitDragging = false;
   private lastPointerX = 0;
   private lastPointerY = 0;
+
+  // 駕駛艙自由視角（頭部轉動）：拖曳時設定目標，放開後平滑回正
+  private cockpitHFov: number = COCKPIT_VIEW.hFovDeg;
+  private headYawTarget = 0;
+  private headPitchTarget = 0;
+  private headYaw = 0;
+  private headPitch = 0;
+  private lookDragging = false;
+  private readonly _headEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+  private readonly _headQuat = new THREE.Quaternion();
 
   // 暫存向量（每幀零配置）
   private readonly _vForward = new THREE.Vector3();
@@ -94,12 +142,70 @@ export class CameraRig {
 
   public endOrbitDrag(): void {
     this.orbitDragging = false;
+    this.endCockpitLook();
   }
 
-  /** 繞機視角：滾輪縮放距離 */
+  /** 繞機視角：滾輪縮放距離；駕駛艙視角：滾輪調整視野（水平視角） */
   public zoomOrbit(deltaY: number): void {
+    if (this.mode === 'cockpit') {
+      this.cockpitHFov = THREE.MathUtils.clamp(this.cockpitHFov + deltaY * 0.02, COCKPIT_VIEW.hFovMinDeg, COCKPIT_VIEW.hFovMaxDeg);
+      return;
+    }
     if (this.mode !== 'orbit') return;
     this.orbitRadius = THREE.MathUtils.clamp(this.orbitRadius + deltaY * 0.025, 22, 115);
+  }
+
+  public get isCockpitLooking(): boolean {
+    return this.lookDragging;
+  }
+
+  /** 駕駛艙視角：開始拖曳環視（右鍵，或未啟用滑鼠飛行時左鍵） */
+  public beginCockpitLook(x: number, y: number): void {
+    if (this.mode !== 'cockpit') return;
+    this.lookDragging = true;
+    this.lastPointerX = x;
+    this.lastPointerY = y;
+  }
+
+  /** 駕駛艙視角：拖曳中；回傳是否已處理 */
+  public dragCockpitLook(x: number, y: number): boolean {
+    if (this.mode !== 'cockpit' || !this.lookDragging) return false;
+    const dx = x - this.lastPointerX;
+    const dy = y - this.lastPointerY;
+    this.lastPointerX = x;
+    this.lastPointerY = y;
+    // 靈敏度隨視野縮放，放大時轉動較慢
+    const k = 0.0042 * (this.cockpitHFov / COCKPIT_VIEW.hFovDeg);
+    this.headYawTarget = THREE.MathUtils.clamp(
+      this.headYawTarget - dx * k,
+      -COCKPIT_VIEW.yawLimitDeg * DEG2RAD,
+      COCKPIT_VIEW.yawLimitDeg * DEG2RAD,
+    );
+    this.headPitchTarget = THREE.MathUtils.clamp(
+      this.headPitchTarget - dy * k,
+      -COCKPIT_VIEW.pitchDownLimitDeg * DEG2RAD,
+      COCKPIT_VIEW.pitchUpLimitDeg * DEG2RAD,
+    );
+    return true;
+  }
+
+  /** 駕駛艙視角：放開滑鼠後視線平滑回到正前方 */
+  public endCockpitLook(): void {
+    this.lookDragging = false;
+    this.headYawTarget = 0;
+    this.headPitchTarget = 0;
+  }
+
+  /** 駕駛艙視角：立即回正並恢復預設視野（切換視角或重置時使用） */
+  public resetCockpitView(): void {
+    this.lookDragging = false;
+    this.headYawTarget = this.headPitchTarget = this.headYaw = this.headPitch = 0;
+    this.cockpitHFov = COCKPIT_VIEW.hFovDeg;
+  }
+
+  /** 目前駕駛艙水平視角（度，測試與 HUD 用） */
+  public get cockpitFovDeg(): number {
+    return this.cockpitHFov;
   }
 
   /** 追蹤相機直接就位（重置或切換視角時使用） */
@@ -189,14 +295,32 @@ export class CameraRig {
         this.camera.near = COCKPIT_NEAR;
         this.camera.updateProjectionMatrix();
       }
-      if (Math.abs(this.camera.fov - 66) > 0.05) {
-        this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 66, 1 - Math.exp(-8 * dt));
+      const targetFov = cockpitVerticalFov(this.cockpitHFov, this.camera.aspect);
+      if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+        this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, 1 - Math.exp(-8 * dt));
         this.camera.updateProjectionMatrix();
       }
-      // 機長設計眼位（Blender Ref_Pilot_Eye），視線略向下 6° 以同時看到外景與儀表板
-      this._vDesiredCam.set(...PHYSICS_CONSTANTS.pilotEye).applyQuaternion(pose.quaternion).add(pose.rootPosition);
+      // 頭部轉動平滑（拖曳時較快跟手，放開回正較柔和）
+      const headRate = this.lookDragging ? 18 : 5;
+      const headLerp = 1 - Math.exp(-headRate * dt);
+      this.headYaw += (this.headYawTarget - this.headYaw) * headLerp;
+      this.headPitch += (this.headPitchTarget - this.headPitch) * headLerp;
+
+      // 機長眼位（Ref_Pilot_Eye + 前傾坐姿偏移），轉頭時眼睛略往側後移（頸部轉軸在眼睛後方約 0.1 m）
+      const eye = PHYSICS_CONSTANTS.pilotEye;
+      const off = COCKPIT_VIEW.eyeOffset;
+      const neck = 0.1;
+      this._vDesiredCam
+        .set(
+          eye[0] + off[0] - Math.sin(this.headYaw) * neck,
+          eye[1] + off[1],
+          eye[2] + off[2] + (1 - Math.cos(this.headYaw)) * neck,
+        )
+        .applyQuaternion(pose.quaternion)
+        .add(pose.rootPosition);
       this.camera.position.copy(this._vDesiredCam);
-      this.camera.quaternion.copy(pose.quaternion).multiply(COCKPIT_LOOK_DOWN);
+      this._headEuler.set(this.headPitch - COCKPIT_VIEW.lookDownDeg * DEG2RAD, this.headYaw, 0);
+      this.camera.quaternion.copy(pose.quaternion).multiply(this._headQuat.setFromEuler(this._headEuler));
       this.applyShake(1, 1);
     } else {
       // 360° 繞機檢視
