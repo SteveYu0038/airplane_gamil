@@ -24,6 +24,8 @@ export interface WeatherSettings {
   /** 陣風增量（kt，0 = 無陣風） */
   gustKt: number;
   turbulence: TurbulenceLevel;
+  /** 跑道濕度（0 乾、1 全濕）；由天候系統每幀帶入，不保存到設定 */
+  runwayWetness?: number;
 }
 
 export const CALM_WEATHER: Readonly<WeatherSettings> = Object.freeze({
