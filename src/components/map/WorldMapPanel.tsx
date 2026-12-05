@@ -467,7 +467,9 @@ export const WorldMapPanel: React.FC<WorldMapPanelProps> = ({ source, target, on
                 <li><span className="text-white">▮</span> 機場跑道（依實際長寬）</li>
                 <li><span style={{ color: MAP_COLORS.landmark }}>◆</span> 地標</li>
                 <li><span style={{ color: MAP_COLORS.missionActive }}>✦</span> 任務航點（進行中）</li>
-                <li><span style={{ color: MAP_COLORS.boundary }}>┅</span> 可飛行範圍邊界</li>
+                {source.boundaryRadiusM > 0 && (
+                  <li><span style={{ color: MAP_COLORS.boundary }}>┅</span> 可飛行範圍邊界</li>
+                )}
               </ul>
               <p className="mt-2 text-[10.5px] leading-snug text-emerald-200/60">
                 距離為遊戲世界距離。北台灣地理位置在遊戲中水平縮為 0.5 倍（跑道與建築維持 1:1），實際地理距離約為顯示值的 2 倍。

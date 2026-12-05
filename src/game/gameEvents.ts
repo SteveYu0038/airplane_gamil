@@ -1,5 +1,6 @@
 import type { CameraMode } from '../scene/cameraRig';
 import type { FlightEvent } from '../sim/flightEvents';
+import type { MissionEvent } from './missions/missionTypes';
 import type { GuidanceEvent } from '../guidance/guidanceEvents';
 import type { WeatherPreset } from '../sim/weather';
 
@@ -16,6 +17,8 @@ export type GameEvent =
   /** 閃電（distanceM：與飛機距離，雷聲依此延遲） */
   | { type: 'lightning'; distanceM: number; intensity: number }
   /** 指引與塔台：飛行階段、塔台通話、落地評分、無線電發話（src/guidance） */
-  | GuidanceEvent;
+  | GuidanceEvent
+  /** 飛行任務（開始、目標、提示、結算） */
+  | MissionEvent;
 
 export type GameEventType = GameEvent['type'];
