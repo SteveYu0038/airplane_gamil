@@ -34,6 +34,9 @@ import { detectFlightEvents } from '../sim/flightEvents';
 import { FixedStepAccumulator } from '../sim/fixedStep';
 import { FlightFeedback } from './flightFeedback';
 import { CALM_WEATHER, type WeatherSettings } from '../sim/wind';
+import { GuidanceSystem } from '../guidance/GuidanceSystem';
+import type { GuidanceSettings } from '../guidance/guidanceTypes';
+import { DEFAULT_AUDIO_VOLUMES } from '../audio/audioMath';
 import {
   ceilingFeet,
   describeWeather,
@@ -123,6 +126,19 @@ export class FlightEngine {
   // Input state
   /** 鍵盤、滑鼠、手把與搖桿的整合輸入 */
   public readonly input = new FlightInputController();
+  /**
+   * 飛行指引與語音互動（下一步提示、自動報高、塔台對話、語音輸入輸出）。
+   * 任務、天候、地圖系統可呼叫 guidance.post()、setDestination()、setWeatherReporter()，見 docs/guidance.md。
+   */
+  public readonly guidance = new GuidanceSystem(this.events, {
+    toggleGear: () => this.toggleGearSetting(),
+    stepFlaps: (direction) => this.stepFlapsSetting(direction),
+    cycleAutobrake: () => this.cycleAutobrakeSetting(),
+    toggleSpeedbrake: () => this.input.toggleSpeedbrake(),
+  });
+  /** 語音朗讀音量換算用（總音量 × 無線電音軌） */
+  private speechMuted = false;
+  private speechVolumes: AudioVolumes = { ...DEFAULT_AUDIO_VOLUMES };
   /** 固定步長累加器（120 Hz） */
   private readonly stepper = new FixedStepAccumulator(FIXED_TIME_STEP, 40);
   /** 目前天氣設定（重置飛機時保留） */
@@ -219,6 +235,8 @@ export class FlightEngine {
     this.scene.add(this.aircraft.contactShadow);
     this.feedback = new FlightFeedback(this.events, this.scene);
     this.weatherFx = new WeatherEffects(this.scene);
+    // 塔台通話附上目前天候（PR #17／#18 約定：後合併者補接）
+    this.guidance.setWeatherReporter(() => this.getWeatherReport());
 
     // Initialize airliner parked cleanly on Runway 36 threshold
     this.physics = createInitialAircraftState();
@@ -452,6 +470,18 @@ export class FlightEngine {
 
   public setAudioMuted(muted: boolean): void {
     this.audio.setMuted(muted);
+    this.speechMuted = muted;
+    this.applySpeechVolume();
+  }
+
+  /** 指引設定（提示、語音朗讀、報高、語音輸入、語速） */
+  public setGuidanceSettings(settings: GuidanceSettings): void {
+    this.guidance.setSettings(settings);
+  }
+
+  private applySpeechVolume(): void {
+    const v = this.speechMuted ? 0 : this.speechVolumes.master * this.speechVolumes.radio;
+    this.guidance.setSpeechVolume(v);
   }
 
   /** 鏡頭震動開關（設定面板） */
@@ -461,6 +491,8 @@ export class FlightEngine {
 
   public setAudioVolumes(volumes: AudioVolumes): void {
     this.audio.setVolumes(volumes);
+    this.speechVolumes = { ...volumes };
+    this.applySpeechVolume();
   }
 
   /** 環境音區域（世界資料 world_layout 的 sound_zones） */
@@ -548,6 +580,12 @@ export class FlightEngine {
     this.audio.unlock();
     const code = e.code;
 
+    // 指引與無線電（T 塔台、H 重複提示、選單開啟時數字鍵）
+    if (this.guidance.handleKeyDown(code, e.repeat)) {
+      e.preventDefault();
+      return;
+    }
+
     if (
       code === 'ArrowUp' ||
       code === 'ArrowDown' ||
@@ -571,6 +609,7 @@ export class FlightEngine {
   }
 
   private handleKeyUp(e: KeyboardEvent): void {
+    if (this.guidance.handleKeyUp(e.code)) return;
     this.input.keyUp(e.code);
   }
 
@@ -624,6 +663,7 @@ export class FlightEngine {
 
   private handlePointerDown(e: PointerEvent): void {
     this.audio.unlock();
+    this.guidance.unlock();
     this.cameraRig.beginOrbitDrag(e.clientX, e.clientY);
     // 駕駛艙環視：右鍵拖曳；未啟用滑鼠飛行時左鍵亦可
     if (e.button === 2 || (e.button === 0 && !this.mouseFlightEnabled)) {
@@ -789,6 +829,7 @@ export class FlightEngine {
       cameraMode: this.cameraMode,
       rain: this.rainAtAircraft,
     });
+    this.guidance.update({ dt: simSpan, telemetry, x: this.physics.position.x, z: this.physics.position.z });
 
     // 3. Render 3D scene
     this.renderer.render(this.scene, this.camera);
@@ -826,6 +867,7 @@ export class FlightEngine {
     this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLostBound);
 
     this.feedback.dispose();
+    this.guidance.dispose();
     this.weatherFx.dispose();
     this.events.clear();
     this.audio.dispose();

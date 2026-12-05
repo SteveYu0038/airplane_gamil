@@ -19,6 +19,8 @@ const KEY_MAPPINGS: KeyRow[] = [
   { keys: 'K', desc: '自動煞車 OFF / LO / MED / MAX（落地或中止起飛時作用）' },
   { keys: 'L', desc: '切換飛控律：正常律 / 直接律' },
   { keys: 'C', desc: '切換視角（追蹤 / 駕駛艙 / 繞機）' },
+  { keys: 'T', desc: '塔台無線電選單（數字鍵 1～5 選擇）；開啟語音指令時按住說話' },
+  { keys: 'H', desc: '重複目前的「下一步」指引' },
   { keys: 'R', desc: '重置至 36 跑道頭' },
   { keys: 'M', desc: '開關全景地圖（點選機場或地標設為目的地）' },
   { keys: 'N', desc: '小地圖切換北方朝上 / 航向朝上' },
