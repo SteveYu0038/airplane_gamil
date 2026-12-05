@@ -3,12 +3,16 @@ import { AvionicsHUD } from './components/AvionicsHUD';
 import { ControlsHelpPanel } from './components/ControlsHelpPanel';
 import { CreditsPanel } from './components/CreditsPanel';
 import { MissionLayer } from './components/MissionLayer';
+import { GuidanceOverlay } from './components/GuidanceOverlay';
+import type { GuidanceSettings, GuidanceSnapshot } from './guidance/guidanceTypes';
 import { PerfOverlay } from './components/PerfOverlay';
 import { SettingsPanel } from './components/SettingsPanel';
+import { WeatherBadge } from './components/WeatherBadge';
 import { loadSettings, saveSettings, type GameSettings } from './game/settings';
 import type { FullPerfStats } from './game/perfMonitor';
 import type { AudioBus, AudioVolumes } from './audio/audioMath';
 import type { WeatherSettings } from './sim/wind';
+import type { WeatherMode, WeatherStatus } from './sim/weather';
 import {
   FlightEngine,
   type CameraMode,
@@ -72,7 +76,11 @@ export default function App() {
   const [showPerf, setShowPerf] = useState(initialSettings.showPerf);
   const [volumes, setVolumes] = useState<AudioVolumes>(initialSettings.volumes);
   const [weather, setWeather] = useState<WeatherSettings>(initialSettings.weather);
+  const [weatherMode, setWeatherMode] = useState<WeatherMode>(initialSettings.weatherMode);
+  const [weatherStatus, setWeatherStatus] = useState<WeatherStatus | null>(null);
   const [cameraShake, setCameraShake] = useState(initialSettings.cameraShake);
+  const [guidanceSettings, setGuidanceSettings] = useState<GuidanceSettings>(initialSettings.guidance);
+  const [guidanceSnapshot, setGuidanceSnapshot] = useState<GuidanceSnapshot | null>(null);
   const [showCredits, setShowCredits] = useState(false);
   const [perfStats, setPerfStats] = useState<FullPerfStats | null>(null);
   const [customModelInfo, setCustomModelInfo] = useState<{
@@ -112,15 +120,25 @@ export default function App() {
       onAudioStatusChange: (status) => {
         document.body.dataset.audio = status;
       },
+      onWeatherStatus: (status) => {
+        setWeatherStatus(status);
+        document.body.dataset.weather = status.preset;
+      },
     });
     engineRef.current = engine;
 
     // 套用保存的設定
+    engine.setWeatherMode(initialSettings.weatherMode, true);
     engine.setTimeOfDay(initialSettings.timeOfDay);
     engine.setQuality(initialSettings.quality);
     engine.setCameraMode(initialSettings.cameraMode);
     engine.setMouseFlightEnabled(initialSettings.mouseFlight);
     engine.setAudioMuted(initialSettings.audioMuted);
+    engine.setGuidanceSettings(initialSettings.guidance);
+    engine.guidance.setSnapshotListener((snap) => {
+      setGuidanceSnapshot(snap);
+      document.body.dataset.flightPhase = snap.phase;
+    });
 
     // 開發模式下把遊戲事件印在主控台，方便除錯
     const offDebug = import.meta.env.DEV
@@ -136,8 +154,8 @@ export default function App() {
 
   // 設定變更時保存
   useEffect(() => {
-    saveSettings({ cameraMode, timeOfDay, quality, mouseFlight: mouseFlightEnabled, audioMuted, showPerf, volumes, weather, cameraShake });
-  }, [cameraMode, timeOfDay, quality, mouseFlightEnabled, audioMuted, showPerf, volumes, weather, cameraShake]);
+    saveSettings({ cameraMode, timeOfDay, quality, mouseFlight: mouseFlightEnabled, audioMuted, showPerf, volumes, weather, weatherMode, cameraShake, guidance: guidanceSettings });
+  }, [cameraMode, timeOfDay, quality, mouseFlightEnabled, audioMuted, showPerf, volumes, weather, weatherMode, cameraShake, guidanceSettings]);
 
   // F3 切換效能面板
   useEffect(() => {
@@ -207,6 +225,11 @@ export default function App() {
     setWeather((prev) => ({ ...prev, ...patch }));
   }, []);
 
+  const handleWeatherModeChange = useCallback((mode: WeatherMode) => {
+    setWeatherMode(mode);
+    engineRef.current?.setWeatherMode(mode);
+  }, []);
+
   // 天氣變更時套用到物理（重置飛機後仍保留）
   useEffect(() => {
     engineRef.current?.setWeather(weather);
@@ -215,6 +238,15 @@ export default function App() {
   useEffect(() => {
     engineRef.current?.setCameraShakeEnabled(cameraShake);
   }, [cameraShake]);
+
+  // 指引設定變更時套用（提示、語音朗讀、報高、語音輸入、語速）
+  useEffect(() => {
+    engineRef.current?.setGuidanceSettings(guidanceSettings);
+  }, [guidanceSettings]);
+
+  const handleGuidanceChange = useCallback((patch: Partial<GuidanceSettings>) => {
+    setGuidanceSettings((prev) => ({ ...prev, ...patch }));
+  }, []);
 
   // Esc 關閉素材致謝頁
   useEffect(() => {
@@ -262,6 +294,11 @@ export default function App() {
         onReset={handleResetAircraft}
       />
 
+      {/* 飛行指引：字幕、下一步、進場偏差、塔台無線電選單 */}
+      <GuidanceOverlay snapshot={guidanceSnapshot} />
+      {/* 天候狀態小標（左上角） */}
+      <WeatherBadge status={weatherStatus} />
+
       {/* Bottom-Left Collapsible Keyboard Controls Help (Collapsed by default) */}
       <ControlsHelpPanel />
 
@@ -291,11 +328,15 @@ export default function App() {
         onOpenCredits={() => setShowCredits(true)}
         weather={weather}
         onWeatherChange={handleWeatherChange}
+        weatherMode={weatherMode}
+        onWeatherModeChange={handleWeatherModeChange}
         cameraShake={cameraShake}
         onCameraShakeToggle={setCameraShake}
         onResetAircraft={handleResetAircraft}
         onImportGlb={handleImportGlb}
         onRestoreDefaultModel={handleRestoreDefaultModel}
+        guidance={guidanceSettings}
+        onGuidanceChange={handleGuidanceChange}
       />
 
       {showPerf && <PerfOverlay stats={perfStats} />}

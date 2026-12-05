@@ -3,9 +3,11 @@
 
 import { DEFAULT_AUDIO_VOLUMES, parseVolumes, type AudioVolumes } from '../audio/audioMath';
 import { CALM_WEATHER, parseWeather, type WeatherSettings } from '../sim/wind';
+import { DEFAULT_GUIDANCE_SETTINGS, parseGuidanceSettings, type GuidanceSettings } from '../guidance/guidanceTypes';
+import { parseWeatherMode, type WeatherMode } from '../sim/weather';
 
 export type SettingsCameraMode = 'chase' | 'cockpit' | 'orbit';
-export type SettingsTimeOfDay = 'day' | 'dusk';
+export type SettingsTimeOfDay = 'day' | 'dusk' | 'night';
 export type SettingsQuality = 'high' | 'medium' | 'low';
 
 export interface GameSettings {
@@ -20,8 +22,12 @@ export interface GameSettings {
   volumes: AudioVolumes;
   /** 天氣：風向、風速、陣風、亂流 */
   weather: WeatherSettings;
+  /** 天候型態（dynamic 為自動演變） */
+  weatherMode: WeatherMode;
   /** 鏡頭震動（滾行、接地、抖振） */
   cameraShake: boolean;
+  /** 飛行指引與語音互動 */
+  guidance: GuidanceSettings;
 }
 
 export const SETTINGS_STORAGE_KEY = 'airplane-gamil.settings';
@@ -37,7 +43,9 @@ export const DEFAULT_SETTINGS: Readonly<GameSettings> = Object.freeze({
   showPerf: false,
   volumes: DEFAULT_AUDIO_VOLUMES,
   weather: CALM_WEATHER,
+  weatherMode: 'clear',
   cameraShake: true,
+  guidance: DEFAULT_GUIDANCE_SETTINGS,
 });
 
 type StorageReader = Pick<Storage, 'getItem'>;
@@ -57,14 +65,16 @@ export function parseSettings(raw: unknown): GameSettings {
   const d = DEFAULT_SETTINGS;
   return {
     cameraMode: pickEnum(src.cameraMode, ['chase', 'cockpit', 'orbit'] as const, d.cameraMode),
-    timeOfDay: pickEnum(src.timeOfDay, ['day', 'dusk'] as const, d.timeOfDay),
+    timeOfDay: pickEnum(src.timeOfDay, ['day', 'dusk', 'night'] as const, d.timeOfDay),
     quality: pickEnum(src.quality, ['high', 'medium', 'low'] as const, d.quality),
     mouseFlight: pickBool(src.mouseFlight, d.mouseFlight),
     audioMuted: pickBool(src.audioMuted, d.audioMuted),
     showPerf: pickBool(src.showPerf, d.showPerf),
     volumes: parseVolumes(src.volumes),
     weather: parseWeather(src.weather),
+    weatherMode: parseWeatherMode(src.weatherMode, d.weatherMode),
     cameraShake: pickBool(src.cameraShake, d.cameraShake),
+    guidance: parseGuidanceSettings(src.guidance),
   };
 }
 

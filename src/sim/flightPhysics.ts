@@ -1046,6 +1046,10 @@ function updateBrakes(state: AircraftPhysicsState, input: FlightControlInput, gr
  * 世界座標合力寫入 `_contactForce`，回傳機體座標力矩。
  */
 const _contactMoment = new THREE.Vector3();
+/** 全濕跑道的煞車與側向摩擦損失比例【遊戲設定，需驗證】 */
+export const WET_BRAKE_LOSS = 0.45;
+export const WET_SIDE_LOSS = 0.25;
+
 function applyGroundContacts(
   state: AircraftPhysicsState,
   input: FlightControlInput,
@@ -1067,6 +1071,11 @@ function applyGroundContacts(
   const brakeActive = brakeFraction > 0.01;
   const gearDown = state.gearProgress > 0.98;
   const ground = CONFIG.ground;
+  // 濕跑道：煞車摩擦降為乾跑道約 55%、側向摩擦約 75%（遊戲近似值，需驗證；
+  // 認證規範如 EASA CS 25.109 以速度相關公式計算濕跑道煞車係數，此處簡化為固定比例）
+  const wet = Math.min(1, Math.max(0, state.weather.runwayWetness ?? 0));
+  const wetBrakeFactor = 1 - WET_BRAKE_LOSS * wet;
+  const wetSideFactor = 1 - WET_SIDE_LOSS * wet;
   const sinkRate = -state.velocity.y;
 
   for (const contact of CONTACTS) {
@@ -1128,8 +1137,8 @@ function applyGroundContacts(
     if (isWheel) {
       const paved = isOnRunway(_pointWorld.x, _pointWorld.z) || Math.abs(terrainY - RUNWAY_CONFIG.elevation) < 0.05;
       longMu = paved ? ground.rollingPaved : ground.rollingGrass;
-      if (contact.braked && brakeActive) longMu += ground.brakeFriction * brakeFraction;
-      sideMu = ground.lateralFriction;
+      if (contact.braked && brakeActive) longMu += ground.brakeFriction * brakeFraction * wetBrakeFactor;
+      sideMu = ground.lateralFriction * wetSideFactor;
     } else {
       longMu = 0.45;
       sideMu = 0.45;

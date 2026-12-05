@@ -143,7 +143,7 @@ export const MissionLayer: React.FC<MissionLayerProps> = ({ engineRef }) => {
           tabIndex={-1}
           onClick={blurAfter(openMenu)}
           data-testid="mission-open"
-          className="fixed top-[68px] left-3 z-20 pointer-events-auto flex items-center gap-1.5 px-2.5 py-1 bg-[#1a0a1c]/85 border border-fuchsia-400/60 text-fuchsia-100 text-xs font-semibold tracking-wide hover:bg-fuchsia-950/70 cursor-pointer whitespace-nowrap"
+          className="fixed top-[92px] left-3 z-20 pointer-events-auto flex items-center gap-1.5 px-2.5 py-1 bg-[#1a0a1c]/85 border border-fuchsia-400/60 text-fuchsia-100 text-xs font-semibold tracking-wide hover:bg-fuchsia-950/70 cursor-pointer whitespace-nowrap"
         >
           <Flag className="w-3.5 h-3.5 text-fuchsia-300" />
           飛行任務
@@ -200,7 +200,7 @@ const MissionTracker: React.FC<{ hud: MissionHudState; onAbort: () => void; onRe
 
   return (
     <aside
-      className="fixed top-[68px] left-3 z-20 w-[248px] pointer-events-auto bg-[#12081a]/86 border border-fuchsia-400/55 text-fuchsia-50 shadow-lg"
+      className="fixed top-[92px] left-3 z-20 w-[248px] pointer-events-auto bg-[#12081a]/86 border border-fuchsia-400/55 text-fuchsia-50 shadow-lg"
       aria-label="任務進度"
       data-testid="mission-tracker"
     >

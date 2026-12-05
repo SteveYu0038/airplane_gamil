@@ -1,0 +1,151 @@
+// 指引與語音互動系統的共用型別。
+// 任務、教學、塔台等系統都以 GuidanceMessage 對玩家發出提示，由 GuidanceCenter 統一排程、顯示與朗讀。
+
+/** 訊息頻道：決定字幕前綴、顏色與朗讀聲線 */
+export type GuidanceChannel =
+  /** 飛行指引（教官提示、下一步操作） */
+  | 'guide'
+  /** 塔台無線電 */
+  | 'tower'
+  /** 玩家發話（自己對塔台說的話，只顯示字幕不朗讀） */
+  | 'pilot'
+  /** 自動報高（無線電高度） */
+  | 'callout'
+  /** 任務系統 */
+  | 'mission';
+
+/** 優先等級：數字越大越優先；高優先的朗讀可中斷低優先 */
+export type GuidancePriority = 'info' | 'advice' | 'caution' | 'warning';
+
+export const PRIORITY_RANK: Readonly<Record<GuidancePriority, number>> = {
+  info: 0,
+  advice: 1,
+  caution: 2,
+  warning: 3,
+};
+
+export const CHANNEL_LABELS: Readonly<Record<GuidanceChannel, string>> = {
+  guide: '指引',
+  tower: '塔台',
+  pilot: '本機',
+  callout: '報高',
+  mission: '任務',
+};
+
+/** 呼叫端送入的訊息 */
+export interface GuidanceMessageInput {
+  /** 字幕文字 */
+  text: string;
+  channel?: GuidanceChannel;
+  priority?: GuidancePriority;
+  /**
+   * 朗讀文字（省略時朗讀 text；空字串 = 只顯示不朗讀）。
+   * 例：字幕「按 G 收起落架」、朗讀「收起落架」。
+   */
+  speech?: string;
+  /**
+   * 去重鍵：同一鍵在 cooldownSec 內只發一次（例如「偏高」修正提示）。
+   * 省略時不去重。
+   */
+  key?: string;
+  /** 去重冷卻秒數（預設 12 秒） */
+  cooldownSec?: number;
+  /** 字幕顯示秒數（預設依字數估算，4～9 秒） */
+  durationSec?: number;
+  /** 操作按鍵提示（顯示在字幕旁，例如 'G'） */
+  keyHint?: string;
+}
+
+/** 已排程的訊息 */
+export interface GuidanceMessage extends Required<Omit<GuidanceMessageInput, 'key' | 'keyHint' | 'cooldownSec'>> {
+  id: number;
+  key: string | null;
+  keyHint: string | null;
+  /** 發出時間（GuidanceCenter 時鐘，秒） */
+  time: number;
+}
+
+/** 「下一步」提示：畫面固定顯示的目前建議操作（與一次性字幕分開） */
+export interface NextStep {
+  text: string;
+  keyHint?: string;
+}
+
+/** 進場儀表：相對目標跑道的偏差（供畫面指示器） */
+export interface ApproachIndicator {
+  airportName: string;
+  runway: string;
+  /** 至跑道頭距離（公里） */
+  distanceKm: number;
+  /** 下滑道偏差（度，正值 = 偏高） */
+  glideDevDeg: number;
+  /** 航向道偏差（度，正值 = 飛機在中心線右側，應向左修正） */
+  locDevDeg: number;
+  /** 依 3° 下滑道此距離應有的高度（呎，相對跑道頭） */
+  targetHeightFt: number;
+}
+
+/** 提供給畫面的指引快照 */
+export interface GuidanceSnapshot {
+  phase: string;
+  phaseLabel: string;
+  nextStep: NextStep | null;
+  approach: ApproachIndicator | null;
+  /** 目前顯示中的字幕（新到舊） */
+  subtitles: readonly GuidanceMessage[];
+  radio: RadioUiState;
+}
+
+/** 無線電選單與語音輸入狀態 */
+export interface RadioUiState {
+  /** 選單開啟中 */
+  menuOpen: boolean;
+  /** 正在聆聽玩家說話 */
+  listening: boolean;
+  /** 語音辨識中間結果 */
+  interim: string | null;
+  /** 瀏覽器支援語音輸入 */
+  voiceInputSupported: boolean;
+  /** 玩家已在設定開啟語音輸入 */
+  voiceInputEnabled: boolean;
+}
+
+/** 指引設定（存於玩家設定 settings.guidance） */
+export interface GuidanceSettings {
+  /** 顯示飛行指引提示（下一步、操作建議） */
+  hints: boolean;
+  /** 語音朗讀（指引、塔台、報高） */
+  voice: boolean;
+  /** 自動報高 */
+  callouts: boolean;
+  /** 語音輸入（按住 T 說話） */
+  voiceInput: boolean;
+  /** 語速倍率 0.7～1.5 */
+  speechRate: number;
+}
+
+export const DEFAULT_GUIDANCE_SETTINGS: Readonly<GuidanceSettings> = Object.freeze({
+  hints: true,
+  voice: true,
+  callouts: true,
+  voiceInput: false,
+  speechRate: 1,
+});
+
+/** 將任意資料轉為合法的指引設定 */
+export function parseGuidanceSettings(raw: unknown): GuidanceSettings {
+  const src = raw !== null && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const d = DEFAULT_GUIDANCE_SETTINGS;
+  const bool = (v: unknown, f: boolean) => (typeof v === 'boolean' ? v : f);
+  const rate =
+    typeof src.speechRate === 'number' && Number.isFinite(src.speechRate)
+      ? Math.max(0.7, Math.min(1.5, src.speechRate))
+      : d.speechRate;
+  return {
+    hints: bool(src.hints, d.hints),
+    voice: bool(src.voice, d.voice),
+    callouts: bool(src.callouts, d.callouts),
+    voiceInput: bool(src.voiceInput, d.voiceInput),
+    speechRate: rate,
+  };
+}
