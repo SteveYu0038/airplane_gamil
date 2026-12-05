@@ -232,6 +232,35 @@ try {
     : null;
   if (nextStepShown && menuShown && towerShown) pass(`指引提示與塔台無線電正常：「${towerText?.trim()}」`);
   else fail(`指引或塔台異常：下一步 ${nextStepShown}、選單 ${menuShown}、塔台字幕 ${towerShown}`);
+  // 8b. 天候：切換為雷雨與夜間後保存設定、左上角小標顯示型態，雨絲與層雲正常繪製
+  await page.getByRole('button', { name: '環境與畫質設定' }).click();
+  await page.locator('[data-weather-mode="thunderstorm"]').click();
+  await page.locator('[data-timeofday="night"]').click();
+  const weatherSaved = await page
+    .waitForFunction(
+      () => {
+        const s = JSON.parse(localStorage.getItem('airplane-gamil.settings') ?? '{}')?.settings;
+        return s?.weatherMode === 'thunderstorm' && s?.timeOfDay === 'night';
+      },
+      null,
+      { timeout: 5_000 },
+    )
+    .then(() => true)
+    .catch(() => false);
+  const badgeOk = await page
+    .waitForFunction(() => document.querySelector('[data-testid="weather-badge"]')?.getAttribute('data-weather-preset') === 'thunderstorm', null, {
+      timeout: 10_000,
+      polling: 250,
+    })
+    .then(() => true)
+    .catch(() => false);
+  await page.getByRole('button', { name: '環境與畫質設定' }).click();
+  await sleep(2_000);
+  await page.screenshot({ path: 'test-results/smoke-thunderstorm-night.png' });
+  if (weatherSaved && badgeOk) {
+    const badge = (await page.locator('[data-testid="weather-badge"]').textContent())?.trim();
+    pass(`天候切換為雷雨＋夜間並保存，小標顯示「${badge}」；截圖 test-results/smoke-thunderstorm-night.png`);
+  } else fail(`天候設定異常：保存 ${weatherSaved ? '正常' : '失敗'}、小標 ${badgeOk ? '正常' : '未顯示雷雨'}`);
 
   // 9. 全程無執行期錯誤
   if (pageErrors.length === 0) pass('全程無頁面例外、主控台錯誤或失敗請求');

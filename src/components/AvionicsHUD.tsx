@@ -230,8 +230,8 @@ export const AvionicsHUD: React.FC<AvionicsHUDProps> = ({
         )}
       </div>
 
-      {/* Center Artificial Horizon & Pitch Ladder (Hidden in Orbit inspection mode) */}
-      {cameraMode !== 'orbit' && (
+      {/* 中央姿態儀與俯仰梯：只在追蹤視角顯示（駕駛艙已有 PFD，A320 無抬頭顯示器，非貼合外景的梯線會誤導水平線位置） */}
+      {cameraMode === 'chase' && (
         <div className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[250px] sm:w-[290px] h-[220px] sm:h-[250px]">
           <svg
             className="w-full h-full overflow-visible"

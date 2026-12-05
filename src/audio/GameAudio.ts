@@ -11,6 +11,7 @@ import { EngineSound, setListenerPose } from './EngineSound';
 import { GenerativeMusic } from './GenerativeMusic';
 import { playTone } from './synth';
 import { WarningSounds } from './WarningSounds';
+import { WeatherSounds } from './WeatherSounds';
 
 // 遊戲音訊總管：建立混音器與各音源，訂閱遊戲事件，並在每幀依飛行狀態更新聲音。
 // 所有聲音都是 Web Audio 即時合成，沒有需要下載的音檔；瀏覽器不支援音訊時遊戲照常進行。
@@ -26,6 +27,8 @@ export interface AudioFrame {
   listenerPosition: THREE.Vector3;
   listenerQuaternion: THREE.Quaternion;
   cameraMode: CameraMode;
+  /** 相機（飛機）處的降雨強度（0..1），未提供時為 0 */
+  rain?: number;
 }
 
 const FEET_TO_METERS = 0.3048;
@@ -37,6 +40,7 @@ export class GameAudio {
   private warnings: WarningSounds | null = null;
   private ambient: AmbientSounds | null = null;
   private music: GenerativeMusic | null = null;
+  private weather: WeatherSounds | null = null;
   private volumes: AudioVolumes = { ...DEFAULT_AUDIO_VOLUMES };
   private zones: readonly SoundZone[] = [];
   private cameraMode: CameraMode | null = null;
@@ -71,6 +75,7 @@ export class GameAudio {
     this.ambient.setZones(this.zones);
     this.music = new GenerativeMusic(this.mixer);
     this.music.setEnabled(this.volumes.music > 0);
+    this.weather = new WeatherSounds(this.mixer);
   }
 
   public setVolumes(volumes: AudioVolumes): void {
@@ -128,6 +133,7 @@ export class GameAudio {
     this.warnings?.update();
     this.ambient?.update(f.rootPosition.x, f.rootPosition.z, t.aglFeet * FEET_TO_METERS);
     this.music?.update(musicDuck(f.n1Ratio, false));
+    this.weather?.update(f.rain ?? 0, t.airspeedKnots);
   }
 
   private handleEvent(event: GameEvent): void {
@@ -165,6 +171,9 @@ export class GameAudio {
       case 'radioTransmission':
         this.radioSquelch();
         break;
+      case 'lightning':
+        this.weather?.thunder(event.distanceM);
+        break;
       case 'autobrakeChanged':
         // 切換檔位、開始作用、關閉各用不同音高的提示音（遊戲提示，非原廠警示音）
         this.uiClick(event.active ? 880 : event.mode === 'off' ? 520 : 1000);
@@ -196,6 +205,7 @@ export class GameAudio {
     this.airframe?.dispose();
     this.ambient?.dispose();
     this.music?.dispose();
+    this.weather?.dispose();
     this.warnings?.silence();
     this.mixer.dispose();
     this.engine = null;
@@ -203,5 +213,6 @@ export class GameAudio {
     this.warnings = null;
     this.ambient = null;
     this.music = null;
+    this.weather = null;
   }
 }

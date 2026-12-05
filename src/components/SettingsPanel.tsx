@@ -4,6 +4,7 @@ import {
   ChevronDown,
   Award,
   ChevronUp,
+  Moon,
   RotateCcw,
   SlidersHorizontal,
   Sun,
@@ -19,6 +20,7 @@ import { AUDIO_BUSES, AUDIO_BUS_LABELS, type AudioBus, type AudioVolumes } from 
 import { TURBULENCE_LEVELS, type TurbulenceLevel, type WeatherSettings } from '../sim/wind';
 import type { GuidanceSettings } from '../guidance/guidanceTypes';
 import { GuidanceSettingsSection } from './GuidanceSettingsSection';
+import { WEATHER_LABELS, WEATHER_MODES, type WeatherMode } from '../sim/weather';
 
 const TURBULENCE_LABELS: Record<TurbulenceLevel, string> = { none: '無', light: '輕度', moderate: '中度' };
 
@@ -51,6 +53,8 @@ interface SettingsPanelProps {
   onOpenCredits: () => void;
   weather: WeatherSettings;
   onWeatherChange: (patch: Partial<WeatherSettings>) => void;
+  weatherMode: WeatherMode;
+  onWeatherModeChange: (mode: WeatherMode) => void;
   cameraShake: boolean;
   onCameraShakeToggle: (enabled: boolean) => void;
   onResetAircraft: () => void;
@@ -83,6 +87,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   onOpenCredits,
   weather,
   onWeatherChange,
+  weatherMode,
+  onWeatherModeChange,
   cameraShake,
   onCameraShakeToggle,
   onResetAircraft,
@@ -184,7 +190,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           {/* 1. Lighting / Time of Day */}
           <div className="space-y-1.5">
             <div className="text-[11px] font-medium text-emerald-300/90">環境光照（都會夜景）</div>
-            <div className="grid grid-cols-2 gap-1.5">
+            <div className="grid grid-cols-3 gap-1.5">
               <button
                 type="button"
                 tabIndex={-1}
@@ -216,6 +222,23 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               >
                 <Sunset className="w-3.5 h-3.5 shrink-0" />
                 <span>黃昏</span>
+              </button>
+              <button
+                type="button"
+                tabIndex={-1}
+                data-timeofday="night"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onTimeOfDayChange('night');
+                }}
+                className={`flex items-center justify-center gap-1.5 py-1.5 px-2 border transition-colors cursor-pointer whitespace-nowrap ${
+                  timeOfDay === 'night'
+                    ? 'bg-indigo-500/25 border-indigo-400 text-indigo-100 font-semibold'
+                    : 'bg-[#082028]/70 border-emerald-500/25 text-emerald-300/75 hover:border-emerald-400/50'
+                }`}
+              >
+                <Moon className="w-3.5 h-3.5 shrink-0" />
+                <span>夜間</span>
               </button>
             </div>
           </div>
@@ -366,6 +389,33 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             <div className="flex items-center justify-between text-[11px] font-medium text-emerald-300/90">
               <span>天氣</span>
               <span className="text-[10px] text-emerald-300/60">起飛方向朝北，風向 90° 為右側正側風</span>
+            </div>
+            <div className="grid grid-cols-4 gap-1" data-testid="weather-modes">
+              {WEATHER_MODES.map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  tabIndex={-1}
+                  aria-pressed={weatherMode === mode}
+                  data-weather-mode={mode}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onWeatherModeChange(mode);
+                  }}
+                  className={`py-1 border text-[11px] transition-colors cursor-pointer whitespace-nowrap ${
+                    mode === 'dynamic' ? 'col-span-2' : ''
+                  } ${
+                    weatherMode === mode
+                      ? 'bg-cyan-500/25 border-cyan-400 text-cyan-100'
+                      : 'bg-[#082028]/70 border-emerald-500/30 text-emerald-300/75 hover:border-emerald-400/50'
+                  }`}
+                >
+                  {WEATHER_LABELS[mode]}
+                </button>
+              ))}
+            </div>
+            <div className="text-[10px] leading-snug text-emerald-300/60">
+              下方風向風速為基準；天候型態會再加上陣風、亂流與附加風，降雨後跑道濕滑、煞車距離變長。
             </div>
             {WEATHER_SLIDERS.map((w) => (
               <label key={w.key} className="grid grid-cols-[88px_1fr_42px] items-center gap-2 text-[11px] text-emerald-200/90">

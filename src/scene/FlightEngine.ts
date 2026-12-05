@@ -19,7 +19,7 @@ import {
 import { FlightInputController, KEYBOARD_ACTIONS, type FlightAction, type GamepadSnapshot } from './flightInput';
 import { sampleTerrainHeight, WORLD_CONFIG } from '../sim/terrainData';
 import { createAircraftRig, type AircraftRig } from './aircraftBuilder';
-import { VIEW_CONFIG, createEnvironmentRig, type EnvironmentRig, type TimeOfDay } from './environmentRig';
+import { VIEW_CONFIG, createEnvironmentRig, type EnvironmentRig, type LightingMode, type TimeOfDay } from './environmentRig';
 import { createProceduralTextures, type ProceduralTexturePack } from './proceduralTextures';
 import { buildIslandWorld, type IslandWorldBundle } from './terrainMesh';
 import { GameAudio } from '../audio/GameAudio';
@@ -36,6 +36,20 @@ import { CALM_WEATHER, type WeatherSettings } from '../sim/wind';
 import { GuidanceSystem } from '../guidance/GuidanceSystem';
 import type { GuidanceSettings } from '../guidance/guidanceTypes';
 import { DEFAULT_AUDIO_VOLUMES } from '../audio/audioMath';
+import {
+  ceilingFeet,
+  describeWeather,
+  effectiveWind,
+  layerPosition,
+  precipitationAt,
+  skyOvercast,
+  visibilityAt,
+  WeatherDirector,
+  WEATHER_LABELS,
+  type WeatherMode,
+  type WeatherStatus,
+} from '../sim/weather';
+import { WeatherEffects } from './weatherEffects';
 
 export type { CameraMode } from './cameraRig';
 export type QualityPreset = 'high' | 'medium' | 'low';
@@ -46,7 +60,12 @@ export interface EngineCallbacks {
   onWebglContextLost?: () => void;
   /** 音訊狀態改變（idle 尚未啟用、running 播放中、suspended 暫停、unavailable 不支援） */
   onAudioStatusChange?: (status: AudioStatus) => void;
+  /** 天候狀態（約每 0.5 秒或型態改變時通知） */
+  onWeatherStatus?: (status: WeatherStatus) => void;
 }
+
+/** 地面能見度低於此值（m）時，即使白天也開啟跑道、城市與機外燈光（遊戲設定） */
+const LOW_VISIBILITY_LIGHTS_M = 6000;
 
 function detectSoftwareWebGL(): boolean {
   try {
@@ -80,6 +99,17 @@ export class FlightEngine {
 
   private physics: AircraftPhysicsState;
   private timeOfDay: TimeOfDay = 'day';
+  /** 世界與機體燈光模式（夜間、黃昏或低能見度時為 dusk） */
+  private lightingMode: LightingMode = 'day';
+  /** 天候：型態演變、過渡與閃電（邏輯）＋層雲與降雨（渲染） */
+  private readonly weatherDirector = new WeatherDirector();
+  private readonly weatherFx: WeatherEffects;
+  /** 閃電閃光包絡（0..1） */
+  private flash = 0;
+  private weatherApplyTimer = 0;
+  private weatherStatusTimer = 0;
+  /** 飛機處降雨量（音效用） */
+  private rainAtAircraft = 0;
   private mouseFlightEnabled = false;
 
   /** 遊戲事件匯流排：聲音、回饋、教學、塔台由此訂閱 */
@@ -149,6 +179,10 @@ export class FlightEngine {
   private readonly onPointerMoveBound: (e: PointerEvent) => void;
   private readonly onPointerUpBound: () => void;
   private readonly onWheelBound: (e: WheelEvent) => void;
+  /** 駕駛艙右鍵環視時不跳出瀏覽器選單 */
+  private readonly onContextMenuBound = (e: Event): void => {
+    if (this.cameraMode === 'cockpit') e.preventDefault();
+  };
   private readonly onContextLostBound: (e: Event) => void;
 
   constructor(container: HTMLElement, callbacks: EngineCallbacks) {
@@ -199,6 +233,9 @@ export class FlightEngine {
     this.scene.add(this.aircraft.root);
     this.scene.add(this.aircraft.contactShadow);
     this.feedback = new FlightFeedback(this.events, this.scene);
+    this.weatherFx = new WeatherEffects(this.scene);
+    // 塔台通話附上目前天候（PR #17／#18 約定：後合併者補接）
+    this.guidance.setWeatherReporter(() => this.getWeatherReport());
 
     // Initialize airliner parked cleanly on Runway 36 threshold
     this.physics = createInitialAircraftState();
@@ -236,6 +273,7 @@ export class FlightEngine {
     window.addEventListener('pointermove', this.onPointerMoveBound);
     window.addEventListener('pointerup', this.onPointerUpBound);
     this.renderer.domElement.addEventListener('wheel', this.onWheelBound, { passive: true });
+    this.renderer.domElement.addEventListener('contextmenu', this.onContextMenuBound);
     this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLostBound);
 
     this.emitTelemetryNow();
@@ -247,7 +285,124 @@ export class FlightEngine {
   public setTimeOfDay(mode: TimeOfDay): void {
     this.timeOfDay = mode;
     this.envRig.setTimeOfDay(mode);
-    this.world.setTimeOfDay(mode);
+    this.refreshLightingMode(true);
+  }
+
+  /** 世界燈光：夜間、黃昏或低能見度時開燈 */
+  private refreshLightingMode(force = false): void {
+    const lowVis = this.weatherDirector.condition.visibilityM < LOW_VISIBILITY_LIGHTS_M;
+    const next: LightingMode = this.timeOfDay !== 'day' || lowVis ? 'dusk' : 'day';
+    if (!force && next === this.lightingMode) return;
+    this.lightingMode = next;
+    this.world.setTimeOfDay(next);
+  }
+
+  /**
+   * 設定天候模式（dynamic 自動演變，或固定型態）。
+   * @param immediate true 時立即套用（遊戲啟動時），否則約 6 秒過渡
+   */
+  public setWeatherMode(mode: WeatherMode, immediate = false): void {
+    const prev = this.weatherDirector.preset;
+    this.weatherDirector.setMode(mode, immediate);
+    const next = this.weatherDirector.preset;
+    if (!immediate && next !== prev) {
+      this.events.emit({ type: 'weatherChanged', from: prev, to: next, label: WEATHER_LABELS[next], dynamic: false });
+    }
+    this.applyWeatherToPhysics(immediate);
+    this.refreshLightingMode(immediate);
+    this.emitWeatherStatus();
+  }
+
+  /** 目前天候狀態（HUD、塔台用） */
+  public getWeatherStatus(): WeatherStatus {
+    const d = this.weatherDirector;
+    const c = d.condition;
+    return {
+      mode: d.mode,
+      preset: d.preset,
+      previous: d.previousPreset,
+      transition: d.transition,
+      visibilityM: c.visibilityM,
+      ceilingFt: ceilingFeet(c),
+      runwayWetness: d.runwayWetness,
+      precipitation: c.precipitation,
+    };
+  }
+
+  /** 一句繁中天候描述（供塔台天氣報告；晴朗無特殊時為 null） */
+  public getWeatherReport(): string | null {
+    return describeWeather(this.getWeatherStatus());
+  }
+
+  private emitWeatherStatus(): void {
+    this.callbacks.onWeatherStatus?.(this.getWeatherStatus());
+  }
+
+  /** 玩家風設定＋天候附加風、陣風、亂流與跑道濕度 → 物理 */
+  private applyWeatherToPhysics(immediate = false): void {
+    const d = this.weatherDirector;
+    setWeather(this.physics, effectiveWind(this.weather, d.condition, d.veerDeg, d.runwayWetness), immediate);
+  }
+
+  /** 每幀推進天候並更新天空、霧、層雲、降雨、燈光與物理風場 */
+  private updateWeather(dt: number): void {
+    const d = this.weatherDirector;
+    const result = d.update(dt);
+    if (result.changed) {
+      const { from, to } = result.changed;
+      this.events.emit({ type: 'weatherChanged', from, to, label: WEATHER_LABELS[to], dynamic: true });
+      this.emitWeatherStatus();
+    }
+    for (const strike of result.strikes) {
+      this.flash = Math.max(this.flash, strike.intensity);
+      this.events.emit({ type: 'lightning', distanceM: strike.distanceM, intensity: strike.intensity });
+    }
+    // 閃光快速衰減並帶有閃爍
+    this.flash *= Math.exp(-dt / 0.14);
+    if (this.flash < 0.01) this.flash = 0;
+    const flash = this.flash * (0.55 + 0.45 * Math.abs(Math.sin(this.elapsedSec * 47)));
+
+    const c = d.condition;
+    const camY = this.camera.position.y;
+    const layer = layerPosition(c, camY);
+    const fog = this.scene.fog as THREE.FogExp2;
+    this.envRig.setWeatherLook({
+      overcast: skyOvercast(c, camY),
+      visibilityM: visibilityAt(c, camY),
+      inCloud: layer.inCloud,
+      flash,
+      cumulusCover: c.cumulusCover,
+      highCover: c.highCover * (1 - c.layerCover),
+      cloudGrey: Math.max(c.precipitation, c.layerCover * 0.4),
+    });
+    this.weatherFx.update({
+      cameraPosition: this.camera.position,
+      cameraVelocity: this.physics.velocity,
+      wind: this.physics.windWorld,
+      layerCover: c.layerCover,
+      layerBaseM: c.layerBaseM,
+      layerTopM: c.layerTopM,
+      rain: precipitationAt(c, camY),
+      cockpit: this.cameraMode === 'cockpit',
+      sunLight: this.envRig.sunLight,
+      hemiLight: this.envRig.hemiLight,
+      fogColor: fog.color,
+      flash,
+      dt,
+    });
+    this.rainAtAircraft = precipitationAt(c, this.renderRootPos.y);
+
+    this.weatherApplyTimer -= dt;
+    if (this.weatherApplyTimer <= 0) {
+      this.weatherApplyTimer = 0.5;
+      this.applyWeatherToPhysics();
+      this.refreshLightingMode();
+    }
+    this.weatherStatusTimer -= dt;
+    if (this.weatherStatusTimer <= 0) {
+      this.weatherStatusTimer = 0.5;
+      this.emitWeatherStatus();
+    }
   }
 
   public setQuality(quality: QualityPreset): void {
@@ -261,6 +416,7 @@ export class FlightEngine {
   public setCameraMode(mode: CameraMode): void {
     const changed = this.cameraRig.mode !== mode;
     this.cameraRig.mode = mode;
+    if (changed) this.cameraRig.resetCockpitView();
     this.input.setMouseEnabled(this.mouseFlightEnabled && mode !== 'orbit');
     if (mode === 'chase') {
       this.cameraRig.snapChase(this.pose);
@@ -290,10 +446,10 @@ export class FlightEngine {
     this.emitTelemetryNow();
   }
 
-  /** 套用天氣（風向、風速、陣風、亂流）；重置飛機後仍保留 */
+  /** 套用玩家的風設定（風向、風速、陣風、亂流）；天候型態的附加風疊加其上，重置飛機後仍保留 */
   public setWeather(weather: WeatherSettings): void {
     this.weather = { ...weather };
-    setWeather(this.physics, this.weather);
+    this.applyWeatherToPhysics();
   }
 
   public toggleControlLaw(): void {
@@ -349,10 +505,11 @@ export class FlightEngine {
 
   public resetAircraft(): void {
     this.physics = createInitialAircraftState();
-    setWeather(this.physics, this.weather, true);
+    this.applyWeatherToPhysics(true);
     this.resetInterpolation();
     this.syncAircraftTransform();
     this.cameraRig.snapChase(this.pose);
+    this.cameraRig.resetCockpitView();
     this.prevTelemetry = null;
     this.perf.reset();
     this.events.emit({ type: 'reset' });
@@ -486,10 +643,15 @@ export class FlightEngine {
     this.audio.unlock();
     this.guidance.unlock();
     this.cameraRig.beginOrbitDrag(e.clientX, e.clientY);
+    // 駕駛艙環視：右鍵拖曳；未啟用滑鼠飛行時左鍵亦可
+    if (e.button === 2 || (e.button === 0 && !this.mouseFlightEnabled)) {
+      this.cameraRig.beginCockpitLook(e.clientX, e.clientY);
+    }
   }
 
   private handlePointerMove(e: PointerEvent): void {
     if (this.cameraRig.dragOrbit(e.clientX, e.clientY)) return;
+    if (this.cameraRig.dragCockpitLook(e.clientX, e.clientY)) return;
 
     if (this.mouseFlightEnabled && this.cameraMode !== 'orbit') {
       const rect = this.renderer.domElement.getBoundingClientRect();
@@ -606,7 +768,7 @@ export class FlightEngine {
       flaps: this.physics.flaps,
       gearProgress: this.physics.gearProgress,
       gearCompression: this.physics.gearCompression,
-      timeOfDay: this.timeOfDay,
+      timeOfDay: this.lightingMode,
       aglMeters,
       groundY: terrainY,
       aircraftPos: this.renderRootPos,
@@ -632,6 +794,7 @@ export class FlightEngine {
     );
     this.cameraRig.setShake(shake);
     this.cameraRig.update(Math.min(simSpan, 0.08), this.pose, this.physics.velocity.length());
+    this.updateWeather(simSpan);
     this.audio.update({
       dt: simSpan,
       n1Ratio: this.physics.actualThrust,
@@ -642,6 +805,7 @@ export class FlightEngine {
       listenerPosition: this.camera.position,
       listenerQuaternion: this.camera.quaternion,
       cameraMode: this.cameraMode,
+      rain: this.rainAtAircraft,
     });
     this.guidance.update({ dt: simSpan, telemetry, x: this.physics.position.x, z: this.physics.position.z });
 
@@ -677,10 +841,12 @@ export class FlightEngine {
     window.removeEventListener('pointermove', this.onPointerMoveBound);
     window.removeEventListener('pointerup', this.onPointerUpBound);
     this.renderer.domElement.removeEventListener('wheel', this.onWheelBound);
+    this.renderer.domElement.removeEventListener('contextmenu', this.onContextMenuBound);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLostBound);
 
     this.feedback.dispose();
     this.guidance.dispose();
+    this.weatherFx.dispose();
     this.events.clear();
     this.audio.dispose();
     this.aircraft.dispose();
