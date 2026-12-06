@@ -51,9 +51,17 @@ export class GameAudio {
    */
   constructor(
     events: EventBus<GameEvent>,
-    private readonly enginePositions: readonly (readonly [number, number, number])[],
+    private enginePositions: readonly (readonly [number, number, number])[],
   ) {
     this.unsubscribe = events.onAny((event) => this.handleEvent(event));
+  }
+
+  public setEnginePositions(positions: readonly (readonly [number, number, number])[]): void {
+    this.enginePositions = positions;
+    if (this.mixer.ctx) {
+      this.engine?.dispose();
+      this.engine = new EngineSound(this.mixer, this.enginePositions);
+    }
   }
 
   public set onStatusChange(cb: ((status: AudioStatus) => void) | null) {

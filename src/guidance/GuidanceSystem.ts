@@ -1,9 +1,11 @@
 import type { EventBus } from '../game/eventBus';
 import type { GameEvent } from '../game/gameEvents';
+import type { AircraftGuideSpeeds } from '../sim/aircraftCatalog';
+import type { PilotMode } from '../sim/autopilot';
 import type { FlightTelemetry } from '../sim/flightPhysics';
 import { getAirports, type WorldAirport } from '../sim/terrainData';
 import { CalloutTracker } from './callouts';
-import { adviseFlight } from './flightAdvisor';
+import { adviseFlight, GUIDE_SPEEDS } from './flightAdvisor';
 import { FLIGHT_PHASE_LABELS, nextFlightPhase, type FlightPhase } from './flightPhase';
 import { GuidanceCenter, type SpeechSink } from './GuidanceCenter';
 import type { LandingGrade, LandingReport } from './guidanceEvents';
@@ -18,6 +20,7 @@ import {
 import {
   airportName,
   approachGeometry,
+  bearingTo,
   detectApproachEnd,
   headingDiff,
   runwayEnds,
@@ -44,6 +47,9 @@ export interface GuidanceActions {
   stepFlaps(direction: 1 | -1): void;
   cycleAutobrake(): void;
   toggleSpeedbrake(): void;
+  setPilotMode?: (mode: PilotMode) => void;
+  engageAutoland?: () => boolean;
+  setFlightAssist?: (enabled: boolean) => void;
 }
 
 export interface GuidanceFrame {
@@ -87,6 +93,10 @@ export class GuidanceSystem {
   private destinationId: string | null = null;
   private weatherReporter: (() => string | null) | null = null;
   private missionActive = false;
+  private guideSpeeds: AircraftGuideSpeeds = { ...GUIDE_SPEEDS, cruiseKt: 260 };
+  private pilotMode: PilotMode = 'manual';
+  private flightAssist = true;
+  private navTarget: { label: string; x: number; z: number } | null = null;
   /** 重飛後、爬升到 1,500 ft AGL 前不判定進場 */
   private goAroundHold = false;
   private unlocked = false;
@@ -201,6 +211,36 @@ export class GuidanceSystem {
 
   public getPhase(): FlightPhase {
     return this.phase;
+  }
+
+  public setGuideSpeeds(speeds: AircraftGuideSpeeds): void {
+    this.guideSpeeds = speeds;
+  }
+
+  public setPilotMode(mode: PilotMode): void {
+    this.pilotMode = mode;
+    this.snapshotDirty = true;
+  }
+
+  public setFlightAssist(enabled: boolean): void {
+    this.flightAssist = enabled;
+    this.snapshotDirty = true;
+  }
+
+  public setNavTarget(target: { label: string; x: number; z: number } | null): void {
+    this.navTarget = target;
+  }
+
+  public getLandingEnd(): RunwayEnd | null {
+    return this.landingEnd;
+  }
+
+  public getApproach(): ApproachGeometry | null {
+    return this.approach;
+  }
+
+  public announce(text: string, speech = text, priority: 'info' | 'advice' = 'advice'): void {
+    this.center.post({ text, speech, channel: 'guide', priority, durationSec: 4 });
   }
 
   /** 使用者第一次操作時呼叫（瀏覽器規定語音須由使用者操作啟動）；首次會播放歡迎提示 */
@@ -411,6 +451,14 @@ export class GuidanceSystem {
       if (prevPhase === 'rollout' && (this.phase === 'taxi' || this.phase === 'parked')) this.landingEnd = null;
     }
 
+    const nav = this.navTarget
+      ? {
+          label: this.navTarget.label,
+          bearingDeg: bearingTo(f.x, f.z, this.navTarget.x, this.navTarget.z),
+          distanceM: Math.hypot(this.navTarget.x - f.x, this.navTarget.z - f.z),
+        }
+      : null;
+
     const advice = adviseFlight({
       phase: this.phase,
       telemetry: t,
@@ -421,6 +469,10 @@ export class GuidanceSystem {
       x: f.x,
       z: f.z,
       missionActive: this.missionActive,
+      guideSpeeds: this.guideSpeeds,
+      pilotMode: this.pilotMode,
+      flightAssist: this.flightAssist,
+      navTarget: nav,
     });
     this.center.setNextStep(advice.nextStep);
     if (advice.nextStep?.text !== this.lastNextStepText) {
@@ -519,6 +571,19 @@ export class GuidanceSystem {
       case 'speedbrake':
         this.actions.toggleSpeedbrake();
         ack('切換減速板。');
+        break;
+      case 'autopilot':
+        this.actions.setPilotMode?.(intent.enabled ? 'autopilot' : 'manual');
+        ack(intent.enabled ? '切換為自動駕駛模式。' : '切換為手動駕駛模式。');
+        break;
+      case 'autoland': {
+        const ok = this.actions.engageAutoland?.() ?? false;
+        ack(ok ? '已啟動自動進場降落程序。' : '目前無法啟動自動降落。');
+        break;
+      }
+      case 'flightAssist':
+        this.actions.setFlightAssist?.(intent.enabled);
+        ack(intent.enabled ? '已開啟手動飛行輔助指引。' : '已關閉手動飛行輔助指引。');
         break;
       case 'nextStep':
         this.repeatNextStep();

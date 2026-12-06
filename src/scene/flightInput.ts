@@ -63,7 +63,10 @@ export type FlightAction =
   | 'toggleGear'
   | 'toggleSpeedbrake'
   | 'toggleControlLaw'
-  | 'cycleAutobrake';
+  | 'cycleAutobrake'
+  | 'togglePilotMode'
+  | 'toggleAutoland'
+  | 'toggleFlightAssist';
 
 export type InputDevice = 'keyboard' | 'mouse' | 'gamepad' | 'joystick';
 
@@ -281,4 +284,7 @@ export const KEYBOARD_ACTIONS: Record<string, FlightAction> = {
   Slash: 'toggleSpeedbrake',
   KeyL: 'toggleControlLaw',
   KeyK: 'cycleAutobrake',
+  KeyP: 'togglePilotMode',
+  KeyO: 'toggleAutoland',
+  KeyI: 'toggleFlightAssist',
 };

@@ -8,7 +8,7 @@
  * 畫面為遊戲用簡化示意，非 Airbus 實機顯示格式。
  */
 import * as THREE from 'three';
-import { FLAP_LABELS, type AircraftPhysicsState, type FlightTelemetry } from '../sim/flightPhysics';
+import { getFlapLabel, type AircraftPhysicsState, type FlightTelemetry } from '../sim/flightPhysics';
 
 const SIZE = 256;
 const REFRESH_SEC = 1 / 12;
@@ -89,7 +89,7 @@ export class CockpitDisplays {
           drawNd(ctx, t, physics);
           break;
         case 'ecamUpper':
-          drawEcamUpper(ctx, t);
+          drawEcamUpper(ctx, t, physics);
           break;
         case 'ecamLower':
           drawEcamLower(ctx, t, physics);
@@ -275,12 +275,12 @@ function drawN1Gauge(ctx: CanvasRenderingContext2D, cx: number, cy: number, n1: 
 }
 
 /** ECAM 上螢幕：雙發 N1、油門、襟翼 */
-function drawEcamUpper(ctx: CanvasRenderingContext2D, t: FlightTelemetry) {
+function drawEcamUpper(ctx: CanvasRenderingContext2D, t: FlightTelemetry, physics: AircraftPhysicsState) {
   drawN1Gauge(ctx, 66, 70, t.n1Pct, 'N1 % ENG1');
   drawN1Gauge(ctx, 190, 70, t.n1Pct, 'N1 % ENG2');
   text(ctx, `THR ${Math.round(t.throttlePct)}%`, 128, 150, CYAN, 16);
   text(ctx, 'FLAP', 128, 186, WHITE, 14);
-  text(ctx, FLAP_LABELS[t.flaps], 128, 212, GREEN, 22);
+  text(ctx, getFlapLabel(physics.config, t.flaps), 128, 212, GREEN, 22);
 }
 
 /** ECAM 下螢幕：起落架、擾流板、警示 */

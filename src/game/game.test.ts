@@ -73,12 +73,29 @@ test('設定：無資料、JSON 損毀、儲存空間不可用時回到預設值
 });
 
 test('設定：不合法的欄位個別回到預設，合法欄位保留', () => {
-  const parsed = parseSettings({ cameraMode: 'drone', timeOfDay: 'dusk', quality: 3, mouseFlight: 'yes', audioMuted: true });
+  const parsed = parseSettings({
+    cameraMode: 'drone',
+    timeOfDay: 'dusk',
+    quality: 3,
+    mouseFlight: 'yes',
+    audioMuted: true,
+    aircraftId: 'light_trainer',
+    pilotMode: 'autopilot',
+    flightAssist: false,
+  });
   assert.equal(parsed.cameraMode, DEFAULT_SETTINGS.cameraMode);
   assert.equal(parsed.timeOfDay, 'dusk');
   assert.equal(parsed.quality, DEFAULT_SETTINGS.quality);
   assert.equal(parsed.mouseFlight, DEFAULT_SETTINGS.mouseFlight);
   assert.equal(parsed.audioMuted, true);
+  assert.equal(parsed.aircraftId, 'light_trainer');
+  assert.equal(parsed.pilotMode, 'autopilot');
+  assert.equal(parsed.flightAssist, false);
+
+  const invalidNew = parseSettings({ aircraftId: 'spaceship', pilotMode: 'ai', flightAssist: 'nope' });
+  assert.equal(invalidNew.aircraftId, DEFAULT_SETTINGS.aircraftId);
+  assert.equal(invalidNew.pilotMode, 'manual');
+  assert.equal(invalidNew.flightAssist, true);
   assert.deepEqual(parseSettings(null), DEFAULT_SETTINGS);
 });
 

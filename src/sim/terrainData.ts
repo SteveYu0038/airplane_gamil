@@ -101,8 +101,10 @@ interface WorldData {
 }
 let worldData: WorldData | null = null;
 
+const WORLD_BASE_URL = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
+
 /** 載入北台灣地形資料；必須在建場景與物理之前呼叫。失敗時保留程序地形。 */
-export async function loadWorldData(baseUrl = '/world/'): Promise<boolean> {
+export async function loadWorldData(baseUrl = `${WORLD_BASE_URL}world/`): Promise<boolean> {
   try {
     const [layoutRes, hRes, cRes] = await Promise.all([
       fetch(baseUrl + 'world_layout_v02.json'),

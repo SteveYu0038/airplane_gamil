@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import type { Vec3Tuple } from '../sim/aircraftConfig';
+import type { AircraftCameraProfile } from '../sim/aircraftCatalog';
 import { PHYSICS_CONSTANTS } from '../sim/flightPhysics';
 import { sampleTerrainHeight, WORLD_CONFIG } from '../sim/terrainData';
 
@@ -67,7 +69,15 @@ export class CameraRig {
   private readonly chaseCamVel = new THREE.Vector3();
   private readonly chaseLookTarget = new THREE.Vector3();
 
-  // 繞機視角狀態（以 35 m 客機尺度設定）
+  // 依機型調整的視角參數（預設為 A320）
+  private pilotEye: Vec3Tuple = [...PHYSICS_CONSTANTS.pilotEye];
+  private chaseDist = 47;
+  private chaseHeight = 13.2;
+  private chaseLookAhead = 38;
+  private orbitMin = 22;
+  private orbitMax = 115;
+
+  // 繞機視角狀態
   private orbitYaw = 0.62;
   private orbitPitch = 0.24;
   private orbitRadius = 52;
@@ -99,6 +109,17 @@ export class CameraRig {
   private readonly _shakeQuat = new THREE.Quaternion();
 
   constructor(private readonly camera: THREE.PerspectiveCamera) {}
+
+  /** 依所選機型調整駕駛眼位、追蹤距離與繞機半徑 */
+  public setAircraftView(pilotEye: Vec3Tuple, profile: AircraftCameraProfile): void {
+    this.pilotEye = pilotEye;
+    this.chaseDist = profile.chaseDist;
+    this.chaseHeight = profile.chaseHeight;
+    this.chaseLookAhead = profile.chaseLookAhead;
+    this.orbitMin = profile.orbitMin;
+    this.orbitMax = profile.orbitMax;
+    this.orbitRadius = THREE.MathUtils.clamp(profile.orbitRadius, this.orbitMin, this.orbitMax);
+  }
 
   /** 設定本幀的鏡頭震動（小角度 rad、垂直位移 m）；繞機視角不套用 */
   public setShake(offset: { pitch: number; yaw: number; roll: number; dy: number }): void {
@@ -152,7 +173,7 @@ export class CameraRig {
       return;
     }
     if (this.mode !== 'orbit') return;
-    this.orbitRadius = THREE.MathUtils.clamp(this.orbitRadius + deltaY * 0.025, 22, 115);
+    this.orbitRadius = THREE.MathUtils.clamp(this.orbitRadius + deltaY * 0.025, this.orbitMin, this.orbitMax);
   }
 
   public get isCockpitLooking(): boolean {
@@ -216,12 +237,12 @@ export class CameraRig {
     // 位於垂直尾翼後上方，可同時看到跑道、航廈與城市天際線
     this.chaseCamPos
       .copy(pose.position)
-      .addScaledVector(this._vForward, -47)
-      .addScaledVector(this._vUp, 13.5);
+      .addScaledVector(this._vForward, -this.chaseDist)
+      .addScaledVector(this._vUp, this.chaseHeight + 0.3);
     this.chaseCamVel.set(0, 0, 0);
     this.chaseLookTarget
       .copy(pose.position)
-      .addScaledVector(this._vForward, 36)
+      .addScaledVector(this._vForward, this.chaseLookAhead - 2)
       .addScaledVector(this._vUp, 2.5);
 
     this.camera.position.copy(this.chaseCamPos);
@@ -252,11 +273,11 @@ export class CameraRig {
         this.camera.updateProjectionMatrix();
       }
 
-      const followDist = 47 + THREE.MathUtils.clamp(speed / 28, 0, 7.5);
+      const followDist = this.chaseDist + THREE.MathUtils.clamp(speed / 28, 0, 7.5);
       this._vDesiredCam
         .copy(pose.position)
         .addScaledVector(this._vForward, -followDist)
-        .addScaledVector(this._vUp, 13.2);
+        .addScaledVector(this._vUp, this.chaseHeight);
 
       const camGroundY = Math.max(sampleTerrainHeight(this._vDesiredCam.x, this._vDesiredCam.z), WORLD_CONFIG.waterLevel);
       if (this._vDesiredCam.y < camGroundY + 3.5) {
@@ -277,7 +298,7 @@ export class CameraRig {
 
       this._vDesiredLook
         .copy(pose.position)
-        .addScaledVector(this._vForward, 38)
+        .addScaledVector(this._vForward, this.chaseLookAhead)
         .addScaledVector(this._vUp, 2.4);
       const lookLerp = 1 - Math.exp(-9 * dt);
       this.chaseLookTarget.lerp(this._vDesiredLook, lookLerp);
@@ -307,7 +328,7 @@ export class CameraRig {
       this.headPitch += (this.headPitchTarget - this.headPitch) * headLerp;
 
       // 機長眼位（Ref_Pilot_Eye + 前傾坐姿偏移），轉頭時眼睛略往側後移（頸部轉軸在眼睛後方約 0.1 m）
-      const eye = PHYSICS_CONSTANTS.pilotEye;
+      const eye = this.pilotEye;
       const off = COCKPIT_VIEW.eyeOffset;
       const neck = 0.1;
       this._vDesiredCam

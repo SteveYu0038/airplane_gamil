@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import type { EventBus } from '../game/eventBus';
 import type { GameEvent } from '../game/gameEvents';
-import { ACTIVE_AIRCRAFT_CONFIG, type AircraftPhysicsState } from '../sim/flightPhysics';
+import type { AircraftConfig } from '../sim/aircraftConfig';
+import type { AircraftPhysicsState } from '../sim/flightPhysics';
 import { CameraShake, touchdownImpulse, type ShakeOffset } from './cameraShake';
 import { ParticleEffects } from './particleEffects';
 
@@ -19,9 +20,17 @@ export interface FeedbackFrame {
   pixelScale: number;
 }
 
-const MAIN_GEAR_POINTS = ACTIVE_AIRCRAFT_CONFIG.contacts
-  .filter((c) => c.kind === 'main')
-  .map((c) => new THREE.Vector3(c.position[0], c.position[1], c.position[2]));
+const GEAR_POINTS_CACHE = new WeakMap<AircraftConfig, THREE.Vector3[]>();
+
+function getMainGearPoints(config: AircraftConfig): THREE.Vector3[] {
+  const cached = GEAR_POINTS_CACHE.get(config);
+  if (cached) return cached;
+  const pts = config.contacts
+    .filter((c) => c.kind === 'main')
+    .map((c) => new THREE.Vector3(c.position[0], c.position[1], c.position[2]));
+  GEAR_POINTS_CACHE.set(config, pts);
+  return pts;
+}
 
 export class FlightFeedback {
   public readonly shake = new CameraShake();
@@ -51,7 +60,7 @@ export class FlightFeedback {
         if (!f) break;
         // 輪胎由靜止瞬間轉到接地速度，鋪面上冒白煙；草地揚起塵土
         const strength = THREE.MathUtils.clamp(e.airspeedKnots / 140, 0.3, 1.2);
-        for (const local of MAIN_GEAR_POINTS) {
+        for (const local of getMainGearPoints(f.physics.config)) {
           this._p.copy(local).applyQuaternion(f.rootQuaternion).add(f.rootPosition);
           this._v.copy(f.physics.velocity).multiplyScalar(0.35).setY(0.6);
           this.particles.emit(e.onRunway ? 'tireSmoke' : 'dust', {
