@@ -1,25 +1,37 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
-  FLAP_PROFILES,
-  PHYSICS_CONSTANTS,
+  DEFAULT_AIRCRAFT_ID,
+  getAircraftEntry,
+  type AircraftCatalogEntry,
+} from '../sim/aircraftCatalog';
+import {
   type AircraftPhysicsState,
   type FlapSetting,
   type FlightControlInput,
   type FlightTelemetry,
 } from '../sim/flightPhysics';
-import { AIRCRAFT_MODEL_URLS, loadAirbusModel, type AircraftModelId, type AirbusModel } from './airbusModel';
+import { loadAirbusModel, type AirbusModel } from './airbusModel';
 import type { ProceduralTexturePack } from './proceduralTextures';
 import type { TimeOfDay } from './environmentRig';
+
+export interface CustomGlbOptions {
+  /** 自動縮放目標最大軸長（公尺）；useOriginalScale 為 true 時忽略 */
+  targetSizeM?: number;
+  /** 繞垂直 Y 軸旋轉角度修正（度，例如 180 翻轉機頭朝向） */
+  yawOffsetDeg?: number;
+  /** 若模型已依 1 公尺 = 1 單位建模，直接採用原始 1:1 比例 */
+  useOriginalScale?: boolean;
+}
 
 export interface AircraftRig {
   /** Root transform synced directly to flight physics position & quaternion */
   root: THREE.Group;
-  /** Container holding either the default Airbus airliner or an imported GLB model */
+  /** Container holding either the default airliner/trainer or an imported GLB model */
   modelContainer: THREE.Group;
   /** Soft ground contact shadow mesh placed in world space below the aircraft */
   contactShadow: THREE.Mesh;
-  /** Updates turbofan fan rotation, animated flaps, retractable landing gear, aviation beacons, landing light, and contact shadow */
+  /** Updates turbofan/propeller rotation, animated flaps, retractable landing gear, lights, and contact shadow */
   updateVisuals: (params: {
     elapsedTime: number;
     dt: number;
@@ -37,16 +49,36 @@ export interface AircraftRig {
     pilotInput: FlightControlInput | null;
     telemetry: FlightTelemetry | null;
   }) => void;
-  /** 目前顯示的機體模型：Blender 模型、程序化備援模型或使用者匯入檔 */
+  /** 切換機型（會釋放前一個外部 GLB 並套用新外觀、陰影與機體可動件） */
+  selectAircraft: (entry: AircraftCatalogEntry) => Promise<void>;
+  /** 目前顯示的機體模型：Blender 模型、程序化模型或使用者匯入檔 */
   getModelSource: () => 'blender' | 'procedural' | 'custom';
-  /** 切換內建 Blender 機型（A320neo / 星宇 A350-1000） */
-  setAircraftModel: (modelId: AircraftModelId) => Promise<void>;
-  /** 目前選擇的內建機型 */
-  getAircraftModel: () => AircraftModelId;
   /** Loads a user-uploaded Blender .glb/.gltf file, auto-scales & aligns it */
-  loadCustomGlb: (file: File) => Promise<{ name: string; triangleCount: number }>;
-  /** Restores the default procedural Airbus commercial airliner */
+  loadCustomGlb: (
+    file: File,
+    options?: CustomGlbOptions
+  ) => Promise<{ name: string; triangleCount: number }>;
+  /** Restores the currently selected catalog aircraft model */
   restoreDefaultModel: () => void;
+  dispose: () => void;
+}
+
+interface ProceduralVisualBundle {
+  airlinerGroup: THREE.Group;
+  fanDiscs: THREE.Object3D[];
+  flapPivots: THREE.Object3D[];
+  noseGearPivot: THREE.Group;
+  leftMainGearPivot: THREE.Group;
+  rightMainGearPivot: THREE.Group;
+  noseOleoGroup: THREE.Group;
+  leftMainOleoGroup: THREE.Group;
+  rightMainOleoGroup: THREE.Group;
+  beaconMat: THREE.MeshStandardMaterial;
+  strobeMat: THREE.MeshStandardMaterial;
+  landingLampMat: THREE.MeshStandardMaterial;
+  landingBeamMesh: THREE.Mesh;
+  landingBeamMat: THREE.MeshBasicMaterial;
+  propSpinMultiplier?: number;
   dispose: () => void;
 }
 
@@ -73,31 +105,12 @@ const PROCEDURAL_MODEL_OFFSET = new THREE.Vector3(0, PROCEDURAL_GEAR_HEIGHT, 0.6
 
 /**
  * Builds an Airbus A320 / A350-style Commercial Airliner facing -Z (Forward).
- * Dimensions: ~35.2m length × ~34.4m wingspan, grounded precisely to -PHYSICS_CONSTANTS.gearHeight (-3.15m).
+ * Dimensions: ~35.2m length × ~34.4m wingspan, grounded precisely to -3.15m.
  */
-function buildAirbusAirlinerModel(textures: ProceduralTexturePack): {
-  airlinerGroup: THREE.Group;
-  fanDiscs: THREE.Object3D[];
-  flapPivots: THREE.Object3D[];
-  noseGearPivot: THREE.Group;
-  leftMainGearPivot: THREE.Group;
-  rightMainGearPivot: THREE.Group;
-  noseOleoGroup: THREE.Group;
-  leftMainOleoGroup: THREE.Group;
-  rightMainOleoGroup: THREE.Group;
-  beaconMat: THREE.MeshStandardMaterial;
-  strobeMat: THREE.MeshStandardMaterial;
-  landingLampMat: THREE.MeshStandardMaterial;
-  landingBeamMesh: THREE.Mesh;
-  landingBeamMat: THREE.MeshBasicMaterial;
-  dispose: () => void;
-} {
+function buildAirbusAirlinerModel(textures: ProceduralTexturePack): ProceduralVisualBundle {
   const airlinerGroup = new THREE.Group();
   const disposables: Array<{ dispose: () => void }> = [];
 
-  // ---------------------------------------------------------------------------
-  // Calibrated Commercial Aviation PBR Materials
-  // ---------------------------------------------------------------------------
   const fuselageLiveryMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     map: textures.airlinerFuselageMap,
@@ -221,9 +234,6 @@ function buildAirbusAirlinerModel(textures: ProceduralTexturePack): {
     landingLampMat
   );
 
-  // ---------------------------------------------------------------------------
-  // 1. Cylindrical Commercial Fuselage (with Livery & Cabin Windows) + Sculpted Nose & Tail Cone
-  // ---------------------------------------------------------------------------
   const fuselageR = 2.02;
   const mainBodyLen = 20.6;
   const mainBodyGeo = new THREE.CylinderGeometry(fuselageR, fuselageR, mainBodyLen, 28, 1, true);
@@ -235,7 +245,6 @@ function buildAirbusAirlinerModel(textures: ProceduralTexturePack): {
   airlinerGroup.add(mainBody);
   disposables.push(mainBodyGeo);
 
-  // Rounded Airbus Nose Section (Lathe profile curving cleanly to a rounded radome)
   const nosePoints: THREE.Vector2[] = [
     new THREE.Vector2(0.01, 0),
     new THREE.Vector2(0.45, 0.22),
@@ -247,10 +256,9 @@ function buildAirbusAirlinerModel(textures: ProceduralTexturePack): {
   ];
   const noseGeo = new THREE.LatheGeometry(nosePoints, 28);
   noseGeo.rotateX(Math.PI / 2);
-  // Slight downward nose droop characteristic of Airbus A320/A350 nose profile
   const nosePos = noseGeo.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < nosePos.count; i++) {
-    const zVal = nosePos.getZ(i); // 0 at tip, 5.4 at junction
+    const zVal = nosePos.getZ(i);
     const t = 1 - Math.min(1, zVal / 5.4);
     nosePos.setY(i, nosePos.getY(i) - t * t * 0.42);
   }
@@ -262,11 +270,8 @@ function buildAirbusAirlinerModel(textures: ProceduralTexturePack): {
   airlinerGroup.add(noseMesh);
   disposables.push(noseGeo);
 
-  // Signature Airbus Dark Wrap-Around Cockpit Windshield Mask (A350 raccoon-mask aesthetic!)
   const windshieldGroup = new THREE.Group();
   windshieldGroup.position.set(0, 0.78, -12.6);
-
-  // Curved dark glass visor hugging the nose slope
   const visorGeo = new THREE.CylinderGeometry(1.58, 1.76, 1.35, 18, 1, true, -Math.PI * 0.36, Math.PI * 0.72);
   visorGeo.rotateY(Math.PI);
   const visor = new THREE.Mesh(visorGeo, cockpitGlassMat);
@@ -274,7 +279,6 @@ function buildAirbusAirlinerModel(textures: ProceduralTexturePack): {
   visor.rotation.x = 0.28;
   windshieldGroup.add(visor);
 
-  // Center & side structural windshield mullions for crisp 6-pane Airbus flight deck look
   const mullionGeo = new THREE.BoxGeometry(0.11, 0.92, 0.25);
   [-0.55, 0, 0.55].forEach((ang) => {
     const m = new THREE.Mesh(mullionGeo, whiteGlossMat);
@@ -287,7 +291,6 @@ function buildAirbusAirlinerModel(textures: ProceduralTexturePack): {
   airlinerGroup.add(windshieldGroup);
   disposables.push(visorGeo, mullionGeo);
 
-  // Tapered Aft Tail Cone with upward-sloping lower belly & metallic APU exhaust
   const tailConePoints: THREE.Vector2[] = [
     new THREE.Vector2(fuselageR, 0),
     new THREE.Vector2(1.88, 2.2),
@@ -298,7 +301,6 @@ function buildAirbusAirlinerModel(textures: ProceduralTexturePack): {
   ];
   const tailConeGeo = new THREE.LatheGeometry(tailConePoints, 24);
   tailConeGeo.rotateX(Math.PI / 2);
-  // Slope bottom upward toward tail for authentic tailstrike clearance
   const tcPos = tailConeGeo.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < tcPos.count; i++) {
     const zVal = tcPos.getZ(i);
@@ -313,7 +315,6 @@ function buildAirbusAirlinerModel(textures: ProceduralTexturePack): {
   airlinerGroup.add(tailConeMesh);
   disposables.push(tailConeGeo);
 
-  // Metallic APU Exhaust Nozzle at tip of tail cone
   const apuGeo = new THREE.CylinderGeometry(0.22, 0.3, 0.75, 10);
   apuGeo.rotateX(Math.PI / 2);
   const apu = new THREE.Mesh(apuGeo, exhaustDarkMetalMat);
@@ -321,7 +322,6 @@ function buildAirbusAirlinerModel(textures: ProceduralTexturePack): {
   airlinerGroup.add(apu);
   disposables.push(apuGeo);
 
-  // Under-Fuselage Wing-Box Belly Fairing
   const fairingGeo = new THREE.BoxGeometry(4.2, 1.15, 8.8);
   const fairing = new THREE.Mesh(fairingGeo, bellyGreyMat);
   fairing.position.set(0, -1.25, 0.4);
@@ -329,23 +329,18 @@ function buildAirbusAirlinerModel(textures: ProceduralTexturePack): {
   airlinerGroup.add(fairing);
   disposables.push(fairingGeo);
 
-  // ---------------------------------------------------------------------------
-  // 2. Swept Low-Mounted Wings + Signature Airbus Sharklets + Animated Flaps
-  // ---------------------------------------------------------------------------
   const flapPivots: THREE.Object3D[] = [];
-
   const buildWing = (side: -1 | 1) => {
     const wingRoot = new THREE.Group();
     wingRoot.position.set(side * 1.75, -0.78, -2.0);
-    wingRoot.rotation.z = side * 0.088; // +5° commercial airliner upward dihedral
+    wingRoot.rotation.z = side * 0.088;
 
-    // Swept tapered main wing planform
     const wShape = new THREE.Shape();
-    wShape.moveTo(0, -2.5); // Root leading edge
-    wShape.lineTo(side * 15.1, 3.85); // Tip leading edge (~25° sweepback)
-    wShape.lineTo(side * 15.1, 5.25); // Tip trailing edge
-    wShape.lineTo(side * 4.2, 3.85); // Wing Yehudi kink
-    wShape.lineTo(0, 3.95); // Root trailing edge
+    wShape.moveTo(0, -2.5);
+    wShape.lineTo(side * 15.1, 3.85);
+    wShape.lineTo(side * 15.1, 5.25);
+    wShape.lineTo(side * 4.2, 3.85);
+    wShape.lineTo(0, 3.95);
     wShape.closePath();
 
     const wGeo = new THREE.ExtrudeGeometry(wShape, {
@@ -362,7 +357,6 @@ function buildAirbusAirlinerModel(textures: ProceduralTexturePack): {
     wingRoot.add(wingMesh);
     disposables.push(wGeo);
 
-    // Signature Upward-Curved Airbus Sharklet Wingtip Device (painted airline navy & cyan)
     const sharkShape = new THREE.Shape();
     sharkShape.moveTo(0, 0);
     sharkShape.lineTo(1.42, 0);
@@ -380,12 +374,11 @@ function buildAirbusAirlinerModel(textures: ProceduralTexturePack): {
     sharkGeo.rotateY(-Math.PI / 2);
     const sharklet = new THREE.Mesh(sharkGeo, airlineNavyMat);
     sharklet.position.set(side * 15.1, -0.1, 3.82);
-    sharklet.rotation.z = side * -0.24; // Graceful outward cant
+    sharklet.rotation.z = side * -0.24;
     sharklet.castShadow = true;
     wingRoot.add(sharklet);
     disposables.push(sharkGeo);
 
-    // Cyan accent stripe on Sharklet
     const sharkStripeGeo = new THREE.BoxGeometry(0.19, 0.42, 1.05);
     const sharkStripe = new THREE.Mesh(sharkStripeGeo, airlineCyanMat);
     sharkStripe.position.set(side * 15.48, 1.55, 5.45);
@@ -393,7 +386,6 @@ function buildAirbusAirlinerModel(textures: ProceduralTexturePack): {
     wingRoot.add(sharkStripe);
     disposables.push(sharkStripeGeo);
 
-    // Wingtip Navigation Light (Red = Left/Port, Green = Right/Starboard) + White Strobe
     const navGeo = new THREE.SphereGeometry(0.18, 8, 8);
     const navMesh = new THREE.Mesh(navGeo, side === -1 ? portRedMat : stbdGreenMat);
     navMesh.position.set(side * 15.25, 0.05, 4.15);
@@ -405,13 +397,11 @@ function buildAirbusAirlinerModel(textures: ProceduralTexturePack): {
     wingRoot.add(tipStrobe);
     disposables.push(navGeo, tipStrobeGeo);
 
-    // 2 Animated Deflecting Trailing-Edge Flaps per wing (Inboard & Outboard)
     const inFlapPivot = new THREE.Group();
     inFlapPivot.position.set(side * 2.5, -0.18, 3.92);
     const inFlapGeo = new THREE.BoxGeometry(3.8, 0.16, 1.15);
     inFlapGeo.translate(0, 0, 0.55);
-    const inFlapMesh = new THREE.Mesh(inFlapGeo, bellyGreyMat);
-    inFlapPivot.add(inFlapMesh);
+    inFlapPivot.add(new THREE.Mesh(inFlapGeo, bellyGreyMat));
     wingRoot.add(inFlapPivot);
     flapPivots.push(inFlapPivot);
 
@@ -420,12 +410,10 @@ function buildAirbusAirlinerModel(textures: ProceduralTexturePack): {
     outFlapPivot.rotation.y = side * -0.14;
     const outFlapGeo = new THREE.BoxGeometry(4.6, 0.14, 0.92);
     outFlapGeo.translate(0, 0, 0.44);
-    const outFlapMesh = new THREE.Mesh(outFlapGeo, bellyGreyMat);
-    outFlapPivot.add(outFlapMesh);
+    outFlapPivot.add(new THREE.Mesh(outFlapGeo, bellyGreyMat));
     wingRoot.add(outFlapPivot);
     flapPivots.push(outFlapPivot);
 
-    // Underwing Flap Track Fairing Canoes (authentic Airbus visual detail)
     const canoeGeo = new THREE.CylinderGeometry(0.16, 0.22, 2.2, 6);
     canoeGeo.rotateX(Math.PI / 2);
     [4.4, 7.6, 10.6].forEach((cx) => {
@@ -440,9 +428,6 @@ function buildAirbusAirlinerModel(textures: ProceduralTexturePack): {
   buildWing(-1);
   buildWing(1);
 
-  // ---------------------------------------------------------------------------
-  // 3. Twin Underwing High-Bypass Turbofan Engines (Cowling, Intake Lip, Spinning 16-Blade Fan, Exhaust)
-  // ---------------------------------------------------------------------------
   const fanDiscs: THREE.Object3D[] = [];
   const nacelleGeo = new THREE.CylinderGeometry(1.18, 1.12, 4.15, 22, 1, true);
   nacelleGeo.rotateX(Math.PI / 2);
@@ -472,18 +457,15 @@ function buildAirbusAirlinerModel(textures: ProceduralTexturePack): {
     const engGroup = new THREE.Group();
     engGroup.position.set(side * 5.85, -1.48, -1.45);
 
-    // Aerodynamic engine pylon attaching nacelle beneath swept wing
     const pylon = new THREE.Mesh(pylonGeo, wingLightGreyMat);
     pylon.position.set(0, 1.15, 1.15);
     engGroup.add(pylon);
 
-    // Outer white bypass cowling
     const nacelle = new THREE.Mesh(nacelleGeo, whiteGlossMat);
     nacelle.castShadow = true;
     nacelle.receiveShadow = true;
     engGroup.add(nacelle);
 
-    // Navy cowl accent band
     const cowlBandGeo = new THREE.CylinderGeometry(1.19, 1.18, 0.55, 20, 1, true);
     cowlBandGeo.rotateX(Math.PI / 2);
     const cowlBand = new THREE.Mesh(cowlBandGeo, airlineCyanMat);
@@ -491,17 +473,14 @@ function buildAirbusAirlinerModel(textures: ProceduralTexturePack): {
     engGroup.add(cowlBand);
     disposables.push(cowlBandGeo);
 
-    // Gleaming brushed-aluminum intake leading lip
     const intakeLip = new THREE.Mesh(intakeLipGeo, intakeChromeMat);
     intakeLip.position.set(0, 0, -2.06);
     engGroup.add(intakeLip);
 
-    // Dark recessed bypass cavity behind fan
     const cavity = new THREE.Mesh(fanCavityGeo, darkCavityMat);
     cavity.position.set(0, 0, -1.55);
     engGroup.add(cavity);
 
-    // Spinning High-Bypass Turbofan Rotor (14 pitched titanium blades + cone spinner)
     const fanRotor = new THREE.Group();
     fanRotor.position.set(0, 0, -1.78);
     const spinner = new THREE.Mesh(spinnerGeo, darkCavityMat);
@@ -514,14 +493,13 @@ function buildAirbusAirlinerModel(textures: ProceduralTexturePack): {
       bladePivot.rotation.z = ang;
       const blade = new THREE.Mesh(bladeGeo, fanTitaniumMat);
       blade.position.set(0, 0.54, 0);
-      blade.rotation.y = 0.42; // Aerodynamic fan pitch angle
+      blade.rotation.y = 0.42;
       bladePivot.add(blade);
       fanRotor.add(bladePivot);
     }
     engGroup.add(fanRotor);
     fanDiscs.push(fanRotor);
 
-    // Rear hot-section core nozzle & exhaust plug
     const coreNozzle = new THREE.Mesh(coreNozzleGeo, exhaustDarkMetalMat);
     coreNozzle.position.set(0, 0, 2.45);
     engGroup.add(coreNozzle);
@@ -533,9 +511,6 @@ function buildAirbusAirlinerModel(textures: ProceduralTexturePack): {
     airlinerGroup.add(engGroup);
   });
 
-  // ---------------------------------------------------------------------------
-  // 4. Tall Swept Airbus Vertical Tail Stabilizer + Horizontal Tailplanes
-  // ---------------------------------------------------------------------------
   const finShape = new THREE.Shape();
   finShape.moveTo(0, 0);
   finShape.lineTo(5.6, 0);
@@ -558,7 +533,6 @@ function buildAirbusAirlinerModel(textures: ProceduralTexturePack): {
   airlinerGroup.add(verticalTail);
   disposables.push(finGeo);
 
-  // Sleek cyan & gold diagonal aviation livery bands flush on vertical tail fin
   const tailStripeGeo = new THREE.BoxGeometry(0.51, 1.15, 3.15);
   const tailStripe = new THREE.Mesh(tailStripeGeo, airlineCyanMat);
   tailStripe.position.set(0, 5.25, 16.55);
@@ -572,7 +546,6 @@ function buildAirbusAirlinerModel(textures: ProceduralTexturePack): {
   airlinerGroup.add(tailGold);
   disposables.push(tailStripeGeo, tailGoldGeo);
 
-  // Swept Horizontal Tailplanes (Left & Right)
   const buildTailplane = (side: -1 | 1) => {
     const tShape = new THREE.Shape();
     tShape.moveTo(0, -1.65);
@@ -599,9 +572,6 @@ function buildAirbusAirlinerModel(textures: ProceduralTexturePack): {
   buildTailplane(-1);
   buildTailplane(1);
 
-  // ---------------------------------------------------------------------------
-  // 5. Fuselage Dorsal & Ventral Red Anti-Collision Beacon Strobes
-  // ---------------------------------------------------------------------------
   const beaconGeo = new THREE.SphereGeometry(0.22, 10, 10);
   const dorsalBeacon = new THREE.Mesh(beaconGeo, beaconMat);
   dorsalBeacon.position.set(0, 2.34, -0.5);
@@ -610,12 +580,8 @@ function buildAirbusAirlinerModel(textures: ProceduralTexturePack): {
   airlinerGroup.add(dorsalBeacon, ventralBeacon);
   disposables.push(beaconGeo);
 
-  // ---------------------------------------------------------------------------
-  // 6. Retractable 3-Point Tricycle Landing Gear (Grounded to -3.15m) + Nose Landing Light
-  // ---------------------------------------------------------------------------
-  const gearYBottom = -PROCEDURAL_GEAR_HEIGHT; // -3.15m（程序化模型自身座標）
+  const gearYBottom = -PROCEDURAL_GEAR_HEIGHT;
 
-  // Nose Landing Gear (x=0, z=-11.2, retracts forward into nose bay)
   const noseGearPivot = new THREE.Group();
   noseGearPivot.position.set(0, -1.35, -11.2);
   const noseOleoGroup = new THREE.Group();
@@ -635,7 +601,6 @@ function buildAirbusAirlinerModel(textures: ProceduralTexturePack): {
     noseOleoGroup.add(w);
   });
 
-  // Bright Nose Gear Taxi / Landing Light + Volumetric Forward Light Beam (vivid at Dusk!)
   const lampHousingGeo = new THREE.BoxGeometry(0.46, 0.28, 0.22);
   const lampHousing = new THREE.Mesh(lampHousingGeo, strutMat);
   lampHousing.position.set(0, -0.95, -0.2);
@@ -659,13 +624,12 @@ function buildAirbusAirlinerModel(textures: ProceduralTexturePack): {
   });
   const landingBeamMesh = new THREE.Mesh(landingBeamGeo, landingBeamMat);
   landingBeamMesh.position.set(0, -0.95, -0.4);
-  landingBeamMesh.rotation.x = -0.075; // Angled slightly down toward runway surface
+  landingBeamMesh.rotation.x = -0.075;
   noseOleoGroup.add(landingBeamMesh);
 
   airlinerGroup.add(noseGearPivot);
   disposables.push(noseStrutGeo, noseWheelGeo, lampHousingGeo, lampLensGeo, landingBeamGeo, landingBeamMat);
 
-  // Main Landing Gear Bogies (Left & Right, x = ±3.85, z = 1.4, retract inward into wing bay)
   const mainStrutGeo = new THREE.CylinderGeometry(0.18, 0.2, 1.9, 8);
   const mainWheelGeo = new THREE.CylinderGeometry(0.58, 0.58, 0.34, 14);
   mainWheelGeo.rotateZ(Math.PI / 2);
@@ -682,7 +646,7 @@ function buildAirbusAirlinerModel(textures: ProceduralTexturePack): {
     strut.position.set(0, -0.82, 0);
     oleo.add(strut);
 
-    const wheelCenterY = gearYBottom + 0.58 + 1.1; // Ensures tire bottom touches y = -3.15 exactly!
+    const wheelCenterY = gearYBottom + 0.58 + 1.1;
     const axle = new THREE.Mesh(bogieAxleGeo, strutMat);
     axle.position.set(0, wheelCenterY, 0);
     oleo.add(axle);
@@ -723,68 +687,450 @@ function buildAirbusAirlinerModel(textures: ProceduralTexturePack): {
 }
 
 /**
- * Creates the full AircraftRig supporting both the procedural Airbus A320/A350 commercial airliner
- * and runtime Blender `.glb` replacement via GLTFLoader.
+ * 區域支線噴射機 RJ-90（比例約 0.80×，搭配專屬青藍／琥珀塗裝與高平尾輪廓，輪底對齊 y = 0）。
  */
-export function createAircraftRig(textures: ProceduralTexturePack): AircraftRig {
+function buildRegionalJetModel(textures: ProceduralTexturePack): ProceduralVisualBundle {
+  const bundle = buildAirbusAirlinerModel(textures);
+  // 調整為區域噴射機比例並重設地面偏移（原輪底在 -3.15 * 0.80 = -2.52m）
+  bundle.airlinerGroup.scale.setScalar(0.8);
+  bundle.airlinerGroup.position.set(0, 2.52, 0.48);
+
+  const accentMat = new THREE.MeshStandardMaterial({
+    color: 0x0ea5e9,
+    roughness: 0.3,
+    metalness: 0.25,
+  });
+  const tTailGeo = new THREE.BoxGeometry(10.8, 0.22, 1.9);
+  const tTail = new THREE.Mesh(tTailGeo, accentMat);
+  tTail.position.set(0, 8.75, 17.8);
+  tTail.castShadow = true;
+  bundle.airlinerGroup.add(tTail);
+
+  const prevDispose = bundle.dispose;
+  bundle.dispose = () => {
+    prevDispose();
+    accentMat.dispose();
+    tTailGeo.dispose();
+  };
+  return bundle;
+}
+
+/**
+ * 雙發螺旋槳教練機 DA-62（16.2m 翼展 × 13.4m 機長，直接以根物件座標建模、輪底在 y = 0）。
+ */
+function buildTwinPropTrainerModel(textures: ProceduralTexturePack): ProceduralVisualBundle {
+  const airlinerGroup = new THREE.Group();
+  const disposables: Array<{ dispose: () => void }> = [];
+
+  const bodyWhiteMat = new THREE.MeshStandardMaterial({
+    color: 0xf8fafc,
+    roughness: 0.28,
+    metalness: 0.14,
+    roughnessMap: textures.aircraftRoughnessMap,
+  });
+  const cobaltMat = new THREE.MeshStandardMaterial({
+    color: 0x1d4ed8,
+    roughness: 0.3,
+    metalness: 0.25,
+  });
+  const orangeMat = new THREE.MeshStandardMaterial({
+    color: 0xf97316,
+    roughness: 0.34,
+    metalness: 0.22,
+  });
+  const glassMat = new THREE.MeshPhysicalMaterial({
+    color: 0x0b1f2e,
+    roughness: 0.08,
+    metalness: 0.3,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.05,
+  });
+  const propBladeMat = new THREE.MeshStandardMaterial({
+    color: 0x1e293b,
+    roughness: 0.35,
+    metalness: 0.6,
+  });
+  const propTipMat = new THREE.MeshStandardMaterial({
+    color: 0xfacc15,
+    roughness: 0.4,
+    metalness: 0.2,
+  });
+  const strutMat = new THREE.MeshStandardMaterial({
+    color: 0x94a3b8,
+    roughness: 0.3,
+    metalness: 0.8,
+  });
+  const tireMat = new THREE.MeshStandardMaterial({
+    color: 0x111827,
+    roughness: 0.9,
+    metalness: 0.05,
+  });
+  const portRedMat = new THREE.MeshStandardMaterial({
+    color: 0xef4444,
+    emissive: 0xef4444,
+    emissiveIntensity: 2.8,
+  });
+  const stbdGreenMat = new THREE.MeshStandardMaterial({
+    color: 0x22c55e,
+    emissive: 0x22c55e,
+    emissiveIntensity: 2.8,
+  });
+  const beaconMat = new THREE.MeshStandardMaterial({
+    color: 0xef4444,
+    emissive: 0xff1e1e,
+    emissiveIntensity: 3.5,
+  });
+  const strobeMat = new THREE.MeshStandardMaterial({
+    color: 0xf8fafc,
+    emissive: 0xe0f2fe,
+    emissiveIntensity: 2.6,
+  });
+  const landingLampMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    emissive: 0xfffbeb,
+    emissiveIntensity: 3.5,
+  });
+
+  disposables.push(
+    bodyWhiteMat,
+    cobaltMat,
+    orangeMat,
+    glassMat,
+    propBladeMat,
+    propTipMat,
+    strutMat,
+    tireMat,
+    portRedMat,
+    stbdGreenMat,
+    beaconMat,
+    strobeMat,
+    landingLampMat
+  );
+
+  // 1. 流線複合材質機身（中心在 y = 1.45m，機頭朝 -Z 至 -6.5m，機尾至 +6.4m）
+  const cabinGeo = new THREE.CylinderGeometry(0.88, 0.92, 5.0, 20);
+  cabinGeo.rotateX(Math.PI / 2);
+  const cabin = new THREE.Mesh(cabinGeo, bodyWhiteMat);
+  cabin.position.set(0, 1.42, -1.6);
+  cabin.castShadow = true;
+  cabin.receiveShadow = true;
+  airlinerGroup.add(cabin);
+
+  const noseGeo = new THREE.ConeGeometry(0.88, 2.4, 20);
+  noseGeo.rotateX(-Math.PI / 2);
+  const nose = new THREE.Mesh(noseGeo, bodyWhiteMat);
+  nose.position.set(0, 1.38, -5.3);
+  nose.castShadow = true;
+  airlinerGroup.add(nose);
+
+  const tailBoomGeo = new THREE.CylinderGeometry(0.32, 0.88, 5.6, 18);
+  tailBoomGeo.rotateX(Math.PI / 2);
+  const tailBoom = new THREE.Mesh(tailBoomGeo, bodyWhiteMat);
+  tailBoom.position.set(0, 1.48, 3.6);
+  tailBoom.castShadow = true;
+  airlinerGroup.add(tailBoom);
+
+  const canopyGeo = new THREE.SphereGeometry(0.84, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55);
+  canopyGeo.scale(0.95, 0.72, 2.3);
+  const canopy = new THREE.Mesh(canopyGeo, glassMat);
+  canopy.position.set(0, 1.88, -2.05);
+  airlinerGroup.add(canopy);
+
+  const stripeGeo = new THREE.BoxGeometry(1.86, 0.14, 7.6);
+  const stripe = new THREE.Mesh(stripeGeo, cobaltMat);
+  stripe.position.set(0, 1.38, -0.5);
+  airlinerGroup.add(stripe);
+
+  const orangeTrimGeo = new THREE.BoxGeometry(1.88, 0.06, 7.0);
+  const orangeTrim = new THREE.Mesh(orangeTrimGeo, orangeMat);
+  orangeTrim.position.set(0, 1.26, -0.3);
+  airlinerGroup.add(orangeTrim);
+
+  disposables.push(cabinGeo, noseGeo, tailBoomGeo, canopyGeo, stripeGeo, orangeTrimGeo);
+
+  // 2. 平直雙翼（翼展 16.2m，±8.1m）與上翹翼尖小翼、可動襟翼
+  const flapPivots: THREE.Object3D[] = [];
+  const buildWing = (side: -1 | 1) => {
+    const wingGroup = new THREE.Group();
+    wingGroup.position.set(side * 0.75, 1.22, -0.8);
+    wingGroup.rotation.z = side * 0.065; // 上反角 3.7°
+
+    const wShape = new THREE.Shape();
+    wShape.moveTo(0, -1.1);
+    wShape.lineTo(side * 7.35, -0.55);
+    wShape.lineTo(side * 7.35, 0.85);
+    wShape.lineTo(0, 1.35);
+    wShape.closePath();
+
+    const wGeo = new THREE.ExtrudeGeometry(wShape, {
+      depth: 0.22,
+      bevelEnabled: true,
+      bevelThickness: 0.05,
+      bevelSize: 0.05,
+      bevelSegments: 1,
+    });
+    wGeo.rotateX(Math.PI / 2);
+    const wingMesh = new THREE.Mesh(wGeo, bodyWhiteMat);
+    wingMesh.castShadow = true;
+    wingMesh.receiveShadow = true;
+    wingGroup.add(wingMesh);
+
+    const tipGeo = new THREE.BoxGeometry(0.12, 0.58, 1.25);
+    const tip = new THREE.Mesh(tipGeo, orangeMat);
+    tip.position.set(side * 7.4, 0.22, 0.15);
+    tip.rotation.z = side * -0.32;
+    wingGroup.add(tip);
+
+    const navGeo = new THREE.SphereGeometry(0.11, 8, 8);
+    const nav = new THREE.Mesh(navGeo, side === -1 ? portRedMat : stbdGreenMat);
+    nav.position.set(side * 7.45, 0.05, -0.2);
+    wingGroup.add(nav);
+
+    const strobeGeo = new THREE.SphereGeometry(0.09, 8, 8);
+    const strobe = new THREE.Mesh(strobeGeo, strobeMat);
+    strobe.position.set(side * 7.45, 0.08, 0.65);
+    wingGroup.add(strobe);
+
+    const flapPivot = new THREE.Group();
+    flapPivot.position.set(side * 2.9, -0.08, 1.15);
+    const flapGeo = new THREE.BoxGeometry(3.3, 0.08, 0.56);
+    flapGeo.translate(0, 0, 0.26);
+    flapPivot.add(new THREE.Mesh(flapGeo, cobaltMat));
+    wingGroup.add(flapPivot);
+    flapPivots.push(flapPivot);
+
+    disposables.push(wGeo, tipGeo, navGeo, strobeGeo, flapGeo);
+    airlinerGroup.add(wingGroup);
+  };
+  buildWing(-1);
+  buildWing(1);
+
+  // 3. 翼上雙發引擎艙與 3 葉螺旋槳（位於 x = ±2.2, y = 1.35, z = -1.6）
+  const fanDiscs: THREE.Object3D[] = [];
+  const podGeo = new THREE.CylinderGeometry(0.42, 0.36, 2.35, 14);
+  podGeo.rotateX(Math.PI / 2);
+  const spinnerGeo = new THREE.ConeGeometry(0.26, 0.62, 12);
+  spinnerGeo.rotateX(-Math.PI / 2);
+  const propBladeGeo = new THREE.BoxGeometry(0.13, 0.92, 0.04);
+  const propTipGeo = new THREE.BoxGeometry(0.13, 0.14, 0.045);
+  disposables.push(podGeo, spinnerGeo, propBladeGeo, propTipGeo);
+
+  ([-1, 1] as const).forEach((side) => {
+    const eng = new THREE.Group();
+    eng.position.set(side * 2.2, 1.35, -1.6);
+
+    const pod = new THREE.Mesh(podGeo, bodyWhiteMat);
+    pod.castShadow = true;
+    eng.add(pod);
+
+    const rotor = new THREE.Group();
+    rotor.position.set(0, 0, -1.25);
+    const spinner = new THREE.Mesh(spinnerGeo, cobaltMat);
+    spinner.position.set(0, 0, -0.22);
+    rotor.add(spinner);
+
+    for (let b = 0; b < 3; b++) {
+      const bp = new THREE.Group();
+      bp.rotation.z = (b / 3) * Math.PI * 2;
+      const blade = new THREE.Mesh(propBladeGeo, propBladeMat);
+      blade.position.set(0, 0.48, 0);
+      blade.rotation.y = 0.32;
+      const tip = new THREE.Mesh(propTipGeo, propTipMat);
+      tip.position.set(0, 0.89, 0);
+      tip.rotation.y = 0.32;
+      bp.add(blade, tip);
+      rotor.add(bp);
+    }
+    eng.add(rotor);
+    fanDiscs.push(rotor);
+    airlinerGroup.add(eng);
+  });
+
+  // 4. 垂直尾翼與水平尾翼
+  const finShape = new THREE.Shape();
+  finShape.moveTo(0, 0);
+  finShape.lineTo(1.75, 0);
+  finShape.lineTo(2.45, 1.95);
+  finShape.lineTo(1.55, 1.95);
+  finShape.closePath();
+  const finGeo = new THREE.ExtrudeGeometry(finShape, {
+    depth: 0.14,
+    bevelEnabled: true,
+    bevelThickness: 0.03,
+    bevelSize: 0.03,
+    bevelSegments: 1,
+  });
+  finGeo.rotateY(-Math.PI / 2);
+  finGeo.translate(0.07, 0, 0);
+  const vTail = new THREE.Mesh(finGeo, cobaltMat);
+  vTail.position.set(0, 1.55, 4.4);
+  vTail.castShadow = true;
+  airlinerGroup.add(vTail);
+
+  const hTailGeo = new THREE.BoxGeometry(4.6, 0.12, 1.05);
+  const hTail = new THREE.Mesh(hTailGeo, bodyWhiteMat);
+  hTail.position.set(0, 1.82, 6.0);
+  hTail.castShadow = true;
+  airlinerGroup.add(hTail);
+  disposables.push(finGeo, hTailGeo);
+
+  // 5. 防撞燈
+  const beaconGeo = new THREE.SphereGeometry(0.11, 8, 8);
+  const dorsalBeacon = new THREE.Mesh(beaconGeo, beaconMat);
+  dorsalBeacon.position.set(0, 3.54, 6.2);
+  const ventralBeacon = new THREE.Mesh(beaconGeo, beaconMat);
+  ventralBeacon.position.set(0, 0.72, 1.2);
+  airlinerGroup.add(dorsalBeacon, ventralBeacon);
+  disposables.push(beaconGeo);
+
+  // 6. 可收放前三點起落架（輪底精確位於 y = 0）
+  const noseGearPivot = new THREE.Group();
+  noseGearPivot.position.set(0, 0.85, -4.4);
+  const noseOleoGroup = new THREE.Group();
+  noseGearPivot.add(noseOleoGroup);
+
+  const noseStrutGeo = new THREE.CylinderGeometry(0.06, 0.07, 0.68, 8);
+  const noseStrut = new THREE.Mesh(noseStrutGeo, strutMat);
+  noseStrut.position.set(0, -0.34, 0);
+  noseOleoGroup.add(noseStrut);
+
+  const noseWheelGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.14, 12);
+  noseWheelGeo.rotateZ(Math.PI / 2);
+  const noseWheel = new THREE.Mesh(noseWheelGeo, tireMat);
+  noseWheel.position.set(0, -0.85 + 0.22, 0);
+  noseWheel.castShadow = true;
+  noseOleoGroup.add(noseWheel);
+
+  const lampHousingGeo = new THREE.BoxGeometry(0.2, 0.14, 0.12);
+  const lampHousing = new THREE.Mesh(lampHousingGeo, strutMat);
+  lampHousing.position.set(0, -0.5, -0.1);
+  noseOleoGroup.add(lampHousing);
+
+  const lampLensGeo = new THREE.SphereGeometry(0.1, 8, 8);
+  const lampLens = new THREE.Mesh(lampLensGeo, landingLampMat);
+  lampLens.position.set(0, -0.5, -0.16);
+  noseOleoGroup.add(lampLens);
+
+  const landingBeamGeo = new THREE.ConeGeometry(4.2, 32, 14, 1, true);
+  landingBeamGeo.rotateX(Math.PI / 2);
+  landingBeamGeo.translate(0, 0, -16);
+  const landingBeamMat = new THREE.MeshBasicMaterial({
+    color: 0xfff7d6,
+    transparent: true,
+    opacity: 0.08,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const landingBeamMesh = new THREE.Mesh(landingBeamGeo, landingBeamMat);
+  landingBeamMesh.position.set(0, -0.5, -0.2);
+  landingBeamMesh.rotation.x = -0.08;
+  noseOleoGroup.add(landingBeamMesh);
+  airlinerGroup.add(noseGearPivot);
+
+  const mainStrutGeo = new THREE.CylinderGeometry(0.07, 0.08, 0.92, 8);
+  const mainWheelGeo = new THREE.CylinderGeometry(0.28, 0.28, 0.18, 12);
+  mainWheelGeo.rotateZ(Math.PI / 2);
+  disposables.push(noseStrutGeo, noseWheelGeo, lampHousingGeo, lampLensGeo, landingBeamGeo, landingBeamMat, mainStrutGeo, mainWheelGeo);
+
+  const buildMainGear = (side: -1 | 1) => {
+    const pivot = new THREE.Group();
+    pivot.position.set(side * 2.1, 1.05, 0.85);
+    const oleo = new THREE.Group();
+    pivot.add(oleo);
+
+    const strut = new THREE.Mesh(mainStrutGeo, strutMat);
+    strut.position.set(0, -0.45, 0);
+    oleo.add(strut);
+
+    const wheel = new THREE.Mesh(mainWheelGeo, tireMat);
+    wheel.position.set(0, -1.05 + 0.28, 0);
+    wheel.castShadow = true;
+    oleo.add(wheel);
+
+    airlinerGroup.add(pivot);
+    return { pivot, oleo };
+  };
+  const leftMain = buildMainGear(-1);
+  const rightMain = buildMainGear(1);
+
+  return {
+    airlinerGroup,
+    fanDiscs,
+    flapPivots,
+    noseGearPivot,
+    leftMainGearPivot: leftMain.pivot,
+    rightMainGearPivot: rightMain.pivot,
+    noseOleoGroup,
+    leftMainOleoGroup: leftMain.oleo,
+    rightMainOleoGroup: rightMain.oleo,
+    beaconMat,
+    strobeMat,
+    landingLampMat,
+    landingBeamMesh,
+    landingBeamMat,
+    propSpinMultiplier: 2.2,
+    dispose: () => {
+      disposables.forEach((d) => d.dispose());
+    },
+  };
+}
+
+/**
+ * Creates the full AircraftRig supporting multiple catalog aircraft models,
+ * procedural models, and runtime Blender `.glb` replacement via GLTFLoader.
+ */
+export function createAircraftRig(
+  textures: ProceduralTexturePack,
+  initialEntry: AircraftCatalogEntry = getAircraftEntry(DEFAULT_AIRCRAFT_ID)
+): AircraftRig {
   const root = new THREE.Group();
   const modelContainer = new THREE.Group();
   root.add(modelContainer);
 
-  const airbus = buildAirbusAirlinerModel(textures);
-  airbus.airlinerGroup.position.copy(PROCEDURAL_MODEL_OFFSET);
-  modelContainer.add(airbus.airlinerGroup);
+  let activeEntry = initialEntry;
+  let airbusProcedural: ProceduralVisualBundle | null = null;
+  let regionalProcedural: ProceduralVisualBundle | null = null;
+  let propProcedural: ProceduralVisualBundle | null = null;
+  let activeProcedural: ProceduralVisualBundle | null = null;
 
   let activeCustomModel: THREE.Group | null = null;
-  let activeModelId: AircraftModelId = 'a320neo';
-  let loadSeq = 0;
-  const cachedModels = new Map<AircraftModelId, AirbusModel>();
   let blenderModel: AirbusModel | null = null;
+  let activeLoadToken = 0;
   let disposed = false;
 
-  const activateBlenderModel = (model: AirbusModel) => {
-    for (const m of cachedModels.values()) {
-      m.scene.visible = false;
+  const ensureProceduralFor = (kind: AircraftCatalogEntry['model']['kind']): ProceduralVisualBundle => {
+    if (kind === 'proceduralJet') {
+      if (!regionalProcedural) {
+        regionalProcedural = buildRegionalJetModel(textures);
+        modelContainer.add(regionalProcedural.airlinerGroup);
+      }
+      return regionalProcedural;
     }
-    blenderModel = model;
-    if (!model.scene.parent) {
-      modelContainer.add(model.scene);
+    if (kind === 'proceduralProp') {
+      if (!propProcedural) {
+        propProcedural = buildTwinPropTrainerModel(textures);
+        modelContainer.add(propProcedural.airlinerGroup);
+      }
+      return propProcedural;
     }
-    model.scene.visible = !activeCustomModel;
-    if (!activeCustomModel) airbus.airlinerGroup.visible = false;
+    if (!airbusProcedural) {
+      airbusProcedural = buildAirbusAirlinerModel(textures);
+      airbusProcedural.airlinerGroup.position.copy(PROCEDURAL_MODEL_OFFSET);
+      modelContainer.add(airbusProcedural.airlinerGroup);
+    }
+    return airbusProcedural;
   };
 
-  const setAircraftModel: AircraftRig['setAircraftModel'] = async (modelId: AircraftModelId) => {
-    activeModelId = modelId;
-    const seq = ++loadSeq;
-    const cached = cachedModels.get(modelId);
-    if (cached) {
-      activateBlenderModel(cached);
-      return;
-    }
-    try {
-      const model = await loadAirbusModel(AIRCRAFT_MODEL_URLS[modelId]);
-      if (disposed) {
-        model.dispose();
-        return;
-      }
-      cachedModels.set(modelId, model);
-      if (seq === loadSeq) {
-        activateBlenderModel(model);
-      } else {
-        model.scene.visible = false;
-      }
-      console.info(`[Airbus 模型] 已載入 ${modelId}（${model.triangleCount.toLocaleString()} 個三角形）`);
-    } catch (err) {
-      console.warn(`[Airbus 模型] 無法載入 ${modelId}，沿用目前模型。`, err);
-    }
+  const hideAllProcedurals = () => {
+    if (airbusProcedural) airbusProcedural.airlinerGroup.visible = false;
+    if (regionalProcedural) regionalProcedural.airlinerGroup.visible = false;
+    if (propProcedural) propProcedural.airlinerGroup.visible = false;
   };
 
-  // 啟動時非同步載入預設 A320neo 模型
-  void setAircraftModel('a320neo');
-  let currentFlapAngleRad = THREE.MathUtils.degToRad(FLAP_PROFILES[1].deflectionDeg);
+  let currentFlapAngleRad = THREE.MathUtils.degToRad(initialEntry.config.flapSettings[1].flapDeg);
+  let shadowBaseScale = initialEntry.config.reference.span / 35.8;
 
-  // Wide soft radial contact shadow placed in world space beneath the airliner
   const shadowGeo = new THREE.PlaneGeometry(36, 38);
   shadowGeo.rotateX(-Math.PI / 2);
   const shadowMat = new THREE.MeshBasicMaterial({
@@ -797,8 +1143,75 @@ export function createAircraftRig(textures: ProceduralTexturePack): AircraftRig 
     polygonOffsetUnits: -3,
   });
   const contactShadow = new THREE.Mesh(shadowGeo, shadowMat);
-
   const gltfLoader = new GLTFLoader();
+
+  const clearExternalModels = () => {
+    if (blenderModel) {
+      modelContainer.remove(blenderModel.scene);
+      blenderModel.dispose();
+      blenderModel = null;
+    }
+    if (activeCustomModel) {
+      modelContainer.remove(activeCustomModel);
+      disposeObjectTree(activeCustomModel);
+      activeCustomModel = null;
+    }
+  };
+
+  const selectAircraft: AircraftRig['selectAircraft'] = async (entry) => {
+    const token = ++activeLoadToken;
+    activeEntry = entry;
+    shadowBaseScale = entry.config.reference.span / 35.8;
+    clearExternalModels();
+    hideAllProcedurals();
+
+    const spec = entry.model;
+    if (spec.kind === 'proceduralJet' || spec.kind === 'proceduralProp') {
+      activeProcedural = ensureProceduralFor(spec.kind);
+      activeProcedural.airlinerGroup.visible = true;
+      return;
+    }
+
+    // GLB 機型先顯示程序化模型以免載入期間畫面空白
+    activeProcedural = ensureProceduralFor('airbusGlb');
+    activeProcedural.airlinerGroup.visible = true;
+
+    try {
+      if (spec.kind === 'airbusGlb' || (spec.kind === 'glb' && spec.binding === 'airbus')) {
+        const model = await loadAirbusModel(spec.url, entry.config);
+        if (disposed || token !== activeLoadToken) {
+          model.dispose();
+          return;
+        }
+        blenderModel = model;
+        modelContainer.add(model.scene);
+        model.scene.visible = !activeCustomModel;
+        if (!activeCustomModel) hideAllProcedurals();
+        console.info(`[機型模型] 已載入 ${entry.name}（${model.triangleCount.toLocaleString()} 個三角形）`);
+      } else if (spec.kind === 'glb') {
+        const gltf = await gltfLoader.loadAsync(spec.url);
+        if (disposed || token !== activeLoadToken) {
+          disposeObjectTree(gltf.scene);
+          return;
+        }
+        const wrapper = alignImportedScene(gltf.scene, {
+          targetSizeM: spec.targetSizeM ?? entry.config.reference.span,
+          yawOffsetDeg: spec.yawOffsetDeg ?? 0,
+          useOriginalScale: spec.targetSizeM === undefined,
+        }).wrapper;
+        activeCustomModel = wrapper;
+        modelContainer.add(wrapper);
+        hideAllProcedurals();
+      }
+    } catch (err) {
+      if (token === activeLoadToken) {
+        console.warn(`[機型模型] 無法載入 ${entry.name}，改用程序化模型。`, err);
+      }
+    }
+  };
+
+  // 啟動時立即同步或非同步載入初始機型
+  void selectAircraft(initialEntry);
 
   const updateVisuals: AircraftRig['updateVisuals'] = ({
     elapsedTime,
@@ -816,88 +1229,87 @@ export function createAircraftRig(textures: ProceduralTexturePack): AircraftRig 
     pilotInput,
     telemetry,
   }) => {
-    airbus.airlinerGroup.visible = !activeCustomModel && !blenderModel && !isCockpitView;
+    // Ground Contact Shadow 永遠依機型尺度與高度更新
+    contactShadow.position.set(aircraftPos.x, groundY + 0.16, aircraftPos.z);
+    const heightFade = THREE.MathUtils.clamp(1 - aglMeters / 65, 0, 1);
+    shadowMat.opacity = 0.54 * heightFade * heightFade;
+    const shadowSpread = shadowBaseScale * (1 + aglMeters * 0.025);
+    contactShadow.scale.set(shadowSpread, 1, shadowSpread);
+    contactShadow.visible = heightFade > 0.02;
+
     if (activeCustomModel) {
       activeCustomModel.visible = !isCockpitView;
+      if (blenderModel) blenderModel.scene.visible = false;
+      hideAllProcedurals();
+      return;
     }
+
     if (blenderModel) {
-      // Blender 模型自行處理座艙視角（隱藏外觀、顯示座艙內裝）
-      blenderModel.scene.visible = !activeCustomModel;
-      if (!activeCustomModel) {
-        blenderModel.update({ dt, elapsedTime, physics, pilotInput, telemetry, timeOfDay, isCockpitView });
-      }
+      blenderModel.scene.visible = true;
+      hideAllProcedurals();
+      blenderModel.update({ dt, elapsedTime, physics, pilotInput, telemetry, timeOfDay, isCockpitView });
+      return;
     }
 
-    // 1. Spin twin turbofan blades proportionally to actual spooled N1%
-    const fanSpinRadPerSec = 8 + n1Ratio * 48;
-    for (let i = 0; i < airbus.fanDiscs.length; i++) {
-      airbus.fanDiscs[i].rotation.z += fanSpinRadPerSec * dt;
+    const vis = activeProcedural;
+    if (!vis) return;
+    vis.airlinerGroup.visible = !isCockpitView;
+    if (isCockpitView) return;
+
+    // 1. 渦扇風扇／螺旋槳旋轉
+    const spinMul = vis.propSpinMultiplier ?? 1;
+    const fanSpinRadPerSec = (8 + n1Ratio * 48) * spinMul;
+    for (let i = 0; i < vis.fanDiscs.length; i++) {
+      vis.fanDiscs[i].rotation.z += fanSpinRadPerSec * dt;
     }
 
-    // 2. Smoothly actuate wing flaps toward current Airbus flap configuration (0/1/2/FULL)
-    const targetFlapRad = THREE.MathUtils.degToRad(FLAP_PROFILES[flaps].deflectionDeg);
+    // 2. 襟翼偏轉動畫
+    const targetFlapDeg = physics.config.flapSettings[flaps]?.flapDeg ?? 0;
+    const targetFlapRad = THREE.MathUtils.degToRad(targetFlapDeg);
     currentFlapAngleRad = THREE.MathUtils.lerp(
       currentFlapAngleRad,
       targetFlapRad,
       1 - Math.exp(-3.5 * dt)
     );
-    for (let i = 0; i < airbus.flapPivots.length; i++) {
-      airbus.flapPivots[i].rotation.x = -currentFlapAngleRad;
+    for (let i = 0; i < vis.flapPivots.length; i++) {
+      vis.flapPivots[i].rotation.x = -currentFlapAngleRad;
     }
 
-    // 3. Animate 3-Point Tricycle Landing Gear Retraction & Touchdown Shock Compression
-    const retractFrac = 1 - gearProgress; // 0 = down, 1 = stowed
-    airbus.noseGearPivot.rotation.x = retractFrac * 1.48;
-    airbus.leftMainGearPivot.rotation.z = retractFrac * 1.52;
-    airbus.rightMainGearPivot.rotation.z = -retractFrac * 1.52;
+    // 3. 起落架收放與避震壓縮
+    const retractFrac = 1 - gearProgress;
+    vis.noseGearPivot.rotation.x = retractFrac * 1.48;
+    vis.leftMainGearPivot.rotation.z = retractFrac * 1.52;
+    vis.rightMainGearPivot.rotation.z = -retractFrac * 1.52;
 
     const gearVisible = gearProgress > 0.04;
-    airbus.noseGearPivot.visible = gearVisible;
-    airbus.leftMainGearPivot.visible = gearVisible;
-    airbus.rightMainGearPivot.visible = gearVisible;
+    vis.noseGearPivot.visible = gearVisible;
+    vis.leftMainGearPivot.visible = gearVisible;
+    vis.rightMainGearPivot.visible = gearVisible;
 
-    // Visual shock strut compression (up to 0.42m vertical travel on touchdown)
-    const compressOffset = gearCompression * 0.42;
-    airbus.noseOleoGroup.position.y = compressOffset * 0.72;
-    airbus.leftMainOleoGroup.position.y = compressOffset;
-    airbus.rightMainOleoGroup.position.y = compressOffset;
+    const compressOffset = gearCompression * 0.35;
+    vis.noseOleoGroup.position.y = compressOffset * 0.72;
+    vis.leftMainOleoGroup.position.y = compressOffset;
+    vis.rightMainOleoGroup.position.y = compressOffset;
 
-    // 4. Aviation Lights: Red Anti-Collision Beacons, Wingtip Strobes & Nose Landing Light
+    // 4. 機外燈光
     const beaconPulse = Math.sin(elapsedTime * 5.2);
-    airbus.beaconMat.emissiveIntensity = beaconPulse > 0.78 ? 5.2 : 0.25;
+    vis.beaconMat.emissiveIntensity = beaconPulse > 0.78 ? 5.2 : 0.25;
 
     const strobeDouble = Math.sin(elapsedTime * 7.8) > 0.88;
-    airbus.strobeMat.emissiveIntensity = strobeDouble ? 5.4 : 0.2;
+    vis.strobeMat.emissiveIntensity = strobeDouble ? 5.4 : 0.2;
 
     const isDusk = timeOfDay === 'dusk';
     const landingLightOn = gearProgress > 0.75;
-    airbus.landingLampMat.emissiveIntensity = landingLightOn ? (isDusk ? 6.8 : 2.6) : 0.0;
-    airbus.landingBeamMesh.visible = landingLightOn;
-    airbus.landingBeamMat.opacity = isDusk ? 0.34 : 0.06;
-
-    // 5. Ground Contact Shadow fading smoothly with AGL
-    contactShadow.position.set(aircraftPos.x, groundY + 0.16, aircraftPos.z);
-    const heightFade = THREE.MathUtils.clamp(1 - aglMeters / 65, 0, 1);
-    shadowMat.opacity = 0.54 * heightFade * heightFade;
-    const shadowSpread = 1 + aglMeters * 0.025;
-    contactShadow.scale.set(shadowSpread, 1, shadowSpread);
-    contactShadow.visible = heightFade > 0.02;
+    vis.landingLampMat.emissiveIntensity = landingLightOn ? (isDusk ? 6.8 : 2.6) : 0.0;
+    vis.landingBeamMesh.visible = landingLightOn;
+    vis.landingBeamMat.opacity = isDusk ? 0.34 : 0.06;
   };
 
-  const loadCustomGlb: AircraftRig['loadCustomGlb'] = async (file: File) => {
-    const buffer = await file.arrayBuffer();
-    const gltf = await new Promise<{ scene: THREE.Group }>((resolve, reject) => {
-      gltfLoader.parse(
-        buffer,
-        '',
-        (result) => resolve(result),
-        (err) => reject(err instanceof Error ? err : new Error('無法解析 GLB 模型檔案'))
-      );
-    });
-
+  function alignImportedScene(
+    loadedScene: THREE.Group,
+    options?: CustomGlbOptions
+  ): { wrapper: THREE.Group; triangleCount: number } {
     const wrapper = new THREE.Group();
-    const loadedScene = gltf.scene;
-
     let triangleCount = 0;
     loadedScene.traverse((child) => {
       const mesh = child as THREE.Mesh;
@@ -913,18 +1325,22 @@ export function createAircraftRig(textures: ProceduralTexturePack): AircraftRig 
       }
     });
 
-    // Auto-scale & align imported Blender model to commercial airliner scale (~34.5m span/length)
+    if (options?.yawOffsetDeg) {
+      loadedScene.rotation.y += THREE.MathUtils.degToRad(options.yawOffsetDeg);
+    }
+
     loadedScene.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(loadedScene);
     const size = new THREE.Vector3();
     box.getSize(size);
 
-    const maxDim = Math.max(size.x, size.y, size.z, 0.001);
-    const targetSize = 34.5;
-    const scaleFactor = targetSize / maxDim;
-
-    loadedScene.scale.setScalar(scaleFactor);
-    loadedScene.updateMatrixWorld(true);
+    if (!options?.useOriginalScale) {
+      const maxDim = Math.max(size.x, size.y, size.z, 0.001);
+      const targetSize = options?.targetSizeM ?? activeEntry.config.reference.span;
+      const scaleFactor = targetSize / maxDim;
+      loadedScene.scale.setScalar(scaleFactor);
+      loadedScene.updateMatrixWorld(true);
+    }
 
     const scaledBox = new THREE.Box3().setFromObject(loadedScene);
     const scaledCenter = new THREE.Vector3();
@@ -932,9 +1348,26 @@ export function createAircraftRig(textures: ProceduralTexturePack): AircraftRig 
 
     loadedScene.position.x -= scaledCenter.x;
     loadedScene.position.z -= scaledCenter.z;
-    loadedScene.position.y -= scaledBox.min.y + PHYSICS_CONSTANTS.gearHeight;
+    loadedScene.position.y -= scaledBox.min.y + activeEntry.config.gearHeight;
 
     wrapper.add(loadedScene);
+    return { wrapper, triangleCount };
+  }
+
+  const loadCustomGlb: AircraftRig['loadCustomGlb'] = async (file: File, options?: CustomGlbOptions) => {
+    const buffer = await file.arrayBuffer();
+    const gltf = await new Promise<{ scene: THREE.Group }>((resolve, reject) => {
+      gltfLoader.parse(
+        buffer,
+        '',
+        (result) => resolve(result),
+        (err) => reject(err instanceof Error ? err : new Error('無法解析 GLB 模型檔案'))
+      );
+    });
+
+    // 中止任何進行中的預設 GLB 非同步載入，避免競態蓋掉使用者剛匯入的模型
+    activeLoadToken++;
+    const { wrapper, triangleCount } = alignImportedScene(gltf.scene, options);
 
     if (activeCustomModel) {
       modelContainer.remove(activeCustomModel);
@@ -942,7 +1375,7 @@ export function createAircraftRig(textures: ProceduralTexturePack): AircraftRig 
     }
     activeCustomModel = wrapper;
     modelContainer.add(activeCustomModel);
-    airbus.airlinerGroup.visible = false;
+    hideAllProcedurals();
     if (blenderModel) blenderModel.scene.visible = false;
 
     return {
@@ -957,11 +1390,7 @@ export function createAircraftRig(textures: ProceduralTexturePack): AircraftRig 
       disposeObjectTree(activeCustomModel);
       activeCustomModel = null;
     }
-    if (blenderModel) {
-      blenderModel.scene.visible = true;
-    } else {
-      airbus.airlinerGroup.visible = true;
-    }
+    void selectAircraft(activeEntry);
   };
 
   const getModelSource: AircraftRig['getModelSource'] = () =>
@@ -972,18 +1401,17 @@ export function createAircraftRig(textures: ProceduralTexturePack): AircraftRig 
     modelContainer,
     contactShadow,
     updateVisuals,
-    setAircraftModel,
-    getAircraftModel: () => activeModelId,
+    selectAircraft,
     loadCustomGlb,
     restoreDefaultModel,
     getModelSource,
     dispose: () => {
       disposed = true;
-      airbus.dispose();
-      for (const m of cachedModels.values()) {
-        m.dispose();
-      }
-      cachedModels.clear();
+      activeLoadToken++;
+      airbusProcedural?.dispose();
+      regionalProcedural?.dispose();
+      propProcedural?.dispose();
+      blenderModel?.dispose();
       if (activeCustomModel) {
         disposeObjectTree(activeCustomModel);
       }

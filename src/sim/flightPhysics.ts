@@ -154,6 +154,8 @@ export interface FlightControlSystemState {
 }
 
 export interface AircraftPhysicsState {
+  /** 所屬機型設定（支援多機型動態切換） */
+  config: AircraftConfig;
   /** 重心世界座標（m） */
   position: THREE.Vector3;
   /** 重心世界速度（m/s） */
@@ -251,7 +253,7 @@ export const PHYSICS_CONSTANTS = {
 } as const;
 
 // ---------------------------------------------------------------------------
-// 由設定檔預先計算的翼面與接觸點資料
+// 由設定檔預先計算的翼面與接觸點資料（支援多機型快取）
 // ---------------------------------------------------------------------------
 
 interface SurfaceRuntime {
@@ -283,6 +285,23 @@ interface ContactRuntime {
   steerable: boolean;
 }
 
+export interface CompiledAircraftProfile {
+  config: AircraftConfig;
+  cg: THREE.Vector3;
+  rootOffsetFromCg: THREE.Vector3;
+  surfaces: SurfaceRuntime[];
+  contacts: ContactRuntime[];
+  inertia: THREE.Vector3;
+  mass: number;
+  weight: number;
+  wingSurfaceIndices: number[];
+  wingAspectRatio: number;
+  parkedCgHeight: number;
+  tailStrikePitchDeg: number;
+  rotationPitchLimitDeg: number;
+  maxThrust: number;
+}
+
 const DEG = Math.PI / 180;
 /** 平板正向力係數（大攻角失速後區段）【根據一般理解約 2.0，需驗證】 */
 const FLAT_PLATE_CN = 1.98;
@@ -303,61 +322,126 @@ function thinAirfoilFlapTau(chordFraction: number): number {
   return 1 - (thetaF - Math.sin(thetaF)) / Math.PI;
 }
 
-const _cg = new THREE.Vector3(...CONFIG.cg);
+function mainStaticCompression(contacts: readonly ContactRuntime[], weight: number): number {
+  const nose = contacts.find((c) => c.kind === 'nose');
+  const mains = contacts.filter((c) => c.kind === 'main');
+  if (!nose || mains.length === 0) return 0.2;
+  const mainZ = mains[0].r.z;
+  const noseFraction = mainZ / (mainZ - nose.r.z);
+  return (weight * (1 - noseFraction)) / mains.length / mains[0].stiffness;
+}
 
-const SURFACES: SurfaceRuntime[] = CONFIG.surfaces.map((cfg) => {
-  const r = new THREE.Vector3(...cfg.position).sub(_cg);
-  const f = new THREE.Vector3(0, 0, -1);
-  const n = cfg.vertical ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
-  // 安裝角：繞機體 x 軸（正值前緣向上）
-  if (!cfg.vertical && cfg.incidenceDeg !== 0) {
-    const qi = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), cfg.incidenceDeg * DEG);
-    f.applyQuaternion(qi);
-    n.applyQuaternion(qi);
+function computeParkedCgHeight(contacts: readonly ContactRuntime[], weight: number): number {
+  const mainContact = contacts.find((c) => c.kind === 'main');
+  return -(mainContact ? mainContact.r.y : -3) - mainStaticCompression(contacts, weight);
+}
+
+function computeTailStrikePitchDeg(contacts: readonly ContactRuntime[], weight: number): number {
+  const main = contacts.find((c) => c.kind === 'main');
+  if (!main) return 10;
+  const compression = mainStaticCompression(contacts, weight);
+  let minDeg = 90;
+  for (const c of contacts) {
+    if (c.kind !== 'tail') continue;
+    const dz = c.r.z - main.r.z;
+    const dy = c.r.y - main.r.y - compression;
+    if (dz > 0.1) minDeg = Math.min(minDeg, Math.atan2(dy, dz) / DEG);
   }
-  // 上反角：右翼繞 +z 正轉（翼尖向上），左翼反向
-  if (!cfg.vertical && cfg.dihedralDeg !== 0) {
-    const side = Math.sign(cfg.position[0]) || 1;
-    const qd = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), side * cfg.dihedralDeg * DEG);
-    f.applyQuaternion(qd);
-    n.applyQuaternion(qd);
-  }
-  const pitchAxis = new THREE.Vector3().crossVectors(f, n).normalize();
-  const sectionSlope = 2 * Math.PI * 0.95 * Math.cos(cfg.sweepDeg * DEG);
-  return {
-    cfg,
-    r,
-    f,
-    n,
-    pitchAxis,
-    sectionSlope,
-    zeroLiftAlpha: cfg.zeroLiftAlphaDeg * DEG,
-    stallAlpha: cfg.stallAlphaDeg * DEG,
-    negStallAlpha: cfg.negStallAlphaDeg * DEG,
-    controlTau: thinAirfoilFlapTau(cfg.controlChordFraction),
-    flapTau: thinAirfoilFlapTau(0.3),
+  return minDeg;
+}
+
+const PROFILE_CACHE = new WeakMap<AircraftConfig, CompiledAircraftProfile>();
+
+export function getAircraftProfile(config: AircraftConfig = CONFIG): CompiledAircraftProfile {
+  const cached = PROFILE_CACHE.get(config);
+  if (cached) return cached;
+
+  const cg = new THREE.Vector3(...config.cg);
+  const rootOffsetFromCg = new THREE.Vector3().copy(cg).multiplyScalar(-1);
+  const xAxis = new THREE.Vector3(1, 0, 0);
+  const zAxis = new THREE.Vector3(0, 0, 1);
+
+  const surfaces: SurfaceRuntime[] = config.surfaces.map((cfg) => {
+    const r = new THREE.Vector3(...cfg.position).sub(cg);
+    const f = new THREE.Vector3(0, 0, -1);
+    const n = cfg.vertical ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
+    if (!cfg.vertical && cfg.incidenceDeg !== 0) {
+      const qi = new THREE.Quaternion().setFromAxisAngle(xAxis, cfg.incidenceDeg * DEG);
+      f.applyQuaternion(qi);
+      n.applyQuaternion(qi);
+    }
+    if (!cfg.vertical && cfg.dihedralDeg !== 0) {
+      const side = Math.sign(cfg.position[0]) || 1;
+      const qd = new THREE.Quaternion().setFromAxisAngle(zAxis, side * cfg.dihedralDeg * DEG);
+      f.applyQuaternion(qd);
+      n.applyQuaternion(qd);
+    }
+    const pitchAxis = new THREE.Vector3().crossVectors(f, n).normalize();
+    const sectionSlope = 2 * Math.PI * 0.95 * Math.cos(cfg.sweepDeg * DEG);
+    return {
+      cfg,
+      r,
+      f,
+      n,
+      pitchAxis,
+      sectionSlope,
+      zeroLiftAlpha: cfg.zeroLiftAlphaDeg * DEG,
+      stallAlpha: cfg.stallAlphaDeg * DEG,
+      negStallAlpha: cfg.negStallAlphaDeg * DEG,
+      controlTau: thinAirfoilFlapTau(cfg.controlChordFraction),
+      flapTau: thinAirfoilFlapTau(0.3),
+    };
+  });
+
+  const contacts: ContactRuntime[] = config.contacts.map((c, index) => ({
+    index,
+    kind: c.kind,
+    r: new THREE.Vector3(...c.position).sub(cg),
+    stiffness: c.stiffness,
+    damping: c.damping,
+    travel: c.travel,
+    braked: c.braked,
+    steerable: c.steerable,
+  }));
+
+  const inertia = new THREE.Vector3(...config.inertia);
+  const mass = config.mass;
+  const weight = mass * ISA.gravity;
+  const wingSurfaceIndices = surfaces.map((s, i) => (s.cfg.isWing ? i : -1)).filter((i) => i >= 0);
+  const wingAspectRatio = config.reference.span ** 2 / config.reference.wingArea;
+  const parkedCgHeight = computeParkedCgHeight(contacts, weight);
+  const tailStrikePitchDeg = computeTailStrikePitchDeg(contacts, weight);
+  const rotationPitchLimitDeg = tailStrikePitchDeg - 2.5;
+  const maxThrust = config.engines.reduce((sum, e) => sum + e.maxStaticThrust, 0);
+
+  const profile: CompiledAircraftProfile = {
+    config,
+    cg,
+    rootOffsetFromCg,
+    surfaces,
+    contacts,
+    inertia,
+    mass,
+    weight,
+    wingSurfaceIndices,
+    wingAspectRatio,
+    parkedCgHeight,
+    tailStrikePitchDeg,
+    rotationPitchLimitDeg,
+    maxThrust,
   };
-});
+  PROFILE_CACHE.set(config, profile);
+  return profile;
+}
 
-const CONTACTS: ContactRuntime[] = CONFIG.contacts.map((c, index) => ({
-  index,
-  kind: c.kind,
-  r: new THREE.Vector3(...c.position).sub(_cg),
-  stiffness: c.stiffness,
-  damping: c.damping,
-  travel: c.travel,
-  braked: c.braked,
-  steerable: c.steerable,
-}));
+export function getFlapLabel(config: AircraftConfig, flaps: FlapSetting): string {
+  return config.flapSettings[flaps]?.label ?? FLAP_LABELS[flaps];
+}
 
-const INERTIA = new THREE.Vector3(...CONFIG.inertia);
-const MASS = CONFIG.mass;
-const WEIGHT = MASS * ISA.gravity;
-const WING_SURFACE_INDICES = SURFACES.map((s, i) => (s.cfg.isWing ? i : -1)).filter((i) => i >= 0);
-const WING_ASPECT_RATIO = CONFIG.reference.span ** 2 / CONFIG.reference.wingArea;
+const DEFAULT_PROFILE = getAircraftProfile(CONFIG);
 
-/** 根節點相對重心的位置（機體座標），供渲染同步使用 */
-export const ROOT_OFFSET_FROM_CG = new THREE.Vector3().copy(_cg).multiplyScalar(-1);
+/** 根節點相對重心的位置（機體座標），供渲染同步與相容匯出使用 */
+export const ROOT_OFFSET_FROM_CG = DEFAULT_PROFILE.rootOffsetFromCg;
 
 // ---------------------------------------------------------------------------
 // 暫存物件（每步零配置）
@@ -370,6 +454,7 @@ const _tmp2 = new THREE.Vector3();
 const _forceBody = new THREE.Vector3();
 const _momentBody = new THREE.Vector3();
 const _forceWorld = new THREE.Vector3();
+const _aeroPropForceWorld = new THREE.Vector3();
 const _surfForce = new THREE.Vector3();
 const _liftDir = new THREE.Vector3();
 const _dragDir = new THREE.Vector3();
@@ -387,60 +472,25 @@ const _Iw = new THREE.Vector3();
 const _gyro = new THREE.Vector3();
 const _omegaDot = new THREE.Vector3();
 const _dq = new THREE.Quaternion();
-const _euler = new THREE.Euler(0, 0, 0, 'YXZ');
 const _atmo = createAtmosphereSample();
 
 // ---------------------------------------------------------------------------
 // 初始化與指令
 // ---------------------------------------------------------------------------
 
-/**
- * 主輪靜態壓縮量（m）：依重心與鼻輪、主輪前後位置分配重量後除以彈簧剛度。
- */
-function mainStaticCompression(): number {
-  const nose = CONTACTS.find((c) => c.kind === 'nose');
-  const mains = CONTACTS.filter((c) => c.kind === 'main');
-  if (!nose || mains.length === 0) return 0.2;
-  const mainZ = mains[0].r.z;
-  const noseFraction = mainZ / (mainZ - nose.r.z);
-  return (WEIGHT * (1 - noseFraction)) / mains.length / mains[0].stiffness;
-}
-
-/** 估算停放時重心離地高度（扣除主輪靜態壓縮） */
-function parkedCgHeight(): number {
-  const mainContact = CONTACTS.find((c) => c.kind === 'main');
-  return -(mainContact ? mainContact.r.y : -3) - mainStaticCompression();
-}
-
-/**
- * 地面抬頭的機尾觸地俯仰角（度）：以主輪接地點為支點，取各機尾接觸點中最小者，
- * 並計入主輪靜態壓縮。Blender 模型 v07 未壓縮為 15.3°（Ref_Tail_Strike）。
- */
-function computeTailStrikePitchDeg(): number {
-  const main = CONTACTS.find((c) => c.kind === 'main');
-  if (!main) return 10;
-  const compression = mainStaticCompression();
-  let minDeg = 90;
-  for (const c of CONTACTS) {
-    if (c.kind !== 'tail') continue;
-    const dz = c.r.z - main.r.z;
-    const dy = c.r.y - main.r.y - compression;
-    if (dz > 0.1) minDeg = Math.min(minDeg, Math.atan2(dy, dz) / DEG);
-  }
-  return minDeg;
-}
-
-/** 抬輪保護俯仰上限（度）：機尾觸地角減 2.5° 裕度【調校】 */
-export const TAIL_STRIKE_PITCH_DEG = computeTailStrikePitchDeg();
-export const ROTATION_PITCH_LIMIT_DEG = TAIL_STRIKE_PITCH_DEG - 2.5;
+/** 抬輪保護俯仰上限（度）：機尾觸地角減 2.5° 裕度【調校】（預設 A320 相容匯出） */
+export const TAIL_STRIKE_PITCH_DEG = DEFAULT_PROFILE.tailStrikePitchDeg;
+export const ROTATION_PITCH_LIMIT_DEG = DEFAULT_PROFILE.rotationPitchLimitDeg;
 
 /**
  * 建立停在跑道南端、機頭朝北（−Z）、CONF 1、起落架放下的初始狀態。
  */
-export function createInitialAircraftState(): AircraftPhysicsState {
+export function createInitialAircraftState(config: AircraftConfig = CONFIG): AircraftPhysicsState {
+  const profile = getAircraftProfile(config);
   const groundY = sampleTerrainHeight(RUNWAY_CONFIG.centerX, RUNWAY_CONFIG.spawnZ);
   return {
-    position: new THREE.Vector3(RUNWAY_CONFIG.centerX, groundY + parkedCgHeight(), RUNWAY_CONFIG.spawnZ),
+    config,
+    position: new THREE.Vector3(RUNWAY_CONFIG.centerX, groundY + profile.parkedCgHeight, RUNWAY_CONFIG.spawnZ),
     velocity: new THREE.Vector3(0, 0, 0),
     quaternion: new THREE.Quaternion(),
     angularVelocity: new THREE.Vector3(0, 0, 0),
@@ -474,13 +524,13 @@ export function createInitialAircraftState(): AircraftPhysicsState {
       aileronDeg: 0,
       rudderDeg: 0,
       spoiler: 0,
-      flapDeg: CONFIG.flapSettings[1].flapDeg,
+      flapDeg: config.flapSettings[1].flapDeg,
       noseSteerDeg: 0,
     },
     fcs: { pitchIntegral: 0, rollIntegral: 0, bankHoldDeg: 0, bankHoldActive: false, alphaProtActive: false, alphaIntegral: 0 },
-    surfaceSeparation: SURFACES.map(() => 0),
-    surfaceStallTarget: SURFACES.map(() => 0),
-    contactCompression: CONTACTS.map(() => 0),
+    surfaceSeparation: profile.surfaces.map(() => 0),
+    surfaceStallTarget: profile.surfaces.map(() => 0),
+    contactCompression: profile.contacts.map(() => 0),
     wingLiftCoefficient: 0,
     simTime: 0,
     weather: { ...CALM_WEATHER },
@@ -575,9 +625,11 @@ function moveToward(current: number, target: number, maxStep: number): number {
 function computeControlCommands(
   state: AircraftPhysicsState,
   input: FlightControlInput,
-  dt: number
+  dt: number,
+  profile: CompiledAircraftProfile
 ): { elevator: number; aileron: number; rudder: number } {
-  const ctl = CONFIG.controls;
+  const cfg = profile.config;
+  const ctl = cfg.controls;
   const [elevDownMax, elevUpMax] = ctl.elevatorMaxDeg;
   const pitchIn = THREE.MathUtils.clamp(input.pitch, -1, 1);
   const rollIn = THREE.MathUtils.clamp(input.roll, -1, 1);
@@ -609,8 +661,8 @@ function computeControlCommands(
     } else if (state.controlLaw === 'normal' && state.onGround && pitchIn > 0) {
       // 抬輪輔助（遊戲調校，非 Airbus 實機邏輯）：拉桿量對應抬頭率指令，滿桿約 4°/s，
       // 避免鍵盤的開關式輸入造成過快抬頭與機尾觸地。速度不足時仍會給滿舵。
-      // 機尾觸地保護（遊戲輔助）：俯仰接近 ROTATION_PITCH_LIMIT_DEG 時漸減抬頭率
-      const qCmd = Math.min(pitchIn * 3.5, 1.5 * (ROTATION_PITCH_LIMIT_DEG - pitchDeg));
+      // 機尾觸地保護（遊戲輔助）：俯仰接近 rotationPitchLimitDeg 時漸減抬頭率
+      const qCmd = Math.min(pitchIn * 3.5, 1.5 * (profile.rotationPitchLimitDeg - pitchDeg));
       const qMeas = state.angularVelocity.x / DEG;
       elevator = THREE.MathUtils.clamp(-10 * (qCmd - qMeas), -elevUpMax, elevDownMax);
     }
@@ -623,7 +675,7 @@ function computeControlCommands(
   }
 
   // ---- 俯仰：C* 型負載因數指令 ----
-  const flapCfg = CONFIG.flapSettings[state.flaps];
+  const flapCfg = cfg.flapSettings[state.flaps];
   const nMax = flapCfg.maxLoadFactor;
   const nMin = state.flaps > 0 ? 0 : -1;
   const compBank = Math.min(Math.abs(bank), 33 * DEG);
@@ -631,7 +683,7 @@ function computeControlCommands(
   let nCmd = pitchIn >= 0 ? nBase + pitchIn * (nMax - nBase) : nBase + pitchIn * (nBase - nMin);
 
   // 攻角保護：接近失速攻角時，以攻角指令取代負載因數指令
-  const alphaStall = wingBodyStallAlphaDeg(state);
+  const alphaStall = wingBodyStallAlphaDeg(state, profile);
   const alphaProt = alphaStall - 5;
   const alphaMax = alphaStall - 2;
   const alphaCmd = alphaProt + Math.max(0, pitchIn) * (alphaMax - alphaProt);
@@ -717,9 +769,9 @@ function computeControlCommands(
 }
 
 /** 主翼目前組態下的機體失速攻角（度，近似值，供攻角保護使用） */
-function wingBodyStallAlphaDeg(state: AircraftPhysicsState): number {
-  const wing = SURFACES[WING_SURFACE_INDICES[0]];
-  const flapCfg = CONFIG.flapSettings[state.flaps];
+function wingBodyStallAlphaDeg(state: AircraftPhysicsState, profile: CompiledAircraftProfile): number {
+  const wing = profile.surfaces[profile.wingSurfaceIndices[0]];
+  const flapCfg = profile.config.flapSettings[state.flaps];
   const flapShift = (FLAP_EFFECTIVENESS * wing.flapTau * flapCfg.flapDeg) * (1 - STALL_SHIFT_FROM_CONTROL);
   return (
     wing.cfg.stallAlphaDeg + wing.cfg.zeroLiftAlphaDeg - wing.cfg.incidenceDeg + flapCfg.slatStallBonusDeg - flapShift
@@ -742,10 +794,11 @@ export function stepFlightPhysics(
 ): void {
   const dt = Math.min(Math.max(rawDt, 0), PHYSICS_CONSTANTS.maxDeltaTime);
   if (dt <= 0 || state.crashed) return;
+  const profile = getAircraftProfile(state.config);
   const steps = Math.max(1, Math.round(dt / FIXED_TIME_STEP));
   const h = dt / steps;
   for (let i = 0; i < steps && !state.crashed; i++) {
-    integrateStep(state, input, h, heightSampler);
+    integrateStep(state, input, h, heightSampler, profile);
   }
 }
 
@@ -753,8 +806,10 @@ function integrateStep(
   state: AircraftPhysicsState,
   input: FlightControlInput,
   dt: number,
-  heightSampler: (x: number, z: number) => number
+  heightSampler: (x: number, z: number) => number,
+  profile: CompiledAircraftProfile
 ): void {
+  const cfg = profile.config;
   state.simTime += dt;
 
   // 1. 油門桿與引擎轉速延遲
@@ -767,7 +822,7 @@ function integrateStep(
 
   // 反推力：地面、油門慢車時按住才展開；放開後待引擎回到慢車附近才收回。
   // 反推展開期間正推力指令視為慢車，避免同時推油門產生大反推。
-  const eng = CONFIG.engine;
+  const eng = cfg.engine;
   const reverseRequest = !!input.reverse && state.onGround && state.throttle < 0.05;
   const reverserTarget = reverseRequest ? 1 : state.actualThrust > 0.08 && state.reverserPosition > 0 ? state.reverserPosition : 0;
   state.reverserPosition = moveToward(state.reverserPosition, reverserTarget, dt / eng.reverserDeployTime);
@@ -779,7 +834,7 @@ function integrateStep(
 
   // 2. 起落架收放
   const targetGear = state.gearDeployed ? 1 : 0;
-  state.gearProgress = moveToward(state.gearProgress, targetGear, dt / CONFIG.gearCycleTime);
+  state.gearProgress = moveToward(state.gearProgress, targetGear, dt / cfg.gearCycleTime);
 
   if (state.touchdownTimer > 0) {
     state.touchdownTimer = Math.max(0, state.touchdownTimer - dt);
@@ -805,13 +860,13 @@ function integrateStep(
   state.sideslipDeg = tas > 3 ? Math.asin(THREE.MathUtils.clamp(_vBodyAir.x / tas, -1, 1)) / DEG : 0;
 
   // 4. 飛控指令與致動器
-  const cmd = computeControlCommands(state, input, dt);
-  const rate = CONFIG.controls.actuatorRateDegPerSec * dt;
+  const cmd = computeControlCommands(state, input, dt, profile);
+  const rate = cfg.controls.actuatorRateDegPerSec * dt;
   const c = state.controls;
   c.elevatorDeg = moveToward(c.elevatorDeg, cmd.elevator, rate);
   c.aileronDeg = moveToward(c.aileronDeg, cmd.aileron, rate);
   c.rudderDeg = moveToward(c.rudderDeg, cmd.rudder, rate);
-  c.flapDeg = moveToward(c.flapDeg, CONFIG.flapSettings[state.flaps].flapDeg, 2.0 * dt);
+  c.flapDeg = moveToward(c.flapDeg, cfg.flapSettings[state.flaps].flapDeg, 2.0 * dt);
 
   // 地面擾流板：輪上有重量、油門慢車、地速（輪速）高於約 30 kt 時自動展開
   // 空中減速板：手柄量的一半（空中最大偏角受限），襟翼 FULL 時禁用【簡化，需驗證】
@@ -821,25 +876,25 @@ function integrateStep(
 
   // 鼻輪轉向：低速大角度（舵柄），高速只剩踏板小角度（依地速）
   const steerBlend = THREE.MathUtils.clamp((groundSpeed - 5) / 25, 0, 1);
-  const steerMax = THREE.MathUtils.lerp(CONFIG.controls.noseSteerLowSpeedDeg, CONFIG.controls.noseSteerHighSpeedDeg, steerBlend);
+  const steerMax = THREE.MathUtils.lerp(cfg.controls.noseSteerLowSpeedDeg, cfg.controls.noseSteerHighSpeedDeg, steerBlend);
   c.noseSteerDeg = moveToward(c.noseSteerDeg, THREE.MathUtils.clamp(input.yaw, -1, 1) * steerMax, 40 * dt);
 
   // 5. 氣動力與力矩（機體座標）
   _forceBody.set(0, 0, 0);
   _momentBody.set(0, 0, 0);
 
-  const flapCfg = CONFIG.flapSettings[state.flaps];
+  const flapCfg = cfg.flapSettings[state.flaps];
   const slatBonus = flapCfg.slatStallBonusDeg * DEG * (c.flapDeg / Math.max(1, flapCfg.flapDeg || 1) > 0 || state.flaps > 0 ? 1 : 0);
-  const downwash = (2 * state.wingLiftCoefficient) / (Math.PI * WING_ASPECT_RATIO);
+  const downwash = (2 * state.wingLiftCoefficient) / (Math.PI * profile.wingAspectRatio);
   let wingClSum = 0;
   let wingAreaSum = 0;
   let anyWingStalled = false;
   let stallWarn = false;
   let groundEffectActive = false;
 
-  for (let i = 0; i < SURFACES.length; i++) {
-    const s = SURFACES[i];
-    const cfg = s.cfg;
+  for (let i = 0; i < profile.surfaces.length; i++) {
+    const s = profile.surfaces[i];
+    const scfg = s.cfg;
 
     // 局部風速 v = v_cg + ω × r
     _vLocal.crossVectors(state.angularVelocity, s.r).add(_vBodyAir);
@@ -850,35 +905,35 @@ function integrateStep(
     const vIn = Math.sqrt(v2);
 
     let alpha = Math.atan2(-un, uf);
-    if (cfg.inDownwash) alpha -= downwash;
+    if (scfg.inDownwash) alpha -= downwash;
 
     // 操縱面與襟翼造成的等效攻角增量
     let controlDeg = 0;
-    if (cfg.control === 'aileron') controlDeg = cfg.controlSign * c.aileronDeg; // 右翼 controlSign = −1：正副翼 → 右翼升力減少 → 向右滾轉
-    else if (cfg.control === 'elevator') controlDeg = c.elevatorDeg;
-    else if (cfg.control === 'rudder') controlDeg = c.rudderDeg;
-    const alphaControl = CONTROL_EFFECTIVENESS * s.controlTau * cfg.controlSpanFraction * controlDeg * DEG;
-    const alphaFlap = FLAP_EFFECTIVENESS * s.flapTau * cfg.flapSpanFraction * c.flapDeg * DEG;
+    if (scfg.control === 'aileron') controlDeg = scfg.controlSign * c.aileronDeg; // 右翼 controlSign = −1：正副翼 → 右翼升力減少 → 向右滾轉
+    else if (scfg.control === 'elevator') controlDeg = c.elevatorDeg;
+    else if (scfg.control === 'rudder') controlDeg = c.rudderDeg;
+    const alphaControl = CONTROL_EFFECTIVENESS * s.controlTau * scfg.controlSpanFraction * controlDeg * DEG;
+    const alphaFlap = FLAP_EFFECTIVENESS * s.flapTau * scfg.flapSpanFraction * c.flapDeg * DEG;
     const alphaIncrement = alphaControl + alphaFlap;
     const alphaEff = alpha - s.zeroLiftAlpha + alphaIncrement;
 
     // 地面效應（McCormick）：φ = (16h/b)² / (1 + (16h/b)²)
     let phi = 1;
-    if (cfg.groundEffect) {
+    if (scfg.groundEffect) {
       _pointWorld.copy(s.r).applyQuaternion(state.quaternion).add(state.position);
       const ground = Math.max(heightSampler(_pointWorld.x, _pointWorld.z), WORLD_CONFIG.waterLevel);
       const hAgl = Math.max(0.5, _pointWorld.y - ground);
-      const k = (16 * hAgl) / CONFIG.reference.span;
+      const k = (16 * hAgl) / cfg.reference.span;
       phi = (k * k) / (1 + k * k);
       if (phi < 0.95) groundEffectActive = true;
     }
 
     // 有限翼展升力斜率（升力線理論），地面效應等效提高展弦比
     const a0 = s.sectionSlope;
-    const liftSlope = a0 / (1 + (a0 * phi) / (Math.PI * cfg.oswald * cfg.aspectRatio));
+    const liftSlope = a0 / (1 + (a0 * phi) / (Math.PI * scfg.oswald * scfg.aspectRatio));
 
     // 失速邊界（含縫翼與操縱面造成的偏移）與遲滯
-    const posStall = s.stallAlpha + (cfg.isWing ? slatBonus : 0) + STALL_SHIFT_FROM_CONTROL * alphaIncrement;
+    const posStall = s.stallAlpha + (scfg.isWing ? slatBonus : 0) + STALL_SHIFT_FROM_CONTROL * alphaIncrement;
     const negStall = s.negStallAlpha + STALL_SHIFT_FROM_CONTROL * alphaIncrement;
     let target = state.surfaceStallTarget[i];
     if (alphaEff > posStall || alphaEff < negStall) target = 1;
@@ -893,22 +948,22 @@ function integrateStep(
     const clSeparated = FLAT_PLATE_CN * Math.sin(alphaEff) * Math.cos(alphaEff);
     let cl = (1 - sep) * clAttached + sep * clSeparated;
     let cd =
-      cfg.cd0 +
-      (1 - sep) * ((clAttached * clAttached * phi) / (Math.PI * cfg.oswald * cfg.aspectRatio)) +
+      scfg.cd0 +
+      (1 - sep) * ((clAttached * clAttached * phi) / (Math.PI * scfg.oswald * scfg.aspectRatio)) +
       sep * FLAT_PLATE_CN * Math.sin(alphaEff) ** 2;
 
-    if (cfg.isWing) {
+    if (scfg.isWing) {
       cl *= 1 - 0.6 * c.spoiler * c.spoiler; // 地面全展約減 60% 升力，空中半展約減 15%【調校】
       cd += 0.06 * c.spoiler;
-      wingClSum += cl * cfg.area;
-      wingAreaSum += cfg.area;
+      wingClSum += cl * scfg.area;
+      wingAreaSum += scfg.area;
       if (sep > 0.5) anyWingStalled = true;
       if (alphaEff > posStall - 2.5 * DEG) stallWarn = true;
     }
 
     const qDyn = 0.5 * rho * v2;
-    const lift = qDyn * cfg.area * cl;
-    const drag = qDyn * cfg.area * cd;
+    const lift = qDyn * scfg.area * cl;
+    const drag = qDyn * scfg.area * cd;
 
     // 升力垂直於平面內相對風，阻力與平面內速度反向
     _liftDir.copy(s.f).multiplyScalar(-un / vIn).addScaledVector(s.n, uf / vIn);
@@ -921,7 +976,7 @@ function integrateStep(
 
     // 翼型 Cm0 與操縱面載荷（壓力中心約在 50% 弦）造成的俯仰力矩
     const cmControl = -0.25 * liftSlope * alphaIncrement * (1 - sep);
-    const pitchMoment = (cfg.cm0 + cmControl) * qDyn * cfg.area * cfg.chord;
+    const pitchMoment = (scfg.cm0 + cmControl) * qDyn * scfg.area * scfg.chord;
     _momentBody.addScaledVector(s.pitchAxis, pitchMoment);
   }
 
@@ -933,46 +988,46 @@ function integrateStep(
   // 機身阻力與機身不穩定力矩（Munk 效應的簡化）
   if (tas > 0.5) {
     const qBody = 0.5 * rho * tas * tas;
-    const cdTotal = CONFIG.fuselageCd0 + flapCfg.cd0Penalty * (c.flapDeg / Math.max(1, flapCfg.flapDeg || 1)) + CONFIG.gearCd0 * state.gearProgress;
-    _forceBody.addScaledVector(_vBodyAir, (-qBody * CONFIG.reference.wingArea * cdTotal) / tas);
+    const cdTotal = cfg.fuselageCd0 + flapCfg.cd0Penalty * (c.flapDeg / Math.max(1, flapCfg.flapDeg || 1)) + cfg.gearCd0 * state.gearProgress;
+    _forceBody.addScaledVector(_vBodyAir, (-qBody * cfg.reference.wingArea * cdTotal) / tas);
     const alphaRad = THREE.MathUtils.clamp(state.aoaDeg * DEG, -0.35, 0.35);
     const betaRad = THREE.MathUtils.clamp(state.sideslipDeg * DEG, -0.35, 0.35);
-    _momentBody.x += CONFIG.fuselageCmAlpha * alphaRad * qBody * CONFIG.reference.wingArea * CONFIG.reference.mac;
+    _momentBody.x += cfg.fuselageCmAlpha * alphaRad * qBody * cfg.reference.wingArea * cfg.reference.mac;
     // 正 β（向右側滑）時，穩定的 Cnβ 讓機頭轉向右（ω.y 為負）；fuselageCnBeta 為負值 → 不穩定方向
-    _momentBody.y += CONFIG.fuselageCnBeta * betaRad * qBody * CONFIG.reference.wingArea * CONFIG.reference.span;
+    _momentBody.y += cfg.fuselageCnBeta * betaRad * qBody * cfg.reference.wingArea * cfg.reference.span;
   }
 
   // 6. 推力（作用於引擎位置，引擎在重心下方 → 加油門抬頭）
   const machNumber = tas / atmo.speedOfSound;
-  const lapse = Math.pow(atmo.densityRatio, CONFIG.engine.densityExponent) * Math.max(0.4, 1 - CONFIG.engine.machLapse * machNumber);
-  const thrustFraction = CONFIG.engine.idleFraction + (1 - CONFIG.engine.idleFraction) * state.actualThrust;
+  const lapse = Math.pow(atmo.densityRatio, eng.densityExponent) * Math.max(0.4, 1 - eng.machLapse * machNumber);
+  const thrustFraction = eng.idleFraction + (1 - eng.idleFraction) * state.actualThrust;
   // 反推門展開時，正推力逐漸轉為向後（全展時為 −效率 × 推力）
-  const thrustDirection = 1 - state.reverserPosition * (1 + CONFIG.engine.reverseEfficiency);
-  for (const engine of CONFIG.engines) {
+  const thrustDirection = 1 - state.reverserPosition * (1 + eng.reverseEfficiency);
+  for (const engine of cfg.engines) {
     const thrust = engine.maxStaticThrust * thrustFraction * lapse * thrustDirection;
     _tmp2.set(0, 0, -thrust);
     _forceBody.add(_tmp2);
-    _tmp.set(engine.position[0], engine.position[1], engine.position[2]).sub(_cg);
+    _tmp.set(engine.position[0], engine.position[1], engine.position[2]).sub(profile.cg);
     _momentBody.add(_tmp.cross(_tmp2));
   }
 
-  // 機體力轉世界座標
+  // 機體力轉世界座標（預先配置暫存向量，每步零配置）
   _forceWorld.copy(_forceBody).applyQuaternion(state.quaternion);
-  const aeroPropForceWorldY = _forceWorld.clone();
+  _aeroPropForceWorld.copy(_forceWorld);
 
   // 7. 煞車（人工＋自動煞車）與起落架、結構接觸（世界座標力，轉回機體力矩）
-  updateBrakes(state, input, groundSpeed, dt);
-  const contactResult = applyGroundContacts(state, input, dt, heightSampler);
+  updateBrakes(state, input, groundSpeed, dt, profile);
+  const contactResult = applyGroundContacts(state, input, dt, heightSampler, profile);
   if (state.crashed) return;
 
   // 負載因數 = 非重力比力在機體上方向的分量 / g
   _upWorld.set(0, 1, 0).applyQuaternion(state.quaternion);
-  state.gLoad = (aeroPropForceWorldY.add(_contactForce).dot(_upWorld)) / WEIGHT;
+  state.gLoad = (_aeroPropForceWorld.add(_contactForce).dot(_upWorld)) / profile.weight;
 
   // 8. 平移積分（半隱式歐拉）
   _forceWorld.add(_contactForce);
-  _forceWorld.y -= WEIGHT;
-  state.velocity.addScaledVector(_forceWorld, dt / MASS);
+  _forceWorld.y -= profile.weight;
+  state.velocity.addScaledVector(_forceWorld, dt / profile.mass);
   const speed = state.velocity.length();
   if (speed > PHYSICS_CONSTANTS.safetySpeedLimit) {
     state.velocity.multiplyScalar(PHYSICS_CONSTANTS.safetySpeedLimit / speed);
@@ -986,9 +1041,9 @@ function integrateStep(
 
   // 9. 轉動積分：I·ω̇ = M − ω × (I·ω)
   _momentBody.add(contactResult);
-  _Iw.copy(state.angularVelocity).multiply(INERTIA);
+  _Iw.copy(state.angularVelocity).multiply(profile.inertia);
   _gyro.crossVectors(state.angularVelocity, _Iw);
-  _omegaDot.copy(_momentBody).sub(_gyro).divide(INERTIA);
+  _omegaDot.copy(_momentBody).sub(_gyro).divide(profile.inertia);
   state.angularVelocity.addScaledVector(_omegaDot, dt);
 
   // 四元數更新：q̇ = ½ q ⊗ ω（機體座標）
@@ -1007,8 +1062,14 @@ function integrateStep(
  * 以減速度回授調整煞車量（LO、MED），MAX 直接全力。
  * 人工煞車或推油門超過慢車會解除自動煞車（參考 Airbus 公開描述，需以 FCOM 驗證）。
  */
-function updateBrakes(state: AircraftPhysicsState, input: FlightControlInput, groundSpeed: number, dt: number): void {
-  const ab = CONFIG.autobrake;
+function updateBrakes(
+  state: AircraftPhysicsState,
+  input: FlightControlInput,
+  groundSpeed: number,
+  dt: number,
+  profile: CompiledAircraftProfile
+): void {
+  const ab = profile.config.autobrake;
   // 地速減速度（一階低通，時間常數約 0.25 s）
   const rawDecel = (state.prevGroundSpeed - groundSpeed) / dt;
   state.decelFiltered += (rawDecel - state.decelFiltered) * (1 - Math.exp(-dt / 0.25));
@@ -1054,7 +1115,8 @@ function applyGroundContacts(
   state: AircraftPhysicsState,
   input: FlightControlInput,
   dt: number,
-  heightSampler: (x: number, z: number) => number
+  heightSampler: (x: number, z: number) => number,
+  profile: CompiledAircraftProfile
 ): THREE.Vector3 {
   _contactForce.set(0, 0, 0);
   _contactMoment.set(0, 0, 0);
@@ -1070,7 +1132,8 @@ function applyGroundContacts(
   const brakeFraction = state.parkingBrake ? 1 : state.brakeFraction;
   const brakeActive = brakeFraction > 0.01;
   const gearDown = state.gearProgress > 0.98;
-  const ground = CONFIG.ground;
+  const cfg = profile.config;
+  const ground = cfg.ground;
   // 濕跑道：煞車摩擦降為乾跑道約 55%、側向摩擦約 75%（遊戲近似值，需驗證；
   // 認證規範如 EASA CS 25.109 以速度相關公式計算濕跑道煞車係數，此處簡化為固定比例）
   const wet = Math.min(1, Math.max(0, state.weather.runwayWetness ?? 0));
@@ -1078,7 +1141,7 @@ function applyGroundContacts(
   const wetSideFactor = 1 - WET_SIDE_LOSS * wet;
   const sinkRate = -state.velocity.y;
 
-  for (const contact of CONTACTS) {
+  for (const contact of profile.contacts) {
     const isWheel = contact.kind === 'nose' || contact.kind === 'main';
     if (isWheel && !gearDown) {
       state.contactCompression[contact.index] = 0;
@@ -1100,7 +1163,7 @@ function applyGroundContacts(
     // 觸水或非起落架結構觸地 → 墜毀；機尾觸地只警示
     const overWater = terrainY < WORLD_CONFIG.waterLevel + 0.1;
     if (overWater || contact.kind === 'structure') {
-      crash(state, overWater ? '墜海' : `結構觸地（${CONFIG.contacts[contact.index].id}）`);
+      crash(state, overWater ? '墜海' : `結構觸地（${cfg.contacts[contact.index].id}）`);
       return _contactMoment;
     }
     if (contact.kind === 'belly' && sinkRate > 2.2) {
@@ -1169,7 +1232,7 @@ function applyGroundContacts(
     state.hardLanding = sinkRate > ground.hardLandingSinkRate;
     state.touchdownTimer = 5.5;
   }
-  state.onGround = wheelLoad || state.contactCompression.some((v, i) => v > 0 && CONTACTS[i].kind === 'belly');
+  state.onGround = wheelLoad || state.contactCompression.some((v, i) => v > 0 && profile.contacts[i].kind === 'belly');
   state.isBraking = state.onGround && brakeFraction > 0.05;
   state.tailStrike = tailStrike;
   state.gearCompression = THREE.MathUtils.clamp(maxMainCompression, 0, 1);
@@ -1194,13 +1257,14 @@ function crash(state: AircraftPhysicsState, reason: string): void {
 
 /** 依重心狀態計算渲染根節點的世界位置 */
 export function getRootWorldPosition(state: AircraftPhysicsState, out: THREE.Vector3): THREE.Vector3 {
-  return out.copy(ROOT_OFFSET_FROM_CG).applyQuaternion(state.quaternion).add(state.position);
+  const profile = getAircraftProfile(state.config);
+  return out.copy(profile.rootOffsetFromCg).applyQuaternion(state.quaternion).add(state.position);
 }
 
 /** 主輪接地點高度（m，世界座標），用於高度表 */
-function mainGearBottomY(state: AircraftPhysicsState): number {
-  const main = CONTACTS.find((c) => c.kind === 'main');
-  const belly = CONTACTS.find((c) => c.kind === 'belly');
+function mainGearBottomY(state: AircraftPhysicsState, profile: CompiledAircraftProfile): number {
+  const main = profile.contacts.find((c) => c.kind === 'main');
+  const belly = profile.contacts.find((c) => c.kind === 'belly');
   const ref = state.gearProgress > 0.5 ? main : belly;
   if (!ref) return state.position.y;
   _tmp.copy(ref.r).applyQuaternion(state.quaternion).add(state.position);
@@ -1214,13 +1278,14 @@ export function computeFlightTelemetry(
   state: AircraftPhysicsState,
   heightSampler: (x: number, z: number) => number = sampleTerrainHeight
 ): FlightTelemetry {
+  const profile = getAircraftProfile(state.config);
   const { pitch, bank } = attitudeAngles(state.quaternion);
   _fwdWorld.set(0, 0, -1).applyQuaternion(state.quaternion);
   let headingDeg = THREE.MathUtils.radToDeg(Math.atan2(_fwdWorld.x, -_fwdWorld.z));
   if (headingDeg < 0) headingDeg += 360;
   headingDeg %= 360;
 
-  const bottomY = mainGearBottomY(state);
+  const bottomY = mainGearBottomY(state, profile);
   const terrainY = Math.max(heightSampler(state.position.x, state.position.z), WORLD_CONFIG.waterLevel);
   const aglMeters = Math.max(0, bottomY - terrainY);
   const mslMeters = Math.max(0, bottomY);
@@ -1248,7 +1313,7 @@ export function computeFlightTelemetry(
     isStalling: state.isStalling,
     isBraking: state.isBraking,
     crashed: state.crashed,
-    overspeed: state.indicatedAirspeed * PHYSICS_CONSTANTS.msToKnots > CONFIG.flapSettings[state.flaps].maxSpeedKt,
+    overspeed: state.indicatedAirspeed * PHYSICS_CONSTANTS.msToKnots > profile.config.flapSettings[state.flaps].maxSpeedKt,
     crashReason: state.crashReason,
     gLoad: state.gLoad,
     stallWarning: state.stallWarning,

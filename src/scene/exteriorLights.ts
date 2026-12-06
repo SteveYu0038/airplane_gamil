@@ -90,37 +90,52 @@ export class ExteriorLights {
   private readonly texture: THREE.Texture | null;
   public state: ExteriorLightState = { nav: true, beacon: true, strobe: false, landing: false, taxi: false };
 
-  /** 在模型中尋找 FX_Airbus_* 掛點並掛上光暈；找不到的掛點略過 */
+  /** 在模型中尋找 FX_Airbus_* 或 FX_SLX_* 掛點並掛上光暈；找不到的掛點略過 */
   constructor(root: THREE.Object3D) {
     this.texture = glowTexture();
-    const attach = (name: string, kind: keyof ExteriorLightState, color: THREE.Color, scale: number, offset?: THREE.Vector3) => {
-      const node = root.getObjectByName(name);
-      if (!node) return;
-      const material = new THREE.SpriteMaterial({
-        map: this.texture,
-        color,
-        transparent: true,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-        sizeAttenuation: false,
-      });
-      const sprite = new THREE.Sprite(material);
-      sprite.name = `${name}_Glow_${kind}`;
-      sprite.scale.setScalar(scale);
-      if (offset) sprite.position.copy(offset);
-      sprite.renderOrder = 6;
-      node.add(sprite);
-      this.glows.push({ sprite, material, kind, baseScale: scale });
+    const attachAny = (
+      names: readonly string[],
+      kind: keyof ExteriorLightState,
+      color: THREE.Color,
+      scale: number,
+      offset?: THREE.Vector3
+    ): boolean => {
+      for (const name of names) {
+        const node = root.getObjectByName(name);
+        if (!node) continue;
+        const material = new THREE.SpriteMaterial({
+          map: this.texture,
+          color,
+          transparent: true,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          sizeAttenuation: false,
+        });
+        const sprite = new THREE.Sprite(material);
+        sprite.name = `${name}_Glow_${kind}`;
+        sprite.scale.setScalar(scale);
+        if (offset) sprite.position.copy(offset);
+        sprite.renderOrder = 6;
+        node.add(sprite);
+        this.glows.push({ sprite, material, kind, baseScale: scale });
+        return true;
+      }
+      return false;
     };
-    attach('FX_Airbus_Nav_L', 'nav', RED, 0.018);
-    attach('FX_Airbus_Nav_R', 'nav', GREEN, 0.018);
-    // 頻閃燈裝在翼尖導航燈稍後方
-    attach('FX_Airbus_Nav_L', 'strobe', WHITE, 0.032, new THREE.Vector3(0, 0, 0.4));
-    attach('FX_Airbus_Nav_R', 'strobe', WHITE, 0.032, new THREE.Vector3(0, 0, 0.4));
-    attach('FX_Airbus_Beacon_0', 'beacon', RED, 0.024);
-    attach('FX_Airbus_Beacon_1', 'beacon', RED, 0.024);
-    attach('FX_Airbus_TaxiLight', 'taxi', WHITE, 0.03);
-    attach('FX_Airbus_TaxiLight', 'landing', WHITE, 0.045, new THREE.Vector3(0, 0.15, 0));
+
+    attachAny(['FX_Airbus_Nav_L', 'FX_SLX_Nav_L'], 'nav', RED, 0.018);
+    attachAny(['FX_Airbus_Nav_R', 'FX_SLX_Nav_R'], 'nav', GREEN, 0.018);
+    // 星宇 A350 具獨立 FX_SLX_Strobe_L/R 掛點；A320neo 則裝在翼尖導航燈稍後方
+    if (!attachAny(['FX_SLX_Strobe_L'], 'strobe', WHITE, 0.032)) {
+      attachAny(['FX_Airbus_Nav_L'], 'strobe', WHITE, 0.032, new THREE.Vector3(0, 0, 0.4));
+    }
+    if (!attachAny(['FX_SLX_Strobe_R'], 'strobe', WHITE, 0.032)) {
+      attachAny(['FX_Airbus_Nav_R'], 'strobe', WHITE, 0.032, new THREE.Vector3(0, 0, 0.4));
+    }
+    attachAny(['FX_Airbus_Beacon_0', 'FX_SLX_Beacon_0'], 'beacon', RED, 0.024);
+    attachAny(['FX_Airbus_Beacon_1', 'FX_SLX_Beacon_1'], 'beacon', RED, 0.024);
+    attachAny(['FX_Airbus_TaxiLight', 'FX_SLX_TaxiLight'], 'taxi', WHITE, 0.03);
+    attachAny(['FX_Airbus_TaxiLight', 'FX_SLX_TaxiLight'], 'landing', WHITE, 0.045, new THREE.Vector3(0, 0.15, 0));
   }
 
   public get glowCount(): number {

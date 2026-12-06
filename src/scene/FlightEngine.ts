@@ -1,13 +1,11 @@
 import * as THREE from 'three';
 import {
-  ACTIVE_AIRCRAFT_CONFIG,
   computeFlightTelemetry,
   createInitialAircraftState,
   cycleAutobrake,
   cycleFlaps,
   FIXED_TIME_STEP,
-  PHYSICS_CONSTANTS,
-  ROOT_OFFSET_FROM_CG,
+  getAircraftProfile,
   setControlLaw,
   setWeather,
   stepFlaps,
@@ -16,16 +14,24 @@ import {
   type AircraftPhysicsState,
   type FlightTelemetry,
 } from '../sim/flightPhysics';
+import {
+  DEFAULT_AIRCRAFT_ID,
+  getAircraftEntry,
+  type AircraftCatalogEntry,
+  type BuiltInAircraftId,
+} from '../sim/aircraftCatalog';
+import { AutopilotController, type AutopilotStatus, type PilotMode } from '../sim/autopilot';
+import { computeFlightAssistCue, type FlightAssistCue } from '../guidance/flightAssist';
+import { FlightAssistVisuals } from './flightAssistVisuals';
 import { FlightInputController, KEYBOARD_ACTIONS, type FlightAction, type GamepadSnapshot } from './flightInput';
-import { sampleTerrainHeight, WORLD_CONFIG } from '../sim/terrainData';
-import { createAircraftRig, type AircraftRig } from './aircraftBuilder';
-import type { AircraftModelId } from './airbusModel';
+import { sampleTerrainHeight, WORLD_CONFIG, getAirports, getWorldLayout } from '../sim/terrainData';
+import { createAircraftRig, type AircraftRig, type CustomGlbOptions } from './aircraftBuilder';
 import { VIEW_CONFIG, createEnvironmentRig, type EnvironmentRig, type LightingMode, type TimeOfDay } from './environmentRig';
 import { createProceduralTextures, type ProceduralTexturePack } from './proceduralTextures';
 import { buildIslandWorld, type IslandWorldBundle } from './terrainMesh';
 import { GameAudio } from '../audio/GameAudio';
 import type { AudioStatus } from '../audio/AudioMixer';
-import type { AudioVolumes, SoundZone } from '../audio/audioMath';
+import { DEFAULT_AUDIO_VOLUMES, type AudioVolumes, type SoundZone } from '../audio/audioMath';
 import { CAMERA_MODES, CameraRig, type CameraMode, type CameraTargetPose } from './cameraRig';
 import { EventBus } from '../game/eventBus';
 import type { GameEvent } from '../game/gameEvents';
@@ -38,12 +44,10 @@ import { CALM_WEATHER, type WeatherSettings } from '../sim/wind';
 import { MissionRunner, type MissionFrame } from '../game/missions/missionRunner';
 import { buildMissionCatalog, missionSpawnSpec } from '../game/missions/missionCatalog';
 import type { MissionDefinition } from '../game/missions/missionTypes';
-import { getAirports, getWorldLayout } from '../sim/terrainData';
 import { createSpawnState } from '../sim/spawn';
 import { MissionMarker } from './missionMarker';
 import { GuidanceSystem } from '../guidance/GuidanceSystem';
 import type { GuidanceSettings } from '../guidance/guidanceTypes';
-import { DEFAULT_AUDIO_VOLUMES } from '../audio/audioMath';
 import {
   ceilingFeet,
   describeWeather,
@@ -60,8 +64,14 @@ import {
 import { WeatherEffects } from './weatherEffects';
 
 export type { CameraMode } from './cameraRig';
-export type { AircraftModelId } from './airbusModel';
 export type QualityPreset = 'high' | 'medium' | 'low';
+export type StartScenario = 'runway' | 'approach' | 'cruise';
+
+export interface EngineInitialOptions {
+  aircraftId?: BuiltInAircraftId;
+  pilotMode?: PilotMode;
+  flightAssist?: boolean;
+}
 
 export interface EngineCallbacks {
   onTelemetry: (telemetry: FlightTelemetry) => void;
@@ -71,6 +81,12 @@ export interface EngineCallbacks {
   onAudioStatusChange?: (status: AudioStatus) => void;
   /** 天候狀態（約每 0.5 秒或型態改變時通知） */
   onWeatherStatus?: (status: WeatherStatus) => void;
+  /** 自動駕駛狀態更新 */
+  onAutopilotStatus?: (status: AutopilotStatus) => void;
+  /** 手動飛行輔助提示更新 */
+  onFlightAssistCue?: (cue: FlightAssistCue) => void;
+  /** 機型切換通知 */
+  onAircraftChange?: (entry: AircraftCatalogEntry) => void;
 }
 
 /** 地面能見度低於此值（m）時，即使白天也開啟跑道、城市與機外燈光（遊戲設定） */
@@ -124,14 +140,19 @@ export class FlightEngine {
   /** 遊戲事件匯流排：聲音、回饋、教學、塔台由此訂閱 */
   public readonly events = new EventBus<GameEvent>();
   /** 遊戲音訊（訂閱上方事件；引擎聲定位在機型設定的引擎位置） */
-  private readonly audio = new GameAudio(
-    this.events,
-    ACTIVE_AIRCRAFT_CONFIG.engines.map((e) => e.position),
-  );
+  private readonly audio: GameAudio;
   /** 飛行任務（訂閱上方事件判定進度，並發送任務事件） */
   public readonly missions = new MissionRunner(this.events, getAirports);
   /** 任務目標的 3D 標記 */
   private readonly missionMarker = new MissionMarker();
+  /** 3D 手動飛行輔助走廊與導入點浮標 */
+  private readonly flightAssistVisuals = new FlightAssistVisuals();
+  private readonly autopilot = new AutopilotController();
+  private currentAircraft: AircraftCatalogEntry;
+  private flightAssistEnabled = true;
+  private navTarget: { x: number; z: number; label: string } | null = null;
+  private manualOverrideTimer = 0;
+  private lastAssistEmitMs = 0;
   private missionCatalog: MissionDefinition[] | null = null;
   /** 上一幀遙測（事件比對用；重置後為 null） */
   private prevTelemetry: FlightTelemetry | null = null;
@@ -148,6 +169,9 @@ export class FlightEngine {
     stepFlaps: (direction) => this.stepFlapsSetting(direction),
     cycleAutobrake: () => this.cycleAutobrakeSetting(),
     toggleSpeedbrake: () => this.input.toggleSpeedbrake(),
+    setPilotMode: (mode) => this.setPilotMode(mode),
+    engageAutoland: () => this.engageAutoland(),
+    setFlightAssist: (enabled) => this.setFlightAssistEnabled(enabled),
   });
   /** 語音朗讀音量換算用（總音量 × 無線電音軌） */
   private speechMuted = false;
@@ -199,9 +223,15 @@ export class FlightEngine {
   };
   private readonly onContextLostBound: (e: Event) => void;
 
-  constructor(container: HTMLElement, callbacks: EngineCallbacks) {
+  constructor(container: HTMLElement, callbacks: EngineCallbacks, initialOptions: EngineInitialOptions = {}) {
     this.container = container;
     this.callbacks = callbacks;
+    this.currentAircraft = getAircraftEntry(initialOptions.aircraftId ?? DEFAULT_AIRCRAFT_ID);
+    this.flightAssistEnabled = initialOptions.flightAssist ?? true;
+    this.audio = new GameAudio(
+      this.events,
+      this.currentAircraft.config.engines.map((e) => e.position)
+    );
     this.audio.onStatusChange = (status) => this.callbacks.onAudioStatusChange?.(status);
     this.isSoftwareGl = detectSoftwareWebGL();
 
@@ -248,15 +278,26 @@ export class FlightEngine {
     this.scene.add(this.aircraft.contactShadow);
     this.feedback = new FlightFeedback(this.events, this.scene);
     this.scene.add(this.missionMarker.group);
+    this.scene.add(this.flightAssistVisuals.group);
     this.weatherFx = new WeatherEffects(this.scene);
     // 塔台通話附上目前天候（PR #17／#18 約定：後合併者補接）
     this.guidance.setWeatherReporter(() => this.getWeatherReport());
+    this.guidance.setGuideSpeeds(this.currentAircraft.guideSpeeds);
+    this.guidance.setFlightAssist(this.flightAssistEnabled);
 
-    // Initialize airliner parked cleanly on Runway 36 threshold
-    this.physics = createInitialAircraftState();
+    // Initialize selected aircraft parked cleanly on Runway 36 threshold
+    this.physics = createInitialAircraftState(this.currentAircraft.config);
+    this.cameraRig.setAircraftView(this.currentAircraft.config.pilotEye, this.currentAircraft.camera);
+    if (this.currentAircraft.id !== DEFAULT_AIRCRAFT_ID) {
+      void this.aircraft.selectAircraft(this.currentAircraft);
+    }
     this.resetInterpolation();
     this.syncAircraftTransform();
     this.cameraRig.snapChase(this.pose);
+
+    document.body.dataset.aircraft = this.currentAircraft.id;
+    document.body.dataset.pilotMode = 'manual';
+    document.body.dataset.flightAssist = this.flightAssistEnabled ? 'on' : 'off';
 
     if (!this.isSoftwareGl) {
       this.renderer.compile(this.scene, this.camera);
@@ -518,11 +559,176 @@ export class FlightEngine {
     return this.audio.getStatus();
   }
 
+  public getCurrentAircraft(): AircraftCatalogEntry {
+    return this.currentAircraft;
+  }
+
+  public getAutopilotStatus(): AutopilotStatus {
+    return this.autopilot.getStatus();
+  }
+
+  private applyAircraftProfile(entry: AircraftCatalogEntry): void {
+    this.currentAircraft = entry;
+    this.audio.setEnginePositions(entry.config.engines.map((e) => e.position));
+    this.cameraRig.setAircraftView(entry.config.pilotEye, entry.camera);
+    this.guidance.setGuideSpeeds(entry.guideSpeeds);
+    document.body.dataset.aircraft = entry.id;
+    this.callbacks.onAircraftChange?.(entry);
+  }
+
+  private createScenarioState(preset: StartScenario, entry: AircraftCatalogEntry): AircraftPhysicsState {
+    if (preset === 'approach') {
+      return createSpawnState(
+        {
+          kind: 'air',
+          x: 0,
+          z: 2880 + 7500,
+          altitudeFt: 1450,
+          headingDeg: 360,
+          speedKt: entry.guideSpeeds.flaps2,
+          flaps: 1,
+          gearDown: false,
+          throttle: 0.48,
+          pitchDeg: 1,
+        },
+        entry.config
+      );
+    }
+    if (preset === 'cruise') {
+      return createSpawnState(
+        {
+          kind: 'air',
+          x: 0,
+          z: 2880 + 12000,
+          altitudeFt: 3500,
+          headingDeg: 360,
+          speedKt: entry.guideSpeeds.cruiseKt,
+          flaps: 0,
+          gearDown: false,
+          throttle: 0.65,
+          pitchDeg: 1.5,
+        },
+        entry.config
+      );
+    }
+    return createInitialAircraftState(entry.config);
+  }
+
+  public async selectAircraft(
+    id: BuiltInAircraftId,
+    scenario: StartScenario = 'runway'
+  ): Promise<AircraftCatalogEntry> {
+    const entry = getAircraftEntry(id);
+    if (this.missions.getStatus() === 'active') {
+      this.missions.abort();
+    }
+    this.applyAircraftProfile(entry);
+    this.respawn(this.createScenarioState(scenario, entry));
+    await this.aircraft.selectAircraft(entry);
+    return entry;
+  }
+
+  public startScenario(scenario: StartScenario): void {
+    if (this.missions.getStatus() === 'active') {
+      this.missions.abort();
+    }
+    this.respawn(this.createScenarioState(scenario, this.currentAircraft));
+  }
+
+  public setPilotMode(mode: PilotMode): void {
+    const tel = this.prevTelemetry ?? computeFlightTelemetry(this.physics);
+    if (mode === 'manual') {
+      this.autopilot.disengage();
+      this.manualOverrideTimer = 0;
+      this.guidance.setPilotMode('manual');
+      document.body.dataset.pilotMode = 'manual';
+      this.guidance.announce('已切換為手動駕駛模式', '手動駕駛');
+    } else {
+      if (this.physics.onGround) {
+        this.autopilot.engageTakeoff(this.physics, tel, this.currentAircraft.guideSpeeds);
+      } else {
+        this.autopilot.engageHold(this.physics, tel, this.currentAircraft.guideSpeeds);
+      }
+      this.guidance.setPilotMode('autopilot');
+      document.body.dataset.pilotMode = 'autopilot';
+      this.guidance.announce('自動駕駛已啟動', '自動駕駛啟動');
+    }
+    this.emitAssistAndAutopilot(tel);
+  }
+
+  public togglePilotMode(): void {
+    this.setPilotMode(this.autopilot.isEnabled() ? 'manual' : 'autopilot');
+  }
+
+  public engageAutoTakeoff(): void {
+    const tel = this.prevTelemetry ?? computeFlightTelemetry(this.physics);
+    this.autopilot.engageTakeoff(this.physics, tel, this.currentAircraft.guideSpeeds);
+    this.manualOverrideTimer = 0;
+    this.guidance.setPilotMode('autopilot');
+    document.body.dataset.pilotMode = 'autopilot';
+    this.guidance.announce('自動起飛程序已啟動', '自動起飛啟動');
+    this.emitAssistAndAutopilot(tel);
+  }
+
+  public setAutopilotHold(): void {
+    const tel = this.prevTelemetry ?? computeFlightTelemetry(this.physics);
+    this.autopilot.engageHold(this.physics, tel, this.currentAircraft.guideSpeeds);
+    this.manualOverrideTimer = 0;
+    this.guidance.setPilotMode('autopilot');
+    document.body.dataset.pilotMode = 'autopilot';
+    this.emitAssistAndAutopilot(tel);
+  }
+
+  public engageAutoland(): boolean {
+    const tel = this.prevTelemetry ?? computeFlightTelemetry(this.physics);
+    const ok = this.autopilot.engageAutoland(
+      this.physics,
+      tel,
+      this.currentAircraft.guideSpeeds,
+      getAirports(),
+      this.guidance.getLandingEnd(),
+      this.guidance.getDestination()
+    );
+    if (ok) {
+      this.manualOverrideTimer = 0;
+      this.guidance.setPilotMode('autopilot');
+      document.body.dataset.pilotMode = 'autopilot';
+      this.guidance.announce('已啟動自動進場降落程序', '自動降落啟動');
+      this.emitAssistAndAutopilot(tel);
+    }
+    return ok;
+  }
+
+  public adjustAutopilotTargets(patch: Parameters<AutopilotController['adjustTargets']>[0]): void {
+    this.autopilot.adjustTargets(patch, this.currentAircraft.guideSpeeds);
+    this.callbacks.onAutopilotStatus?.(this.autopilot.getStatus());
+  }
+
+  public setFlightAssistEnabled(enabled: boolean): void {
+    this.flightAssistEnabled = enabled;
+    this.guidance.setFlightAssist(enabled);
+    document.body.dataset.flightAssist = enabled ? 'on' : 'off';
+    const tel = this.prevTelemetry ?? computeFlightTelemetry(this.physics);
+    this.emitAssistAndAutopilot(tel);
+  }
+
+  public toggleFlightAssist(): void {
+    this.setFlightAssistEnabled(!this.flightAssistEnabled);
+    this.guidance.announce(
+      this.flightAssistEnabled ? '手動飛行輔助已開啟' : '手動飛行輔助已關閉'
+    );
+  }
+
+  public setNavTarget(target: { x: number; z: number; label: string } | null): void {
+    this.navTarget = target;
+    this.guidance.setNavTarget(target);
+  }
+
   /** 重置飛機；任務進行中或剛結算時改為回到任務起點並重新開始任務 */
   public resetAircraft(): void {
     const def = this.missions.definition;
     if (def && this.startMission(def.id)) return;
-    this.respawn(createInitialAircraftState());
+    this.respawn(createInitialAircraftState(this.currentAircraft.config));
   }
 
   /** 任務清單（依目前載入的世界資料產生） */
@@ -538,7 +744,7 @@ export class FlightEngine {
     const def = this.getMissionCatalog().find((m) => m.id === id);
     const spec = def ? missionSpawnSpec(def, getAirports()) : null;
     if (!def || !spec) return false;
-    this.respawn(createSpawnState(spec));
+    this.respawn(createSpawnState(spec, this.currentAircraft.config));
     this.missions.start(def);
     return true;
   }
@@ -555,6 +761,10 @@ export class FlightEngine {
 
   private respawn(state: AircraftPhysicsState): void {
     this.physics = state;
+    this.autopilot.reset();
+    this.manualOverrideTimer = 0;
+    this.guidance.setPilotMode('manual');
+    document.body.dataset.pilotMode = 'manual';
     this.applyWeatherToPhysics(true);
     this.resetInterpolation();
     this.syncAircraftTransform();
@@ -564,6 +774,7 @@ export class FlightEngine {
     this.perf.reset();
     this.events.emit({ type: 'reset' });
     this.emitTelemetryNow();
+    this.emitAssistAndAutopilot(computeFlightTelemetry(this.physics));
   }
 
   /** 目前效能統計（F3 效能面板與效能基準量測用） */
@@ -600,16 +811,21 @@ export class FlightEngine {
     };
   }
 
-  public setAircraftModel(modelId: AircraftModelId): void {
-    void this.aircraft.setAircraftModel(modelId);
-  }
-
-  public async loadCustomGlb(file: File): Promise<{ name: string; triangleCount: number }> {
-    return this.aircraft.loadCustomGlb(file);
+  public async loadCustomGlb(
+    file: File,
+    options?: CustomGlbOptions & { physicsAircraftId?: BuiltInAircraftId }
+  ): Promise<{ name: string; triangleCount: number }> {
+    if (options?.physicsAircraftId && options.physicsAircraftId !== this.currentAircraft.id) {
+      const entry = getAircraftEntry(options.physicsAircraftId);
+      if (this.missions.getStatus() === 'active') this.missions.abort();
+      this.applyAircraftProfile(entry);
+      this.respawn(createInitialAircraftState(entry.config));
+    }
+    return this.aircraft.loadCustomGlb(file, options);
   }
 
   public restoreDefaultAircraft(): void {
-    this.aircraft.restoreDefaultModel();
+    void this.aircraft.selectAircraft(this.currentAircraft);
   }
 
   private clearInputs(): void {
@@ -692,7 +908,41 @@ export class FlightEngine {
       case 'cycleAutobrake':
         this.cycleAutobrakeSetting();
         break;
+      case 'togglePilotMode':
+        this.togglePilotMode();
+        break;
+      case 'toggleAutoland':
+        if (!this.engageAutoland()) {
+          this.guidance.announce('找不到可用進場跑道，無法啟動自動降落');
+        }
+        break;
+      case 'toggleFlightAssist':
+        this.toggleFlightAssist();
+        break;
     }
+  }
+
+  private buildAssistCue(telemetry: FlightTelemetry): FlightAssistCue {
+    return computeFlightAssistCue({
+      enabled: this.flightAssistEnabled,
+      pilotMode: this.autopilot.isEnabled() ? 'autopilot' : 'manual',
+      phase: this.guidance.getPhase(),
+      telemetry,
+      guideSpeeds: this.currentAircraft.guideSpeeds,
+      x: this.physics.position.x,
+      z: this.physics.position.z,
+      airports: getAirports(),
+      landingEnd: this.guidance.getLandingEnd(),
+      approach: this.guidance.getApproach(),
+      navTarget: this.navTarget,
+      missionGuidance: this.missions.getGuidance(),
+    });
+  }
+
+  private emitAssistAndAutopilot(telemetry: FlightTelemetry): void {
+    this.callbacks.onAutopilotStatus?.(this.autopilot.getStatus());
+    const cue = this.buildAssistCue(telemetry);
+    this.callbacks.onFlightAssistCue?.(cue);
   }
 
   /** 讀取瀏覽器的遊戲手把狀態（不支援時回傳空陣列） */
@@ -711,7 +961,10 @@ export class FlightEngine {
     this.prevQuat.copy(this.physics.quaternion);
     this.renderPos.copy(this.physics.position);
     this.renderQuat.copy(this.physics.quaternion);
-    this.renderRootPos.copy(ROOT_OFFSET_FROM_CG).applyQuaternion(this.renderQuat).add(this.renderPos);
+    this.renderRootPos
+      .copy(getAircraftProfile(this.physics.config).rootOffsetFromCg)
+      .applyQuaternion(this.renderQuat)
+      .add(this.renderPos);
   }
 
   private handlePointerDown(e: PointerEvent): void {
@@ -804,10 +1057,58 @@ export class FlightEngine {
     let telemetry: FlightTelemetry | null = null;
     /** 本幀接地那一步的位置與遙測（任務落地評分用） */
     let touchdown: MissionFrame['touchdown'];
+    let lastStepInput = input;
+    let overrideDisengaged = false;
+    let apEventToAnnounce: 'autolandComplete' | 'takeoffComplete' | null = null;
+    let wasAutolandComplete = this.autopilot.getStatus().autolandPhase === 'complete';
+
     const steps = this.stepper.run(simSpan, () => {
       this.prevPos.copy(this.physics.position);
       this.prevQuat.copy(this.physics.quaternion);
-      stepFlightPhysics(this.physics, input, FIXED_TIME_STEP);
+
+      let stepInput = input;
+      if (this.autopilot.isEnabled() && !this.physics.crashed) {
+        // 空中持續大幅推拉/壓桿（> 0.75 超過 0.35s）即自動交還手動控制權
+        if (!this.physics.onGround && (Math.abs(input.pitch) > 0.75 || Math.abs(input.roll) > 0.75)) {
+          this.manualOverrideTimer += FIXED_TIME_STEP;
+        } else {
+          this.manualOverrideTimer = 0;
+        }
+
+        if (this.manualOverrideTimer > 0.35) {
+          this.autopilot.disengage();
+          this.manualOverrideTimer = 0;
+          overrideDisengaged = true;
+        } else {
+          const apTel = this.prevTelemetry ?? computeFlightTelemetry(this.physics);
+          const apOut = this.autopilot.step({
+            state: this.physics,
+            telemetry: apTel,
+            dt: FIXED_TIME_STEP,
+            guideSpeeds: this.currentAircraft.guideSpeeds,
+            airports: getAirports(),
+            landingEnd: this.guidance.getLandingEnd(),
+            destinationId: this.guidance.getDestination(),
+            navTarget: this.navTarget,
+          });
+          if (apOut.desiredFlaps !== undefined) this.physics.flaps = apOut.desiredFlaps;
+          if (apOut.desiredGear !== undefined && !(this.physics.onGround && this.physics.gearDeployed)) {
+            this.physics.gearDeployed = apOut.desiredGear;
+          }
+          if (apOut.desiredAutobrake !== undefined) this.physics.autobrake = apOut.desiredAutobrake;
+          stepInput = apOut.input;
+
+          if (apOut.event === 'takeoffComplete') {
+            apEventToAnnounce = 'takeoffComplete';
+          } else if (apOut.event === 'autolandComplete' && !wasAutolandComplete) {
+            wasAutolandComplete = true;
+            apEventToAnnounce = 'autolandComplete';
+          }
+        }
+      }
+
+      lastStepInput = stepInput;
+      stepFlightPhysics(this.physics, stepInput, FIXED_TIME_STEP);
       const next = computeFlightTelemetry(this.physics);
       const stepEvents = detectFlightEvents(this.prevTelemetry, next);
       if (stepEvents.some((e) => e.type === 'touchdown')) {
@@ -823,11 +1124,27 @@ export class FlightEngine {
     if (!telemetry) telemetry = computeFlightTelemetry(this.physics);
     if (!this.prevTelemetry) this.prevTelemetry = telemetry;
     for (const event of pendingEvents) this.events.emit(event);
+    if (overrideDisengaged) {
+      this.guidance.setPilotMode('manual');
+      document.body.dataset.pilotMode = 'manual';
+      this.guidance.announce('偵測到大幅手動操作，已切回手動駕駛');
+      this.emitAssistAndAutopilot(telemetry);
+    } else if (apEventToAnnounce === 'takeoffComplete') {
+      this.guidance.announce('已爬升至 3,000 呎，轉為自動定航定高');
+      this.emitAssistAndAutopilot(telemetry);
+    } else if (apEventToAnnounce === 'autolandComplete') {
+      this.guidance.announce('自動降落完成，已安全停妥於跑道');
+      this.emitAssistAndAutopilot(telemetry);
+    }
+
     this.missions.update({ dt: simSpan, x: this.physics.position.x, z: this.physics.position.z, telemetry, touchdown });
     const alpha = this.stepper.alpha;
     this.renderPos.lerpVectors(this.prevPos, this.physics.position, alpha);
     this.renderQuat.slerpQuaternions(this.prevQuat, this.physics.quaternion, alpha);
-    this.renderRootPos.copy(ROOT_OFFSET_FROM_CG).applyQuaternion(this.renderQuat).add(this.renderPos);
+    this.renderRootPos
+      .copy(getAircraftProfile(this.physics.config).rootOffsetFromCg)
+      .applyQuaternion(this.renderQuat)
+      .add(this.renderPos);
 
     // 3. 同步機體、可動件、城市、光照與相機
     this.syncAircraftTransform();
@@ -837,8 +1154,8 @@ export class FlightEngine {
       WORLD_CONFIG.waterLevel
     );
     const activeGearHeight = THREE.MathUtils.lerp(
-      PHYSICS_CONSTANTS.bellyHeight,
-      PHYSICS_CONSTANTS.gearHeight,
+      this.physics.config.bellyHeight,
+      this.physics.config.gearHeight,
       this.physics.gearProgress
     );
     const aglMeters = Math.max(0, this.renderRootPos.y - activeGearHeight - terrainY);
@@ -856,7 +1173,7 @@ export class FlightEngine {
       aircraftPos: this.renderRootPos,
       isCockpitView: this.cameraMode === 'cockpit',
       physics: this.physics,
-      pilotInput: input,
+      pilotInput: lastStepInput,
       telemetry: this.cameraMode === 'cockpit' ? telemetry : null,
     });
 
@@ -892,13 +1209,21 @@ export class FlightEngine {
     });
     this.guidance.update({ dt: simSpan, telemetry, x: this.physics.position.x, z: this.physics.position.z });
 
+    const assistCue = this.buildAssistCue(telemetry);
+    this.flightAssistVisuals.update(assistCue, telemetry, this.renderPos, this.elapsedSec);
+
     // 3. Render 3D scene
     this.renderer.render(this.scene, this.camera);
 
-    // 4. Emit throttled HUD telemetry (~16 Hz)
+    // 4. Emit throttled HUD telemetry (~16 Hz) and mode/assist state (~10 Hz)
     if (nowMs - this.lastHudEmitMs >= 62) {
       this.lastHudEmitMs = nowMs;
       this.callbacks.onTelemetry(telemetry);
+    }
+    if (nowMs - this.lastAssistEmitMs >= 100) {
+      this.lastAssistEmitMs = nowMs;
+      this.callbacks.onAutopilotStatus?.(this.autopilot.getStatus());
+      this.callbacks.onFlightAssistCue?.(assistCue);
     }
     this.perf.record(rawDt * 1000, physicsMs, steps);
 
@@ -930,6 +1255,7 @@ export class FlightEngine {
     this.feedback.dispose();
     this.missions.dispose();
     this.missionMarker.dispose();
+    this.flightAssistVisuals.dispose();
     this.guidance.dispose();
     this.weatherFx.dispose();
     this.events.clear();

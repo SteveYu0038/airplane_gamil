@@ -13,7 +13,7 @@
 | 資產代碼 | 物件 | 類別 | 現行版本 | 狀態 | 三角面 | GLB 大小 | 貼圖 | 原始檔（Mac） | 遊戲內檔案 | 最後整合 |
 | --- | --- | --- | --- | --- | ---: | ---: | --- | --- | --- | --- |
 | `airbus_a320neo` | 空中巴士 A320neo（外觀＋駕駛艙） | 載具 | v10（＝B_v09） | 已整合 | 54,482 | 4.68 MiB | 4 張 4096² WebP | `物件/A320neo/工作檔/Airbus_A320neo_v10.blend` | `public/models/airbus_a320neo.glb` | 2026-11-24（commit `759f5e3`，PR #1） |
-| `airbus_a350_1000` | 星宇航空 Airbus A350-1000（高精度外觀、碳纖維塗裝、22 葉片 Trent XWB-97、6 輪主起落架） | 載具 | v01 | 待整合 | 123,694 | 6.71 MiB | 6 張 WebP（機身 2048×1024 BaseColor／ORM、碳纖維尾翼與翼梢 512² BaseColor／ORM） | `物件/A350-1000/工作檔/Airbus_A350_1000_v01.blend` | `public/models/airbus_a350_1000.glb` | 2026-12-06（PR：星宇 A350-1000 v01） |
+| `airbus_a350_1000` | 星宇航空 Airbus A350-1000（高精度外觀、碳纖維塗裝、22 葉片 Trent XWB-97、6 輪主起落架） | 載具 | v01 | 已整合 | 123,694 | 6.71 MiB | 6 張 WebP（機身 2048×1024 BaseColor／ORM、碳纖維尾翼與翼梢 512² BaseColor／ORM） | `物件/A350-1000/工作檔/Airbus_A350_1000_v01.blend` | `public/models/airbus_a350_1000.glb` | 2026-12-06（PR #21） |
 | `airport_runway` | 機場跑道 3,000 × 45 m | 機場 | — | 規劃中 | — | — | — | `物件/機場跑道/`（空） | 現由程式生成（`src/scene/terrainMesh.ts`） | — |
 | `airport_terminal` | 機場航廈（含空橋、塔台） | 機場 | — | 規劃中 | — | — | — | `物件/機場航廈/`（空） | 現由程式生成（`src/scene/terrainMesh.ts`） | — |
 | `city_buildings` | 台灣城市建築套件（公寓 4/5/6F、透天厝、騎樓街屋、住宅大樓、辦公大樓、廟宇、校園） | 城市 | v01 | 待整合 | 每棟 130～1,804（公寓約 150～240） | 0.38 MiB | 1 張 1024² 圖集（底色＋夜間窗光）WebP | `物件/城市建築/工作檔/CityKit_v01.blend`（腳本 `tools/blender/build_city_kit.py`） | `public/models/city_kit.glb`；`src/scene/cityDetail.ts` 近景 1 km 分格合併、遠景方塊 | PR（階段 2 第二批） |
@@ -113,4 +113,4 @@
 | 2026-11-29 | A320neo 原始檔遷入新結構（B_v09 → v10），舊工作檔封存保留 | #3 |
 | 2026-11-29 | 台北101 v02 與機場套件 v02 精修（介面不變，遊戲端程式未改） | 精修 PR |
 | 2026-11-30 | 機場套件 v03：新增 `APT_Site_songshan`／`APT_Site_hualien`，依 OpenStreetMap 實際配置（© OpenStreetMap contributors，ODbL 1.0；遊戲內需標示，致謝頁由優化串處理）；`secondaryAirports.ts` 載入段改為優先使用場站物件；樓高、空橋數、塔台位置等推估值需驗證 | 精修 PR 第二輪 |
-| 2026-12-06 | 新增星宇航空 Airbus A350-1000 v01（`airbus_a350_1000.glb`，6.71 MiB、123,694 三角面）並於主程式加入 A320neo／星宇 A350-1000 機型切換 | 星宇 A350-1000 v01 PR |
+| 2026-12-06 | 新增星宇航空 Airbus A350-1000 v01（`airbus_a350_1000.glb`，6.71 MiB、123,694 三角面），整合至統一機型目錄 `AIRCRAFT_CATALOG`／`LaunchSetupPanel` 與專屬氣動組態 `A350_1000_CONFIG`（支援 `FX_SLX_*` 燈光與座艙視角內裝保留） | #21 |

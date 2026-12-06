@@ -13,7 +13,7 @@ const ICONS: Record<WeatherPreset, LucideIcon> = {
   fog: CloudFog,
 };
 
-export const WeatherBadge: React.FC<{ status: WeatherStatus | null }> = ({ status }) => {
+export const WeatherBadge: React.FC<{ status: WeatherStatus | null }> = React.memo(({ status }) => {
   if (!status) return null;
   const Icon = ICONS[status.preset];
   const transitioning = status.transition < 1 && status.previous !== status.preset;
@@ -37,4 +37,4 @@ export const WeatherBadge: React.FC<{ status: WeatherStatus | null }> = ({ statu
       {status.runwayWetness >= 0.3 && <span className="text-amber-300">跑道濕滑</span>}
     </div>
   );
-};
+});
