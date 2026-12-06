@@ -1,5 +1,6 @@
 import {
   A320_CONFIG,
+  A350_1000_CONFIG,
   LIGHT_TRAINER_CONFIG,
   REGIONAL_JET_CONFIG,
   type AircraftConfig,
@@ -8,7 +9,7 @@ import {
 /** Node 測試環境與 Vite 環境皆可安全讀取 BASE_URL */
 const BASE_URL = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
 
-export type BuiltInAircraftId = 'a320neo' | 'regional_jet' | 'light_trainer';
+export type BuiltInAircraftId = 'a320neo' | 'a350_1000' | 'regional_jet' | 'light_trainer';
 
 export interface AircraftGuideSpeeds {
   /** 起飛滾行報速（kt） */
@@ -108,6 +109,47 @@ export const AIRCRAFT_CATALOG: readonly AircraftCatalogEntry[] = [
     callsign: {
       text: '藍天 320',
       speech: '藍天三二零',
+    },
+  },
+  {
+    id: 'a350_1000',
+    name: '星宇航空 Airbus A350-1000',
+    shortName: 'A350-1000',
+    subtitle: '長程雙發廣體客機 · B-58551 高精度塗裝模型',
+    category: '廣體長程客機',
+    difficulty: '進階',
+    summary: '搭載 Trent XWB-97 雙發大推力渦扇與 64.8 公尺寬展機翼，長程廣體慣性更沉穩、進場速度約 142 節，適合體驗旗艦重型客機起降與巡航。',
+    specs: {
+      massLabel: '240 t',
+      spanLabel: '64.8 m',
+      vappLabel: '142 kt',
+      cruiseLabel: '270 kt',
+    },
+    config: A350_1000_CONFIG,
+    guideSpeeds: {
+      v100: 100,
+      vr: 145,
+      vapp: 142,
+      cruiseKt: 270,
+      flaps1: 230,
+      flaps2: 205,
+      flapsFull: 180,
+    },
+    camera: {
+      chaseDist: 78,
+      chaseHeight: 21,
+      chaseLookAhead: 58,
+      orbitRadius: 88,
+      orbitMin: 38,
+      orbitMax: 180,
+    },
+    model: {
+      kind: 'airbusGlb',
+      url: `${BASE_URL}models/airbus_a350_1000.glb`,
+    },
+    callsign: {
+      text: '星宇 350',
+      speech: '星宇三五零',
     },
   },
   {

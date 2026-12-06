@@ -110,7 +110,7 @@ test('自動駕駛（takeoff）：自動完成起飛離地、收輪收襟翼並�
   assert.equal(s.flaps, 0);
 });
 
-for (const id of ['a320neo', 'light_trainer'] as const) {
+for (const id of ['a320neo', 'a350_1000', 'light_trainer'] as const) {
   test(`自動駕駛（autoland + 10 kt 側風）：${id} 從五邊進場自動平飄接地並安全煞停於跑道`, () => {
     const entry = getAircraftEntry(id);
     const ap = new AutopilotController();

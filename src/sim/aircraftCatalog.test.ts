@@ -25,8 +25,9 @@ function neutral(): FlightControlInput {
 }
 
 test('機型目錄：內建機型完整、parseAircraftId 正確驗證與退回預設', () => {
-  assert.ok(AIRCRAFT_CATALOG.length >= 3);
+  assert.ok(AIRCRAFT_CATALOG.length >= 4);
   assert.equal(parseAircraftId('a320neo'), 'a320neo');
+  assert.equal(parseAircraftId('a350_1000'), 'a350_1000');
   assert.equal(parseAircraftId('regional_jet'), 'regional_jet');
   assert.equal(parseAircraftId('light_trainer'), 'light_trainer');
   assert.equal(parseAircraftId('unknown_jet'), DEFAULT_AIRCRAFT_ID);

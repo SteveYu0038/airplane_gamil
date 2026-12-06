@@ -19,11 +19,13 @@ import { A320_CONFIG, type AircraftConfig } from '../sim/aircraftConfig';
 import { type AircraftPhysicsState, type FlightControlInput, type FlightTelemetry } from '../sim/flightPhysics';
 import { CockpitDisplays } from './cockpitDisplays';
 import { applyCockpitWindowWarp } from './cockpitWindowWarp';
-import { beaconFlash, ExteriorLights, type ExteriorLightState } from './exteriorLights';
+import { beaconFlash, ExteriorLights, strobeFlash, type ExteriorLightState } from './exteriorLights';
 import { isOnRunway } from '../sim/terrainData';
 import type { TimeOfDay } from './environmentRig';
 
-export const AIRBUS_MODEL_URL = `${(import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/'}models/airbus_a320neo.glb`;
+const BASE_URL = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
+export const AIRBUS_MODEL_URL = `${BASE_URL}models/airbus_a320neo.glb`;
+export const STARLUX_A350_MODEL_URL = `${BASE_URL}models/airbus_a350_1000.glb`;
 
 const DEG = Math.PI / 180;
 const AXIS_X = new THREE.Vector3(1, 0, 0);
@@ -115,6 +117,9 @@ export async function loadAirbusModel(
 
 /** 綁定已載入的 glTF 場景（依物件名稱） */
 export function bindAirbusModel(scene: THREE.Group, config: AircraftConfig = A320_CONFIG): AirbusModel {
+  if (scene.getObjectByName('STARLUX_A350_1000_Root')) {
+    return bindStarluxA350Model(scene, config);
+  }
   const missing: string[] = [];
   const airlinerRoot = findNode(scene, 'Airbus_Airliner_Root', missing) ?? scene;
   const cockpitRoot = findNode(scene, 'Airbus_Cockpit_Root', missing);
@@ -387,6 +392,156 @@ export function bindAirbusModel(scene: THREE.Group, config: AircraftConfig = A32
         std.map?.dispose();
         std.normalMap?.dispose();
         std.roughnessMap?.dispose();
+        m.dispose();
+      });
+    });
+  };
+
+  return { scene, triangleCount, update, dispose, lights: () => exteriorLights.state };
+}
+
+/** 星宇航空 Airbus A350-1000 資產綁定（起落架、風扇、FX_SLX_* 機外燈與座艙遮蔽切換） */
+function bindStarluxA350Model(scene: THREE.Group, _config: AircraftConfig): AirbusModel {
+  const missing: string[] = [];
+  const cockpitInterior = scene.getObjectByName('SLX_A350_Cockpit_Interior') ?? null;
+
+  let triangleCount = 0;
+  const ownedMaterials: THREE.Material[] = [];
+  scene.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const geo = mesh.geometry;
+    if (geo.index) {
+      triangleCount += Math.round(geo.index.count / 3);
+    } else if (geo.attributes.position) {
+      triangleCount += Math.round(geo.attributes.position.count / 3);
+    }
+    let insideCockpit = false;
+    for (let p: THREE.Object3D | null = mesh; p; p = p.parent) {
+      if (p === cockpitInterior) {
+        insideCockpit = true;
+        break;
+      }
+    }
+    mesh.castShadow = !insideCockpit;
+    mesh.receiveShadow = true;
+  });
+
+  const cloneMaterialOf = (name: string): THREE.MeshStandardMaterial[] => {
+    const node = scene.getObjectByName(name);
+    const out: THREE.MeshStandardMaterial[] = [];
+    node?.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh || Array.isArray(mesh.material)) return;
+      const mat = (mesh.material as THREE.MeshStandardMaterial).clone();
+      mesh.material = mat;
+      ownedMaterials.push(mat);
+      out.push(mat);
+    });
+    return out;
+  };
+
+  const pivot = (name: string, axis: THREE.Vector3) => {
+    const node = findNode(scene, name, missing);
+    return node ? new HingePart(node, axis, -180, 180) : null;
+  };
+
+  const noseGearPivot = pivot('SLX_Gear_Nose_Pivot', AXIS_X);
+  const mainGearPivotL = pivot('SLX_Gear_Main_L_Pivot', AXIS_Z);
+  const mainGearPivotR = pivot('SLX_Gear_Main_R_Pivot', AXIS_Z);
+
+  const fans = ['SLX_EngineFan_L_Pivot', 'SLX_EngineFan_R_Pivot']
+    .map((n) => findNode(scene, n, missing))
+    .filter((n): n is THREE.Object3D => n !== null)
+    .map((n) => ({ part: new HingePart(n, AXIS_Z, -1e9, 1e9), angleDeg: 0 }));
+
+  const beaconMats = cloneMaterialOf('SLX_A350_Beacons_Red');
+  const landingMats = cloneMaterialOf('SLX_A350_NoseGear_Lights');
+  const strobeMats = [...cloneMaterialOf('SLX_A350_StrobeLight_L'), ...cloneMaterialOf('SLX_A350_StrobeLight_R')];
+  const beaconBase = beaconMats.map((m) => m.emissiveIntensity || 1);
+  const landingBase = landingMats.map((m) => m.emissiveIntensity || 1);
+  const strobeBase = strobeMats.map((m) => m.emissiveIntensity || 1);
+
+  const exteriorLights = new ExteriorLights(scene);
+
+  // 座艙視角僅隱藏會遮擋前方視線的機身／面罩／暗色玻璃外殼，保留 SLX_A350_Cockpit_Interior 與機翼／引擎
+  const fuselageGroup = scene.getObjectByName('SLX_Fuselage_Group');
+  const cockpitObstructors: THREE.Object3D[] = fuselageGroup
+    ? fuselageGroup.children.filter((c) => c !== cockpitInterior)
+    : ['SLX_A350_Fuselage', 'SLX_A350_Cockpit_Mask', 'SLX_A350_Cockpit_Windshield']
+        .map((n) => scene.getObjectByName(n))
+        .filter((n): n is THREE.Object3D => n !== null);
+
+  if (missing.length > 0) {
+    console.warn(`[A350-1000 模型] 找不到 ${missing.length} 個綁定物件：`, missing.join(', '));
+  }
+
+  let wasCockpit: boolean | null = null;
+  const MAIN_GEAR_RETRACT_DEG = 88;
+  const NOSE_GEAR_RETRACT_DEG = 95;
+
+  const update = (frame: AirbusVisualFrame) => {
+    const { dt, physics } = frame;
+
+    if (wasCockpit !== frame.isCockpitView) {
+      wasCockpit = frame.isCockpitView;
+      for (const node of cockpitObstructors) {
+        node.visible = !frame.isCockpitView;
+      }
+      if (cockpitInterior) {
+        cockpitInterior.visible = true;
+      }
+    }
+
+    const retract = 1 - physics.gearProgress;
+    noseGearPivot?.setAngle(NOSE_GEAR_RETRACT_DEG * retract);
+    mainGearPivotL?.setAngle(MAIN_GEAR_RETRACT_DEG * retract);
+    mainGearPivotR?.setAngle(-MAIN_GEAR_RETRACT_DEG * retract);
+    const gearVisible = physics.gearProgress > 0.02;
+    for (const p of [noseGearPivot, mainGearPivotL, mainGearPivotR]) {
+      if (p) p.node.visible = gearVisible;
+    }
+
+    const fanRadPerSec = 8 + physics.actualThrust * 48;
+    for (const f of fans) {
+      f.angleDeg = (f.angleDeg + (fanRadPerSec / DEG) * dt) % 360;
+      f.part.setAngle(f.angleDeg);
+    }
+
+    const lightState = exteriorLights.update(
+      frame.elapsedTime,
+      {
+        onGround: physics.onGround,
+        onRunway: physics.onGround && isOnRunway(physics.position.x, physics.position.z),
+        groundSpeedKnots: Math.hypot(physics.velocity.x, physics.velocity.z) * 1.943844,
+        throttle: physics.throttle,
+        gearProgress: physics.gearProgress,
+        altitudeFeet: physics.position.y * 3.28084,
+      },
+      frame.timeOfDay === 'dusk'
+    );
+    const beaconOn = lightState.beacon && beaconFlash(frame.elapsedTime);
+    beaconMats.forEach((m, i) => (m.emissiveIntensity = beaconOn ? beaconBase[i] : beaconBase[i] * 0.05));
+    const landingOn = lightState.landing || lightState.taxi;
+    landingMats.forEach((m, i) => (m.emissiveIntensity = landingOn ? landingBase[i] : 0));
+    const strobeOn = lightState.strobe && strobeFlash(frame.elapsedTime);
+    strobeMats.forEach((m, i) => (m.emissiveIntensity = strobeOn ? strobeBase[i] : 0));
+  };
+
+  const dispose = () => {
+    exteriorLights.dispose();
+    ownedMaterials.forEach((m) => m.dispose());
+    scene.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.geometry?.dispose();
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      mats.forEach((m) => {
+        const std = m as THREE.MeshStandardMaterial;
+        std.map?.dispose();
+        std.normalMap?.dispose();
+        std.roughnessMap?.dispose();
+        std.emissiveMap?.dispose();
         m.dispose();
       });
     });
