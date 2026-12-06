@@ -8,7 +8,7 @@ import {
   type FlightControlInput,
   type FlightTelemetry,
 } from '../sim/flightPhysics';
-import { loadAirbusModel, type AirbusModel } from './airbusModel';
+import { AIRCRAFT_MODEL_URLS, loadAirbusModel, type AircraftModelId, type AirbusModel } from './airbusModel';
 import type { ProceduralTexturePack } from './proceduralTextures';
 import type { TimeOfDay } from './environmentRig';
 
@@ -39,6 +39,10 @@ export interface AircraftRig {
   }) => void;
   /** 目前顯示的機體模型：Blender 模型、程序化備援模型或使用者匯入檔 */
   getModelSource: () => 'blender' | 'procedural' | 'custom';
+  /** 切換內建 Blender 機型（A320neo / 星宇 A350-1000） */
+  setAircraftModel: (modelId: AircraftModelId) => Promise<void>;
+  /** 目前選擇的內建機型 */
+  getAircraftModel: () => AircraftModelId;
   /** Loads a user-uploaded Blender .glb/.gltf file, auto-scales & aligns it */
   loadCustomGlb: (file: File) => Promise<{ name: string; triangleCount: number }>;
   /** Restores the default procedural Airbus commercial airliner */
@@ -732,25 +736,52 @@ export function createAircraftRig(textures: ProceduralTexturePack): AircraftRig 
   modelContainer.add(airbus.airlinerGroup);
 
   let activeCustomModel: THREE.Group | null = null;
+  let activeModelId: AircraftModelId = 'a320neo';
+  let loadSeq = 0;
+  const cachedModels = new Map<AircraftModelId, AirbusModel>();
   let blenderModel: AirbusModel | null = null;
   let disposed = false;
 
-  // 非同步載入 Blender 客機模型；載入完成前與載入失敗時沿用程序化模型
-  loadAirbusModel()
-    .then((model) => {
+  const activateBlenderModel = (model: AirbusModel) => {
+    for (const m of cachedModels.values()) {
+      m.scene.visible = false;
+    }
+    blenderModel = model;
+    if (!model.scene.parent) {
+      modelContainer.add(model.scene);
+    }
+    model.scene.visible = !activeCustomModel;
+    if (!activeCustomModel) airbus.airlinerGroup.visible = false;
+  };
+
+  const setAircraftModel: AircraftRig['setAircraftModel'] = async (modelId: AircraftModelId) => {
+    activeModelId = modelId;
+    const seq = ++loadSeq;
+    const cached = cachedModels.get(modelId);
+    if (cached) {
+      activateBlenderModel(cached);
+      return;
+    }
+    try {
+      const model = await loadAirbusModel(AIRCRAFT_MODEL_URLS[modelId]);
       if (disposed) {
         model.dispose();
         return;
       }
-      blenderModel = model;
-      modelContainer.add(model.scene);
-      model.scene.visible = !activeCustomModel;
-      if (!activeCustomModel) airbus.airlinerGroup.visible = false;
-      console.info(`[Airbus 模型] 已載入 Blender 模型（${model.triangleCount.toLocaleString()} 個三角形）`);
-    })
-    .catch((err) => {
-      console.warn('[Airbus 模型] 無法載入 Blender 模型，改用程序化模型。', err);
-    });
+      cachedModels.set(modelId, model);
+      if (seq === loadSeq) {
+        activateBlenderModel(model);
+      } else {
+        model.scene.visible = false;
+      }
+      console.info(`[Airbus 模型] 已載入 ${modelId}（${model.triangleCount.toLocaleString()} 個三角形）`);
+    } catch (err) {
+      console.warn(`[Airbus 模型] 無法載入 ${modelId}，沿用目前模型。`, err);
+    }
+  };
+
+  // 啟動時非同步載入預設 A320neo 模型
+  void setAircraftModel('a320neo');
   let currentFlapAngleRad = THREE.MathUtils.degToRad(FLAP_PROFILES[1].deflectionDeg);
 
   // Wide soft radial contact shadow placed in world space beneath the airliner
@@ -941,13 +972,18 @@ export function createAircraftRig(textures: ProceduralTexturePack): AircraftRig 
     modelContainer,
     contactShadow,
     updateVisuals,
+    setAircraftModel,
+    getAircraftModel: () => activeModelId,
     loadCustomGlb,
     restoreDefaultModel,
     getModelSource,
     dispose: () => {
       disposed = true;
       airbus.dispose();
-      blenderModel?.dispose();
+      for (const m of cachedModels.values()) {
+        m.dispose();
+      }
+      cachedModels.clear();
       if (activeCustomModel) {
         disposeObjectTree(activeCustomModel);
       }

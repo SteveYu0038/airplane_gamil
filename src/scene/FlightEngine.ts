@@ -19,6 +19,7 @@ import {
 import { FlightInputController, KEYBOARD_ACTIONS, type FlightAction, type GamepadSnapshot } from './flightInput';
 import { sampleTerrainHeight, WORLD_CONFIG } from '../sim/terrainData';
 import { createAircraftRig, type AircraftRig } from './aircraftBuilder';
+import type { AircraftModelId } from './airbusModel';
 import { VIEW_CONFIG, createEnvironmentRig, type EnvironmentRig, type LightingMode, type TimeOfDay } from './environmentRig';
 import { createProceduralTextures, type ProceduralTexturePack } from './proceduralTextures';
 import { buildIslandWorld, type IslandWorldBundle } from './terrainMesh';
@@ -59,6 +60,7 @@ import {
 import { WeatherEffects } from './weatherEffects';
 
 export type { CameraMode } from './cameraRig';
+export type { AircraftModelId } from './airbusModel';
 export type QualityPreset = 'high' | 'medium' | 'low';
 
 export interface EngineCallbacks {
@@ -596,6 +598,10 @@ export class FlightEngine {
       groundSpeedKt: gsMs / (1852 / 3600),
       altitudeFt: this.renderPos.y * 3.28084,
     };
+  }
+
+  public setAircraftModel(modelId: AircraftModelId): void {
+    void this.aircraft.setAircraftModel(modelId);
   }
 
   public async loadCustomGlb(file: File): Promise<{ name: string; triangleCount: number }> {

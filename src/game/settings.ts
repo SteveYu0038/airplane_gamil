@@ -9,8 +9,10 @@ import { parseWeatherMode, type WeatherMode } from '../sim/weather';
 export type SettingsCameraMode = 'chase' | 'cockpit' | 'orbit';
 export type SettingsTimeOfDay = 'day' | 'dusk' | 'night';
 export type SettingsQuality = 'high' | 'medium' | 'low';
+export type SettingsAircraftModel = 'a320neo' | 'a350_1000';
 
 export interface GameSettings {
+  aircraftModel: SettingsAircraftModel;
   cameraMode: SettingsCameraMode;
   timeOfDay: SettingsTimeOfDay;
   quality: SettingsQuality;
@@ -35,6 +37,7 @@ export const SETTINGS_STORAGE_KEY = 'airplane-gamil.settings';
 export const SETTINGS_VERSION = 1;
 
 export const DEFAULT_SETTINGS: Readonly<GameSettings> = Object.freeze({
+  aircraftModel: 'a320neo',
   cameraMode: 'chase',
   timeOfDay: 'day',
   quality: 'high',
@@ -64,6 +67,7 @@ export function parseSettings(raw: unknown): GameSettings {
   const src = raw !== null && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const d = DEFAULT_SETTINGS;
   return {
+    aircraftModel: pickEnum(src.aircraftModel, ['a320neo', 'a350_1000'] as const, d.aircraftModel),
     cameraMode: pickEnum(src.cameraMode, ['chase', 'cockpit', 'orbit'] as const, d.cameraMode),
     timeOfDay: pickEnum(src.timeOfDay, ['day', 'dusk', 'night'] as const, d.timeOfDay),
     quality: pickEnum(src.quality, ['high', 'medium', 'low'] as const, d.quality),

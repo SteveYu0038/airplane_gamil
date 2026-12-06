@@ -75,6 +75,7 @@ airplane_gamil/
 | Mac 物件資料夾 | 資產代碼（GLB 檔名） | `.blend` 檔名前綴 | Blender 物件前綴 |
 | --- | --- | --- | --- |
 | A320neo | `airbus_a320neo` | `Airbus_A320neo` | `Airbus_` |
+| A350-1000 | `airbus_a350_1000` | `Airbus_A350_1000` | `SLX_` |
 | 機場跑道 | `airport_runway` | `APT_Runway` | `APT_Runway_` |
 | 機場航廈 | `airport_terminal` | `APT_Terminal` | `APT_Terminal_` |
 | 城市建築 | `city_buildings` | `CITY_Buildings` | `CITY_Bldg_` |

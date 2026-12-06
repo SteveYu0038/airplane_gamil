@@ -15,6 +15,7 @@ import type { WeatherSettings } from './sim/wind';
 import type { WeatherMode, WeatherStatus } from './sim/weather';
 import {
   FlightEngine,
+  type AircraftModelId,
   type CameraMode,
   type QualityPreset,
 } from './scene/FlightEngine';
@@ -89,6 +90,7 @@ export default function App() {
   const [initialSettings] = useState<GameSettings>(() => loadSettings());
 
   const [telemetry, setTelemetry] = useState<FlightTelemetry>(INITIAL_TELEMETRY);
+  const [aircraftModel, setAircraftModel] = useState<AircraftModelId>(initialSettings.aircraftModel);
   const [cameraMode, setCameraMode] = useState<CameraMode>(initialSettings.cameraMode);
   const [timeOfDay, setTimeOfDay] = useState<TimeOfDay>(initialSettings.timeOfDay);
   const [quality, setQuality] = useState<QualityPreset>(initialSettings.quality);
@@ -169,6 +171,8 @@ export default function App() {
     engineRef.current = engine;
 
     // 套用保存的設定
+    document.body.dataset.aircraft = initialSettings.aircraftModel;
+    engine.setAircraftModel(initialSettings.aircraftModel);
     engine.setWeatherMode(initialSettings.weatherMode, true);
     engine.setTimeOfDay(initialSettings.timeOfDay);
     engine.setQuality(initialSettings.quality);
@@ -204,8 +208,8 @@ export default function App() {
 
   // 設定變更時保存
   useEffect(() => {
-    saveSettings({ cameraMode, timeOfDay, quality, mouseFlight: mouseFlightEnabled, audioMuted, showPerf, volumes, weather, weatherMode, cameraShake, guidance: guidanceSettings });
-  }, [cameraMode, timeOfDay, quality, mouseFlightEnabled, audioMuted, showPerf, volumes, weather, weatherMode, cameraShake, guidanceSettings]);
+    saveSettings({ aircraftModel, cameraMode, timeOfDay, quality, mouseFlight: mouseFlightEnabled, audioMuted, showPerf, volumes, weather, weatherMode, cameraShake, guidance: guidanceSettings });
+  }, [aircraftModel, cameraMode, timeOfDay, quality, mouseFlightEnabled, audioMuted, showPerf, volumes, weather, weatherMode, cameraShake, guidanceSettings]);
 
   // F3 切換效能面板
   useEffect(() => {
@@ -265,6 +269,12 @@ export default function App() {
     }, 500);
     return () => window.clearInterval(id);
   }, [showPerf]);
+
+  const handleAircraftModelChange = useCallback((model: AircraftModelId) => {
+    setAircraftModel(model);
+    document.body.dataset.aircraft = model;
+    engineRef.current?.setAircraftModel(model);
+  }, []);
 
   const handleTimeOfDayChange = useCallback((mode: TimeOfDay) => {
     setTimeOfDay(mode);
@@ -398,6 +408,8 @@ export default function App() {
 
       {/* Top-Right Environment, Quality & Blender (.glb) Importer */}
       <SettingsPanel
+        aircraftModel={aircraftModel}
+        onAircraftModelChange={handleAircraftModelChange}
         timeOfDay={timeOfDay}
         quality={quality}
         cameraMode={cameraMode}

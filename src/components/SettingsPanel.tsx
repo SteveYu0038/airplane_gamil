@@ -13,7 +13,8 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import type { CameraMode, QualityPreset } from '../scene/FlightEngine';
+import type { AircraftModelId, CameraMode, QualityPreset } from '../scene/FlightEngine';
+import { AIRCRAFT_MODEL_LABELS } from '../scene/airbusModel';
 import type { TimeOfDay } from '../scene/environmentRig';
 import { FLAP_LABELS, type FlapSetting } from '../sim/flightPhysics';
 import { AUDIO_BUSES, AUDIO_BUS_LABELS, type AudioBus, type AudioVolumes } from '../audio/audioMath';
@@ -32,6 +33,8 @@ const WEATHER_SLIDERS: ReadonlyArray<{ key: 'windFromDeg' | 'windSpeedKt' | 'gus
 ];
 
 interface SettingsPanelProps {
+  aircraftModel: AircraftModelId;
+  onAircraftModelChange: (model: AircraftModelId) => void;
   timeOfDay: TimeOfDay;
   quality: QualityPreset;
   cameraMode: CameraMode;
@@ -66,6 +69,8 @@ interface SettingsPanelProps {
 }
 
 export const SettingsPanel: React.FC<SettingsPanelProps> = ({
+  aircraftModel,
+  onAircraftModelChange,
   timeOfDay,
   quality,
   cameraMode,
@@ -187,6 +192,33 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       {/* Expandable Settings Drawer */}
       {expanded && (
         <div className="w-[274px] max-h-[calc(100vh-76px)] overflow-y-auto p-3.5 bg-[#06181e]/94 border border-emerald-400/45 text-emerald-100 shadow-2xl space-y-3.5 text-xs">
+          {/* 0. Aircraft Model Switcher (A320neo / STARLUX A350-1000) */}
+          <div className="space-y-1.5" data-testid="aircraft-model-selector">
+            <div className="text-[11px] font-medium text-emerald-300/90">執飛機型</div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {(['a320neo', 'a350_1000'] as const).map((id) => (
+                <button
+                  key={id}
+                  type="button"
+                  tabIndex={-1}
+                  data-aircraft-model={id}
+                  aria-pressed={aircraftModel === id}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onAircraftModelChange(id);
+                  }}
+                  className={`py-1.5 px-2 border text-[11px] transition-colors cursor-pointer whitespace-nowrap ${
+                    aircraftModel === id
+                      ? 'bg-amber-500/25 border-amber-400 text-amber-100 font-semibold'
+                      : 'bg-[#082028]/70 border-emerald-500/25 text-emerald-300/75 hover:border-emerald-400/50'
+                  }`}
+                >
+                  {AIRCRAFT_MODEL_LABELS[id]}
+                </button>
+              ))}
+            </div>
+          </div>
+
           {/* 1. Lighting / Time of Day */}
           <div className="space-y-1.5">
             <div className="text-[11px] font-medium text-emerald-300/90">環境光照（都會夜景）</div>
