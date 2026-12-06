@@ -1,3 +1,5 @@
+import type { AircraftGuideSpeeds } from '../sim/aircraftCatalog';
+import type { PilotMode } from '../sim/autopilot';
 import type { FlightTelemetry } from '../sim/flightPhysics';
 import type { FlightPhase } from './flightPhase';
 import type { GuidanceMessageInput, NextStep } from './guidanceTypes';
@@ -23,6 +25,8 @@ export const GUIDE_SPEEDS = {
   flapsFull: 170,
 } as const;
 
+type SpeedProfile = typeof GUIDE_SPEEDS | AircraftGuideSpeeds;
+
 /** 下滑道偏差提示門檻（度） */
 export const GLIDE_TOLERANCE_DEG = 0.7;
 /** 航向道偏差提示門檻（度） */
@@ -43,6 +47,14 @@ export interface AdvisorContext {
   z: number;
   /** 任務進行中：只保留安全相關與進場偏差提示 */
   missionActive: boolean;
+  /** 依所選機型代入建議速度；省略時預設使用 A320 建議速度 */
+  guideSpeeds?: AircraftGuideSpeeds;
+  /** 目前駕駛模式（自動駕駛時抑制手動囉唆提示） */
+  pilotMode?: PilotMode;
+  /** 是否開啟手動飛行輔助（強化航向轉向提醒） */
+  flightAssist?: boolean;
+  /** 地圖選定的遠距離導航目標 */
+  navTarget?: { label: string; bearingDeg: number; distanceM: number } | null;
 }
 
 export interface AdvisorResult {
@@ -52,12 +64,23 @@ export interface AdvisorResult {
 
 export function adviseFlight(ctx: AdvisorContext): AdvisorResult {
   const t = ctx.telemetry;
+  const speeds: SpeedProfile = ctx.guideSpeeds ?? GUIDE_SPEEDS;
   const msgs: GuidanceMessageInput[] = [];
   let next: NextStep | null = null;
   const advice = (key: string, text: string, opts: Partial<GuidanceMessageInput> = {}) =>
     msgs.push({ key, text, channel: 'guide', priority: 'advice', cooldownSec: 30, ...opts });
   const caution = (key: string, text: string, opts: Partial<GuidanceMessageInput> = {}) =>
     msgs.push({ key, text, channel: 'guide', priority: 'caution', cooldownSec: 10, ...opts });
+
+  if (ctx.pilotMode === 'autopilot' && ctx.phase !== 'crashed') {
+    if (t.overspeed && !t.onGround) {
+      caution('overspeed', '超過目前襟翼限速，注意自動油門減速或調整目標速度。', { speech: '超速，注意減速' });
+    }
+    return {
+      nextStep: { text: '自動駕駛進行中，按 P 可隨時切回手動接管', keyHint: 'P' },
+      messages: msgs,
+    };
+  }
 
   switch (ctx.phase) {
     case 'crashed':
@@ -95,9 +118,9 @@ export function adviseFlight(ctx: AdvisorContext): AdvisorResult {
         next = { text: '中止起飛：收油門、按住 B 煞車', keyHint: 'B' };
         break;
       }
-      if (t.airspeedKnots < GUIDE_SPEEDS.vr) {
-        next = { text: `保持中心線（A／D），${GUIDE_SPEEDS.vr} 節時拉桿抬頭`, keyHint: 'A/D' };
-        if (t.airspeedKnots >= GUIDE_SPEEDS.v100) {
+      if (t.airspeedKnots < speeds.vr) {
+        next = { text: `保持中心線（A／D），${speeds.vr} 節時拉桿抬頭`, keyHint: 'A/D' };
+        if (t.airspeedKnots >= speeds.v100) {
           msgs.push({ key: 'v100', text: '一百節', channel: 'callout', priority: 'advice', cooldownSec: 120 });
         }
       } else {
@@ -136,22 +159,34 @@ export function adviseFlight(ctx: AdvisorContext): AdvisorResult {
         } else {
           next = { text: `飛航向 ${formatHeading(brg)} 前往${end.airportName}跑道 ${end.runway} 五邊，距離 ${formatKm(dist)} 公里` };
           const off = headingDiff(t.headingDeg, brg);
-          if (Math.abs(off) > 35) {
-            advice('turnToFix', `${off > 0 ? '向右' : '向左'}轉至航向 ${formatHeading(brg)}。`, {
+          const threshold = ctx.flightAssist ? 25 : 35;
+          if (Math.abs(off) > threshold) {
+            advice('headingGuide', `${off > 0 ? '向右' : '向左'}轉至航向 ${formatHeading(brg)}。`, {
               speech: `${off > 0 ? '向右' : '向左'}轉，航向 ${Math.round(brg)} 度`,
-              cooldownSec: 25,
+              cooldownSec: ctx.flightAssist ? 18 : 25,
             });
           }
         }
+      } else if (ctx.navTarget) {
+        const off = headingDiff(t.headingDeg, ctx.navTarget.bearingDeg);
+        next = {
+          text: `飛往 ${ctx.navTarget.label}（航向 ${formatHeading(ctx.navTarget.bearingDeg)} · ${formatKm(ctx.navTarget.distanceM)} 公里）`,
+        };
+        if (ctx.flightAssist && Math.abs(off) > 25) {
+          advice('headingGuide', `${off > 0 ? '向右' : '向左'}轉至航向 ${formatHeading(ctx.navTarget.bearingDeg)} 前往${ctx.navTarget.label}。`, {
+            speech: `${off > 0 ? '向右' : '向左'}轉，航向 ${Math.round(ctx.navTarget.bearingDeg)} 度`,
+            cooldownSec: 18,
+          });
+        }
       } else {
-        next = { text: '自由飛行中。按 T 向塔台請求降落，取得進場引導', keyHint: 'T' };
+        next = { text: '自由飛行中。按 T 向塔台請求降落，或按 O 啟動自動降落', keyHint: 'T/O' };
       }
       break;
     }
 
     case 'approach':
     case 'final': {
-      next = approachAdvice(ctx, msgs);
+      next = approachAdvice(ctx, msgs, speeds);
       break;
     }
 
@@ -178,7 +213,7 @@ function rolloutStep(t: FlightTelemetry): NextStep {
   return { text: '持續煞車減速，放開反推', keyHint: 'B' };
 }
 
-function approachAdvice(ctx: AdvisorContext, msgs: GuidanceMessageInput[]): NextStep {
+function approachAdvice(ctx: AdvisorContext, msgs: GuidanceMessageInput[], speeds: SpeedProfile): NextStep {
   const t = ctx.telemetry;
   const g = ctx.approach;
   if (!g) return { text: '對正跑道，保持 3° 下滑道' };
@@ -189,19 +224,19 @@ function approachAdvice(ctx: AdvisorContext, msgs: GuidanceMessageInput[]): Next
   // 1. 組態：依距離逐步減速、放襟翼與起落架
   let step: NextStep | null = null;
   if (t.flaps < 1 && d < 20_000) {
-    step = t.airspeedKnots > GUIDE_SPEEDS.flaps1
-      ? { text: `減速至 ${GUIDE_SPEEDS.flaps1} 節以下（收油門），再放襟翼 1`, keyHint: 'S' }
+    step = t.airspeedKnots > speeds.flaps1
+      ? { text: `減速至 ${speeds.flaps1} 節以下（收油門），再放襟翼 1`, keyHint: 'S' }
       : { text: '放襟翼 1', keyHint: 'F' };
   } else if (t.flaps < 2 && d < 15_000) {
-    step = t.airspeedKnots > GUIDE_SPEEDS.flaps2
-      ? { text: `減速至 ${GUIDE_SPEEDS.flaps2} 節以下，再放襟翼 2`, keyHint: 'S' }
+    step = t.airspeedKnots > speeds.flaps2
+      ? { text: `減速至 ${speeds.flaps2} 節以下，再放襟翼 2`, keyHint: 'S' }
       : { text: '放襟翼 2', keyHint: 'F' };
   } else if (!t.gearDeployed && d < 12_000) {
     step = { text: '放下起落架', keyHint: 'G' };
     push({ key: 'gearDownApp', text: '按 G 放下起落架。', speech: '放下起落架', priority: 'advice', cooldownSec: 20 });
   } else if (t.flaps < 3 && d < 9_000) {
-    step = t.airspeedKnots > GUIDE_SPEEDS.flapsFull
-      ? { text: `減速至 ${GUIDE_SPEEDS.flapsFull} 節以下，再放全襟翼`, keyHint: 'S' }
+    step = t.airspeedKnots > speeds.flapsFull
+      ? { text: `減速至 ${speeds.flapsFull} 節以下，再放全襟翼`, keyHint: 'S' }
       : { text: '放全襟翼（FULL）', keyHint: 'F' };
   }
   if (!t.gearDeployed && t.aglFeet < 1000) {
@@ -231,9 +266,9 @@ function approachAdvice(ctx: AdvisorContext, msgs: GuidanceMessageInput[]): Next
 
   // 3. 速度（最後進場組態後）
   if (t.flaps >= 2 && d < 10_000 && t.aglFeet > 50) {
-    if (t.airspeedKnots > GUIDE_SPEEDS.vapp + 20) {
-      push({ key: 'fast', text: `速度太快，收油門至約 ${GUIDE_SPEEDS.vapp} 節。`, speech: '速度太快，收油門', priority: 'advice', cooldownSec: 12 });
-    } else if (t.airspeedKnots < GUIDE_SPEEDS.vapp - 15) {
+    if (t.airspeedKnots > speeds.vapp + 20) {
+      push({ key: 'fast', text: `速度太快，收油門至約 ${speeds.vapp} 節。`, speech: '速度太快，收油門', priority: 'advice', cooldownSec: 12 });
+    } else if (t.airspeedKnots < speeds.vapp - 15) {
       push({ key: 'slow', text: '速度太慢，加油門！', speech: '速度太慢，加油門', priority: 'caution', cooldownSec: 8 });
     }
   }
@@ -242,7 +277,7 @@ function approachAdvice(ctx: AdvisorContext, msgs: GuidanceMessageInput[]): Next
   if (ctx.phase === 'final' && t.aglFeet < 1000 && t.aglFeet > 200) {
     const unstable =
       !t.gearDeployed || t.flaps < 2 || Math.abs(g.glideDevDeg) > 1.2 || Math.abs(g.locDevDeg) > 3 ||
-      t.airspeedKnots > GUIDE_SPEEDS.vapp + 25 || t.airspeedKnots < GUIDE_SPEEDS.vapp - 20 || t.verticalSpeedFpm < -1200;
+      t.airspeedKnots > speeds.vapp + 25 || t.airspeedKnots < speeds.vapp - 20 || t.verticalSpeedFpm < -1200;
     if (unstable) {
       push({
         key: 'unstable',
@@ -256,5 +291,5 @@ function approachAdvice(ctx: AdvisorContext, msgs: GuidanceMessageInput[]): Next
 
   if (step) return step;
   if (t.aglFeet < 60) return { text: '收油門、輕拉桿平飄，主輪先著地', keyHint: 'S' };
-  return { text: `對正${rw}，保持 3° 下滑道與 ${GUIDE_SPEEDS.vapp} 節` };
+  return { text: `對正${rw}，保持 3° 下滑道與 ${speeds.vapp} 節` };
 }

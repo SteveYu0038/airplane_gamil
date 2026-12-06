@@ -1,10 +1,14 @@
 import React, { useRef, useState } from 'react';
 import {
+  Award,
   Camera,
   ChevronDown,
-  Award,
   ChevronUp,
+  Compass,
+  Cpu,
   Moon,
+  Navigation,
+  Plane,
   RotateCcw,
   SlidersHorizontal,
   Sun,
@@ -14,8 +18,11 @@ import {
   VolumeX,
 } from 'lucide-react';
 import type { CameraMode, QualityPreset } from '../scene/FlightEngine';
+import type { CustomGlbOptions } from '../scene/aircraftBuilder';
 import type { TimeOfDay } from '../scene/environmentRig';
 import { FLAP_LABELS, type FlapSetting } from '../sim/flightPhysics';
+import { AIRCRAFT_CATALOG, type BuiltInAircraftId } from '../sim/aircraftCatalog';
+import type { PilotMode } from '../sim/autopilot';
 import { AUDIO_BUSES, AUDIO_BUS_LABELS, type AudioBus, type AudioVolumes } from '../audio/audioMath';
 import { TURBULENCE_LEVELS, type TurbulenceLevel, type WeatherSettings } from '../sim/wind';
 import type { GuidanceSettings } from '../guidance/guidanceTypes';
@@ -42,6 +49,10 @@ interface SettingsPanelProps {
   audioMuted: boolean;
   volumes: AudioVolumes;
   customModelInfo: { name: string; triangleCount: number } | null;
+  aircraftId: BuiltInAircraftId;
+  aircraftName: string;
+  pilotMode: PilotMode;
+  flightAssist: boolean;
   onTimeOfDayChange: (mode: TimeOfDay) => void;
   onQualityChange: (quality: QualityPreset) => void;
   onCameraModeChange: (mode: CameraMode) => void;
@@ -58,7 +69,13 @@ interface SettingsPanelProps {
   cameraShake: boolean;
   onCameraShakeToggle: (enabled: boolean) => void;
   onResetAircraft: () => void;
-  onImportGlb: (file: File) => Promise<void>;
+  onOpenLaunchSetup: () => void;
+  onPilotModeChange: (mode: PilotMode) => void;
+  onFlightAssistChange: (enabled: boolean) => void;
+  onImportGlb: (
+    file: File,
+    options?: CustomGlbOptions & { physicsAircraftId?: BuiltInAircraftId }
+  ) => Promise<void>;
   onRestoreDefaultModel: () => void;
   /** 飛行指引與語音互動設定 */
   guidance: GuidanceSettings;
@@ -76,6 +93,10 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   audioMuted,
   volumes,
   customModelInfo,
+  aircraftId,
+  aircraftName,
+  pilotMode,
+  flightAssist,
   onTimeOfDayChange,
   onQualityChange,
   onCameraModeChange,
@@ -92,6 +113,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   cameraShake,
   onCameraShakeToggle,
   onResetAircraft,
+  onOpenLaunchSetup,
+  onPilotModeChange,
+  onFlightAssistChange,
   onImportGlb,
   onRestoreDefaultModel,
   guidance,
@@ -100,6 +124,10 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const [expanded, setExpanded] = useState(false);
   const [loadingGlb, setLoadingGlb] = useState(false);
   const [glbError, setGlbError] = useState<string | null>(null);
+  const [glbPhysicsPreset, setGlbPhysicsPreset] = useState<BuiltInAircraftId>(aircraftId);
+  const [glbOriginalScale, setGlbOriginalScale] = useState(false);
+  const [glbTargetSizeM, setGlbTargetSizeM] = useState(37);
+  const [glbYawDeg, setGlbYawDeg] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -116,7 +144,12 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     setGlbError(null);
     setLoadingGlb(true);
     try {
-      await onImportGlb(file);
+      await onImportGlb(file, {
+        physicsAircraftId: glbPhysicsPreset,
+        useOriginalScale: glbOriginalScale,
+        targetSizeM: glbTargetSizeM,
+        yawOffsetDeg: glbYawDeg,
+      });
     } catch (err) {
       setGlbError(err instanceof Error ? err.message : '匯入模型失敗，請確認檔案格式。');
     } finally {
@@ -187,6 +220,76 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       {/* Expandable Settings Drawer */}
       {expanded && (
         <div className="w-[274px] max-h-[calc(100vh-76px)] overflow-y-auto p-3.5 bg-[#06181e]/94 border border-emerald-400/45 text-emerald-100 shadow-2xl space-y-3.5 text-xs">
+          {/* 0. 機型與駕駛模式捷徑 */}
+          <div className="pb-2.5 border-b border-emerald-500/25 space-y-1.5">
+            <div className="flex items-center justify-between text-[11px] font-medium text-emerald-300/90">
+              <span>目前執飛機型</span>
+              <span className="text-cyan-200 font-semibold truncate max-w-[140px]">{aircraftName}</span>
+            </div>
+            <button
+              type="button"
+              tabIndex={-1}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onOpenLaunchSetup();
+              }}
+              className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2 bg-[#082028]/85 hover:bg-emerald-950/75 border border-cyan-400/45 text-[11px] font-semibold text-cyan-100 transition-colors cursor-pointer"
+            >
+              <Plane className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+              <span>開啟機庫／切換機型 (U)</span>
+            </button>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                tabIndex={-1}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onPilotModeChange('manual');
+                }}
+                className={`flex items-center justify-center gap-1 py-1 px-2 border text-[11px] cursor-pointer ${
+                  pilotMode === 'manual'
+                    ? 'bg-emerald-500/25 border-emerald-400 text-emerald-100 font-semibold'
+                    : 'bg-[#082028]/70 border-emerald-500/25 text-emerald-300/75'
+                }`}
+              >
+                <Compass className="w-3 h-3 shrink-0" />
+                <span>手動駕駛</span>
+              </button>
+              <button
+                type="button"
+                tabIndex={-1}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onPilotModeChange('autopilot');
+                }}
+                className={`flex items-center justify-center gap-1 py-1 px-2 border text-[11px] cursor-pointer ${
+                  pilotMode === 'autopilot'
+                    ? 'bg-cyan-500/25 border-cyan-300 text-cyan-100 font-semibold'
+                    : 'bg-[#082028]/70 border-emerald-500/25 text-emerald-300/75'
+                }`}
+              >
+                <Cpu className="w-3 h-3 shrink-0" />
+                <span>自動駕駛 AP</span>
+              </button>
+            </div>
+            <label className="flex items-center justify-between px-2 py-1 bg-[#082028]/70 border border-emerald-500/25 text-[11px] cursor-pointer">
+              <span className="flex items-center gap-1.5 text-emerald-200/90">
+                <Navigation className="w-3 h-3 text-cyan-300" />
+                手動飛行輔助 (I)
+              </span>
+              <input
+                type="checkbox"
+                tabIndex={-1}
+                checked={flightAssist}
+                onChange={(e) => {
+                  onFlightAssistChange(e.currentTarget.checked);
+                  e.currentTarget.blur();
+                }}
+                className="accent-emerald-400"
+              />
+            </label>
+          </div>
+
           {/* 1. Lighting / Time of Day */}
           <div className="space-y-1.5">
             <div className="text-[11px] font-medium text-emerald-300/90">環境光照（都會夜景）</div>
@@ -513,6 +616,76 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             <div className="text-[11px] font-medium text-emerald-300/90">
               Blender 外部模型銜接
             </div>
+            <div className="grid grid-cols-[auto_1fr] items-center gap-2 text-[11px]">
+              <span className="text-emerald-200/80">套用物理檔</span>
+              <select
+                tabIndex={-1}
+                value={glbPhysicsPreset}
+                onChange={(e) => {
+                  setGlbPhysicsPreset(e.currentTarget.value as BuiltInAircraftId);
+                  e.currentTarget.blur();
+                }}
+                className="px-1.5 py-0.5 bg-[#051419] border border-emerald-500/40 text-emerald-100 text-[11px]"
+                aria-label="外部模型套用物理機型"
+              >
+                {AIRCRAFT_CATALOG.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.shortName}（{a.category}）
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5 text-[10.5px]">
+              <label className="flex items-center gap-1 px-1.5 py-0.5 bg-[#051419]/80 border border-emerald-500/25 cursor-pointer">
+                <input
+                  type="checkbox"
+                  tabIndex={-1}
+                  checked={glbOriginalScale}
+                  onChange={(e) => {
+                    setGlbOriginalScale(e.currentTarget.checked);
+                    e.currentTarget.blur();
+                  }}
+                  className="accent-emerald-400"
+                />
+                <span>1:1 原比例</span>
+              </label>
+              <div className="flex items-center justify-between gap-1 px-1.5 py-0.5 bg-[#051419]/80 border border-emerald-500/25">
+                <span className="text-emerald-300/80">朝向</span>
+                <select
+                  tabIndex={-1}
+                  value={glbYawDeg}
+                  onChange={(e) => {
+                    setGlbYawDeg(Number(e.currentTarget.value));
+                    e.currentTarget.blur();
+                  }}
+                  className="bg-transparent text-cyan-200 font-telemetry outline-none"
+                  aria-label="模型旋轉角度"
+                >
+                  {[0, 90, 180, -90].map((deg) => (
+                    <option key={deg} value={deg} className="bg-[#051419]">
+                      {deg}°
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            {!glbOriginalScale && (
+              <label className="grid grid-cols-[auto_1fr_32px] items-center gap-1.5 text-[10.5px] text-emerald-200/85">
+                <span>目標長度</span>
+                <input
+                  type="range"
+                  tabIndex={-1}
+                  min={10}
+                  max={60}
+                  step={1}
+                  value={glbTargetSizeM}
+                  onChange={(e) => setGlbTargetSizeM(Number(e.currentTarget.value))}
+                  onPointerUp={(e) => e.currentTarget.blur()}
+                  className="accent-emerald-400 cursor-pointer"
+                />
+                <span className="font-telemetry text-right text-cyan-200">{glbTargetSizeM}m</span>
+              </label>
+            )}
             <input
               ref={fileInputRef}
               type="file"
@@ -557,7 +730,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                   }}
                   className="w-full py-1 px-2 bg-[#06181e] hover:bg-emerald-950/80 border border-emerald-500/35 text-[11px] text-emerald-200 transition-colors cursor-pointer"
                 >
-                  恢復預設空中巴士客機
+                  恢復內建機型外觀
                 </button>
               </div>
             )}

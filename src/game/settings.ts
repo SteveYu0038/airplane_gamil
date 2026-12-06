@@ -2,9 +2,11 @@
 // 讀取失敗、資料損毀或欄位不合法時，該欄位回到預設值，遊戲照常啟動。
 
 import { DEFAULT_AUDIO_VOLUMES, parseVolumes, type AudioVolumes } from '../audio/audioMath';
-import { CALM_WEATHER, parseWeather, type WeatherSettings } from '../sim/wind';
 import { DEFAULT_GUIDANCE_SETTINGS, parseGuidanceSettings, type GuidanceSettings } from '../guidance/guidanceTypes';
+import { DEFAULT_AIRCRAFT_ID, parseAircraftId, type BuiltInAircraftId } from '../sim/aircraftCatalog';
+import type { PilotMode } from '../sim/autopilot';
 import { parseWeatherMode, type WeatherMode } from '../sim/weather';
+import { CALM_WEATHER, parseWeather, type WeatherSettings } from '../sim/wind';
 
 export type SettingsCameraMode = 'chase' | 'cockpit' | 'orbit';
 export type SettingsTimeOfDay = 'day' | 'dusk' | 'night';
@@ -28,6 +30,12 @@ export interface GameSettings {
   cameraShake: boolean;
   /** 飛行指引與語音互動 */
   guidance: GuidanceSettings;
+  /** 預設起飛／選擇機型 */
+  aircraftId: BuiltInAircraftId;
+  /** 駕駛模式（手動／自動駕駛） */
+  pilotMode: PilotMode;
+  /** 手動駕駛是否啟用操作與航向輔助 */
+  flightAssist: boolean;
 }
 
 export const SETTINGS_STORAGE_KEY = 'airplane-gamil.settings';
@@ -46,6 +54,9 @@ export const DEFAULT_SETTINGS: Readonly<GameSettings> = Object.freeze({
   weatherMode: 'clear',
   cameraShake: true,
   guidance: DEFAULT_GUIDANCE_SETTINGS,
+  aircraftId: DEFAULT_AIRCRAFT_ID,
+  pilotMode: 'manual',
+  flightAssist: true,
 });
 
 type StorageReader = Pick<Storage, 'getItem'>;
@@ -75,6 +86,9 @@ export function parseSettings(raw: unknown): GameSettings {
     weatherMode: parseWeatherMode(src.weatherMode, d.weatherMode),
     cameraShake: pickBool(src.cameraShake, d.cameraShake),
     guidance: parseGuidanceSettings(src.guidance),
+    aircraftId: parseAircraftId(src.aircraftId),
+    pilotMode: pickEnum(src.pilotMode, ['manual', 'autopilot'] as const, d.pilotMode),
+    flightAssist: pickBool(src.flightAssist, d.flightAssist),
   };
 }
 

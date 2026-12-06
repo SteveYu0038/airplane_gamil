@@ -1,8 +1,9 @@
 import * as THREE from 'three';
+import { A320_CONFIG, type AircraftConfig } from './aircraftConfig';
 import {
-  ACTIVE_AIRCRAFT_CONFIG,
   PHYSICS_CONSTANTS,
   createInitialAircraftState,
+  getAircraftProfile,
   type AircraftPhysicsState,
   type FlapSetting,
 } from './flightPhysics';
@@ -36,17 +37,16 @@ export type SpawnSpec =
       pitchDeg?: number;
     };
 
-/** 主輪底部到重心的高度差（公尺）：由預設停放狀態推得 */
-function parkedCgAboveGround(): number {
-  const s = createInitialAircraftState();
-  return s.position.y - sampleTerrainHeight(RUNWAY_CONFIG.centerX, RUNWAY_CONFIG.spawnZ);
+/** 主輪底部到重心的高度差（公尺）：由該機型的停放高度推得 */
+function parkedCgAboveGround(config: AircraftConfig): number {
+  return getAircraftProfile(config).parkedCgHeight;
 }
 
-export function createSpawnState(spec: SpawnSpec): AircraftPhysicsState {
-  const s = createInitialAircraftState();
+export function createSpawnState(spec: SpawnSpec, config: AircraftConfig = A320_CONFIG): AircraftPhysicsState {
+  const s = createInitialAircraftState(config);
   const yaw = -THREE.MathUtils.degToRad(spec.headingDeg);
   if (spec.kind === 'runway') {
-    s.position.set(spec.x, sampleTerrainHeight(spec.x, spec.z) + parkedCgAboveGround(), spec.z);
+    s.position.set(spec.x, sampleTerrainHeight(spec.x, spec.z) + parkedCgAboveGround(config), spec.z);
     s.quaternion.setFromEuler(new THREE.Euler(0, yaw, 0, 'YXZ'));
     return s;
   }
@@ -56,12 +56,12 @@ export function createSpawnState(spec: SpawnSpec): AircraftPhysicsState {
   const fwdX = Math.sin(THREE.MathUtils.degToRad(spec.headingDeg));
   const fwdZ = -Math.cos(THREE.MathUtils.degToRad(spec.headingDeg));
   // 主輪底部約在重心下方 parkedCgAboveGround()（起落架收起時略高，差異不影響起點高度判讀）
-  const cgY = spec.altitudeFt / PHYSICS_CONSTANTS.metersToFeet + parkedCgAboveGround();
+  const cgY = spec.altitudeFt / PHYSICS_CONSTANTS.metersToFeet + parkedCgAboveGround(config);
   s.position.set(spec.x, cgY, spec.z);
   s.velocity.set(fwdX * speed, 0, fwdZ * speed);
   s.quaternion.setFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ'));
   s.flaps = spec.flaps;
-  s.controls.flapDeg = ACTIVE_AIRCRAFT_CONFIG.flapSettings[spec.flaps].flapDeg;
+  s.controls.flapDeg = config.flapSettings[spec.flaps].flapDeg;
   s.gearDeployed = spec.gearDown;
   s.gearProgress = spec.gearDown ? 1 : 0;
   s.onGround = false;

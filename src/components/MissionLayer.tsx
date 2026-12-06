@@ -75,6 +75,7 @@ export const MissionLayer: React.FC<MissionLayerProps> = ({ engineRef }) => {
       setRecords(saved.records);
       setNewBest(saved.isNewBest);
     };
+    let lastSig = '';
     const id = window.setInterval(() => {
       const engine = engineRef.current;
       if (!engine) return;
@@ -89,7 +90,13 @@ export const MissionLayer: React.FC<MissionLayerProps> = ({ engineRef }) => {
         };
       }
       const next = engine.missions.getHudState();
-      setHud(next);
+      const g = next.guidance;
+      const p = next.prompt;
+      const sig = `${next.status}|${next.missionId ?? ''}|${next.activeIndex}|${Math.floor(next.elapsedSec)}|${g?.label ?? ''}|${g ? Math.round(g.distanceM / 20) : -1}|${next.progress !== null ? Math.round(next.progress * 100) : -1}|${p?.text ?? ''}|${p ? Math.floor(p.ageSec) : -1}|${next.result?.score ?? -1}`;
+      if (sig !== lastSig) {
+        lastSig = sig;
+        setHud(next);
+      }
       document.body.dataset.mission = next.status === 'idle' ? 'none' : `${next.missionId}:${next.status}`;
     }, POLL_MS);
     return () => {

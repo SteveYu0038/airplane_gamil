@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertTriangle, RotateCcw } from 'lucide-react';
+import { headingDiff } from '../guidance/navMath';
 import { AUTOBRAKE_LABELS, FLAP_LABELS, type FlightTelemetry } from '../sim/flightPhysics';
 import type { CameraMode } from '../scene/FlightEngine';
 
@@ -7,6 +8,10 @@ interface AvionicsHUDProps {
   telemetry: FlightTelemetry;
   cameraMode: CameraMode;
   onReset: () => void;
+  aircraftName?: string;
+  flapLabels?: readonly string[];
+  targetHeadingDeg?: number | null;
+  flightDirector?: { pitchDeltaDeg: number; bankDeltaDeg: number } | null;
 }
 
 const CAMERA_LABELS: Record<CameraMode, string> = {
@@ -28,6 +33,10 @@ export const AvionicsHUD: React.FC<AvionicsHUDProps> = ({
   telemetry,
   cameraMode,
   onReset,
+  aircraftName,
+  flapLabels,
+  targetHeadingDeg = null,
+  flightDirector = null,
 }) => {
   const headingInt = Math.round(telemetry.headingDeg) % 360;
   const headingDisplay = String(headingInt === 0 ? 360 : headingInt).padStart(3, '0');
@@ -78,6 +87,13 @@ export const AvionicsHUD: React.FC<AvionicsHUDProps> = ({
   const pitchAngles = [-50, -40, -30, -20, -10, 0, 10, 20, 30, 40, 50];
   const pxPerPitchDeg = 3.1;
 
+  const targetHdgDiff =
+    targetHeadingDeg !== null && targetHeadingDeg !== undefined
+      ? headingDiff(centerHeading, targetHeadingDeg)
+      : null;
+  const targetHdgBugX =
+    targetHdgDiff !== null ? Math.max(8, Math.min(280, 144 + targetHdgDiff * 3.2)) : null;
+
   const flightPhaseLabel = telemetry.crashed
     ? '機體受損'
     : telemetry.isStalling
@@ -117,6 +133,12 @@ export const AvionicsHUD: React.FC<AvionicsHUDProps> = ({
         <div className="flex flex-col gap-0.5 px-2.5 py-1.5 bg-[#051419]/80 border border-emerald-400/45 shrink-0">
           <div className="flex items-center gap-1.5 text-xs sm:text-sm font-semibold tracking-wider text-emerald-100 font-avionics whitespace-nowrap">
             <span>蒼穹模擬器</span>
+            {aircraftName && (
+              <>
+                <span className="text-cyan-400/70 hidden sm:inline" aria-hidden="true">·</span>
+                <span className="text-[11px] font-semibold text-emerald-200 hidden sm:inline">{aircraftName}</span>
+              </>
+            )}
             <span className="text-cyan-400/70 hidden sm:inline" aria-hidden="true">·</span>
             <span className="text-[11px] font-medium text-cyan-300 hidden sm:inline">
               {CAMERA_LABELS[cameraMode]}
@@ -131,8 +153,13 @@ export const AvionicsHUD: React.FC<AvionicsHUDProps> = ({
 
         {/* Top-Center Heading Compass Tape (Centered cleanly with safe responsive width) */}
         <div className="absolute left-1/2 -translate-x-1/2 top-0 flex flex-col items-center">
-          <div className="mb-1 px-2 py-0.5 bg-[#051419]/86 border border-emerald-400/60 text-[11px] sm:text-xs font-semibold tracking-widest text-emerald-100 font-telemetry whitespace-nowrap">
-            HDG {headingDisplay}°
+          <div className="mb-1 px-2 py-0.5 bg-[#051419]/86 border border-emerald-400/60 text-[11px] sm:text-xs font-semibold tracking-widest text-emerald-100 font-telemetry whitespace-nowrap flex items-center gap-2">
+            <span>HDG {headingDisplay}°</span>
+            {targetHeadingDeg !== null && targetHeadingDeg !== undefined && (
+              <span className="text-[10.5px] text-amber-300">
+                → {String(Math.round(((targetHeadingDeg % 360) + 360) % 360) || 360).padStart(3, '0')}°
+              </span>
+            )}
           </div>
           <div className="relative w-[176px] sm:w-[224px] lg:w-[288px] h-9 bg-[#051419]/78 border border-emerald-400/45 overflow-hidden">
             <svg
@@ -171,6 +198,12 @@ export const AvionicsHUD: React.FC<AvionicsHUDProps> = ({
                   </g>
                 );
               })}
+              {targetHdgBugX !== null && (
+                <g transform={`translate(${targetHdgBugX}, 0)`}>
+                  <polygon points="0,33 -5,24 5,24" fill="#fbbf24" fillOpacity="0.92" />
+                  <line x1="0" y1="20" x2="0" y2="36" stroke="#fbbf24" strokeOpacity="0.75" strokeWidth="1.2" />
+                </g>
+              )}
               <polygon points="144,35 139,28 149,28" fill="#67e8f9" />
             </svg>
           </div>
@@ -180,8 +213,8 @@ export const AvionicsHUD: React.FC<AvionicsHUDProps> = ({
         <div className="w-[140px] lg:w-[220px] shrink-0" aria-hidden="true" />
       </div>
 
-      {/* Dynamic Flight Alerts (Stall / Ground Effect / Touchdown Rate) */}
-      <div className="fixed top-[72px] left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5">
+      {/* Dynamic Flight Alerts (Positioned safely below FlightModeBar) */}
+      <div className="fixed top-[136px] left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5">
         {telemetry.isStalling && !telemetry.crashed && (
           <div
             role="alert"
@@ -411,6 +444,30 @@ export const AvionicsHUD: React.FC<AvionicsHUDProps> = ({
               />
               <circle cx="0" cy="0" r="1.8" fill="#67e8f9" />
             </g>
+
+            {/* Flight Director Crosshairs (Manual Assist) */}
+            {flightDirector && !telemetry.onGround && !telemetry.crashed && (
+              <g pointerEvents="none" data-testid="hud-flight-director">
+                <line
+                  x1="-22"
+                  y1={-Math.max(-15, Math.min(15, flightDirector.pitchDeltaDeg)) * pxPerPitchDeg}
+                  x2="22"
+                  y2={-Math.max(-15, Math.min(15, flightDirector.pitchDeltaDeg)) * pxPerPitchDeg}
+                  stroke="#e879f9"
+                  strokeOpacity="0.9"
+                  strokeWidth="2"
+                />
+                <line
+                  x1={Math.max(-25, Math.min(25, flightDirector.bankDeltaDeg)) * 2.2}
+                  y1="-22"
+                  x2={Math.max(-25, Math.min(25, flightDirector.bankDeltaDeg)) * 2.2}
+                  y2="22"
+                  stroke="#e879f9"
+                  strokeOpacity="0.9"
+                  strokeWidth="2"
+                />
+              </g>
+            )}
           </svg>
         </div>
       )}
@@ -579,7 +636,7 @@ export const AvionicsHUD: React.FC<AvionicsHUDProps> = ({
         <div className="flex flex-col gap-1 px-2 py-1.5 bg-[#051419]/84 border border-emerald-400/45 text-[10.5px] font-telemetry min-w-[116px]">
           <div className="flex items-center justify-between gap-2" data-testid="hud-flaps">
             <span className="text-emerald-300/85">襟翼 (F)</span>
-            <span className="font-bold text-cyan-200">{FLAP_LABELS[telemetry.flaps]}</span>
+            <span className="font-bold text-cyan-200">{flapLabels?.[telemetry.flaps] ?? FLAP_LABELS[telemetry.flaps]}</span>
           </div>
           <div className="flex items-center justify-between gap-2" data-testid="hud-gear">
             <span className="text-emerald-300/85">起落架 (G)</span>

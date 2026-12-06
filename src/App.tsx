@@ -1,30 +1,42 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AvionicsHUD } from './components/AvionicsHUD';
 import { ControlsHelpPanel } from './components/ControlsHelpPanel';
 import { CreditsPanel } from './components/CreditsPanel';
-import { MissionLayer } from './components/MissionLayer';
+import { FlightAssistCoach } from './components/FlightAssistCoach';
+import { FlightModeBar } from './components/FlightModeBar';
 import { GuidanceOverlay } from './components/GuidanceOverlay';
-import type { GuidanceSettings, GuidanceSnapshot } from './guidance/guidanceTypes';
+import { LaunchSetupPanel } from './components/LaunchSetupPanel';
+import { MissionLayer } from './components/MissionLayer';
 import { PerfOverlay } from './components/PerfOverlay';
 import { SettingsPanel } from './components/SettingsPanel';
 import { WeatherBadge } from './components/WeatherBadge';
-import { loadSettings, saveSettings, type GameSettings } from './game/settings';
+import { MiniMap } from './components/map/MiniMap';
+import { WorldMapPanel } from './components/map/WorldMapPanel';
+import type { MapDataSource } from './components/map/mapDraw';
+import type { GuidanceSettings, GuidanceSnapshot } from './guidance/guidanceTypes';
+import type { FlightAssistCue } from './guidance/flightAssist';
+import { buildPois, TrackRecorder, type NavPoi } from './game/navMath';
 import type { FullPerfStats } from './game/perfMonitor';
+import { loadSettings, saveSettings, type GameSettings } from './game/settings';
 import type { AudioBus, AudioVolumes } from './audio/audioMath';
-import type { WeatherSettings } from './sim/wind';
+import {
+  getAircraftEntry,
+  type AircraftCatalogEntry,
+  type BuiltInAircraftId,
+} from './sim/aircraftCatalog';
+import type { AutopilotStatus, PilotMode } from './sim/autopilot';
+import { FLAP_LABELS, PHYSICS_CONSTANTS, type FlightTelemetry } from './sim/flightPhysics';
+import { getAirports, getWorldLayout } from './sim/terrainData';
 import type { WeatherMode, WeatherStatus } from './sim/weather';
+import type { WeatherSettings } from './sim/wind';
+import type { CustomGlbOptions } from './scene/aircraftBuilder';
+import type { TimeOfDay } from './scene/environmentRig';
 import {
   FlightEngine,
   type CameraMode,
   type QualityPreset,
+  type StartScenario,
 } from './scene/FlightEngine';
-import type { TimeOfDay } from './scene/environmentRig';
-import { FLAP_LABELS, PHYSICS_CONSTANTS, type FlightTelemetry } from './sim/flightPhysics';
-import { getAirports, getWorldLayout } from './sim/terrainData';
-import { buildPois, TrackRecorder, type NavPoi } from './game/navMath';
-import { MiniMap } from './components/map/MiniMap';
-import { WorldMapPanel } from './components/map/WorldMapPanel';
-import type { MapDataSource, MissionMapOverlay } from './components/map/mapDraw';
 
 /** 小地圖方向偏好（北方朝上／航向朝上）只存在本機瀏覽器 */
 const MINIMAP_NORTH_UP_KEY = 'airplane.minimap.northUp';
@@ -34,12 +46,6 @@ function loadNorthUp(): boolean {
   } catch {
     return false;
   }
-}
-
-/** 其他系統（任務、指引）可選擇性提供的介面；尚未合併時為 undefined */
-interface OptionalEngineExtensions {
-  missions?: { getMapOverlay?: () => MissionMapOverlay | null };
-  guidance?: { setDestination?: (airportId: string | null) => void };
 }
 
 const INITIAL_TELEMETRY: FlightTelemetry = {
@@ -81,14 +87,39 @@ const INITIAL_TELEMETRY: FlightTelemetry = {
   brakeFraction: 1,
 };
 
+const INITIAL_AUTOPILOT_STATUS: AutopilotStatus = {
+  enabled: false,
+  pilotMode: 'manual',
+  mode: 'hold',
+  autolandPhase: null,
+  targetHeadingDeg: 360,
+  targetAltitudeFt: 3000,
+  targetSpeedKt: 240,
+  runwayLabel: null,
+  distanceKm: null,
+  statusText: '手動駕駛',
+};
+
 export default function App() {
   const canvasMountRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<FlightEngine | null>(null);
+  const prevEnginePilotModeRef = useRef<PilotMode>('manual');
 
   // 啟動時讀取上次保存的設定（讀取失敗則使用預設值）
   const [initialSettings] = useState<GameSettings>(() => loadSettings());
 
   const [telemetry, setTelemetry] = useState<FlightTelemetry>(INITIAL_TELEMETRY);
+  const [aircraftId, setAircraftId] = useState<BuiltInAircraftId>(initialSettings.aircraftId);
+  const [currentAircraft, setCurrentAircraft] = useState<AircraftCatalogEntry>(() =>
+    getAircraftEntry(initialSettings.aircraftId)
+  );
+  const [pilotMode, setPilotMode] = useState<PilotMode>(initialSettings.pilotMode);
+  const [flightAssist, setFlightAssist] = useState<boolean>(initialSettings.flightAssist);
+  const [autopilotStatus, setAutopilotStatus] = useState<AutopilotStatus>(INITIAL_AUTOPILOT_STATUS);
+  const [flightAssistCue, setFlightAssistCue] = useState<FlightAssistCue | null>(null);
+  const [startScenario, setStartScenario] = useState<StartScenario>('runway');
+  const [launchSetupOpen, setLaunchSetupOpen] = useState(true);
+
   const [cameraMode, setCameraMode] = useState<CameraMode>(initialSettings.cameraMode);
   const [timeOfDay, setTimeOfDay] = useState<TimeOfDay>(initialSettings.timeOfDay);
   const [quality, setQuality] = useState<QualityPreset>(initialSettings.quality);
@@ -116,19 +147,17 @@ export default function App() {
   const [navTarget, setNavTarget] = useState<NavPoi | null>(null);
   const [mapSource] = useState<MapDataSource>(() => ({
     getPose: () => engineRef.current?.getNavPose() ?? null,
-    getMissionOverlay: () => {
-      try {
-        const ext = engineRef.current as unknown as OptionalEngineExtensions | null;
-        return ext?.missions?.getMapOverlay?.() ?? null;
-      } catch {
-        return null;
-      }
-    },
+    getMissionOverlay: () => engineRef.current?.missions.getMapOverlay() ?? null,
     track: new TrackRecorder(),
     pois: buildPois(getWorldLayout(), getAirports()),
     // 圓形可飛行範圍（若物理改為北台灣矩形範圍、此常數不存在時，地圖不畫邊界）
     boundaryRadiusM: Number((PHYSICS_CONSTANTS as Record<string, unknown>).worldBoundary) || 0,
   }));
+
+  const currentFlapLabels = useMemo(
+    () => currentAircraft.config.flapSettings.map((f) => f.label),
+    [currentAircraft]
+  );
 
   // Mount Three.js FlightEngine strictly once in an isolated ref container
   useEffect(() => {
@@ -140,32 +169,56 @@ export default function App() {
     document.body.dataset.camera = initialSettings.cameraMode;
     document.body.dataset.timeofday = initialSettings.timeOfDay;
 
-    const engine = new FlightEngine(mountEl, {
-      onTelemetry: (next) => {
-        setTelemetry(next);
-        document.body.dataset.airspeed = String(Math.round(next.airspeedKnots));
-        document.body.dataset.altitude = String(Math.round(next.altitudeFeet));
-        document.body.dataset.throttle = String(next.throttlePct);
-        document.body.dataset.n1 = String(next.n1Pct);
-        document.body.dataset.flaps = FLAP_LABELS[next.flaps];
-        document.body.dataset.gear = next.gearDeployed ? 'down' : 'up';
-        document.body.dataset.onground = String(next.onGround);
+    const engine = new FlightEngine(
+      mountEl,
+      {
+        onTelemetry: (next) => {
+          setTelemetry(next);
+          document.body.dataset.airspeed = String(Math.round(next.airspeedKnots));
+          document.body.dataset.altitude = String(Math.round(next.altitudeFeet));
+          document.body.dataset.throttle = String(next.throttlePct);
+          document.body.dataset.n1 = String(next.n1Pct);
+          document.body.dataset.flaps =
+            engineRef.current?.getCurrentAircraft().config.flapSettings[next.flaps]?.label ??
+            FLAP_LABELS[next.flaps];
+          document.body.dataset.gear = next.gearDeployed ? 'down' : 'up';
+          document.body.dataset.onground = String(next.onGround);
+        },
+        onCameraModeChange: (mode) => {
+          setCameraMode(mode);
+          document.body.dataset.camera = mode;
+        },
+        onWebglContextLost: () => {
+          setWebglLost(true);
+        },
+        onAudioStatusChange: (status) => {
+          document.body.dataset.audio = status;
+        },
+        onWeatherStatus: (status) => {
+          setWeatherStatus(status);
+          document.body.dataset.weather = status.preset;
+        },
+        onAutopilotStatus: (status) => {
+          setAutopilotStatus(status);
+          if (status.pilotMode !== prevEnginePilotModeRef.current) {
+            prevEnginePilotModeRef.current = status.pilotMode;
+            setPilotMode(status.pilotMode);
+          }
+        },
+        onFlightAssistCue: (cue) => {
+          setFlightAssistCue(cue);
+        },
+        onAircraftChange: (entry) => {
+          setCurrentAircraft(entry);
+          setAircraftId(entry.id);
+        },
       },
-      onCameraModeChange: (mode) => {
-        setCameraMode(mode);
-        document.body.dataset.camera = mode;
-      },
-      onWebglContextLost: () => {
-        setWebglLost(true);
-      },
-      onAudioStatusChange: (status) => {
-        document.body.dataset.audio = status;
-      },
-      onWeatherStatus: (status) => {
-        setWeatherStatus(status);
-        document.body.dataset.weather = status.preset;
-      },
-    });
+      {
+        aircraftId: initialSettings.aircraftId,
+        pilotMode: initialSettings.pilotMode,
+        flightAssist: initialSettings.flightAssist,
+      }
+    );
     engineRef.current = engine;
 
     // 套用保存的設定
@@ -204,8 +257,38 @@ export default function App() {
 
   // 設定變更時保存
   useEffect(() => {
-    saveSettings({ cameraMode, timeOfDay, quality, mouseFlight: mouseFlightEnabled, audioMuted, showPerf, volumes, weather, weatherMode, cameraShake, guidance: guidanceSettings });
-  }, [cameraMode, timeOfDay, quality, mouseFlightEnabled, audioMuted, showPerf, volumes, weather, weatherMode, cameraShake, guidanceSettings]);
+    saveSettings({
+      cameraMode,
+      timeOfDay,
+      quality,
+      mouseFlight: mouseFlightEnabled,
+      audioMuted,
+      showPerf,
+      volumes,
+      weather,
+      weatherMode,
+      cameraShake,
+      guidance: guidanceSettings,
+      aircraftId,
+      pilotMode,
+      flightAssist,
+    });
+  }, [
+    cameraMode,
+    timeOfDay,
+    quality,
+    mouseFlightEnabled,
+    audioMuted,
+    showPerf,
+    volumes,
+    weather,
+    weatherMode,
+    cameraShake,
+    guidanceSettings,
+    aircraftId,
+    pilotMode,
+    flightAssist,
+  ]);
 
   // F3 切換效能面板
   useEffect(() => {
@@ -219,14 +302,19 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  // M 開關全景地圖、N 切換小地圖方向、Esc 關閉地圖
+  // M 開關全景地圖、N 切換小地圖方向、U 開關機庫設定、推油門 W 或 Esc 關閉設定面板
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.repeat) return;
       if (e.code === 'KeyM') setShowWorldMap((v) => !v);
       else if (e.code === 'KeyN') setMiniMapNorthUp((v) => !v);
-      else if (e.code === 'Escape') setShowWorldMap(false);
+      else if (e.code === 'KeyU') setLaunchSetupOpen((v) => !v);
+      else if (e.code === 'KeyW') setLaunchSetupOpen(false);
+      else if (e.code === 'Escape') {
+        setShowWorldMap(false);
+        setLaunchSetupOpen(false);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -240,12 +328,12 @@ export default function App() {
     }
   }, [miniMapNorthUp]);
 
-  /** 選定目的地；機場目的地同步給飛行指引（若已提供） */
+  /** 選定目的地；同步給塔台進場與手動航向／自動導引 */
   const handleSelectNavTarget = useCallback((poi: NavPoi | null) => {
     setNavTarget(poi);
     try {
-      const ext = engineRef.current as unknown as OptionalEngineExtensions | null;
-      ext?.guidance?.setDestination?.(poi?.kind === 'airport' ? poi.id.replace(/^apt_/, '') : null);
+      engineRef.current?.guidance.setDestination(poi?.kind === 'airport' ? poi.id.replace(/^apt_/, '') : null);
+      engineRef.current?.setNavTarget(poi ? { x: poi.x, z: poi.z, label: poi.name } : null);
     } catch (err) {
       console.warn('[地圖] 無法設定指引目的地', err);
     }
@@ -349,16 +437,75 @@ export default function App() {
     engineRef.current?.resetAircraft();
   }, []);
 
-  const handleImportGlb = useCallback(async (file: File) => {
-    if (!engineRef.current) return;
-    const info = await engineRef.current.loadCustomGlb(file);
-    setCustomModelInfo(info);
-  }, []);
+  const handleImportGlb = useCallback(
+    async (
+      file: File,
+      options?: CustomGlbOptions & { physicsAircraftId?: BuiltInAircraftId }
+    ) => {
+      if (!engineRef.current) return;
+      const info = await engineRef.current.loadCustomGlb(file, options);
+      setCustomModelInfo(info);
+    },
+    []
+  );
 
   const handleRestoreDefaultModel = useCallback(() => {
     engineRef.current?.restoreDefaultAircraft();
     setCustomModelInfo(null);
   }, []);
+
+  const handleSelectAircraft = useCallback(
+    async (id: BuiltInAircraftId, scenario: StartScenario) => {
+      if (!engineRef.current) return;
+      await engineRef.current.selectAircraft(id, scenario);
+      setCustomModelInfo(null);
+    },
+    []
+  );
+
+  const handleScenarioChange = useCallback((scenario: StartScenario) => {
+    setStartScenario(scenario);
+    engineRef.current?.startScenario(scenario);
+  }, []);
+
+  const handlePilotModeChange = useCallback((mode: PilotMode) => {
+    setPilotMode(mode);
+    engineRef.current?.setPilotMode(mode);
+  }, []);
+
+  const handleFlightAssistChange = useCallback((enabled: boolean) => {
+    setFlightAssist(enabled);
+    engineRef.current?.setFlightAssistEnabled(enabled);
+  }, []);
+
+  const handleStartFlight = useCallback(() => {
+    setLaunchSetupOpen(false);
+    const engine = engineRef.current;
+    if (!engine) return;
+    if (pilotMode === 'autopilot') {
+      if (startScenario === 'approach') {
+        engine.engageAutoland();
+      } else {
+        engine.setPilotMode('autopilot');
+      }
+    }
+  }, [pilotMode, startScenario]);
+
+  const targetHeadingDeg = useMemo(() => {
+    if (autopilotStatus.pilotMode === 'autopilot') return autopilotStatus.targetHeadingDeg;
+    if (flightAssistCue?.enabled && flightAssistCue.heading) {
+      return flightAssistCue.heading.targetHeadingDeg;
+    }
+    return null;
+  }, [autopilotStatus.pilotMode, autopilotStatus.targetHeadingDeg, flightAssistCue]);
+
+  const flightDirector = useMemo(() => {
+    if (!flightAssistCue?.enabled || !flightAssistCue.director) return null;
+    return {
+      pitchDeltaDeg: flightAssistCue.director.pitchDeltaDeg,
+      bankDeltaDeg: flightAssistCue.director.bankDeltaDeg,
+    };
+  }, [flightAssistCue]);
 
   return (
     <main className="relative w-screen h-screen overflow-hidden bg-[#061016]">
@@ -374,6 +521,26 @@ export default function App() {
         telemetry={telemetry}
         cameraMode={cameraMode}
         onReset={handleResetAircraft}
+        aircraftName={customModelInfo ? customModelInfo.name : currentAircraft.shortName}
+        flapLabels={currentFlapLabels}
+        targetHeadingDeg={targetHeadingDeg}
+        flightDirector={flightDirector}
+      />
+
+      {/* 頂部中央駕駛模式與航向引導條 */}
+      <FlightModeBar
+        pilotMode={autopilotStatus.pilotMode}
+        autopilotStatus={autopilotStatus}
+        flightAssist={flightAssist}
+        assistCue={flightAssistCue}
+        onGround={telemetry.onGround}
+        crashed={telemetry.crashed}
+        onPilotModeChange={handlePilotModeChange}
+        onFlightAssistToggle={() => engineRef.current?.toggleFlightAssist()}
+        onEngageHold={() => engineRef.current?.setAutopilotHold()}
+        onEngageTakeoff={() => engineRef.current?.engageAutoTakeoff()}
+        onEngageAutoland={() => engineRef.current?.engageAutoland()}
+        onAdjustTargets={(patch) => engineRef.current?.adjustAutopilotTargets(patch)}
       />
 
       {/* 右下角小地圖（羅盤＋最近機場／目的地方位） */}
@@ -389,6 +556,31 @@ export default function App() {
       <GuidanceOverlay snapshot={guidanceSnapshot} />
       {/* 天候狀態小標（左上角） */}
       <WeatherBadge status={weatherStatus} />
+
+      {/* 手動飛行輔助操作指引與檢查表 */}
+      <FlightAssistCoach
+        cue={flightAssistCue}
+        crashed={telemetry.crashed}
+        hidden={launchSetupOpen}
+      />
+
+      {/* 開局機庫與起飛配置面板 */}
+      <LaunchSetupPanel
+        open={launchSetupOpen}
+        selectedAircraftId={aircraftId}
+        customModelInfo={customModelInfo}
+        pilotMode={pilotMode}
+        flightAssist={flightAssist}
+        scenario={startScenario}
+        onScenarioChange={handleScenarioChange}
+        onSelectAircraft={handleSelectAircraft}
+        onPilotModeChange={setPilotMode}
+        onFlightAssistChange={handleFlightAssistChange}
+        onImportGlb={handleImportGlb}
+        onRestoreDefaultModel={handleRestoreDefaultModel}
+        onStartFlight={handleStartFlight}
+        onClose={() => setLaunchSetupOpen(false)}
+      />
 
       {/* Bottom-Left Collapsible Keyboard Controls Help (Collapsed by default) */}
       <ControlsHelpPanel />
@@ -407,6 +599,10 @@ export default function App() {
         mouseFlightEnabled={mouseFlightEnabled}
         audioMuted={audioMuted}
         customModelInfo={customModelInfo}
+        aircraftId={aircraftId}
+        aircraftName={customModelInfo ? customModelInfo.name : currentAircraft.shortName}
+        pilotMode={autopilotStatus.pilotMode}
+        flightAssist={flightAssist}
         onTimeOfDayChange={handleTimeOfDayChange}
         onQualityChange={handleQualityChange}
         onCameraModeChange={handleCameraModeChange}
@@ -424,6 +620,9 @@ export default function App() {
         cameraShake={cameraShake}
         onCameraShakeToggle={setCameraShake}
         onResetAircraft={handleResetAircraft}
+        onOpenLaunchSetup={() => setLaunchSetupOpen(true)}
+        onPilotModeChange={handlePilotModeChange}
+        onFlightAssistChange={handleFlightAssistChange}
         onImportGlb={handleImportGlb}
         onRestoreDefaultModel={handleRestoreDefaultModel}
         guidance={guidanceSettings}

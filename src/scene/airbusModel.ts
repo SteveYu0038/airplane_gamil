@@ -15,14 +15,15 @@
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { ACTIVE_AIRCRAFT_CONFIG, type AircraftPhysicsState, type FlightControlInput, type FlightTelemetry } from '../sim/flightPhysics';
+import { A320_CONFIG, type AircraftConfig } from '../sim/aircraftConfig';
+import { type AircraftPhysicsState, type FlightControlInput, type FlightTelemetry } from '../sim/flightPhysics';
 import { CockpitDisplays } from './cockpitDisplays';
 import { applyCockpitWindowWarp } from './cockpitWindowWarp';
 import { beaconFlash, ExteriorLights, type ExteriorLightState } from './exteriorLights';
 import { isOnRunway } from '../sim/terrainData';
 import type { TimeOfDay } from './environmentRig';
 
-export const AIRBUS_MODEL_URL = `${import.meta.env.BASE_URL}models/airbus_a320neo.glb`;
+export const AIRBUS_MODEL_URL = `${(import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/'}models/airbus_a320neo.glb`;
 
 const DEG = Math.PI / 180;
 const AXIS_X = new THREE.Vector3(1, 0, 0);
@@ -103,14 +104,17 @@ function moveToward(current: number, target: number, maxDelta: number): number {
 }
 
 /** 以 GLTFLoader 下載並綁定預設 Airbus 模型 */
-export async function loadAirbusModel(url: string = AIRBUS_MODEL_URL): Promise<AirbusModel> {
+export async function loadAirbusModel(
+  url: string = AIRBUS_MODEL_URL,
+  config: AircraftConfig = A320_CONFIG
+): Promise<AirbusModel> {
   const loader = new GLTFLoader();
   const gltf = await loader.loadAsync(url);
-  return bindAirbusModel(gltf.scene);
+  return bindAirbusModel(gltf.scene, config);
 }
 
 /** 綁定已載入的 glTF 場景（依物件名稱） */
-export function bindAirbusModel(scene: THREE.Group): AirbusModel {
+export function bindAirbusModel(scene: THREE.Group, config: AircraftConfig = A320_CONFIG): AirbusModel {
   const missing: string[] = [];
   const airlinerRoot = findNode(scene, 'Airbus_Airliner_Root', missing) ?? scene;
   const cockpitRoot = findNode(scene, 'Airbus_Cockpit_Root', missing);
@@ -188,7 +192,7 @@ export function bindAirbusModel(scene: THREE.Group): AirbusModel {
   const noseSteer = pivot('Airbus_NoseGear_Steer_Pivot', AXIS_Y);
   const noseSteerMax = extraNumber(noseSteer?.node ?? null, 'steer_max_deg', 70);
 
-  const contactIndex = (id: string) => ACTIVE_AIRCRAFT_CONFIG.contacts.findIndex((c) => c.id === id);
+  const contactIndex = (id: string) => config.contacts.findIndex((c) => c.id === id);
   const wheel = (wheelName: string, contactId: string) => {
     const axle = findNode(scene, `${wheelName}_Axle`, missing);
     const mesh = findNode(scene, wheelName, missing);
