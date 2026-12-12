@@ -1,4 +1,4 @@
-# 機場套件 v03（松山、花蓮共用）：航廈大／小、空橋、塔台、棚廠（v02 通用元件）＋依實際配置的機場場站（v03）
+# 機場套件 v04（松山、花蓮、金門共用）：航廈大／小、空橋、塔台、棚廠（v02 通用元件）＋依實際配置的機場場站（v03）
 # 用法：blender -b --factory-startup -P build_airport_kit.py -- <out_blend> <out_glb> <tex_dir>
 #       或 python3 build_airport_kit.py <out_blend> <out_glb> <tex_dir>（pip 安裝 bpy 模組）
 # 座標：Blender +Z 上；各元件原點在地面中心；航廈與空橋的「空側」（停機坪側）朝 -X；1 單位 = 1 m
@@ -13,6 +13,7 @@
 #   座標＝跑道座標：原點為跑道中點，Blender +X＝航向右側（cross），+Y＝航向（along）；
 #   匯出 glTF 後即為 Airport_<id> 群組的本地座標（+X 右側、−Z 航向），遊戲端放在 (0, 0, 0)。
 #   樓高、立面、空橋數與位置、塔台位置、地勤配置為依地圖形狀推估（需驗證）。
+# v04 新增（只增不改）：APT_Site_kinmen（金門尚義），配置為推估值（tools/blender/data/airport_layout_kinmen_est.json），需驗證。
 import bpy, bmesh, math, sys, os, json
 import numpy as np
 from mathutils import Vector, Matrix
@@ -419,6 +420,8 @@ for k, o in parts.items():
 # 資料：tools/blender/data/airport_layout_osm.json（OSM，跑道座標；點 = [cross, along] = Blender (x, y)）
 # ===========================================================================
 LAY = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'airport_layout_osm.json'), encoding='utf-8'))
+# v04（2026-12-12）：金門場站為推估配置（非 OSM），另存一檔以區分資料可信度
+LAY.update({k: v for k, v in json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'airport_layout_kinmen_est.json'), encoding='utf-8')).items() if not k.startswith('_')})
 
 def apron_maps(R=512):
     """停機坪混凝土版：5 m 分割縫、粗粒雜訊、零星油漬，一格 20 m"""
@@ -630,11 +633,12 @@ def fitted_hangar(mb, P, door_dir):
 def site(apt):
     D = LAY[apt]
     root = bpy.data.objects.new(f'APT_Site_{apt}', None); col.objects.link(root)
-    root['version'] = 'v03'; root['source'] = '© OpenStreetMap contributors（ODbL 1.0）'
+    root['version'] = 'v04' if apt == 'kinmen' else 'v03'
+    root['source'] = '推估配置（OurAirports 跑道座標＋公開描述，需驗證）' if apt == 'kinmen' else '© OpenStreetMap contributors（ODbL 1.0）'
     root['kit_note'] = '原點＝跑道中點；+X＝航向右側；+Y＝航向（glTF −Z）；遊戲端放在 Airport_<id> 群組 (0,0,0)'
     objs = {}
     def add(o, loc=(0, 0, 0), rot=0.0):
-        o.location = loc; o.rotation_euler = (0, 0, rot); o.parent = root; o['version'] = 'v03'; objs[o.name] = o; return o
+        o.location = loc; o.rotation_euler = (0, 0, rot); o.parent = root; o['version'] = 'v04' if apt == 'kinmen' else 'v03'; objs[o.name] = o; return o
     mk = MB(); gse = MB(); lights = MB()
     if apt == 'songshan':
         d = -1                                                                 # 航廈在 +X，空側朝 −X
@@ -676,6 +680,38 @@ def site(apt):
             place_v(gse, 'stairs', nose + d * 6, gy - d * 4.0, -d)
             place_v(gse, 'cart', nose + d * 26, gy + d * 9.5, -d)
         for y in np.arange(-270, 350, 90.0): flood_mast(lights, 386.0, float(y))
+    elif apt == 'kinmen':
+        # 金門尚義：航廈、塔台、停機坪在跑道北側（−X），與空軍共用停機坪；遠端機位以登機梯上下機
+        # （是否有空橋、機位數、樓高均需驗證）。平行滑行道由遊戲端依 taxiway_offset_m 繪製。
+        d = +1                                                                 # 空側朝 +X（跑道）
+        t = MB()
+        building(t, D['terminal'], [(0, 1.0, CONC), (1.0, 5.4, GLASS), (5.4, 6.0, ACCENT), (6.0, 7.8, CONC), (7.8, 13.0, GLASS), (13.0, 15.6, CONC)], 14.6, -1)
+        building(t, D['terminal_wing'], [(0, 1.0, CONC), (1.0, 4.6, GLASS), (4.6, 8.4, CONC)], 7.6, -1, canopy=False)
+        face = max(p[0] for p in D['terminal'])
+        for yy in (40.0, 110.0, 180.0):                                        # 空側候機室出口雨遮（步行至遠端機位）
+            t.box((face + 6.0, yy, 4.2), (12.0, 10.0, 0.4), ROOF)
+            for sy in (-4.5, 4.5): t.cyl((face + 11.5, yy + sy, 2.0), 0.25, 0.25, 4.0, 8, STEEL)
+        add(t.obj('Collider_APT_kinmen_Terminal'))
+        tw = D['tower_est'][0]; add(tower('Collider_APT_kinmen_Tower', H=30.0), (tw[0], tw[1], 0), math.pi)
+        fs = MB(); building(fs, D['fire_station'], [(0, 1.0, CONC), (1.0, 5.5, DARK), (5.5, 8.5, CONC)], 8.0, +1, canopy=False)
+        add(fs.obj('Collider_APT_kinmen_FireStation'))
+        hg = MB(); fitted_hangar(hg, D['hangar_mil'], +1)
+        for y in D['shelters_along']:                                          # 空軍機堡（強化掩體，尺寸推估）
+            me = hangar('tmp', 24.0, 34.0, z0=1.5, rise=9.0, rib_step=34.0, raw=True)
+            hg.merge(me, Matrix.Translation((-380.0, y, 0)) @ Matrix.Rotation(math.pi / 2, 4, 'Z') @ Matrix.Translation((-6.5, 0, 0)))
+        add(hg.obj('Collider_APT_kinmen_Hangars'))
+        flat_poly(mk, clean(D['apron_civil']), 0.10, APRON); flat_poly(mk, clean(D['apron_mil']), 0.09, APRON)
+        x_tl = -255.0                                                          # 停機坪滑行線（推估）
+        line(mk, [(x_tl, -1170), (x_tl, 410)], 0.3, WARN)
+        line(mk, [(-404, -55), (-404, 415)], 0.25, PWHITE)
+        for gy in D['remote_stands_along']:
+            nose = face + 20.0
+            stand(mk, nose, gy, d, x_tl)
+            place_v(gse, 'stairs', nose + d * 6, gy - d * 4.0, -d)
+            if int(gy) % 2 == 0: place_v(gse, 'cart', nose + d * 26, gy + d * 9.5, -d)
+            else: place_v(gse, 'belt', nose + d * 24, gy + d * 4.0, -d)
+        place_v(gse, 'fuel', face + 70, 395.0, -d); place_v(gse, 'tug', face + 40, -40.0, d)
+        for y in np.arange(-40, 420, 90.0): flood_mast(lights, -400.0, float(y))
     else:
         d = +1                                                                 # 航廈在 −X，空側朝 +X
         t = MB()
@@ -716,7 +752,7 @@ def site(apt):
             for p in o.data.polygons: p.use_smooth = False
     return root, objs
 
-sites = {k: site(k) for k in ('songshan', 'hualien')}
+sites = {k: site(k) for k in ('songshan', 'hualien', 'kinmen')}
 
 def tris(o): return sum(len(p.vertices) - 2 for p in o.data.polygons)
 rep['tris'] = {k: tris(o) for k, o in parts.items()}
@@ -724,7 +760,7 @@ rep['materials'] = {k: len(o.data.materials) for k, o in parts.items()}
 for k, (root, objs) in sites.items():
     rep[f'site_{k}'] = {n: (tris(o), len(o.data.materials)) for n, o in objs.items()}
     rep[f'site_{k}_total'] = {'tris': sum(v[0] for v in rep[f'site_{k}'].values()), 'draw_calls': sum(v[1] for v in rep[f'site_{k}'].values())}
-sites['songshan'][0].location = (0, 4000, 0); sites['hualien'][0].location = (0, 8000, 0)   # .blend 內分開擺放
+sites['songshan'][0].location = (0, 4000, 0); sites['hualien'][0].location = (0, 8000, 0); sites['kinmen'][0].location = (0, 12000, 0)   # .blend 內分開擺放
 bpy.ops.wm.save_as_mainfile(filepath=OUT_BLEND, compress=True)
 for o in parts.values(): o.location = (0, 0, 0)
 for root, _ in sites.values(): root.location = (0, 0, 0)

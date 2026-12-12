@@ -16,6 +16,7 @@ export const AIRPORT_NAMES: Readonly<Record<string, string>> = {
   main: '主機場',
   songshan: '松山機場',
   hualien: '花蓮機場',
+  kinmen: '金門機場',
 };
 
 export function airportName(id: string): string {

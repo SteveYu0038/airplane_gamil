@@ -40,6 +40,40 @@ export interface WorldAirport {
   length_m: number;
   width_m: number;
   elevation_m: number;
+  /** 所屬區域（未填 = 北台灣主網格） */
+  region?: string;
+  /** 平行滑行道在跑道哪一側：1 = 航向右側（預設）、-1 = 左側 */
+  taxiway_side?: 1 | -1;
+  /** 平行滑行道中心線與跑道中心線的距離（公尺）；未填時沿用 W/2 + 95 */
+  taxiway_offset_m?: number;
+  /** 跑道編號 [沿航向端, 反向端]；未填時由航向推算 */
+  designators?: [string, string];
+}
+/**
+ * 附加區域（例如金門）：獨立的高度與地表分類網格，位置沿用北台灣投影，內部比例見 projection。
+ * 主網格外的取樣依序查詢各區域，都不在範圍內時視為海。
+ */
+export interface WorldRegionInfo {
+  id: string;
+  name: string;
+  version: string;
+  grid: { origin_x: number; origin_z: number; spacing_m: number; cols: number; rows: number };
+  height_file: string;
+  landcover_file: string;
+  projection: { horizontal_scale: number; vertical_scale: number; anchor_game_x: number; anchor_game_z: number; note?: string };
+  source?: { dem: string; attribution: string };
+}
+/** 跨海大橋（端點為地面座標；需驗證的數據見 note） */
+export interface WorldBridge {
+  id: string;
+  name: string;
+  region?: string;
+  a: { x: number; z: number; ground_m: number };
+  b: { x: number; z: number; ground_m: number };
+  deck_width_m: number;
+  towers: number;
+  tower_spacing_m: number;
+  note?: string;
 }
 export interface WorldLandmark {
   id: string;
@@ -47,6 +81,7 @@ export interface WorldLandmark {
   x: number;
   z: number;
   ground_m: number;
+  region?: string;
 }
 export interface WorldSoundZone {
   id: string;
@@ -55,6 +90,7 @@ export interface WorldSoundZone {
   x: number;
   z: number;
   radius_m: number;
+  region?: string;
 }
 /** PAPI 進場角指示燈（每個進場端一筆；units 1 = 最外側、4 = 最靠跑道） */
 export interface WorldPapi {
@@ -76,6 +112,8 @@ export interface WorldLayout {
   sound_zones: WorldSoundZone[];
   collider_naming: Record<string, string>;
   source: { dem: string; attribution: string };
+  regions?: WorldRegionInfo[];
+  bridges?: WorldBridge[];
 }
 
 /** 地表分類（world_landcover_v02.bin） */
@@ -89,8 +127,7 @@ export const LANDCOVER = {
   airport: 7,
 } as const;
 
-interface WorldData {
-  layout: WorldLayout;
+interface GridData {
   ox: number;
   oz: number;
   sp: number;
@@ -98,6 +135,14 @@ interface WorldData {
   rows: number;
   heights: Float32Array;
   cover: Uint8Array;
+}
+interface RegionData extends GridData {
+  id: string;
+  name: string;
+}
+interface WorldData extends GridData {
+  layout: WorldLayout;
+  regions: RegionData[];
 }
 let worldData: WorldData | null = null;
 
@@ -119,7 +164,14 @@ export async function loadWorldData(baseUrl = `${WORLD_BASE_URL}world/`): Promis
     if (raw.length !== cols * rows || cover.length !== cols * rows) throw new Error('world data size mismatch');
     const heights = new Float32Array(raw.length);
     for (let i = 0; i < raw.length; i++) heights[i] = raw[i] / 10 - 100;
-    worldData = { layout, ox: origin_x, oz: origin_z, sp: spacing_m, cols, rows, heights, cover };
+    // 附加區域（金門等）：個別失敗只略過該區域，不影響北台灣
+    const regions = (
+      await Promise.all((layout.regions ?? []).map((info) => loadRegion(baseUrl, info).catch((err) => {
+        console.warn(`[terrainData] 無法載入區域 ${info.id}：`, err);
+        return null;
+      })))
+    ).filter((r): r is RegionData => r !== null);
+    worldData = { layout, ox: origin_x, oz: origin_z, sp: spacing_m, cols, rows, heights, cover, regions };
     return true;
   } catch (err) {
     console.warn('[terrainData] 無法載入北台灣地形資料，改用程序地形：', err);
@@ -128,18 +180,45 @@ export async function loadWorldData(baseUrl = `${WORLD_BASE_URL}world/`): Promis
   }
 }
 
+async function loadRegion(baseUrl: string, info: WorldRegionInfo): Promise<RegionData> {
+  const [hRes, cRes] = await Promise.all([fetch(baseUrl + info.height_file), fetch(baseUrl + info.landcover_file)]);
+  if (!hRes.ok || !cRes.ok) throw new Error('region http error');
+  return decodeRegion(info, new Uint16Array(await hRes.arrayBuffer()), new Uint8Array(await cRes.arrayBuffer()));
+}
+
+/** 解碼區域網格（高度編碼與主網格相同：value / 10 − 100） */
+export function decodeRegion(info: WorldRegionInfo, raw: Uint16Array, cover: Uint8Array): RegionData {
+  const { origin_x, origin_z, spacing_m, cols, rows } = info.grid;
+  if (raw.length !== cols * rows || cover.length !== cols * rows) throw new Error(`region ${info.id} size mismatch`);
+  const heights = new Float32Array(raw.length);
+  for (let i = 0; i < raw.length; i++) heights[i] = raw[i] / 10 - 100;
+  return { id: info.id, name: info.name, ox: origin_x, oz: origin_z, sp: spacing_m, cols, rows, heights, cover };
+}
+
 /** 測試與工具用：直接注入地形資料 */
 export function setWorldDataForTesting(data: {
   layout: WorldLayout;
   heights: Float32Array;
   cover: Uint8Array;
+  /** 附加區域：以 decodeRegion 解碼後傳入 */
+  regions?: RegionData[];
 } | null): void {
   if (!data) {
     worldData = null;
     return;
   }
   const g = data.layout.grid;
-  worldData = { layout: data.layout, ox: g.origin_x, oz: g.origin_z, sp: g.spacing_m, cols: g.cols, rows: g.rows, heights: data.heights, cover: data.cover };
+  worldData = {
+    layout: data.layout,
+    ox: g.origin_x,
+    oz: g.origin_z,
+    sp: g.spacing_m,
+    cols: g.cols,
+    rows: g.rows,
+    heights: data.heights,
+    cover: data.cover,
+    regions: data.regions ?? [],
+  };
 }
 
 export function isWorldDataLoaded(): boolean {
@@ -176,10 +255,86 @@ export function getWorldGrid(): {
   return { originX: w.ox, originZ: w.oz, spacing: w.sp, cols: w.cols, rows: w.rows, heights: w.heights, cover: w.cover };
 }
 
+/** 附加區域的唯讀網格（地圖用；請勿修改內容） */
+export function getWorldRegions(): ReadonlyArray<{
+  id: string;
+  name: string;
+  originX: number;
+  originZ: number;
+  spacing: number;
+  cols: number;
+  rows: number;
+  heights: Float32Array;
+  cover: Uint8Array;
+}> {
+  if (!worldData) return [];
+  return worldData.regions.map((r) => ({
+    id: r.id,
+    name: r.name,
+    originX: r.ox,
+    originZ: r.oz,
+    spacing: r.sp,
+    cols: r.cols,
+    rows: r.rows,
+    heights: r.heights,
+    cover: r.cover,
+  }));
+}
+
+export interface WorldRect {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+/** 各地形網格的範圍（主網格在前）；未載入資料時為空陣列 */
+export function getTerrainRects(): WorldRect[] {
+  if (!worldData) return [];
+  return [worldData, ...worldData.regions].map((g) => ({
+    minX: g.ox,
+    maxX: g.ox + (g.cols - 1) * g.sp,
+    minZ: g.oz,
+    maxZ: g.oz + (g.rows - 1) * g.sp,
+  }));
+}
+
+/** 可飛行範圍：所有地形網格的外接矩形（北台灣 + 附加區域，中間為海） */
+let boundsCache: { for: WorldData | null; rect: WorldRect } | null = null;
+export function getWorldBounds(): WorldRect {
+  if (boundsCache && boundsCache.for === worldData) return boundsCache.rect;
+  const rect = computeWorldBounds();
+  boundsCache = { for: worldData, rect };
+  return rect;
+}
+function computeWorldBounds(): WorldRect {
+  const rects = getTerrainRects();
+  if (!rects.length) {
+    return { minX: WORLD_CONFIG.minX, maxX: WORLD_CONFIG.maxX, minZ: WORLD_CONFIG.minZ, maxZ: WORLD_CONFIG.maxZ };
+  }
+  return {
+    minX: Math.min(WORLD_CONFIG.minX, ...rects.map((r) => r.minX)),
+    maxX: Math.max(WORLD_CONFIG.maxX, ...rects.map((r) => r.maxX)),
+    minZ: Math.min(WORLD_CONFIG.minZ, ...rects.map((r) => r.minZ)),
+    maxZ: Math.max(WORLD_CONFIG.maxZ, ...rects.map((r) => r.maxZ)),
+  };
+}
+
+/** 找出包含 (x, z) 的網格（主網格優先）；都不包含時回傳 null */
+function gridAt(x: number, z: number): GridData | null {
+  const w = worldData!;
+  if (x >= w.ox && z >= w.oz && x <= w.ox + (w.cols - 1) * w.sp && z <= w.oz + (w.rows - 1) * w.sp) return w;
+  for (const r of w.regions) {
+    if (x >= r.ox && z >= r.oz && x <= r.ox + (r.cols - 1) * r.sp && z <= r.oz + (r.rows - 1) * r.sp) return r;
+  }
+  return null;
+}
+
 /** 取地表分類；世界外視為海 */
 export function sampleLandcover(x: number, z: number): number {
   if (!worldData) return getUrbanDistrictFactor(x, z) > 0.5 ? LANDCOVER.urban : LANDCOVER.forest;
-  const w = worldData;
+  const w = gridAt(x, z);
+  if (!w) return LANDCOVER.sea;
   const j = Math.round((x - w.ox) / w.sp);
   const i = Math.round((z - w.oz) / w.sp);
   if (i < 0 || j < 0 || i >= w.rows || j >= w.cols) return LANDCOVER.sea;
@@ -187,7 +342,8 @@ export function sampleLandcover(x: number, z: number): number {
 }
 
 function sampleWorldGrid(x: number, z: number): number {
-  const w = worldData!;
+  const w = gridAt(x, z);
+  if (!w) return -45;
   const fx = (x - w.ox) / w.sp;
   const fz = (z - w.oz) / w.sp;
   if (fx < 0 || fz < 0 || fx > w.cols - 1 || fz > w.rows - 1) return -45;
@@ -323,6 +479,8 @@ export const AIRPORT_SITES: ReadonlyArray<{
 }> = [
   { airport: 'songshan', cross: [150, 780], along: [-720, 1200], flatten: true },
   { airport: 'hualien', cross: [-540, -170], along: [-200, 250], flatten: false },
+  // 金門：平行滑行道、停機坪與航廈在跑道北側（左側）；地形已由 build_region_kinmen_v01.py 壓平（推估，需驗證）
+  { airport: 'kinmen', cross: [-560, -40], along: [-1550, 1550], flatten: false },
 ];
 
 /** 與機場場站矩形的距離（公尺，內部為 0） */
@@ -548,6 +706,16 @@ const FARM_PATCHES: RGBColor[] = [
   { r: 0.4, g: 0.5, b: 0.24 },
   { r: 0.3, g: 0.42, b: 0.45 }, // 魚塭、埤塘
 ];
+/** 金門田區：以高粱、花生、地瓜等旱作為主，幾乎沒有水田與魚塭（一般描述，需驗證） */
+const KINMEN_FARM_PATCHES: RGBColor[] = [
+  { r: 0.4, g: 0.52, b: 0.22 }, // 高粱（生長期）
+  { r: 0.4, g: 0.52, b: 0.22 },
+  { r: 0.56, g: 0.42, b: 0.26 }, // 高粱（成熟，紅褐）
+  { r: 0.36, g: 0.49, b: 0.24 }, // 花生、地瓜
+  { r: 0.36, g: 0.49, b: 0.24 },
+  { r: 0.63, g: 0.56, b: 0.39 }, // 休耕、收割後
+  { r: 0.5, g: 0.55, b: 0.3 }, // 牧草
+];
 const COL_URBAN: RGBColor = { r: 0.43, g: 0.43, b: 0.44 };
 const COL_PARK: RGBColor = { r: 0.24, g: 0.44, b: 0.2 };
 const COL_FOREST_LOW: RGBColor = { r: 0.16, g: 0.36, b: 0.16 };
@@ -573,7 +741,8 @@ function sampleWorldBiomeColor(height: number, slope: number, x: number, z: numb
     // 田區拼布：以約 140 m 的格子隨機配色，格子略為歪斜
     const px = Math.floor((x + z * 0.18) / 140);
     const pz = Math.floor((z - x * 0.12) / 110);
-    base = FARM_PATCHES[Math.floor(hash2(px, pz) * FARM_PATCHES.length) % FARM_PATCHES.length];
+    const patches = gridAt(x, z) === worldData ? FARM_PATCHES : KINMEN_FARM_PATCHES;
+    base = patches[Math.floor(hash2(px, pz) * patches.length) % patches.length];
   } else if (c === LANDCOVER.urban) {
     const park = detailNoise.noise2D(x * 0.003 + 4.2, z * 0.003 - 1.9);
     base = park > 0.55 ? COL_PARK : COL_URBAN;

@@ -23,6 +23,7 @@ import type { GameEvent } from '../gameEvents';
 import { bearingDeg, glideAltitudeFt, pointOnCenterline, runwayDesignator, runwayEnd, wrap180, FEET_PER_METER } from './geo';
 import { gradeFor, scoreLanding } from './landingScore';
 import { buildMissionCatalog, missionSpawnSpec } from './missionCatalog';
+import { loadWorldFixture } from '../../sim/worldFixture';
 import { mergeMissionResult, sanitizeRecords } from './missionRecords';
 import { MissionRunner, type MissionFrame } from './missionRunner';
 import type { MissionDefinition, MissionResult } from './missionTypes';
@@ -39,9 +40,10 @@ const heights = new Float32Array(u16.length);
 for (let i = 0; i < u16.length; i++) heights[i] = u16[i] / 10 - 100;
 const coverBuf = readFileSync(new URL('world_landcover_v02.bin', base));
 const cover = new Uint8Array(coverBuf.buffer, coverBuf.byteOffset, coverBuf.byteLength);
+const { regions } = loadWorldFixture();
 
 function withWorld<T>(fn: () => T): T {
-  setWorldDataForTesting({ layout, heights, cover });
+  setWorldDataForTesting({ layout, heights, cover, regions });
   try {
     return fn();
   } finally {
@@ -108,9 +110,10 @@ test('任務幾何：主機場 36 跑道頭在南端 z = 2,880，松山 28 跑�
 // 任務清單
 // ---------------------------------------------------------------------------
 
-test('任務清單：載入世界資料時提供 6 個任務，編號唯一且都有目標', () => {
+test('任務清單：載入世界資料時提供 9 個任務（含金門 3 個），編號唯一且都有目標', () => {
   const list = catalog();
-  assert.equal(list.length, 6);
+  assert.equal(list.length, 9);
+  for (const id of ['approach-kinmen', 'tour-kinmen', 'route-songshan-kinmen']) assert.ok(list.some((m) => m.id === id), id);
   assert.equal(new Set(list.map((m) => m.id)).size, list.length);
   for (const m of list) {
     assert.ok(m.objectives.length > 0, m.id);

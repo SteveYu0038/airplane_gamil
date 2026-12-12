@@ -1,0 +1,85 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  LANDCOVER,
+  getAirports,
+  getTerrainRects,
+  getWorldBounds,
+  getWorldRegions,
+  isInAirportSite,
+  isOnRunway,
+  sampleLandcover,
+  sampleTerrainHeight,
+  setWorldDataForTesting,
+  WORLD_CONFIG,
+} from './terrainData';
+import { loadWorldFixture } from './worldFixture';
+
+const fx = loadWorldFixture();
+const withWorld = (fn: () => void) => {
+  setWorldDataForTesting(fx);
+  try {
+    fn();
+  } finally {
+    setWorldDataForTesting(null);
+  }
+};
+
+test('金門區域：已載入並位於主機場西方約 145 km', () => {
+  withWorld(() => {
+    const regions = getWorldRegions();
+    assert.equal(regions.length, 1);
+    assert.equal(regions[0].id, 'kinmen');
+    const k = getAirports().find((a) => a.id === 'kinmen')!;
+    assert.ok(k.x < -140000 && k.x > -150000, `金門機場 x = ${k.x}`);
+    assert.ok(k.z > 35000 && k.z < 40000, `金門機場 z = ${k.z}`);
+    assert.equal(k.length_m, 3000);
+    assert.ok(Math.abs(k.heading_deg - 63) < 1.5, '跑道真航向約 063°');
+  });
+});
+
+test('金門區域：可飛行範圍涵蓋北台灣與金門，中間為海', () => {
+  withWorld(() => {
+    const b = getWorldBounds();
+    const rects = getTerrainRects();
+    assert.equal(rects.length, 2);
+    assert.equal(b.maxX, WORLD_CONFIG.maxX);
+    assert.ok(b.minX <= rects[1].minX && b.minX < -170000);
+    // 台灣海峽中段：任何網格之外 → 海
+    assert.equal(sampleLandcover(-70000, 25000), LANDCOVER.sea);
+    assert.ok(sampleTerrainHeight(-70000, 25000) < 0);
+  });
+});
+
+test('金門區域：太武山高約 200～260 m、烈嶼與大金門為陸地、跑道全段平坦且為鋪面', () => {
+  withWorld(() => {
+    const lm = (id: string) => fx.layout.landmarks.find((l) => l.id === id)!;
+    const taiwu = sampleTerrainHeight(lm('taiwu_mountain').x, lm('taiwu_mountain').z);
+    assert.ok(taiwu > 180 && taiwu < 280, `太武山 ${taiwu.toFixed(0)} m`);
+    assert.notEqual(sampleLandcover(lm('lieyu_island').x, lm('lieyu_island').z), LANDCOVER.sea);
+    const k = getAirports().find((a) => a.id === 'kinmen')!;
+    const t = (k.heading_deg * Math.PI) / 180;
+    for (let f = -0.49; f <= 0.49; f += 0.07) {
+      const x = k.x + Math.sin(t) * k.length_m * f;
+      const z = k.z - Math.cos(t) * k.length_m * f;
+      assert.ok(Math.abs(sampleTerrainHeight(x, z) - k.elevation_m) < 0.05, `跑道 ${f.toFixed(2)} 處應平坦`);
+      assert.ok(isOnRunway(x, z));
+      assert.equal(sampleLandcover(x, z), LANDCOVER.airport);
+    }
+    // 航廈區在跑道北側（左側），屬機場場站
+    const lx = k.x - Math.cos(t) * 400;
+    const lz = k.z - Math.sin(t) * 400;
+    assert.ok(isInAirportSite(lx, lz, 0), '跑道北側 400 m 應在金門機場場站內');
+  });
+});
+
+test('金門大橋：兩端落在陸地，跨海段約 4 km', () => {
+  withWorld(() => {
+    const b = fx.layout.bridges!.find((x) => x.id === 'kinmen_bridge')!;
+    for (const end of [b.a, b.b]) assert.notEqual(sampleLandcover(end.x, end.z), LANDCOVER.sea);
+    const span = Math.hypot(b.b.x - b.a.x, b.b.z - b.a.z);
+    assert.ok(span > 3500 && span < 5500, `跨海段 ${span.toFixed(0)} m`);
+    const mid = { x: (b.a.x + b.b.x) / 2, z: (b.a.z + b.b.z) / 2 };
+    assert.equal(sampleLandcover(mid.x, mid.z), LANDCOVER.sea);
+  });
+});

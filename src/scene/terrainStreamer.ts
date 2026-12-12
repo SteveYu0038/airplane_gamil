@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import {
   WORLD_CONFIG,
+  getTerrainRects,
+  getWorldLayout,
   isWorldDataLoaded,
   sampleBiomeColor,
   sampleTerrainHeight,
@@ -12,6 +14,7 @@ import {
  * - 依相機距離選擇細節層級（每格 1、2、4、8、20 個資料點），遠處自動降低面數。
  * - 區塊邊緣加「裙邊」往下延伸，遮住不同層級之間的接縫。
  * - 每幀最多重建數個區塊，避免卡頓；近的區塊優先。
+ * - 北台灣主網格與附加區域（金門）各自切塊；區域之間是海，由跟隨相機的海面補滿。
  */
 const CHUNK_SIZE = 2000;
 const CELLS = 40;
@@ -22,6 +25,7 @@ const HYSTERESIS = 1.15;
 const MAX_BUILDS_PER_FRAME = 4;
 
 interface Chunk {
+  prefix: string;
   cx: number;
   cz: number;
   x0: number;
@@ -40,12 +44,18 @@ export interface TerrainStreamer {
   dispose: () => void;
 }
 
-function bounds() {
+/** 要切塊的範圍：主網格 + 各附加區域（名稱前綴用於物件命名） */
+function boundsList(): Array<{ prefix: string; minX: number; maxX: number; minZ: number; maxZ: number }> {
   if (isWorldDataLoaded()) {
-    return { minX: WORLD_CONFIG.minX, maxX: WORLD_CONFIG.maxX, minZ: WORLD_CONFIG.minZ, maxZ: WORLD_CONFIG.maxZ };
+    const rects = getTerrainRects();
+    const regions = getWorldLayout()?.regions ?? [];
+    return [
+      { prefix: '', minX: WORLD_CONFIG.minX, maxX: WORLD_CONFIG.maxX, minZ: WORLD_CONFIG.minZ, maxZ: WORLD_CONFIG.maxZ },
+      ...rects.slice(1).map((r, i) => ({ prefix: `${regions[i]?.id ?? `region${i}`}_`, ...r })),
+    ];
   }
   const h = WORLD_CONFIG.terrainSize / 2;
-  return { minX: -h, maxX: h, minZ: -h, maxZ: h };
+  return [{ prefix: '', minX: -h, maxX: h, minZ: -h, maxZ: h }];
 }
 
 const _color = new THREE.Color();
@@ -147,13 +157,14 @@ function buildChunkGeometry(x0: number, z0: number, step: number): THREE.BufferG
 export function createTerrainStreamer(material: THREE.Material): TerrainStreamer {
   const group = new THREE.Group();
   group.name = 'TerrainStreamer';
-  const b = bounds();
-  const nx = Math.ceil((b.maxX - b.minX) / CHUNK_SIZE);
-  const nz = Math.ceil((b.maxZ - b.minZ) / CHUNK_SIZE);
   const chunks: Chunk[] = [];
-  for (let cz = 0; cz < nz; cz++) {
-    for (let cx = 0; cx < nx; cx++) {
-      chunks.push({ cx, cz, x0: b.minX + cx * CHUNK_SIZE, z0: b.minZ + cz * CHUNK_SIZE, lod: -1, mesh: null });
+  for (const b of boundsList()) {
+    const nx = Math.ceil((b.maxX - b.minX) / CHUNK_SIZE);
+    const nz = Math.ceil((b.maxZ - b.minZ) / CHUNK_SIZE);
+    for (let cz = 0; cz < nz; cz++) {
+      for (let cx = 0; cx < nx; cx++) {
+        chunks.push({ prefix: b.prefix, cx, cz, x0: b.minX + cx * CHUNK_SIZE, z0: b.minZ + cz * CHUNK_SIZE, lod: -1, mesh: null });
+      }
     }
   }
 
@@ -182,7 +193,7 @@ export function createTerrainStreamer(material: THREE.Material): TerrainStreamer
       c.mesh.geometry = geo;
     } else {
       c.mesh = new THREE.Mesh(geo, material);
-      c.mesh.name = `Terrain_${c.cx}_${c.cz}`;
+      c.mesh.name = `Terrain_${c.prefix}${c.cx}_${c.cz}`;
       c.mesh.receiveShadow = true;
       c.mesh.castShadow = false;
       c.mesh.matrixAutoUpdate = false;
