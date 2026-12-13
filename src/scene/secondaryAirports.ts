@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { createGltfLoader } from './loaders/gltf';
 import { getAirports, type WorldAirport } from '../sim/terrainData';
-import type { ProceduralTexturePack } from './proceduralTextures';
+import { createRunwayColorMap, type ProceduralTexturePack } from './proceduralTextures';
+import { airportDesignators } from '../nav/core';
 
 /**
  * 松山、花蓮、金門機場（階段 1 簡化版）：跑道、平行滑行道、停機坪、航廈、塔台與跑道邊燈。
@@ -100,7 +101,12 @@ export function buildSecondaryAirports(textures: ProceduralTexturePack): Seconda
 
     const shoulder = new THREE.Mesh(plane(W + 16, L + 60), shoulderMat);
     shoulder.position.y = -0.03;
-    const runway = new THREE.Mesh(plane(W, L), runwayMat);
+    // D3：各機場依自身長寬與跑道編號產生標線貼圖（不再共用主機場 36／18）
+    const rwMap = createRunwayColorMap(L, W, airportDesignators(a), textures.runwayColorMap.anisotropy);
+    const rwMat = runwayMat.clone();
+    rwMat.map = rwMap;
+    disposables.push(rwMap, rwMat);
+    const runway = new THREE.Mesh(plane(W, L), rwMat);
     const taxi = new THREE.Mesh(plane(23, L - 120), taxiMat);
     taxi.position.set(side * taxiOff, -0.01, 0);
     const apron = new THREE.Mesh(plane(180, Math.min(700, L * 0.3)), apronMat);

@@ -1,9 +1,10 @@
 import React, { useRef, useState } from 'react';
-import { Check, Compass, Cpu, Navigation, Plane, Play, RotateCcw, Upload, X } from 'lucide-react';
+import { Check, Compass, Cpu, MapPin, Navigation, Plane, Play, RotateCcw, Upload, X } from 'lucide-react';
 import { AIRCRAFT_CATALOG, type BuiltInAircraftId } from '../sim/aircraftCatalog';
 import type { PilotMode } from '../sim/autopilot';
 import type { CustomGlbOptions } from '../scene/aircraftBuilder';
-import type { StartScenario } from '../scene/FlightEngine';
+import type { DepartureChoice, StartScenario } from '../scene/FlightEngine';
+import type { NavPoi } from '../game/navMath';
 
 interface LaunchSetupPanelProps {
   open: boolean;
@@ -12,6 +13,13 @@ interface LaunchSetupPanelProps {
   pilotMode: PilotMode;
   flightAssist: boolean;
   scenario: StartScenario;
+  /** 可選的機場（地圖興趣點中的機場） */
+  airports: readonly NavPoi[];
+  departure: DepartureChoice;
+  onDepartureChange: (choice: DepartureChoice) => void;
+  /** 目的地興趣點代碼（apt_xxx）；null = 未設定 */
+  destinationId: string | null;
+  onDestinationChange: (poiId: string | null) => void;
   onScenarioChange: (scenario: StartScenario) => void;
   onSelectAircraft: (id: BuiltInAircraftId, scenario: StartScenario) => Promise<void> | void;
   onPilotModeChange: (mode: PilotMode) => void;
@@ -25,10 +33,10 @@ interface LaunchSetupPanelProps {
   onClose: () => void;
 }
 
-const SCENARIO_OPTIONS: ReadonlyArray<{ id: StartScenario; label: string; desc: string }> = [
-  { id: 'runway', label: '跑道頭起飛', desc: '停妥於 36 跑道等待起飛' },
-  { id: 'approach', label: '五邊進場練習', desc: '距跑道 7.5 km · 直接練降落' },
-  { id: 'cruise', label: '空中巡航', desc: '3,500 呎高空巡航與導航' },
+const SCENARIO_OPTIONS: ReadonlyArray<{ id: StartScenario; label: string; desc: (rw: string) => string }> = [
+  { id: 'runway', label: '跑道頭起飛', desc: (rw) => `停妥於 ${rw} 跑道等待起飛` },
+  { id: 'approach', label: '五邊進場練習', desc: (rw) => `${rw} 跑道五邊 7.5 km · 直接練降落` },
+  { id: 'cruise', label: '空中巡航', desc: () => '跑道延長線 12 km · 3,500 呎巡航' },
 ];
 
 const YAW_OPTIONS: ReadonlyArray<number> = [0, 90, 180, -90];
@@ -40,6 +48,11 @@ export const LaunchSetupPanel: React.FC<LaunchSetupPanelProps> = ({
   pilotMode,
   flightAssist,
   scenario,
+  airports,
+  departure,
+  onDepartureChange,
+  destinationId,
+  onDestinationChange,
   onScenarioChange,
   onSelectAircraft,
   onPilotModeChange,
@@ -59,6 +72,10 @@ export const LaunchSetupPanel: React.FC<LaunchSetupPanelProps> = ({
   const [glbError, setGlbError] = useState<string | null>(null);
 
   if (!open) return null;
+
+  const depAirport = airports.find((p) => p.id === `apt_${departure.airportId}`) ?? airports[0];
+  const depDesignators = depAirport?.runway?.designators ?? ['36', '18'];
+  const depRunway = depDesignators[departure.endIndex] ?? depDesignators[0];
 
   const handleSelect = async (id: BuiltInAircraftId) => {
     setPhysicsPreset(id);
@@ -314,7 +331,84 @@ export const LaunchSetupPanel: React.FC<LaunchSetupPanelProps> = ({
           )}
         </section>
 
-        {/* 3. 出發位置 / 練習情境 */}
+        {/* 3. 出發機場、跑道端與目的地（世界地圖計畫 D15） */}
+        <section className="space-y-1.5" data-testid="departure-section">
+          <div className="flex items-center justify-between text-[11px] font-semibold text-cyan-200">
+            <span>出發機場與跑道</span>
+            <span className="text-[10px] text-emerald-300/75">選定後立即移到該跑道</span>
+          </div>
+          <div className="grid grid-cols-2 gap-1">
+            {airports.map((apt) => {
+              const id = apt.id.replace(/^apt_/, '');
+              const selected = id === departure.airportId;
+              return (
+                <button
+                  key={apt.id}
+                  type="button"
+                  tabIndex={-1}
+                  data-departure-option={id}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    if (!selected) onDepartureChange({ airportId: id, endIndex: 0 });
+                  }}
+                  className={`px-2 py-1.5 border text-left text-[11px] font-semibold cursor-pointer transition-colors ${
+                    selected
+                      ? 'bg-emerald-500/20 border-emerald-300 text-emerald-50'
+                      : 'bg-[#081f28]/80 border-emerald-500/30 hover:border-emerald-400/60 text-emerald-200/85'
+                  }`}
+                >
+                  {apt.name}
+                </button>
+              );
+            })}
+          </div>
+          <div className="grid grid-cols-2 gap-1">
+            {depDesignators.map((rw, i) => (
+              <button
+                key={`${departure.airportId}-${rw}`}
+                type="button"
+                tabIndex={-1}
+                data-runway-end={i}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  if (i !== departure.endIndex) onDepartureChange({ airportId: departure.airportId, endIndex: i === 1 ? 1 : 0 });
+                }}
+                className={`py-1 border text-[11px] font-telemetry cursor-pointer transition-colors ${
+                  i === departure.endIndex
+                    ? 'bg-cyan-500/22 border-cyan-300 text-cyan-50'
+                    : 'bg-[#081f28]/80 border-emerald-500/30 hover:border-cyan-400/60 text-emerald-200/85'
+                }`}
+              >
+                跑道 {rw}
+              </button>
+            ))}
+          </div>
+          <label className="flex items-center gap-2 px-2 py-1.5 bg-[#082028]/85 border border-emerald-500/30 text-[11px]">
+            <MapPin className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+            <span className="shrink-0">目的地</span>
+            <select
+              tabIndex={-1}
+              data-testid="destination-select"
+              value={destinationId ?? ''}
+              onChange={(e) => {
+                onDestinationChange(e.currentTarget.value || null);
+                e.currentTarget.blur();
+              }}
+              className="flex-1 min-w-0 bg-[#051419] border border-emerald-500/40 text-emerald-100 px-1 py-0.5 cursor-pointer"
+            >
+              <option value="">不指定（指引最近機場）</option>
+              {airports
+                .filter((apt) => apt.id !== `apt_${departure.airportId}`)
+                .map((apt) => (
+                  <option key={apt.id} value={apt.id}>
+                    {apt.name}
+                  </option>
+                ))}
+            </select>
+          </label>
+        </section>
+
+        {/* 4. 出發位置 / 練習情境 */}
         <section className="space-y-1.5">
           <div className="text-[11px] font-semibold text-cyan-200">初始起飛情境</div>
           <div className="grid grid-cols-3 gap-1">
@@ -336,14 +430,14 @@ export const LaunchSetupPanel: React.FC<LaunchSetupPanelProps> = ({
               >
                 <div className="text-[11px] font-semibold leading-tight">{opt.label}</div>
                 <div className="mt-0.5 text-[9.5px] text-emerald-300/75 leading-tight">
-                  {opt.desc}
+                  {opt.desc(depRunway)}
                 </div>
               </button>
             ))}
           </div>
         </section>
 
-        {/* 4. 駕駛模式與輔助 */}
+        {/* 5. 駕駛模式與輔助 */}
         <section className="space-y-1.5">
           <div className="text-[11px] font-semibold text-cyan-200">駕駛模式（飛行中可按 P / I 切換）</div>
           <div className="grid grid-cols-2 gap-1.5">

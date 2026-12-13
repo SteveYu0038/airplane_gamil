@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getAircraftEntry } from './aircraftCatalog';
-import { defaultDepartureEnd, scenarioSpawnSpec } from './scenarioSpawn';
+import { DEFAULT_DEPARTURE, defaultDepartureEnd, resolveDepartureEnd, scenarioSpawnSpec } from './scenarioSpawn';
 import { createSpawnState } from './spawn';
 import { createInitialAircraftState } from './flightPhysics';
 import { getAirports, setWorldDataForTesting } from './terrainData';
@@ -51,6 +51,37 @@ test('起飛情境（世界資料每座機場每個跑道端）：跑道起點�
         assert.ok(app.altitudeFt > end.elevationM * 3.28084 + 1000, `${a.id} ${end.runway} 進場高度過低`);
       }
     }
+  } finally {
+    setWorldDataForTesting(null);
+  }
+});
+
+test('出發機場選擇（D15）：每座機場兩個跑道端都能解析，跑道起點落在跑道面上、方向朝跑道內', () => {
+  setWorldDataForTesting(loadWorldFixture());
+  try {
+    const airports = getAirports();
+    assert.equal(resolveDepartureEnd(DEFAULT_DEPARTURE).runway, '36');
+    assert.equal(resolveDepartureEnd(null).runway, '36');
+    assert.equal(resolveDepartureEnd({ airportId: 'no-such', endIndex: 1 }).airportId, 'main', '未知機場退回主機場');
+    const seen = new Set<string>();
+    for (const a of airports) {
+      for (const endIndex of [0, 1] as const) {
+        const end = resolveDepartureEnd({ airportId: a.id, endIndex });
+        assert.equal(end.airportId, a.id);
+        seen.add(`${a.id}-${end.runway}`);
+        const s = createSpawnState(scenarioSpawnSpec('runway', guide, end));
+        // 停在跑道標高上（容許地形取樣與起落架高度差）
+        assert.ok(Math.abs(s.position.y - a.elevation_m) < 8, `${a.id} ${end.runway} 高度 ${s.position.y.toFixed(1)} 與標高 ${a.elevation_m} 差太多`);
+        // 起點到跑道頭的方向與跑道航向一致（往跑道內）
+        const dx = s.position.x - end.thresholdX;
+        const dz = s.position.z - end.thresholdZ;
+        const h = (end.headingDeg * Math.PI) / 180;
+        assert.ok(dx * Math.sin(h) - dz * Math.cos(h) > 0, `${a.id} ${end.runway} 起點應在跑道頭內側`);
+      }
+    }
+    assert.equal(seen.size, airports.length * 2, '每個跑道端編號應不同');
+    assert.ok(seen.has('kinmen-06') && seen.has('kinmen-24'));
+    assert.ok(seen.has('songshan-10') && seen.has('songshan-28'));
   } finally {
     setWorldDataForTesting(null);
   }

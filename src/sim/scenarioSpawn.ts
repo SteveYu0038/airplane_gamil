@@ -19,6 +19,27 @@ export const APPROACH_HEIGHT_FT = 1424;
 export const CRUISE_DISTANCE_M = 12000;
 export const CRUISE_HEIGHT_FT = 3474;
 
+/** 出發機場選擇（世界地圖計畫 D15）：機場代碼＋跑道端索引（0 = 沿資料航向端、1 = 反向端） */
+export interface DepartureChoice {
+  airportId: string;
+  endIndex: 0 | 1;
+}
+
+export const DEFAULT_DEPARTURE: DepartureChoice = { airportId: 'main', endIndex: 0 };
+
+/** 依出發選擇找跑道端；機場不存在時退回預設（主機場 36） */
+export function resolveDepartureEnd(
+  choice: DepartureChoice | null | undefined,
+  airports: readonly WorldAirport[] = getAirports(),
+): RunwayEnd {
+  const a = choice ? airports.find((x) => x.id === choice.airportId) : undefined;
+  if (!a) return defaultDepartureEnd(airports);
+  return runwayEnds(a)[choice!.endIndex === 1 ? 1 : 0];
+}
+
+/** 出生點周邊需先載入地形分塊的半徑（公尺）：涵蓋起點與前方約 6 km */
+export const SPAWN_TERRAIN_RADIUS_M = 6000;
+
 /** 預設出發跑道端：主機場 36 跑道（找不到世界資料時以主跑道常數推得） */
 export function defaultDepartureEnd(airports: readonly WorldAirport[] = getAirports()): RunwayEnd {
   const main = airports.find((a) => a.id === 'main') ?? airports[0];

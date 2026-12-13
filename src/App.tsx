@@ -34,9 +34,11 @@ import type { TimeOfDay } from './scene/environmentRig';
 import {
   FlightEngine,
   type CameraMode,
+  type DepartureChoice,
   type QualityPreset,
   type StartScenario,
 } from './scene/FlightEngine';
+import { DEFAULT_DEPARTURE } from './sim/scenarioSpawn';
 
 // 開啟時才需要的面板以動態載入分包，縮小首次載入的程式
 const WorldMapPanel = lazy(() => import('./components/map/WorldMapPanel').then((m) => ({ default: m.WorldMapPanel })));
@@ -196,6 +198,7 @@ export default function App() {
   const [pilotMode, setPilotMode] = useState<PilotMode>(initialSettings.pilotMode);
   const [flightAssist, setFlightAssist] = useState<boolean>(initialSettings.flightAssist);
   const [startScenario, setStartScenario] = useState<StartScenario>('runway');
+  const [departure, setDeparture] = useState<DepartureChoice>(DEFAULT_DEPARTURE);
   const [launchSetupOpen, setLaunchSetupOpen] = useState(true);
 
   const [cameraMode, setCameraMode] = useState<CameraMode>(initialSettings.cameraMode);
@@ -543,8 +546,29 @@ export default function App() {
 
   const handleScenarioChange = useCallback((scenario: StartScenario) => {
     setStartScenario(scenario);
-    engineRef.current?.startScenario(scenario);
+    void engineRef.current?.startScenario(scenario);
   }, []);
+
+  /** 出發機場／跑道端（D15）：設定後立即把飛機移到該跑道的目前情境起點 */
+  const handleDepartureChange = useCallback(
+    (choice: DepartureChoice) => {
+      setDeparture(choice);
+      const engine = engineRef.current;
+      if (!engine) return;
+      engine.setDeparture(choice);
+      void engine.startScenario(startScenario);
+    },
+    [startScenario]
+  );
+
+  const airportPois = useMemo(() => mapSource.pois.filter((p) => p.kind === 'airport'), [mapSource]);
+
+  const handleDestinationChange = useCallback(
+    (poiId: string | null) => {
+      handleSelectNavTarget(poiId ? mapSource.pois.find((p) => p.id === poiId) ?? null : null);
+    },
+    [handleSelectNavTarget, mapSource]
+  );
 
   const handlePilotModeChange = useCallback((mode: PilotMode) => {
     setPilotMode(mode);
@@ -624,6 +648,11 @@ export default function App() {
         pilotMode={pilotMode}
         flightAssist={flightAssist}
         scenario={startScenario}
+        airports={airportPois}
+        departure={departure}
+        onDepartureChange={handleDepartureChange}
+        destinationId={navTarget?.kind === 'airport' ? navTarget.id : null}
+        onDestinationChange={handleDestinationChange}
         onScenarioChange={handleScenarioChange}
         onSelectAircraft={handleSelectAircraft}
         onPilotModeChange={setPilotMode}

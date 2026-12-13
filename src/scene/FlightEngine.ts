@@ -23,7 +23,7 @@ import type { FlightAssistCue } from '../guidance/flightAssist';
 import { FlightAssistVisuals } from './flightAssistVisuals';
 import { FlightInputController, type FlightAction, type GamepadSnapshot } from './flightInput';
 import { sampleTerrainHeight, WORLD_CONFIG, getAirports } from '../sim/terrainData';
-import type { StartScenario } from '../sim/scenarioSpawn';
+import type { DepartureChoice, StartScenario } from '../sim/scenarioSpawn';
 import { WeatherController } from './engine/WeatherController';
 import { PilotController, type NavTarget } from './engine/PilotController';
 import { InputBindings } from './engine/InputBindings';
@@ -56,7 +56,7 @@ import type { WeatherMode, WeatherStatus } from '../sim/weather';
 
 export type { CameraMode } from './cameraRig';
 export type QualityPreset = 'high' | 'medium' | 'low';
-export type { StartScenario } from '../sim/scenarioSpawn';
+export type { DepartureChoice, StartScenario } from '../sim/scenarioSpawn';
 
 export interface EngineInitialOptions {
   aircraftId?: BuiltInAircraftId;
@@ -404,8 +404,17 @@ export class FlightEngine {
     return this.session.selectAircraft(id, scenario);
   }
 
-  public startScenario(scenario: StartScenario): void {
-    this.session.startScenario(scenario);
+  public startScenario(scenario: StartScenario): Promise<void> {
+    return this.session.startScenario(scenario);
+  }
+
+  /** 出發機場與跑道端（世界地圖計畫 D15）；設定後下一次情境或重置生效 */
+  public setDeparture(choice: DepartureChoice): void {
+    this.session.setDeparture(choice);
+  }
+
+  public getDeparture(): DepartureChoice {
+    return this.session.getDeparture();
   }
 
   public setPilotMode(mode: PilotMode): void {

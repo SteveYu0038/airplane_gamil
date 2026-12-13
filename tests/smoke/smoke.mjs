@@ -331,6 +331,33 @@ try {
     scenariosOk.push(`${scenario}:${ok ? '正常' : '失敗'}`);
     await sleep(500);
   }
+  // 12b. 出發機場選擇（D15）：資料驅動，逐一選每座機場與反向跑道端，確認飛機停在該跑道（地面）
+  const departuresOk = [];
+  if ((await page.locator('[data-testid="launch-setup-panel"]').count()) === 0) await page.keyboard.press('KeyU');
+  const depIds = await page.$$eval('[data-departure-option]', (els) => els.map((el) => el.getAttribute('data-departure-option')));
+  for (const id of depIds) {
+    for (const endIdx of [0, 1]) {
+      if ((await page.locator('[data-testid="launch-setup-panel"]').count()) === 0) await page.keyboard.press('KeyU');
+      await page.locator(`[data-departure-option="${id}"]`).click();
+      await page.locator(`[data-runway-end="${endIdx}"]`).click();
+      const rw = (await page.locator(`[data-runway-end="${endIdx}"]`).innerText()).replace(/\D/g, '');
+      const ok = await page
+        .waitForFunction(
+          (want) => document.body.dataset.departure === want && document.body.dataset.onground === 'true',
+          `${id}-${rw}`,
+          { timeout: 20_000, polling: 250 },
+        )
+        .then(() => true)
+        .catch(() => false);
+      departuresOk.push(`${id}-${rw}:${ok ? '正常' : '失敗'}`);
+    }
+  }
+  await page.locator('[data-departure-option="main"]').click();
+  await page.locator('[data-runway-end="0"]').click();
+  const depFail = departuresOk.length === 0 || departuresOk.some((s) => s.endsWith('失敗'));
+  if (!depFail) pass(`出發機場選擇正常：${departuresOk.join('、')}`);
+  else fail(`出發機場選擇異常：${departuresOk.join('、') || '找不到機場按鈕'}`);
+
   const a320Ok = await switchAircraft('a320neo');
   if ((await page.locator('[data-testid="launch-setup-panel"]').count()) > 0) await page.keyboard.press('KeyU');
   const scenarioFail = scenariosOk.some((s) => s.endsWith('失敗'));
