@@ -40,6 +40,9 @@ jobs:
       - name: 資產統計
         run: bun run assets:stats
 
+      - name: 效能預算檢查
+        run: bun run perf:budget
+
       - name: 安裝 Playwright Chromium
         run: npx playwright install --with-deps chromium
 

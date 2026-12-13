@@ -1,4 +1,5 @@
-// 瀏覽器煙霧測試：啟動建置後的遊戲，確認可載入、畫布有畫面、無執行期錯誤，且推油門後飛機會加速。
+// 瀏覽器煙霧測試：啟動建置後的遊戲，確認可載入、畫布有畫面、無執行期錯誤，且推油門後飛機會加速；
+// 另涵蓋全景地圖、自動駕駛、機型切換（A350）、起飛情境與全部任務（資料驅動）。
 // 軟體繪製（無 GPU）時幀率很低，各項檢查以「等到條件成立或逾時」判定，不依賴固定秒數。
 // 用法：先執行 `npm run build`，再執行 `npm run test:smoke`。
 // 截圖輸出到 test-results/smoke.png，CI 會上傳為成品供檢視。
@@ -262,7 +263,101 @@ try {
     pass(`天候切換為雷雨＋夜間並保存，小標顯示「${badge}」；截圖 test-results/smoke-thunderstorm-night.png`);
   } else fail(`天候設定異常：保存 ${weatherSaved ? '正常' : '失敗'}、小標 ${badgeOk ? '正常' : '未顯示雷雨'}`);
 
-  // 9. 全程無執行期錯誤
+  // 10. 全景地圖與小地圖：M 開啟、Esc 關閉；小地圖常駐
+  const miniMapOk = await page.locator('[data-testid="minimap"]').count().then((n) => n > 0);
+  await page.keyboard.press('KeyM');
+  const worldMapOpen = await page
+    .waitForSelector('[data-testid="world-map"]', { timeout: 5_000 })
+    .then(() => true)
+    .catch(() => false);
+  await page.keyboard.press('Escape');
+  const worldMapClosed = await page
+    .locator('[data-testid="world-map"]')
+    .waitFor({ state: 'detached', timeout: 5_000 })
+    .then(() => true)
+    .catch(() => false);
+  if (miniMapOk && worldMapOpen && worldMapClosed) pass('全景地圖（M）可開啟與關閉，小地圖正常顯示');
+  else fail(`地圖異常：小地圖 ${miniMapOk}、全景開啟 ${worldMapOpen}、全景關閉 ${worldMapClosed}`);
+
+  // 11. 自動駕駛：切換為自動再切回手動
+  await page.locator('[data-testid="pilot-mode-autopilot"]').click();
+  const apOn = await page
+    .waitForFunction(() => document.body.dataset.pilotMode === 'autopilot', null, { timeout: 5_000 })
+    .then(() => true)
+    .catch(() => false);
+  await page.locator('[data-testid="pilot-mode-manual"]').click();
+  const apOff = await page
+    .waitForFunction(() => document.body.dataset.pilotMode === 'manual', null, { timeout: 5_000 })
+    .then(() => true)
+    .catch(() => false);
+  if (apOn && apOff) pass('自動駕駛可啟用並切回手動');
+  else fail(`自動駕駛切換異常：啟用 ${apOn}、切回手動 ${apOff}`);
+
+  // 12. 機型切換：機庫（U）選 A350-1000，模型載入後再切回 A320neo；並驗證三種起飛情境可套用
+  const switchAircraft = async (id) => {
+    if ((await page.locator('[data-testid="launch-setup-panel"]').count()) === 0) await page.keyboard.press('KeyU');
+    await page.locator(`[data-aircraft-option="${id}"]`).click();
+    return page
+      .waitForFunction((want) => document.body.dataset.aircraft === want, id, { timeout: 60_000, polling: 250 })
+      .then(() => true)
+      .catch(() => false);
+  };
+  const a350Ok = await switchAircraft('a350_1000');
+  if (a350Ok) {
+    await sleep(1_500);
+    await page.screenshot({ path: 'test-results/smoke-a350.png' });
+  }
+  const scenariosOk = [];
+  for (const scenario of ['approach', 'cruise', 'runway']) {
+    if ((await page.locator('[data-testid="launch-setup-panel"]').count()) === 0) await page.keyboard.press('KeyU');
+    await page.locator(`[data-scenario="${scenario}"]`).click();
+    // 情境套用後的高度：跑道停在地面、五邊與巡航在空中（以遙測的 onground 判定）
+    const wantAir = scenario !== 'runway';
+    const ok = await page
+      .waitForFunction((air) => document.body.dataset.onground === String(!air), wantAir, { timeout: 15_000, polling: 250 })
+      .then(() => true)
+      .catch(() => false);
+    await page.locator('[data-testid="launch-start-btn"]').click();
+    scenariosOk.push(`${scenario}:${ok ? '正常' : '失敗'}`);
+    await sleep(500);
+  }
+  const a320Ok = await switchAircraft('a320neo');
+  if ((await page.locator('[data-testid="launch-setup-panel"]').count()) > 0) await page.keyboard.press('KeyU');
+  const scenarioFail = scenariosOk.some((s) => s.endsWith('失敗'));
+  if (a350Ok && a320Ok && !scenarioFail) pass(`機型切換 A350-1000 ↔ A320neo 正常；起飛情境 ${scenariosOk.join('、')}；截圖 test-results/smoke-a350.png`);
+  else fail(`機型或情境異常：A350 ${a350Ok}、A320neo ${a320Ok}、情境 ${scenariosOk.join('、')}`);
+
+  // 13. 任務：資料驅動，逐一開始任務選單中的每個任務，確認進入進行中並能放棄
+  //     日後新增機場或任務時自動納入檢查，不需修改此段。
+  await page.keyboard.press('KeyJ');
+  await page.locator('[data-testid="mission-menu"]').waitFor({ timeout: 5_000 });
+  const missionIds = await page.$$eval('[data-testid^="mission-item-"]', (els) =>
+    els.map((el) => el.getAttribute('data-testid').replace('mission-item-', '')),
+  );
+  await page.keyboard.press('KeyJ');
+  const missionFailures = [];
+  for (const id of missionIds) {
+    if ((await page.locator('[data-testid="mission-menu"]').count()) === 0) await page.keyboard.press('KeyJ');
+    await page.locator(`[data-testid="mission-item-${id}"]`).click();
+    await page.locator('[data-testid="mission-start"]').click();
+    const active = await page
+      .waitForFunction((want) => document.body.dataset.mission === `${want}:active`, id, { timeout: 20_000, polling: 250 })
+      .then(() => true)
+      .catch(() => false);
+    const tracker = active ? (await page.locator('[data-testid="mission-tracker"]').count()) > 0 : false;
+    if (!active || !tracker) missionFailures.push(`${id}（進行中 ${active}、追蹤面板 ${tracker}）`);
+    if (active) {
+      await sleep(800);
+      await page.getByRole('button', { name: '放棄任務' }).click();
+      await page
+        .waitForFunction(() => !String(document.body.dataset.mission ?? '').endsWith(':active'), null, { timeout: 5_000 })
+        .catch(() => missionFailures.push(`${id}（無法放棄）`));
+    }
+  }
+  if (missionIds.length > 0 && missionFailures.length === 0) pass(`任務 ${missionIds.length} 項皆可開始並放棄：${missionIds.join('、')}`);
+  else fail(`任務異常（共 ${missionIds.length} 項）：${missionFailures.join('；') || '選單中沒有任務'}`);
+
+  // 14. 全程無執行期錯誤
   if (pageErrors.length === 0) pass('全程無頁面例外、主控台錯誤或失敗請求');
   else pageErrors.forEach((e) => fail(e));
 } catch (err) {

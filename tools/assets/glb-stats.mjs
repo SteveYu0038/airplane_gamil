@@ -74,10 +74,13 @@ function statsFor(file) {
   let triangles = 0;
   let vertices = 0;
   let meshNodes = 0;
+  /** 每個網格節點的三角面數（含實例化重複），供效能預算檢查依節點名稱分組 */
+  const nodeTriangles = [];
   for (const n of g.nodes ?? []) {
     if (n.mesh === undefined) continue;
     const inst = n.extensions?.EXT_mesh_gpu_instancing;
     const copies = inst ? g.accessors[inst.attributes.TRANSLATION ?? Object.values(inst.attributes)[0]].count : 1;
+    nodeTriangles.push({ name: n.name ?? '', triangles: meshTris[n.mesh] * copies });
     triangles += meshTris[n.mesh] * copies;
     vertices += meshVerts[n.mesh] * copies;
     meshNodes += 1;
@@ -107,6 +110,7 @@ function statsFor(file) {
     extrasNodes,
     generator: g.asset?.generator ?? '',
     extensions: g.extensionsUsed ?? [],
+    nodeTriangles,
   };
 }
 
