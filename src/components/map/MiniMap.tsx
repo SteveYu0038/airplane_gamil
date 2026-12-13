@@ -3,7 +3,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  bearingDeg,
+  bearingTo,
   cardinal8,
   distanceM,
   etaSeconds,
@@ -163,7 +163,7 @@ export const MiniMap: React.FC<MiniMapProps> = ({ source, target, northUp, onTog
       for (const p of edgeTargets) {
         const dist = distanceM(pose.x, pose.z, p.x, p.z);
         if (dist * view.pxPerM < rMap - 12) continue;
-        const brg = bearingDeg(pose.x, pose.z, p.x, p.z);
+        const brg = bearingTo(pose.x, pose.z, p.x, p.z);
         const a = ((brg - upDeg) * Math.PI) / 180;
         const isTgt = p.id === tgt?.id;
         const color = isTgt ? MAP_COLORS.target : '#f8fafc';
@@ -200,7 +200,7 @@ export const MiniMap: React.FC<MiniMapProps> = ({ source, target, northUp, onTog
           lines.push(
             dHome < 1500
               ? '位置：主機場範圍內'
-              : `位置：主機場${cardinal8(bearingDeg(home.x, home.z, pose.x, pose.z))}方 ${formatDistanceShort(dHome)}`,
+              : `位置：主機場${cardinal8(bearingTo(home.x, home.z, pose.x, pose.z))}方 ${formatDistanceShort(dHome)}`,
           );
         }
         const near = nearestPoi(source.pois, pose.x, pose.z, 'airport');
@@ -210,7 +210,7 @@ export const MiniMap: React.FC<MiniMapProps> = ({ source, target, northUp, onTog
         const rows: Array<{ text: string; color?: string }> = lines.map((text) => ({ text }));
         if (tgt) {
           const d = distanceM(pose.x, pose.z, tgt.x, tgt.z);
-          const b = bearingDeg(pose.x, pose.z, tgt.x, tgt.z);
+          const b = bearingTo(pose.x, pose.z, tgt.x, tgt.z);
           const rel = relativeBearingDeg(b, pose.headingDeg);
           const turn = Math.abs(rel) < 5 ? '正前方' : rel > 0 ? `右轉 ${Math.round(rel)}°` : `左轉 ${Math.round(-rel)}°`;
           rows.push({ text: `目的地 ${tgt.shortName}：${formatBearing(b)} ${formatDistanceShort(d)}`, color: MAP_COLORS.target });

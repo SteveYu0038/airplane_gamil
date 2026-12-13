@@ -4,7 +4,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  bearingDeg,
+  bearingTo,
   cardinal8,
   distanceM,
   etaSeconds,
@@ -244,7 +244,7 @@ export const WorldMapPanel: React.FC<WorldMapPanelProps> = ({ source, target, on
     if (!el || !view || !p) return;
     const [wx, wz] = screenToWorld(view, px, py);
     const hit = hitTest(px, py);
-    const b = bearingDeg(p.x, p.z, wx, wz);
+    const b = bearingTo(p.x, p.z, wx, wz);
     const d = distanceM(p.x, p.z, wx, wz);
     el.textContent = `${hit ? `${hit.name}・` : ''}自本機 ${formatBearing(b)}（${cardinal8(b)}）${formatDistance(d)}`;
     (el.parentElement as HTMLElement).style.cursor = hit ? 'pointer' : dragRef.current?.moved ? 'grabbing' : 'grab';
@@ -258,7 +258,7 @@ export const WorldMapPanel: React.FC<WorldMapPanelProps> = ({ source, target, on
   const poiRow = (p: NavPoi) => {
     if (!pose) return null;
     const d = distanceM(pose.x, pose.z, p.x, p.z);
-    const b = bearingDeg(pose.x, pose.z, p.x, p.z);
+    const b = bearingTo(pose.x, pose.z, p.x, p.z);
     const selected = target?.id === p.id;
     return (
       <li key={p.id}>
@@ -439,7 +439,7 @@ export const WorldMapPanel: React.FC<WorldMapPanelProps> = ({ source, target, on
                       <dd>
                         {distanceM(home.x, home.z, pose.x, pose.z) < 1500
                           ? '位於主機場範圍內'
-                          : `本機在其${cardinal8(bearingDeg(home.x, home.z, pose.x, pose.z))}方 ${formatDistance(distanceM(home.x, home.z, pose.x, pose.z))}`}
+                          : `本機在其${cardinal8(bearingTo(home.x, home.z, pose.x, pose.z))}方 ${formatDistance(distanceM(home.x, home.z, pose.x, pose.z))}`}
                       </dd>
                     </>
                   )}

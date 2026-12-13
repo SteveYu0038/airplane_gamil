@@ -48,6 +48,10 @@ export interface WorldAirport {
   taxiway_offset_m?: number;
   /** 跑道編號 [沿航向端, 反向端]；未填時由航向推算 */
   designators?: [string, string];
+  /** 中文名稱（選填；未填時使用 src/nav/core.ts 的對照表） */
+  name?: string;
+  /** 短名稱（選填，小地圖等空間有限處使用） */
+  short_name?: string;
 }
 /**
  * 附加區域（例如金門）：獨立的高度與地表分類網格，位置沿用北台灣投影，內部比例見 projection。
