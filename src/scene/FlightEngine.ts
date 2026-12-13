@@ -5,7 +5,6 @@ import {
   cycleAutobrake,
   cycleFlaps,
   FIXED_TIME_STEP,
-  getAircraftProfile,
   setControlLaw,
   stepFlaps,
   stepFlightPhysics,
@@ -23,11 +22,14 @@ import type { AutopilotController, AutopilotStatus, PilotMode } from '../sim/aut
 import type { FlightAssistCue } from '../guidance/flightAssist';
 import { FlightAssistVisuals } from './flightAssistVisuals';
 import { FlightInputController, type FlightAction, type GamepadSnapshot } from './flightInput';
-import { sampleTerrainHeight, WORLD_CONFIG, getAirports, getWorldLayout } from '../sim/terrainData';
-import { defaultDepartureEnd, scenarioSpawnSpec, type StartScenario } from '../sim/scenarioSpawn';
+import { sampleTerrainHeight, WORLD_CONFIG, getAirports } from '../sim/terrainData';
+import type { StartScenario } from '../sim/scenarioSpawn';
 import { WeatherController } from './engine/WeatherController';
 import { PilotController, type NavTarget } from './engine/PilotController';
 import { InputBindings } from './engine/InputBindings';
+import { createRenderer, detectSoftwareWebGL, FrameScheduler } from './engine/renderSetup';
+import { PoseInterpolator } from './engine/PoseInterpolator';
+import { FlightSession } from './engine/FlightSession';
 import { createAircraftRig, type AircraftRig, type CustomGlbOptions } from './aircraftBuilder';
 import { VIEW_CONFIG, createEnvironmentRig, type EnvironmentRig, type TimeOfDay } from './environmentRig';
 import { createProceduralTextures, type ProceduralTexturePack } from './proceduralTextures';
@@ -45,9 +47,7 @@ import { FixedStepAccumulator } from '../sim/fixedStep';
 import { FlightFeedback } from './flightFeedback';
 import type { WeatherSettings } from '../sim/wind';
 import { MissionRunner, type MissionFrame } from '../game/missions/missionRunner';
-import { buildMissionCatalog, missionSpawnSpec } from '../game/missions/missionCatalog';
 import type { MissionDefinition } from '../game/missions/missionTypes';
-import { createSpawnState } from '../sim/spawn';
 import { MissionMarker } from './missionMarker';
 import { GuidanceSystem } from '../guidance/GuidanceSystem';
 import type { GuidanceSettings } from '../guidance/guidanceTypes';
@@ -77,21 +77,6 @@ export interface EngineCallbacks {
   onFlightAssistCue?: (cue: FlightAssistCue) => void;
   /** 機型切換通知 */
   onAircraftChange?: (entry: AircraftCatalogEntry) => void;
-}
-
-function detectSoftwareWebGL(): boolean {
-  try {
-    const canvas = document.createElement('canvas');
-    const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
-    if (!gl) return true;
-    const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-    const gpu = String(gl.getParameter(param) || '');
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
-    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
-  } catch {
-    return true;
-  }
 }
 
 export class FlightEngine {
@@ -128,7 +113,8 @@ export class FlightEngine {
   private readonly pilot: PilotController;
   private currentAircraft: AircraftCatalogEntry;
   private lastAssistEmitMs = 0;
-  private missionCatalog: MissionDefinition[] | null = null;
+  /** 機型切換、起飛情境、重置與任務起點 */
+  private readonly session: FlightSession;
   /** 上一幀遙測（事件比對用；重置後為 null） */
   private prevTelemetry: FlightTelemetry | null = null;
 
@@ -153,20 +139,12 @@ export class FlightEngine {
   private speechVolumes: AudioVolumes = { ...DEFAULT_AUDIO_VOLUMES };
   /** 固定步長累加器（120 Hz） */
   private readonly stepper = new FixedStepAccumulator(FIXED_TIME_STEP, 40);
-  /** 上一個與目前物理步的重心位置與姿態，用於畫面內插 */
-  private readonly prevPos = new THREE.Vector3();
-  private readonly prevQuat = new THREE.Quaternion();
-  /** 內插後的渲染姿態（重心位置） */
-  private readonly renderPos = new THREE.Vector3();
-  private readonly renderQuat = new THREE.Quaternion();
-  /** 內插後的根節點位置 */
-  private readonly renderRootPos = new THREE.Vector3();
-  /** 提供給相機的姿態（參照上方三個向量） */
-  private readonly pose: CameraTargetPose = {
-    position: this.renderPos,
-    quaternion: this.renderQuat,
-    rootPosition: this.renderRootPos,
-  };
+  /** 物理步之間的畫面內插姿態 */
+  private readonly interp = new PoseInterpolator();
+  private readonly renderPos = this.interp.position;
+  private readonly renderQuat = this.interp.quaternion;
+  private readonly renderRootPos = this.interp.rootPosition;
+  private readonly pose = this.interp.pose;
 
   /** 三種視角的相機控制 */
   private readonly cameraRig: CameraRig;
@@ -174,7 +152,7 @@ export class FlightEngine {
   private readonly perf = new PerfMonitor();
 
   // Loop & timing state
-  private frameId = 0;
+  private readonly frames: FrameScheduler;
   private disposed = false;
   private lastTimeMs = 0;
   private elapsedSec = 0;
@@ -206,30 +184,10 @@ export class FlightEngine {
     this.audio.onStatusChange = (status) => this.callbacks.onAudioStatusChange?.(status);
     this.isSoftwareGl = detectSoftwareWebGL();
 
-    // Renderer configured with modern THREE.PCFShadowMap (0 deprecation warnings)
-    this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGl,
-      powerPreference: 'high-performance',
-      // 北台灣大世界：對數深度緩衝避免 90 km 視距下遠處地形閃爍（與遊戲優化工作串協調後加入）
-      logarithmicDepthBuffer: VIEW_CONFIG.logarithmicDepth,
-    });
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
-    this.renderer.setPixelRatio(
-      this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2)
-    );
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
-
+    this.renderer = createRenderer(container, this.isSoftwareGl);
+    this.frames = new FrameScheduler(this.renderer, this.isSoftwareGl);
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
-    this.renderer.setSize(width, height);
-    this.renderer.domElement.style.display = 'block';
-    this.renderer.domElement.style.width = '100%';
-    this.renderer.domElement.style.height = '100%';
-    this.renderer.domElement.dataset.testid = 'flight-canvas';
-    container.appendChild(this.renderer.domElement);
 
     // Scene & Camera
     this.scene = new THREE.Scene();
@@ -262,6 +220,13 @@ export class FlightEngine {
     this.guidance.setWeatherReporter(() => this.getWeatherReport());
     this.guidance.setGuideSpeeds(this.currentAircraft.guideSpeeds);
     this.guidance.setFlightAssist(this.pilot.flightAssistEnabled);
+    this.session = new FlightSession({
+      missions: this.missions,
+      aircraft: this.aircraft,
+      getAircraft: () => this.currentAircraft,
+      applyAircraftProfile: (entry) => this.applyAircraftProfile(entry),
+      respawn: (state) => this.respawn(state),
+    });
 
     // Initialize selected aircraft parked cleanly on Runway 36 threshold
     this.physics = createInitialAircraftState(this.currentAircraft.config);
@@ -434,30 +399,12 @@ export class FlightEngine {
     this.callbacks.onAircraftChange?.(entry);
   }
 
-  /** 依情境建立起點（目前固定主機場 36 跑道；出發機場選擇於 W1 加入） */
-  private createScenarioState(preset: StartScenario, entry: AircraftCatalogEntry): AircraftPhysicsState {
-    return createSpawnState(scenarioSpawnSpec(preset, entry.guideSpeeds, defaultDepartureEnd()), entry.config);
-  }
-
-  public async selectAircraft(
-    id: BuiltInAircraftId,
-    scenario: StartScenario = 'runway'
-  ): Promise<AircraftCatalogEntry> {
-    const entry = getAircraftEntry(id);
-    if (this.missions.getStatus() === 'active') {
-      this.missions.abort();
-    }
-    this.applyAircraftProfile(entry);
-    this.respawn(this.createScenarioState(scenario, entry));
-    await this.aircraft.selectAircraft(entry);
-    return entry;
+  public selectAircraft(id: BuiltInAircraftId, scenario: StartScenario = 'runway'): Promise<AircraftCatalogEntry> {
+    return this.session.selectAircraft(id, scenario);
   }
 
   public startScenario(scenario: StartScenario): void {
-    if (this.missions.getStatus() === 'active') {
-      this.missions.abort();
-    }
-    this.respawn(this.createScenarioState(scenario, this.currentAircraft));
+    this.session.startScenario(scenario);
   }
 
   public setPilotMode(mode: PilotMode): void {
@@ -498,27 +445,17 @@ export class FlightEngine {
 
   /** 重置飛機；任務進行中或剛結算時改為回到任務起點並重新開始任務 */
   public resetAircraft(): void {
-    const def = this.missions.definition;
-    if (def && this.startMission(def.id)) return;
-    this.respawn(createInitialAircraftState(this.currentAircraft.config));
+    this.session.resetAircraft();
   }
 
   /** 任務清單（依目前載入的世界資料產生） */
   public getMissionCatalog(): MissionDefinition[] {
-    if (!this.missionCatalog) {
-      this.missionCatalog = buildMissionCatalog({ airports: getAirports(), landmarks: getWorldLayout()?.landmarks ?? [] });
-    }
-    return this.missionCatalog;
+    return this.session.getMissionCatalog();
   }
 
   /** 把飛機放到任務起點並開始任務；找不到任務或起點時回傳 false */
   public startMission(id: string): boolean {
-    const def = this.getMissionCatalog().find((m) => m.id === id);
-    const spec = def ? missionSpawnSpec(def, getAirports()) : null;
-    if (!def || !spec) return false;
-    this.respawn(createSpawnState(spec, this.currentAircraft.config));
-    this.missions.start(def);
-    return true;
+    return this.session.startMission(id);
   }
 
   /** 放棄進行中的任務，回到自由飛行（飛機留在原地） */
@@ -580,21 +517,15 @@ export class FlightEngine {
     };
   }
 
-  public async loadCustomGlb(
+  public loadCustomGlb(
     file: File,
     options?: CustomGlbOptions & { physicsAircraftId?: BuiltInAircraftId }
   ): Promise<{ name: string; triangleCount: number }> {
-    if (options?.physicsAircraftId && options.physicsAircraftId !== this.currentAircraft.id) {
-      const entry = getAircraftEntry(options.physicsAircraftId);
-      if (this.missions.getStatus() === 'active') this.missions.abort();
-      this.applyAircraftProfile(entry);
-      this.respawn(createInitialAircraftState(entry.config));
-    }
-    return this.aircraft.loadCustomGlb(file, options);
+    return this.session.loadCustomGlb(file, options);
   }
 
   public restoreDefaultAircraft(): void {
-    void this.aircraft.selectAircraft(this.currentAircraft);
+    this.session.restoreDefaultAircraft();
   }
 
   private handleResize(): void {
@@ -658,50 +589,17 @@ export class FlightEngine {
 
   private resetInterpolation(): void {
     this.stepper.reset();
-    this.prevPos.copy(this.physics.position);
-    this.prevQuat.copy(this.physics.quaternion);
-    this.renderPos.copy(this.physics.position);
-    this.renderQuat.copy(this.physics.quaternion);
-    this.renderRootPos
-      .copy(getAircraftProfile(this.physics.config).rootOffsetFromCg)
-      .applyQuaternion(this.renderQuat)
-      .add(this.renderPos);
+    this.interp.reset(this.physics);
   }
 
   /** 以內插後的姿態更新飛機根節點（物理位置為重心，需加回根節點偏移） */
   private syncAircraftTransform(): void {
-    this.aircraft.root.position.copy(this.renderRootPos);
-    this.aircraft.root.quaternion.copy(this.renderQuat);
+    this.interp.applyTo(this.aircraft.root);
   }
 
   private emitTelemetryNow(): void {
     const telemetry = computeFlightTelemetry(this.physics);
     this.callbacks.onTelemetry(telemetry);
-  }
-
-  private afterDraw(cb: () => void): void {
-    if (this.disposed) return;
-    const gl = this.renderer.getContext() as WebGL2RenderingContext;
-    if (gl && typeof gl.fenceSync === 'function') {
-      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-      gl.flush();
-      const poll = () => {
-        if (this.disposed) {
-          if (sync) gl.deleteSync(sync);
-          return;
-        }
-        const status = sync ? gl.getSyncParameter(sync, gl.SYNC_STATUS) : gl.SIGNALED;
-        if (status === gl.UNSIGNALED) {
-          this.frameId = window.setTimeout(poll, 5);
-        } else {
-          if (sync) gl.deleteSync(sync);
-          this.frameId = window.setTimeout(cb, 80);
-        }
-      };
-      this.frameId = window.setTimeout(poll, 5);
-    } else {
-      this.frameId = window.setTimeout(cb, 80);
-    }
   }
 
   private readonly tick = (): void => {
@@ -732,9 +630,7 @@ export class FlightEngine {
     this.pilot.beginFrame();
 
     const steps = this.stepper.run(simSpan, () => {
-      this.prevPos.copy(this.physics.position);
-      this.prevQuat.copy(this.physics.quaternion);
-
+      this.interp.capture(this.physics);
       const r = this.pilot.step(input);
       if (r.overridden) overridden = true;
       if (r.event) pilotEvent = r.event;
@@ -759,13 +655,7 @@ export class FlightEngine {
     this.pilot.endFrame(telemetry, overridden, pilotEvent);
 
     this.missions.update({ dt: simSpan, x: this.physics.position.x, z: this.physics.position.z, telemetry, touchdown });
-    const alpha = this.stepper.alpha;
-    this.renderPos.lerpVectors(this.prevPos, this.physics.position, alpha);
-    this.renderQuat.slerpQuaternions(this.prevQuat, this.physics.quaternion, alpha);
-    this.renderRootPos
-      .copy(getAircraftProfile(this.physics.config).rootOffsetFromCg)
-      .applyQuaternion(this.renderQuat)
-      .add(this.renderPos);
+    this.interp.interpolate(this.physics, this.stepper.alpha);
 
     // 3. 同步機體、可動件、城市、光照與相機
     this.syncAircraftTransform();
@@ -854,17 +744,12 @@ export class FlightEngine {
     this.perf.record(rawDt * 1000, physicsMs, steps);
 
     // 5. Schedule next frame
-    if (this.isSoftwareGl) {
-      this.afterDraw(this.tick);
-    } else {
-      this.frameId = requestAnimationFrame(this.tick);
-    }
+    this.frames.next(this.tick);
   };
 
   public dispose(): void {
     this.disposed = true;
-    cancelAnimationFrame(this.frameId);
-    clearTimeout(this.frameId);
+    this.frames.dispose();
 
     this.bindings.dispose();
 
