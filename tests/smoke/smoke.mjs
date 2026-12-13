@@ -68,6 +68,16 @@ try {
 
   await page.goto(BASE_URL, { waitUntil: 'load' });
 
+  // 0. 載入畫面：一開始就顯示，模型載入完成後淡出並移除
+  const bootVisibleAtStart = await page.evaluate(() => Boolean(document.getElementById('boot')) || document.body.dataset.boot === 'done');
+  await page
+    .waitForFunction(() => document.body.dataset.boot === 'done' && !document.getElementById('boot'), null, { timeout: 90_000, polling: 250 })
+    .then(() => {
+      if (bootVisibleAtStart) pass('載入畫面顯示進度並在模型載入後移除');
+      else fail('開頁時沒有看到載入畫面');
+    })
+    .catch(async () => fail(`載入畫面沒有結束（進度 ${await page.evaluate(() => document.body.dataset.boot)}）`));
+
   // 1. 畫布存在且有尺寸
   const canvas = page.locator('canvas').first();
   await canvas.waitFor({ state: 'attached', timeout: 20_000 });

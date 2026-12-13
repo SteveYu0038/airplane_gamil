@@ -1,12 +1,18 @@
 {
-  "$comment": "效能預算（第二輪 C3）。數值依世界地圖計畫 D14 品質預算與現況量測訂定；P3 載入管線完成後應收緊 firstLoad 與 js 上限。修改預算須在 PR 說明理由。",
+  "$comment": "效能預算（第二輪 C3）。數值依世界地圖計畫 D14 品質預算與現況量測訂定；P3 載入管線完成後已收緊 firstLoad 與 js 上限。修改預算須在 PR 說明理由。",
   "deployFileMaxBytes": 26214400,
   "js": {
-    "entryMaxBytes": 1433600,
+    "$comment": "P3 分包後：入口只含 React 與載入畫面；bootChunks 為啟動時一定會下載的分包（遊戲主程式、KTX2 轉碼器 JS／WASM）。",
+    "entryMaxBytes": 307200,
+    "bootChunks": [
+      "^assets/App-[\\w-]+\\.js$",
+      "^assets/basis_transcoder-[\\w-]+\\.(js|wasm)$"
+    ],
+    "bootMaxBytes": 2202010,
     "totalMaxBytes": 1638400
   },
   "firstLoad": {
-    "$comment": "預設機型 A320neo 進入遊戲時必載的資源（含啟動時一併載入的附加區域）；A350 等選用資源不列入。P3 完成後收緊。",
+    "$comment": "預設機型 A320neo 進入遊戲時必載的資源（含啟動時一併載入的附加區域）；A350 等選用資源不列入。P3 壓縮後由 18 MiB 收緊為 14.5 MiB（現況約 13.1 MiB，其中地形約 6.3 MiB，待 P4 分塊）。",
     "files": [
       "models/airbus_a320neo.glb",
       "models/airport_kit.glb",
@@ -18,7 +24,7 @@
       "world/region_kinmen_height_v01.bin",
       "world/region_kinmen_landcover_v01.bin"
     ],
-    "maxBytes": 18874368
+    "maxBytes": 15204352
   },
   "textureMaxPx": 4096,
   "models": [

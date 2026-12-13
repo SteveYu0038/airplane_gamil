@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createGltfLoader } from './loaders/gltf';
 
 /**
  * 城市近景細模（台灣城市建築套件 v01）：
@@ -76,7 +76,7 @@ export function createCityDetail(buildings: CityBuildingRef[], specials: CitySpe
     if (material) material.emissiveIntensity = timeOfDay === 'day' ? 0 : 1.0;
   };
 
-  new GLTFLoader()
+  createGltfLoader()
     .loadAsync('/models/city_kit.glb')
     .then((gltf) => {
       gltf.scene.updateMatrixWorld(true);

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createGltfLoader } from './loaders/gltf';
 import { getAirports, type WorldAirport } from '../sim/terrainData';
 import type { ProceduralTexturePack } from './proceduralTextures';
 
@@ -181,7 +181,7 @@ export function buildSecondaryAirports(textures: ProceduralTexturePack): Seconda
   const kitEmissive: THREE.MeshStandardMaterial[] = [];
   let timeOfDay: 'day' | 'dusk' = 'day';
   const applyKitEmissive = () => kitEmissive.forEach((m) => (m.emissiveIntensity = timeOfDay === 'day' ? 0 : 1.0));
-  new GLTFLoader()
+  createGltfLoader()
     .loadAsync('/models/airport_kit.glb')
     .then((gltf) => {
       const get = (n: string) => gltf.scene.getObjectByName(n) as THREE.Object3D | undefined;

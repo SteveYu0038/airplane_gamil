@@ -56,6 +56,17 @@ if (entryRel) {
   failed += 1;
   rows.push({ item: '首包 JS', actual: '找不到入口', limit: '-', ok: false, pct: 0 });
 }
+// 啟動必載程式：入口＋入口立即動態載入的主程式分包與 KTX2 轉碼器（P3 / A2 分包後）
+const bootPatterns = (budget.js.bootChunks ?? []).map((p) => new RegExp(p));
+const bootFiles = distFiles.filter((f) => {
+  const rel = path.relative(DIST, f).split(path.sep).join('/');
+  return rel === entryRel || bootPatterns.some((re) => re.test(rel));
+});
+if (budget.js.bootMaxBytes) {
+  const bootBytes = bootFiles.reduce((s, f) => s + fs.statSync(f).size, 0);
+  const bootGzip = bootFiles.reduce((s, f) => s + zlib.gzipSync(fs.readFileSync(f)).length, 0);
+  check(`啟動必載程式（${bootFiles.length} 檔，gzip ${fmt(bootGzip)}）`, bootBytes, budget.js.bootMaxBytes);
+}
 check(`全部 JS（${jsFiles.length} 檔）`, jsFiles.reduce((s, f) => s + fs.statSync(f).size, 0), budget.js.totalMaxBytes);
 
 // 3. 首次載入資源總量
