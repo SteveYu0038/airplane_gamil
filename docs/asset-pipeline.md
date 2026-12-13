@@ -1,7 +1,7 @@
 # 遊戲資產管理規範
 
-> 版本：1.0（2026-11-29 建立）
-> 適用範圍：本專案所有 3D 物件（客機、機場、城市建築）由 Blender 原始檔到遊戲內 GLB 的完整流程。
+> 版本：1.1（2026-11-29 建立；2026-12-13 依專案實況修訂，修訂內容見第 12 節）
+> 適用範圍：本專案所有 3D 物件（客機、機場、地標、城市建築）由 Blender 原始檔到遊戲內 GLB 的完整流程，以及世界地形資料檔（`public/world/`）。
 > 相關文件：[資產清單](asset-inventory.md)、資產批次 PR 範本（`.github/pull_request_template.md`）、統計工具 `tools/assets/glb-stats.mjs`
 
 ---
@@ -10,8 +10,8 @@
 
 1. **原始檔與遊戲資產分離**：Blender 原始檔（`.blend`、未壓縮貼圖）只放在 Mac 資料夾「飛機遊戲開發/物件/」；儲存庫只收匯出後的 GLB 與匯出／綁定程式。
 2. **一物件一資料夾**：每個物件固定有 `工作檔/`、`textures/`、`匯出/`、`參考資料/` 四個子資料夾。
-3. **命名固定、版本只增不覆蓋**：原始檔 `<檔名前綴>_v<NN>.blend`；遊戲內 GLB 檔名固定為 `<資產代碼>.glb`，版本記錄在資產清單與 PR。
-4. **每批次一個 PR**：一個物件（或一組相關物件）的一次迭代＝一個 PR，PR 內附前後數據與截圖，合併 `main` 後 Cloudflare 自動部署。
+3. **命名固定、版本只增不覆蓋**：原始檔 `<檔名前綴>_v<NN>.blend`；遊戲內 GLB 檔名固定為 `<資產代碼>.glb`，版本記錄在資產清單與 PR。世界資料檔例外：檔名帶版本號，內容變更必須升版，不得原地修改（第 3.2、4 節）。
+4. **每批次一個 PR**：一個物件（或一組相關物件）的一次迭代＝一個 PR，可含讓資產可驗收所需的載入與綁定程式；PR 內附前後數據與截圖，合併 `main` 後 Cloudflare 自動部署。
 5. **資產清單是進度唯一依據**：每個 PR 必須同步更新 [資產清單](asset-inventory.md) 的版本、狀態、面數與檔案大小（以 `npm run assets:stats` 實測）。
 
 ---
@@ -20,7 +20,7 @@
 
 | 原則 | 說明 |
 | --- | --- |
-| 單一事實來源 | 規範與清單放在儲存庫 `docs/`，Mac 資料夾內的「資產管理說明.md」只做索引，避免兩邊內容分歧。 |
+| 單一事實來源 | 規範與清單放在儲存庫 `docs/`，Mac 資料夾內的「資產管理說明.md」只做索引，避免兩邊內容分歧。產生資產的腳本與配置資料以儲存庫 `tools/` 為準。 |
 | 原始檔不進儲存庫 | `.blend` 與 PNG 原始貼圖體積大、無法比對差異，留在 Mac 以版本號管理；儲存庫只保留遊戲實際載入的 GLB。 |
 | 可回溯 | 每個整合到遊戲的 GLB，都能從資產清單追溯到對應的 `.blend` 版本與 Git commit。 |
 | 不破壞既有綁定 | 遊戲程式依「物件名稱」綁定可動件與參考點，改名等同改介面，必須在 PR 中明列。 |
@@ -39,25 +39,33 @@
 │   │   ├── 工作檔/            ← Airbus_A320neo_v10.blend …（只增不覆蓋）
 │   │   ├── textures/          ← T_Airbus_Ext_BaseColor.png …（烘焙或繪製的原始貼圖）
 │   │   ├── 匯出/              ← airbus_a320neo_v10.glb（帶版本號的匯出存檔）
-│   │   └── 參考資料/          ← 三視圖、照片、公開規格摘錄
-│   ├── 機場跑道/              ← 資產代碼 airport_runway
-│   ├── 機場航廈/              ← 資產代碼 airport_terminal
-│   └── 城市建築/              ← 資產代碼 city_buildings（模組化建築套件）
+│   │   └── 參考資料/          ← 三視圖、照片、公開規格摘錄、檢視紀錄/
+│   ├── A350-1000/             ← 資產代碼 airbus_a350_1000
+│   ├── 機場套件/              ← 資產代碼 airport_kit（松山、花蓮、金門等場站 APT_Site_<機場代碼>）
+│   ├── 台北101/               ← 資產代碼 landmark_taipei_101
+│   ├── 城市建築/              ← 資產代碼 city_kit（模組化建築套件）
+│   └── 世界地形/              ← 世界資料 world_*／region_<區域>_*（無 .blend；匯出/ 存版本化資料檔，參考資料/ 存 DEM 圖塊）
+├── _封存/                     ← 不再使用的整批檔案（例：早期全場景檔、重複的檢視圖、規劃未用的空資料夾），不刪除
 ├── 工作檔/                    ← 舊結構（v01–v08、B/ 方案），2026-11-29 起封存，不再修改
 └── 備份_原始檔_2026-11-23/    ← 既有備份，不動
 ```
 
 - `textures/` 與 `工作檔/` 為同層；匯出腳本會依序搜尋「`.blend` 同層的 `textures/`」與「上一層的 `textures/`」，新舊結構都能匯出。
 - Blender 內請使用**相對路徑**（「檔案 › 外部資料 › 將路徑設為相對」），避免搬移資料夾後貼圖遺失。
-- Blender 用的輔助腳本（`stage*.py`）屬於程式碼，後續版本統一收進儲存庫 `tools/blender/`。
+- **貼圖版本子資料夾**：某版本更動貼圖時，新貼圖放 `textures/v<NN>/`；`textures/` 根目錄視為 v01，**不搬移**（避免舊版 `.blend` 相對路徑失效）。
+- **腳本單一來源**：產生資產的腳本與配置資料以儲存庫為準（`tools/blender/`、`tools/blender/data/`、`tools/world/`）。Mac 不再新增腳本副本；既有 `build_*_vNN.py` 保留為歷史快照，`.blend` 對應的腳本版本記在資產清單（Git commit／PR）。
+- **不放暫存資料夾**：Mac 根目錄不放 `_tmp_*`；建模檢視圖放 `物件/<物件>/參考資料/檢視紀錄/<日期或版本>/`。
+- **中轉區**：專案檔案區 `asset-exports/` 只做中轉；資產 PR 合併前，`.blend`、版本化匯出與預覽圖必須同步到 Mac 物件資料夾（Mac 為原始檔唯一存放處）。
 
 ### 2.2 儲存庫（遊戲資產與工具）
 
 ```
 airplane_gamil/
 ├── public/models/<資產代碼>.glb     ← 遊戲執行時載入（Vite 原樣複製到 dist/）
+├── public/world/<資料名>_v<NN>.*   ← 世界資料（高度圖、地表分類、world_layout），檔名帶版本
 ├── src/scene/<資產>Model.ts        ← 綁定程式（例：airbusModel.ts）
-├── tools/blender/export_<資產>_glb.py ← headless 匯出腳本
+├── tools/blender/                  ← headless 匯出／建模腳本（export_<資產>_glb.py、build_<資產>.py）與 data/ 配置資料
+├── tools/world/                    ← 世界資料產生腳本（build_world_vNN.py、build_region_<區域>_vNN.py）
 ├── tools/assets/glb-stats.mjs      ← GLB 面數／大小／貼圖統計
 └── docs/
     ├── asset-pipeline.md           ← 本規範
@@ -72,13 +80,19 @@ airplane_gamil/
 
 ### 3.1 資產代碼對照
 
-| Mac 物件資料夾 | 資產代碼（GLB 檔名） | `.blend` 檔名前綴 | Blender 物件前綴 |
+| Mac 物件資料夾 | 資產代碼（GLB／資料檔名） | `.blend` 檔名前綴 | Blender 物件前綴 |
 | --- | --- | --- | --- |
 | A320neo | `airbus_a320neo` | `Airbus_A320neo` | `Airbus_` |
 | A350-1000 | `airbus_a350_1000` | `Airbus_A350_1000` | `SLX_` |
-| 機場跑道 | `airport_runway` | `APT_Runway` | `APT_Runway_` |
-| 機場航廈 | `airport_terminal` | `APT_Terminal` | `APT_Terminal_` |
-| 城市建築 | `city_buildings` | `CITY_Buildings` | `CITY_Bldg_` |
+| 機場套件 | `airport_kit` | `AirportKit` | `APT_`；場站根節點 `APT_Site_<機場代碼>` |
+| 台北101 | `landmark_taipei_101` | `Taipei101` | `LM_101_`、`Landmark_` |
+| 城市建築 | `city_kit` | `CityKit` | `TW_` |
+| 世界地形 | `world`（北台灣：`world_<類型>_v<NN>`）、`region_<區域>`（例：`region_kinmen_<類型>_v<NN>`） | 無（Python 產生） | — |
+| （封存）機場跑道、機場航廈 | `airport_runway`、`airport_terminal` | `APT_Runway`、`APT_Terminal` | 由 `airport_kit` 取代，代碼保留不再使用；資料夾已移入 `_封存/規劃未用/` |
+
+- `.blend` 前綴**首次使用即固定**，不回頭改名（改名會破壞 Git 歷史對照與 Mac 相對路徑）。新物件建議採 `<類別>_<名稱>` 或既有的 PascalCase 形式，擇一後登錄本表。
+- 資產清單中的 `airport_songshan`／`airport_hualien`／`airport_kinmen` 為 `airport_kit` 內的場站子資產，共用同一 GLB。
+- 原代碼 `city_buildings` 自 v1.1 起改為實際檔名 `city_kit`。
 
 新增物件時，先在本表與資產清單新增一列，再建立 Mac 資料夾。
 
@@ -90,6 +104,8 @@ airplane_gamil/
 | 原始貼圖 | `T_<簡稱>_<部位>_<貼圖類型>.png` | `T_Airbus_Ext_BaseColor.png` |
 | 版本化匯出 | `<資產代碼>_v<NN>.glb`（存於 Mac `匯出/`） | `airbus_a320neo_v10.glb` |
 | 遊戲內 GLB | `<資產代碼>.glb`（存於 `public/models/`） | `airbus_a320neo.glb` |
+| 世界資料 | `<資料名>_v<NN>.<bin|json>`（存於 `public/world/` 與 Mac `世界地形/匯出/`） | `world_layout_v02.json`、`region_kinmen_height_v01.bin` |
+| 原始貼圖版本 | `textures/v<NN>/T_…png` | `textures/v03/T_APT_Apron_BaseColor.png` |
 
 - 版本號固定兩位數（`v01`–`v99`）；檔名只用英數字與底線，避免中文造成網址與跨平台問題（資料夾名稱可用中文）。
 - 允許的後綴：`_high`（烘焙用高模）、`_low`（減面版）。比較方案時可暫用 `_A`／`_B` 分支（例：`Airbus_A320neo_B_v09`），**選定後回歸主線並接續下一個版本號**。
@@ -104,7 +120,8 @@ airplane_gamil/
 | `*_Axle`、`*_Pivot` | 輪軸自轉、轉向與收放樞軸 | 匯出 |
 | `Ref_*` | 參考點（Empty），提供物理與鏡頭幾何 | 匯出，程式讀取位置 |
 | `FX_*` | 燈光、特效掛點（Empty） | 匯出，程式掛載光源 |
-| `Collider_*` | 碰撞凸包（不繪製，extras `collider = true`） | 匯出時移除 |
+| `Collider_<類別>_<代碼>_<物件>` | **可見網格，同時作為碰撞體**（與 `world_layout` 的 `collider_naming` 一致，例：`Collider_APT_songshan_T1`、`Collider_LM_101`） | 匯出 |
+| `Hull_*` | 純碰撞凸包（不繪製，extras `collider = true`） | 匯出時移除 |
 | `*_LOD0/1/2` | 細節層級（大型場景物件適用） | 匯出 |
 
 - **客機現行綁定規格維持不變**：操縱面 `Airbus_Aileron/Elevator/Rudder/Flap/Spoiler/Slat_*`、輪子 `Airbus_*Wheel_*` 與 `_Axle`、座艙可動件與螢幕平面等命名，以專案既有綁定規格與 `src/scene/airbusModel.ts` 為準；任何改名需在 PR 標示「綁定介面變更」。
@@ -121,7 +138,8 @@ airplane_gamil/
 | 不覆蓋 | 已整合進遊戲的版本視為凍結，後續修改一律另存新號。 |
 | 版本對應 | 資產清單記錄「`.blend` 版本 ↔ GLB 版本 ↔ Git commit／PR」三者對應。 |
 | GLB 檔名固定 | 遊戲內 GLB 不帶版本號，程式不需隨版本修改；歷史由 Git 保留。Cloudflare 靜態資源預設回應 `Cache-Control: public, max-age=0, must-revalidate` 並附 `ETag`，瀏覽器每次都會向伺服器確認，固定檔名不會讀到舊檔。 |
-| 封存 | 不再使用的舊版本可移入物件資料夾內的 `工作檔/_封存/`，不刪除。 |
+| 世界資料升版 | `public/world/` 檔案內容變更（含 `world_layout`）一律另存新版本號並同步更新程式中的檔名常數，不得原地修改。已發生的原地修改（PR #22 修改 `world_layout_v02.json`）不追溯，Mac 以 `world_layout_v02_r2.json` 存檔並記於資產清單。 |
+| 封存 | 單一物件的舊版本可移入該物件的 `工作檔/_封存/`；整批不再使用的檔案移入根目錄 `_封存/`。一律不刪除。 |
 
 ---
 
@@ -141,14 +159,14 @@ airplane_gamil/
 | 機場跑道 | 原點＝跑道中心點、跑道面高度；跑道長軸沿 Blender ±Y。遊戲內對應 `RUNWAY_CONFIG`（中心 x 0、z 1,380，標高 8.0 m，長 3,000 m、寬 45 m）。 |
 | 機場航廈 | 原點＝航廈地面中心；空橋停機位以 `Ref_Gate_<NN>` 標示。 |
 | 城市建築 | 每棟建築原點＝地面中心，方便程式以實例化（InstancedMesh）大量擺放。 |
+| 機場套件場站 | `APT_Site_<機場代碼>` 原點＝該機場在遊戲中的群組原點（`Airport_<機場代碼>`，放在 (0,0,0)）。 |
 
 ### 5.2 效能預算（初始建議值，需在 MacBook Pro 實機驗證後調整）
 
 | 資產 | 三角面上限 | GLB 上限 | 貼圖 |
 | --- | --- | --- | --- |
 | A320neo（外觀＋駕駛艙） | 100,000 | 10 MiB | 外觀 4096²，座艙 2048² |
-| 機場跑道 | 20,000 | 8 MiB | 可重複貼圖 2048²，標線以貼花或貼圖處理 |
-| 機場航廈 | 60,000（LOD0） | 10 MiB | 2048²，玻璃與金屬共用材質 |
+| 機場套件（全部場站合計） | 60,000 | 10 MiB | 512²–2048²，玻璃與金屬共用材質；跑道由程式生成 |
 | 城市建築（每棟） | 2,000（LOD0） | 套件合計 15 MiB | 共用圖集 2048²–4096² |
 
 - **硬性上限**：單一檔案不得超過 25 MiB（Cloudflare Workers 靜態資源單檔上限）。
@@ -179,7 +197,7 @@ airplane_gamil/
 1. 從 Mac 讀取指定版本的 `.blend` 與 `textures/`。
 2. 執行 `tools/blender/export_<資產>_glb.py <輸入.blend> <輸出.glb>`（只讀取，不回存 `.blend`）。
 3. 以 `npm run assets:stats -- public/models/<資產代碼>.glb` 產生數據。
-4. 將帶版本號的 GLB 回存到 Mac「物件/<物件>/匯出/」。
+4. 將帶版本號的 GLB（或世界資料檔、預覽圖）回存到 Mac「物件/<物件>/匯出/」，`.blend` 回存到「工作檔/」。
 
 ---
 
@@ -198,7 +216,8 @@ airplane_gamil/
 ### 8.1 批次定義
 
 - 一個批次＝一個物件的一次版本迭代，或一組必須一起驗收的相關物件（例：航廈＋空橋）。
-- 批次內容不混入無關的程式重構；物理或玩法調整另開 PR。
+- 資產或世界 PR **可以包含**讓該資產在遊戲中可驗收所需的載入、綁定程式與測試。
+- 不混入無關的程式重構；物理調整與新玩法（例：任務）建議另開 PR。若必須合併送審，標題以主體前綴命名，內文分段列出資產與程式變更。
 
 ### 8.2 流程
 
@@ -208,13 +227,14 @@ airplane_gamil/
 | 2. 通知 | 老魚 | 在專案中告知檔名與本次重點 |
 | 3. 匯出與統計 | Claude | GLB、面數／大小數據、版本化匯出回存 Mac |
 | 4. 綁定與測試 | Claude | 綁定程式更新、`npm run lint`、物理測試、`npm run build` |
-| 5. 開 PR | Claude | 依 PR 範本附數據表與截圖，資產清單同步更新 |
+| 5. 開 PR | Claude | 依 PR 範本附數據表與截圖，資產清單同步更新（狀態直接標「已整合」並註明 PR 編號，隨合併生效） |
+| 5a. 同步 Mac | Claude | `.blend`、版本化匯出、預覽圖由中轉區複製到 Mac 物件資料夾，MD5 核對 |
 | 6. 預覽驗收 | 老魚 | 於 Cloudflare 預覽網址實際試飛 |
 | 7. 合併 | 老魚 | 合併 `main` 後自動部署至 https://airplane-gamil.steveyu1127.workers.dev/ |
 
 ### 8.3 PR 命名與內容
 
-- 標題：`[資產] <物件> v<NN>：<一句摘要>`，例：`[資產] A320neo v10：新增客艙窗戶貼圖`。
+- 標題前綴：`[資產]`、`[世界]`、`[文件]`、`[功能]`、`[修正]`。資產批次格式為 `[資產] <物件> v<NN>：<一句摘要>`，例：`[資產] A320neo v10：新增客艙窗戶貼圖`；世界資料為 `[世界] <區域或資料> v<NN>：<一句摘要>`。
 - 內容依 `.github/pull_request_template.md`：變更摘要、來源 `.blend` 版本、前後數據（三角面、GLB 大小、貼圖）、綁定介面是否變更、截圖、測試結果。
 
 ### 8.4 大型檔案策略
@@ -246,7 +266,9 @@ airplane_gamil/
 - [ ] 三角面、GLB 大小在第 5.2 節預算內（超出需於 PR 說明）
 - [ ] 必要的 `Ref_*`、`_Hinge`、`FX_*` 齊全，綁定程式無警告
 - [ ] `npm run lint`、物理測試、`npm run build` 通過
-- [ ] 資產清單已更新版本、狀態、面數、大小、對應 commit
+- [ ] 資產清單已更新版本、狀態、面數、大小；「最後整合」欄寫 `日期（PR #編號）`
+- [ ] Mac `匯出/` 已存版本化 GLB 或世界資料檔，`工作檔/` 已存對應 `.blend`
+- [ ] 中轉區（專案檔案區 `asset-exports/`）檔案已同步到 Mac 並核對 MD5
 - [ ] 預覽網址實際檢視（外觀、座艙、操縱面動作、夜間燈光）
 
 ---
@@ -268,3 +290,12 @@ airplane_gamil/
 1. 第 5.2 節效能預算為初始建議值，需在 MacBook Pro 實機量測畫面更新率後定案。
 2. ~~既有工作檔搬移~~：2026-11-29 老魚選定「複製 B_v09 為 v10 起點」，已完成；舊 `工作檔/` 封存保留。
 3. 城市建築採「模組化套件＋程式擺放」或「整區建模」，待城市建模開始前決定。
+
+---
+
+## 12. 修訂紀錄
+
+| 版本 | 日期 | 修訂內容 |
+| --- | --- | --- |
+| 1.0 | 2026-11-29 | 建立（PR #3） |
+| 1.1 | 2026-12-13 | 依 2026-12-13 稽核與老魚核准的提案 P1–P10 修訂：資產代碼表補齊機場套件、台北101、世界地形，城市代碼改為 `city_kit`，機場跑道／航廈改為封存；`.blend` 前綴首次使用即固定；Mac 結構新增 `_封存/`；貼圖版本子資料夾；腳本以儲存庫為單一來源；世界資料檔帶版本且不得原地修改；`Collider_*` 改為「可見＋碰撞」、純碰撞改用 `Hull_*`；PR 前綴與批次範圍；暫存與中轉檔案規則；清單「最後整合」欄格式與驗收檢查表新增 Mac 同步項目 |
