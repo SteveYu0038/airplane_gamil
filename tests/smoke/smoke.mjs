@@ -394,6 +394,38 @@ try {
   if (missionIds.length > 0 && missionFailures.length === 0) pass(`任務 ${missionIds.length} 項皆可開始並放棄：${missionIds.join('、')}`);
   else fail(`任務異常（共 ${missionIds.length} 項）：${missionFailures.join('；') || '選單中沒有任務'}`);
 
+  // 13b. WebGL 內容遺失與恢復（D2）：以 WEBGL_lose_context 模擬，確認提示出現、恢復後自動消失且畫面重新繪製
+  const hasLoseExt = await page.evaluate(() => {
+    const c = document.querySelector('canvas');
+    const gl = c?.getContext('webgl2') ?? c?.getContext('webgl');
+    const ext = gl?.getExtension('WEBGL_lose_context');
+    if (!ext) return false;
+    window.__loseCtx = ext;
+    ext.loseContext();
+    return true;
+  });
+  if (!hasLoseExt) {
+    pass('WebGL 內容恢復：此瀏覽器不支援 WEBGL_lose_context，略過');
+  } else {
+    const lostShown = await page
+      .waitForSelector('[data-testid="webgl-lost"]', { timeout: 5_000 })
+      .then(() => true)
+      .catch(() => false);
+    await sleep(500);
+    await page.evaluate(() => window.__loseCtx.restoreContext());
+    const restored = await page
+      .waitForFunction(() => document.body.dataset.webgl === 'restored' && !document.querySelector('[data-testid="webgl-lost"]'), null, {
+        timeout: 10_000,
+      })
+      .then(() => true)
+      .catch(() => false);
+    await sleep(3_000);
+    const shot = await page.screenshot({ path: 'test-results/smoke-webgl-restored.png' });
+    const drawn = shot.length > 60_000; // 全黑或空白畫面的 PNG 很小
+    if (lostShown && restored && drawn) pass(`WebGL 內容遺失後自動恢復並重新繪製（截圖 ${Math.round(shot.length / 1024)} KiB）`);
+    else fail(`WebGL 恢復異常：提示 ${lostShown}、恢復 ${restored}、重新繪製 ${drawn}（${shot.length} bytes）`);
+  }
+
   // 14. 全程無執行期錯誤
   if (pageErrors.length === 0) pass('全程無頁面例外、主控台錯誤或失敗請求');
   else pageErrors.forEach((e) => fail(e));
