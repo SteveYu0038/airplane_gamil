@@ -1,7 +1,6 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { AvionicsHUD } from './components/AvionicsHUD';
 import { ControlsHelpPanel } from './components/ControlsHelpPanel';
-import { CreditsPanel } from './components/CreditsPanel';
 import { FlightAssistCoach } from './components/FlightAssistCoach';
 import { FlightModeBar } from './components/FlightModeBar';
 import { GuidanceOverlay } from './components/GuidanceOverlay';
@@ -11,13 +10,13 @@ import { PerfOverlay } from './components/PerfOverlay';
 import { SettingsPanel } from './components/SettingsPanel';
 import { WeatherBadge } from './components/WeatherBadge';
 import { MiniMap } from './components/map/MiniMap';
-import { WorldMapPanel } from './components/map/WorldMapPanel';
 import type { MapDataSource } from './components/map/mapDraw';
 import type { GuidanceSettings, GuidanceSnapshot } from './guidance/guidanceTypes';
 import type { FlightAssistCue } from './guidance/flightAssist';
 import { buildPois, TrackRecorder, type NavPoi } from './game/navMath';
 import type { FullPerfStats } from './game/perfMonitor';
 import { LiveValue, useLive } from './game/liveStore';
+import { trackModelLoading } from './boot/trackModels';
 import { loadSettings, saveSettings, type GameSettings } from './game/settings';
 import type { AudioBus, AudioVolumes } from './audio/audioMath';
 import {
@@ -38,6 +37,10 @@ import {
   type QualityPreset,
   type StartScenario,
 } from './scene/FlightEngine';
+
+// 開啟時才需要的面板以動態載入分包，縮小首次載入的程式
+const WorldMapPanel = lazy(() => import('./components/map/WorldMapPanel').then((m) => ({ default: m.WorldMapPanel })));
+const CreditsPanel = lazy(() => import('./components/CreditsPanel').then((m) => ({ default: m.CreditsPanel })));
 
 /** 小地圖方向偏好（北方朝上／航向朝上）只存在本機瀏覽器 */
 const MINIMAP_NORTH_UP_KEY = 'airplane.minimap.northUp';
@@ -242,6 +245,7 @@ export default function App() {
     document.body.dataset.camera = initialSettings.cameraMode;
     document.body.dataset.timeofday = initialSettings.timeOfDay;
 
+    const stopTrackingModels = trackModelLoading();
     const engine = new FlightEngine(
       mountEl,
       {
@@ -320,6 +324,7 @@ export default function App() {
       : () => {};
 
     return () => {
+      stopTrackingModels();
       offDebug();
       offTrackReset();
       window.clearInterval(trackTimer);
@@ -674,17 +679,23 @@ export default function App() {
       />
 
       {showWorldMap && (
-        <WorldMapPanel
-          source={mapSource}
-          target={navTarget}
-          onSelectTarget={handleSelectNavTarget}
-          onClose={() => setShowWorldMap(false)}
-        />
+        <Suspense fallback={null}>
+          <WorldMapPanel
+            source={mapSource}
+            target={navTarget}
+            onSelectTarget={handleSelectNavTarget}
+            onClose={() => setShowWorldMap(false)}
+          />
+        </Suspense>
       )}
 
       {showPerf && <PerfOverlay stats={perfStats} />}
 
-      {showCredits && <CreditsPanel onClose={() => setShowCredits(false)} />}
+      {showCredits && (
+        <Suspense fallback={null}>
+          <CreditsPanel onClose={() => setShowCredits(false)} />
+        </Suspense>
+      )}
 
       {/* Graceful WebGL Context Loss Fallback */}
       {webglLost && (
