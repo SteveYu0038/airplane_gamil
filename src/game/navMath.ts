@@ -53,6 +53,7 @@ export const AIRPORT_NAMES: Record<string, { name: string; short: string }> = {
   main: { name: '主機場', short: '主機場' },
   songshan: { name: '松山機場', short: '松山' },
   hualien: { name: '花蓮機場', short: '花蓮' },
+  kinmen: { name: '金門機場', short: '金門' },
 };
 
 /** 角度正規化到 [0, 360) */

@@ -60,6 +60,8 @@ export function drawRaster(
   view: MapView,
   viewRadiusPx: number,
 ): void {
+  // 附加區域（金門等）各自一張底圖
+  for (const extra of raster.extras) drawRaster(ctx, extra, view, viewRadiusPx);
   const radiusM = viewRadiusPx / view.pxPerM;
   const mpp = raster.metersPerPx;
   const sx0 = Math.max(0, Math.floor((view.centerX - radiusM - raster.originX) / mpp));

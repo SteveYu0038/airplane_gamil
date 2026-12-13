@@ -1,6 +1,6 @@
 # 遊戲資產清單
 
-> 最後更新：2026-12-06
+> 最後更新：2026-12-12
 > 數據來源：GLB 以 `npm run assets:stats` 實測；`.blend` 檔案大小與日期取自 Mac「飛機遊戲開發」資料夾。
 > 規範：見 [遊戲資產管理規範](asset-pipeline.md)。每個資產 PR 必須同步更新本清單。
 
@@ -21,6 +21,8 @@
 | `landmark_taipei_101` | 台北101（基座、8 節外傾塔身與每層窗台帶、雙階梯轉角、古錢幣、轉角如意、91 樓觀景平台、頂部收分與尖塔、航空障礙燈、弧頂裙樓） | 地標 | v02 | 待整合 | LOD0 20,652／LOD1 1,386 | 1.27 MiB | 4 張 1024² WebP（帷幕玻璃 BaseColor／ORM／Normal／夜間窗光）＋2 張 512² WebP（裙樓） | `物件/台北101/工作檔/Taipei101_v02.blend`（貼圖 `textures/v02/`；腳本 `tools/blender/build_landmark_taipei_101.py`；v01 保留） | `public/models/landmark_taipei_101.glb` | PR（精修 v02） |
 | `airport_songshan` | 台北松山機場（第三機場）：依 OSM 實際配置的場站 `APT_Site_songshan`（國際線第一航廈＋觀景台、國內線第二航廈、6 座空橋與固定連通道、塔台、10 座棚廠、1／3 號停機坪與直升機坪、機位標線、照明桿、地勤車輛） | 機場 | v03（機場套件） | 待整合 | 場站合計 30,851（第一航廈 4,323、第二航廈 1,032、空橋 456×6、塔台 832、棚廠 12,448、標線 496、地勤 8,368、照明 616） | 共用 `airport_kit.glb` 3.13 MiB | 13 張 WebP（v02 的 10 張＋停機坪 BaseColor／Normal 512²、照明 4²） | `物件/機場套件/工作檔/AirportKit_v03.blend`（新增貼圖 `textures/v03/`；腳本 `tools/blender/build_airport_kit.py`；配置資料 `tools/blender/data/airport_layout_osm.json`，© OpenStreetMap contributors，ODbL 1.0） | `src/scene/secondaryAirports.ts` 載入 `APT_Site_songshan`，放在 `Airport_songshan` 群組 (0,0,0) | 精修 PR 第二輪 |
 | `airport_hualien` | 花蓮機場（第二機場）：依 OSM 實際配置的場站 `APT_Site_hualien`（跑道西側航廈與圓形大廳、3 座空橋、貨運站、塔台、民航停機坪與聯絡道、機位標線、照明桿、地勤車輛；東側與北側軍用區未建模） | 機場 | v03（機場套件） | 待整合 | 場站合計 8,192（航廈 1,974、貨運站 314、空橋 456×3、塔台 832、標線 236、地勤 3,028、照明 440） | 共用 `airport_kit.glb` 3.13 MiB | 同上 | 同上 | `src/scene/secondaryAirports.ts` 載入 `APT_Site_hualien` | 精修 PR 第二輪 |
+| `airport_kinmen` | 金門尚義機場：推估配置的場站 `APT_Site_kinmen`（跑道北側航廈與附屬棟、空側出口雨遮、30 m 塔台、消防站、民航與空軍停機坪、7 個遠端機位與登機梯、5 座空軍機堡、1 座棚廠、照明桿、地勤車輛）；配置非 OSM 實測，需驗證 | 機場 | v04（機場套件） | 待整合 | 場站合計 12,834（航廈 2,268、塔台 832、消防站 106、棚廠與機堡 4,896、標線 316、地勤 3,888、照明 528） | 共用 `airport_kit.glb` 3.96 MiB | 同上（未新增貼圖） | `物件/機場套件/工作檔/AirportKit_v04.blend`（腳本 `tools/blender/build_airport_kit.py`；配置資料 `tools/blender/data/airport_layout_kinmen_est.json`，推估值） | `src/scene/secondaryAirports.ts` 載入 `APT_Site_kinmen`；平行滑行道依 `taxiway_side`／`taxiway_offset_m` 畫在跑道北側 | 金門 PR |
+| `world_region_kinmen` | 金門區域地形（大金門、烈嶼與周邊海域，1:1 比例）與金門大橋、防風林、閩南聚落 | 世界 | region_kinmen_v01 | 待整合 | 串流（區域 448 塊，遠離時被視距裁切） | 2.0 MB（未壓縮：高度 1.34 MiB＋分類 0.67 MiB） | — | `tools/world/build_region_kinmen_v01.py`（來源：Copernicus DEM GLO-30；跑道：OurAirports） | `public/world/region_kinmen_*_v01.bin`；`world_layout_v02.json` 的 `regions`／`bridges`；`src/scene/kinmenScenery.ts` | 金門 PR |
 
 ### 1.1 預算對照
 
@@ -31,7 +33,7 @@
 | `landmark_taipei_101` | LOD0 20,652 ／ 40,000（建議，依精修目標 2–4 萬面調整） | 1.27 ／ 5 MiB | 符合 |
 | `airport_runway` | — ／ 20,000 | — ／ 8 MiB | 未開始 |
 | `airport_terminal` | — ／ 60,000 | — ／ 10 MiB | 未開始 |
-| `airport_kit`（松山、花蓮共用） | 松山場站 30,851（約 79 次繪製呼叫）；花蓮場站 8,192（約 51 次）；v02 通用元件保留作後備 ／ 60,000 | 3.13 ／ 10 MiB | 符合（繪製呼叫偏多，需 MacBook 實機確認） |
+| `airport_kit`（松山、花蓮、金門共用） | 松山場站 30,851（約 79 次繪製呼叫）；花蓮場站 8,192（約 51 次）；金門場站 12,834（約 34 次）；v02 通用元件保留作後備 ／ 60,000 | 3.96 ／ 10 MiB | 符合（繪製呼叫偏多，需 MacBook 實機確認） |
 | `city_buildings` | 每棟 ≤ 1,804 ／ 每棟 2,000 | 0.38 ／ 15 MiB | 符合 |
 
 > 上限為初始建議值，需於 MacBook Pro 實機驗證（見規範第 5.2 節）。
@@ -114,3 +116,4 @@
 | 2026-11-29 | 台北101 v02 與機場套件 v02 精修（介面不變，遊戲端程式未改） | 精修 PR |
 | 2026-11-30 | 機場套件 v03：新增 `APT_Site_songshan`／`APT_Site_hualien`，依 OpenStreetMap 實際配置（© OpenStreetMap contributors，ODbL 1.0；遊戲內需標示，致謝頁由優化串處理）；`secondaryAirports.ts` 載入段改為優先使用場站物件；樓高、空橋數、塔台位置等推估值需驗證 | 精修 PR 第二輪 |
 | 2026-12-06 | 新增星宇航空 Airbus A350-1000 v01（`airbus_a350_1000.glb`，6.71 MiB、123,694 三角面），整合至統一機型目錄 `AIRCRAFT_CATALOG`／`LaunchSetupPanel` 與專屬氣動組態 `A350_1000_CONFIG`（支援 `FX_SLX_*` 燈光與座艙視角內裝保留） | #21 |
+| 2026-12-12 | 新增金門區域：`region_kinmen_v01` 地形（GLO-30，區域內 1:1）、機場套件 v04 `APT_Site_kinmen`（推估配置，需驗證）、金門大橋與防風林（`kinmenScenery.ts`）；松山、花蓮場站三角面未變（30,851／8,192） | 金門 PR |

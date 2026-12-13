@@ -41,6 +41,25 @@ export const CREDITS: readonly CreditEntry[] = [
     url: 'https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM',
     note: '地形高程經重新取樣、縮製與進場走廊修整；Copernicus Digital Elevation Model (DEM) was accessed on 2026-11-29 from https://registry.opendata.aws/copernicus-dem.',
   },
+  // 金門區域（2026-12-12）：GLO-30 修改版署名；跑道座標取自 OurAirports（公眾領域）
+  {
+    category: '地圖資料',
+    title: 'Copernicus DEM GLO-30（金門區域）',
+    author: 'DLR e.V.、Airbus Defence and Space GmbH',
+    notice:
+      'produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved',
+    license: 'Copernicus DEM 授權（GLO-30，免費）',
+    url: 'https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM',
+    note: '金門與周邊海岸地形經重新取樣、平滑與機場整地修整；Copernicus Digital Elevation Model (DEM) was accessed on 2026-12-12 from https://registry.opendata.aws/copernicus-dem.',
+  },
+  {
+    category: '地圖資料',
+    title: 'OurAirports',
+    author: 'OurAirports contributors',
+    license: '公眾領域（Public Domain）',
+    url: 'https://ourairports.com/data/',
+    note: '金門機場（RCBS）06/24 跑道兩端座標與長寬',
+  },
   { category: '程式庫', title: 'three.js', author: 'three.js authors', license: 'MIT', url: 'https://github.com/mrdoob/three.js' },
   { category: '程式庫', title: 'React', author: 'Meta Platforms, Inc. and affiliates', license: 'MIT', url: 'https://github.com/facebook/react' },
   { category: '程式庫', title: 'Lucide 圖示（lucide-react）', author: 'Lucide Contributors', license: 'ISC', url: 'https://github.com/lucide-icons/lucide' },

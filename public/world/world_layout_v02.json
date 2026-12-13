@@ -65,6 +65,24 @@
    "length_m": 2750,
    "width_m": 45,
    "elevation_m": 14.0
+  },
+  {
+   "id": "kinmen",
+   "x": -145445.8,
+   "z": 37304.2,
+   "heading_deg": 63.1,
+   "length_m": 3000,
+   "width_m": 45,
+   "elevation_m": 19.4,
+   "region": "kinmen",
+   "taxiway_side": -1,
+   "taxiway_offset_m": 182.5,
+   "designators": [
+    "06",
+    "24"
+   ],
+   "icao": "RCBS",
+   "iata": "KNH"
   }
  ],
  "landmarks": [
@@ -175,6 +193,46 @@
    "ground_m": 83.0,
    "lon": 121.301,
    "lat": 24.993
+  },
+  {
+   "id": "taiwu_mountain",
+   "name": "太武山",
+   "x": -139506.6,
+   "z": 33185.4,
+   "ground_m": 230.2,
+   "lon": 118.4176,
+   "lat": 24.4651,
+   "region": "kinmen"
+  },
+  {
+   "id": "kinmen_bridge",
+   "name": "金門大橋",
+   "x": -153142.9,
+   "z": 34763.3,
+   "ground_m": -30.0,
+   "lon": 118.28306,
+   "lat": 24.45083,
+   "region": "kinmen"
+  },
+  {
+   "id": "liaoluo_bay",
+   "name": "料羅灣",
+   "x": -138249.8,
+   "z": 39278.0,
+   "ground_m": -22.4,
+   "lon": 118.43,
+   "lat": 24.41,
+   "region": "kinmen"
+  },
+  {
+   "id": "lieyu_island",
+   "name": "烈嶼（小金門）",
+   "x": -156027.4,
+   "z": 36071.4,
+   "ground_m": 99.1,
+   "lon": 118.2546,
+   "lat": 24.439,
+   "region": "kinmen"
   }
  ],
  "sound_zones": [
@@ -270,6 +328,59 @@
    "x": 18583.3,
    "z": 62068.5,
    "radius_m": 1500.0
+  },
+  {
+   "id": "airport_kinmen",
+   "type": "airport",
+   "x": -145445.8,
+   "z": 37304.2,
+   "radius_m": 1800,
+   "region": "kinmen"
+  },
+  {
+   "id": "city_kinmen_0",
+   "type": "city",
+   "name": "金城",
+   "x": -149601.5,
+   "z": 36734.8,
+   "radius_m": 1100,
+   "region": "kinmen"
+  },
+  {
+   "id": "city_kinmen_1",
+   "type": "city",
+   "name": "山外",
+   "x": -139466.0,
+   "z": 35518.5,
+   "radius_m": 750,
+   "region": "kinmen"
+  },
+  {
+   "id": "city_kinmen_2",
+   "type": "city",
+   "name": "金沙",
+   "x": -140074.1,
+   "z": 30210.9,
+   "radius_m": 600,
+   "region": "kinmen"
+  },
+  {
+   "id": "city_kinmen_3",
+   "type": "city",
+   "name": "金寧",
+   "x": -147979.8,
+   "z": 34191.6,
+   "radius_m": 550,
+   "region": "kinmen"
+  },
+  {
+   "id": "city_kinmen_4",
+   "type": "city",
+   "name": "烈嶼",
+   "x": -157203.1,
+   "z": 36845.4,
+   "radius_m": 500,
+   "region": "kinmen"
   }
  ],
  "collider_naming": {
@@ -476,7 +587,130 @@
      "z": 58754.14
     }
    ]
+  },
+  {
+   "airport": "kinmen",
+   "runway": "06",
+   "x": -146539.04,
+   "z": 37801.64,
+   "y": 19.9,
+   "approach_heading_deg": 63.1,
+   "glide_deg": 3.0,
+   "units": [
+    {
+     "id": 1,
+     "x": -146545.14,
+     "z": 37789.6
+    },
+    {
+     "id": 2,
+     "x": -146541.07,
+     "z": 37797.63
+    },
+    {
+     "id": 3,
+     "x": -146537.0,
+     "z": 37805.65
+    },
+    {
+     "id": 4,
+     "x": -146532.92,
+     "z": 37813.68
+    }
+   ]
+  },
+  {
+   "airport": "kinmen",
+   "runway": "24",
+   "x": -144352.57,
+   "z": 36806.76,
+   "y": 19.9,
+   "approach_heading_deg": 243.1,
+   "glide_deg": 3.0,
+   "units": [
+    {
+     "id": 1,
+     "x": -144346.46,
+     "z": 36818.8
+    },
+    {
+     "id": 2,
+     "x": -144350.53,
+     "z": 36810.77
+    },
+    {
+     "id": 3,
+     "x": -144354.6,
+     "z": 36802.75
+    },
+    {
+     "id": 4,
+     "x": -144358.68,
+     "z": 36794.72
+    }
+   ]
   }
  ],
- "papi_note": "位置為 ICAO 一般配置的暫定值（需驗證）；物件名稱 APT_<機場>_PAPI_<跑道>_<1-4>"
+ "papi_note": "位置為 ICAO 一般配置的暫定值（需驗證）；物件名稱 APT_<機場>_PAPI_<跑道>_<1-4>",
+ "bridges": [
+  {
+   "id": "kinmen_bridge",
+   "name": "金門大橋",
+   "region": "kinmen",
+   "a": {
+    "x": -151165.5,
+    "z": 33798.9,
+    "ground_m": 7.0
+   },
+   "b": {
+    "x": -154828.1,
+    "z": 35585.2,
+    "ground_m": 3.1
+   },
+   "sea_span_m": 4075.0,
+   "deck_width_m": 15.0,
+   "towers": 5,
+   "tower_spacing_m": 200.0,
+   "note": "中心座標 24.45083N 118.28306E、全長約 5.4 km、橋面寬 15 m、5 座橋塔（Wikipedia）；端點為海岸線推算，主跨 200 m 與 280 m 資料不一致，暫採 200 m（需驗證）"
+  }
+ ],
+ "regions": [
+  {
+   "id": "kinmen",
+   "name": "金門",
+   "version": "region_kinmen_v01",
+   "generated": "2026-12-12",
+   "grid": {
+    "origin_x": -173750.0,
+    "origin_z": 16050.0,
+    "spacing_m": 50.0,
+    "cols": 1096,
+    "rows": 642
+   },
+   "height_file": "region_kinmen_height_v01.bin",
+   "landcover_file": "region_kinmen_landcover_v01.bin",
+   "projection": {
+    "anchor_lon": 118.35916666666667,
+    "anchor_lat": 24.42777777777778,
+    "anchor_game_x": -145429.1,
+    "anchor_game_z": 37312.2,
+    "horizontal_scale": 1.0,
+    "vertical_scale": 1.0,
+    "note": "錨點（金門機場 ARP）位置依北台灣投影（水平 0.5 倍）；區域內部 1:1，高度不縮"
+   },
+   "bounds_geo": [
+    118.08,
+    24.33,
+    118.62,
+    24.62
+   ],
+   "source": {
+    "dem": "Copernicus DEM GLO-30（ESA，Copernicus 計畫）",
+    "access": "https://registry.opendata.aws/copernicus-dem/",
+    "accessed": "2026-12-12",
+    "attribution": "produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved",
+    "runway": "OurAirports runways.csv（Public Domain），2026-12-12 下載"
+   }
+  }
+ ]
 }

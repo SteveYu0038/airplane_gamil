@@ -66,23 +66,30 @@ export const WorldMapPanel: React.FC<WorldMapPanelProps> = ({ source, target, on
   const [pose, setPose] = useState<NavPose | null>(() => source.getPose());
   const [follow, setFollow] = useState(false);
 
-  /** 讓整張地圖剛好放進畫布 */
-  const fitAll = useCallback(() => {
+  /**
+   * 讓指定範圍剛好放進畫布：'main' = 北台灣（預設）、'all' = 北台灣＋金門、其他 = 附加區域 id。
+   * 縮小下限以「全圖」為準，任何視圖都能再縮小看到金門。
+   */
+  const fitTo = useCallback((which: string) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const r = getMapRaster();
     const w = canvas.clientWidth || 1;
     const h = canvas.clientHeight || 1;
-    const fit = Math.min(w / r.widthM, h / r.heightM) * 0.96;
+    const area = which === 'all' ? r.bounds : which === 'main' ? r : (r.extras.find((e) => e.label === which) ?? r);
+    const fit = Math.min(w / area.widthM, h / area.heightM) * 0.96;
+    const fitAllPx = Math.min(w / r.bounds.widthM, h / r.bounds.heightM) * 0.96;
     viewRef.current = {
-      centerX: r.originX + r.widthM / 2,
-      centerZ: r.originZ + r.heightM / 2,
+      centerX: area.originX + area.widthM / 2,
+      centerZ: area.originZ + area.heightM / 2,
       pxPerM: fit,
       follow: false,
-      fitPxPerM: fit,
+      fitPxPerM: Math.min(fit, fitAllPx),
     };
     setFollow(false);
   }, []);
+  const fitAll = useCallback(() => fitTo('main'), [fitTo]);
+  const regionLabels = getMapRaster().extras.map((e) => e.label);
 
   const setFollowMode = useCallback((on: boolean) => {
     const v = viewRef.current;
@@ -291,7 +298,7 @@ export const WorldMapPanel: React.FC<WorldMapPanelProps> = ({ source, target, on
       <div className="flex flex-col w-full max-w-[1500px] bg-[#061016]/92 border border-emerald-400/50 shadow-2xl overflow-hidden">
         {/* 標題列 */}
         <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-emerald-400/30 text-emerald-100">
-          <h2 className="text-sm font-bold tracking-wide text-emerald-200 mr-2">全景地圖・北台灣</h2>
+          <h2 className="text-sm font-bold tracking-wide text-emerald-200 mr-2">全景地圖・北台灣{regionLabels.length ? `與${regionLabels.join('、')}` : ''}</h2>
           <span className="text-[11px] text-emerald-200/70 hidden md:inline">
             滾輪縮放・拖曳平移・點選機場或地標設為目的地・M／Esc 關閉
           </span>
@@ -299,7 +306,9 @@ export const WorldMapPanel: React.FC<WorldMapPanelProps> = ({ source, target, on
             {[
               { label: '＋', title: '放大', act: () => zoomAt(1.6) },
               { label: '－', title: '縮小', act: () => zoomAt(1 / 1.6) },
-              { label: '全圖', title: '顯示整個北台灣', act: fitAll },
+              { label: '北台灣', title: '顯示整個北台灣', act: fitAll },
+              ...regionLabels.map((l) => ({ label: l, title: `顯示${l}`, act: () => fitTo(l) })),
+              ...(regionLabels.length ? [{ label: '全圖', title: '顯示北台灣與所有附加區域（含台灣海峽航線）', act: () => fitTo('all') }] : []),
             ].map((b) => (
               <button
                 key={b.label}

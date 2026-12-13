@@ -43,9 +43,12 @@ const WALL_COLORS = [0xd9cfbf, 0xe8e4dc, 0xbfb6a8, 0xcdbba0, 0xd8c8c0, 0xa9a9a6,
 const TOWER_COLORS = [0x8fa6b8, 0x9fb3c2, 0x7f95a6, 0xb7c3cc, 0x6f8796].map((c) => new THREE.Color(c));
 const SHED_COLORS = [0x2f6fa6, 0x3d8c6a, 0x2a7f8f, 0x8a4b36, 0x5d7fa8, 0x9aa4ad].map((c) => new THREE.Color(c));
 const TANK_COLORS = [0xd8dde2, 0xc8ced4, 0x3b6fb0, 0xe6e6e6].map((c) => new THREE.Color(c));
+/** 金門傳統閩南聚落：紅磚牆、紅瓦（燕尾脊以雙坡屋頂簡化；配色依一般印象，需驗證） */
+const BRICK_COLORS = [0xb0604a, 0xa85a44, 0xbf7258, 0xc9a58a, 0xd8cbb8].map((c) => new THREE.Color(c));
+const TILE_COLORS = [0xa3402c, 0x9a3a28, 0xb24a32, 0x8c3a2a].map((c) => new THREE.Color(c));
 
 /** 每座城市的建築上限（避免面數失控；數值需實機驗證） */
-const CITY_CAP: Record<string, number> = { 台北盆地: 7000, 板橋新莊: 2600, 桃園: 2200, 中壢: 1800 };
+const CITY_CAP: Record<string, number> = { 台北盆地: 7000, 板橋新莊: 2600, 桃園: 2200, 中壢: 1800, 金城: 2200, 山外: 1200 };
 const DEFAULT_CAP = 1200;
 
 export function buildTaiwanCities(): TaiwanCitiesBundle {
@@ -73,9 +76,24 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
   disposables.push(bldgMat, towerMat, shedMat, tankMat);
 
   const dummy = new THREE.Object3D();
-  const addInstanced = (name: string, boxes: Box[], mat: THREE.Material): THREE.InstancedMesh | null => {
+  // 雙坡屋頂（單位三角柱：寬 1、高 1、長 1，屋脊沿本地 Z）
+  const gableGeo = new THREE.BufferGeometry();
+  {
+    const v = [-0.5, 0, -0.5, 0.5, 0, -0.5, 0, 1, -0.5, -0.5, 0, 0.5, 0.5, 0, 0.5, 0, 1, 0.5];
+    const idx = [0, 2, 1, 3, 4, 5, 0, 3, 5, 0, 5, 2, 1, 2, 5, 1, 5, 4, 0, 1, 4, 0, 4, 3];
+    gableGeo.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+    gableGeo.setIndex(idx);
+    const ng = gableGeo.toNonIndexed();
+    ng.computeVertexNormals();
+    gableGeo.copy(ng);
+    ng.dispose();
+  }
+  disposables.push(gableGeo);
+  const tileMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75, metalness: 0.0 });
+  disposables.push(tileMat);
+  const addInstanced = (name: string, boxes: Box[], mat: THREE.Material, geo: THREE.BufferGeometry = boxGeo): THREE.InstancedMesh | null => {
     if (!boxes.length) return null;
-    const inst = new THREE.InstancedMesh(boxGeo, mat, boxes.length);
+    const inst = new THREE.InstancedMesh(geo, mat, boxes.length);
     inst.name = name;
     boxes.forEach((b, i) => {
       dummy.position.set(b.x, b.y, b.z);
@@ -120,9 +138,13 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
     const towers: Box[] = [];
     const sheds: Box[] = [];
     const tanks: Box[] = [];
+    const roofs: Box[] = [];
+    const kinmen = city.region === 'kinmen';
     const cells: Array<{ x: number; z: number; dc: number }> = [];
-    for (let gx = city.x - r; gx <= city.x + r; gx += SPACING) {
-      for (let gz = city.z - r; gz <= city.z + r; gz += SPACING) {
+    // 金門聚落為緊密的合院與街屋，格距縮小（區域內為 1:1 比例）
+    const step = kinmen ? 26 : SPACING;
+    for (let gx = city.x - r; gx <= city.x + r; gx += step) {
+      for (let gz = city.z - r; gz <= city.z + r; gz += step) {
         const dc = Math.hypot(gx - city.x, gz - city.z) / r;
         if (dc > 1) continue;
         cells.push({ x: gx, z: gz, dc });
@@ -156,8 +178,8 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
     let count = 0;
     for (const c of cells) {
       if (count >= cap) break;
-      const jx = c.x + (rand() - 0.5) * 22;
-      const jz = c.z + (rand() - 0.5) * 22;
+      const jx = c.x + (rand() - 0.5) * (kinmen ? 6 : 22);
+      const jz = c.z + (rand() - 0.5) * (kinmen ? 6 : 22);
       if (sampleLandcover(jx, jz) !== LANDCOVER.urban) continue;
       if (rand() < 0.25 + c.dc * 0.35) continue; // 街道與空地
       if (getAirportBlendFactor(jx, jz) < 0.95) continue;
@@ -169,7 +191,17 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
       const rot = (Math.floor(rand() * 4) * Math.PI) / 2 + (rand() - 0.5) * 0.08;
       // 台北信義一帶（101 周邊 3 km）與市中心較多高樓
       const near101 = tower101 ? Math.hypot(jx - tower101.x, jz - tower101.z) : 1e9;
-      const highChance = name === '台北盆地' ? (near101 < 2500 ? 0.12 : 0.05 * (1 - c.dc)) : 0.02 * (1 - c.dc);
+      const highChance = kinmen ? 0 : name === '台北盆地' ? (near101 < 2500 ? 0.12 : 0.05 * (1 - c.dc)) : 0.02 * (1 - c.dc);
+      if (kinmen && rand() < 0.35 + c.dc * 0.4) {
+        // 金門傳統合院：一層紅磚牆＋紅瓦雙坡屋頂；不換近景套件（套件為台灣本島公寓）
+        const w = 11 + rand() * 6;
+        const d = 9 + rand() * 4;
+        const h = 3.8 + rand() * 0.8;
+        lows.push({ x: jx, y, z: jz, w, h, d, rot, color: pick(BRICK_COLORS) });
+        roofs.push({ x: jx, y: y + h, z: jz, w: w + 0.8, h: 2.2 + rand() * 0.6, d: d + 0.8, rot: rot + Math.PI / 2, color: pick(TILE_COLORS) });
+        count++;
+        continue;
+      }
       if (rand() < highChance) {
         const h = 40 + rand() * (near101 < 2500 ? 110 : 50);
         const w = 22 + rand() * 18;
@@ -178,7 +210,8 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
         refs.push({ kind: 'tower', x: jx, y, z: jz, w, d, h, floors: Math.round(h / 3.3), rot, boxes: [], _i: towers.length - 1, _shed: -1, _tank: -1 });
       } else {
         // 公寓、透天厝：4–8 層；外圍較矮
-        const floors = Math.max(2, Math.round(4 + rand() * 4 - c.dc * 2));
+        // 金門城鎮以 2–4 層街屋為主（一般印象，需驗證）
+        const floors = kinmen ? Math.max(2, Math.round(2 + rand() * 2.4 - c.dc)) : Math.max(2, Math.round(4 + rand() * 4 - c.dc * 2));
         const h = floors * 3.2;
         const w = 14 + rand() * 16;
         const d = 12 + rand() * 18;
@@ -186,7 +219,7 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
         const ref = { kind: 'low' as const, x: jx, y, z: jz, w, d, h, floors, rot, boxes: [], _i: lows.length - 1, _shed: -1, _tank: -1 };
         refs.push(ref);
         // 頂樓鐵皮加蓋
-        if (rand() < 0.62) {
+        if (rand() < (kinmen ? 0.22 : 0.62)) {
           sheds.push({
             x: jx + (rand() - 0.5) * w * 0.2,
             y: y + h,
@@ -221,6 +254,7 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
     const mTower = addInstanced(`City_${city.id}_Tower`, towers, towerMat);
     const mShed = addInstanced(`City_${city.id}_RoofShed`, sheds, shedMat);
     const mTank = addInstanced(`City_${city.id}_WaterTank`, tanks, tankMat);
+    addInstanced(`City_${city.id}_TileRoof`, roofs, tileMat, gableGeo);
     for (const r of refs) {
       if (r.kind === 'tower' && mTower) r.boxes.push({ mesh: mTower, index: r._i, matrix: boxMatrix(towers[r._i]) });
       if (r.kind === 'low' && mLow) r.boxes.push({ mesh: mLow, index: r._i, matrix: boxMatrix(lows[r._i]) });

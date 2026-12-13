@@ -14,6 +14,7 @@ import {
 } from '../sim/terrainData';
 import { buildAirportLights } from './airportLights';
 import { buildSecondaryAirports } from './secondaryAirports';
+import { buildKinmenScenery } from './kinmenScenery';
 import { createTerrainStreamer } from './terrainStreamer';
 import type { ProceduralTexturePack } from './proceduralTextures';
 import { buildUrbanMetropolis } from './urbanCity';
@@ -523,13 +524,17 @@ export function buildIslandWorld(
   const metropolis = buildUrbanMetropolis(textures);
   group.add(metropolis.group);
 
-  // 三座機場的跑道燈與 PAPI
+  // 四座機場的跑道燈與 PAPI
   const airportLights = buildAirportLights();
   group.add(airportLights.group);
 
   // 松山、花蓮機場（階段 1 簡化版；高精細模型於後續階段替換）
   const secondaryAirports = buildSecondaryAirports(textures);
   group.add(secondaryAirports.group);
+
+  // 金門區域景物：金門大橋、防風林（附加區域未載入時為空群組）
+  const kinmenScenery = buildKinmenScenery();
+  group.add(kinmenScenery.group);
 
   // ---------------------------------------------------------------------------
   // 7. Instanced Distant Foothill & Mountain Conifer Forests
@@ -642,6 +647,7 @@ export function buildIslandWorld(
   const setTimeOfDay = (mode: 'day' | 'dusk') => {
     metropolis.setTimeOfDay(mode);
     secondaryAirports.setTimeOfDay(mode);
+    kinmenScenery.setTimeOfDay(mode);
     airportLights.setTimeOfDay(mode);
     if (mode === 'day') {
       oceanMat.color.setHex(0x0b5b7a);
@@ -661,6 +667,7 @@ export function buildIslandWorld(
     dispose: () => {
       metropolis.dispose();
       secondaryAirports.dispose();
+      kinmenScenery.dispose();
       airportLights.dispose();
       disposables.forEach((d) => d.dispose());
     },

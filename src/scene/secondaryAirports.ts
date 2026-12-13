@@ -4,7 +4,7 @@ import { getAirports, type WorldAirport } from '../sim/terrainData';
 import type { ProceduralTexturePack } from './proceduralTextures';
 
 /**
- * 松山、花蓮機場（階段 1 簡化版）：跑道、平行滑行道、停機坪、航廈、塔台與跑道邊燈。
+ * 松山、花蓮、金門機場（階段 1 簡化版）：跑道、平行滑行道、停機坪、航廈、塔台與跑道邊燈。
  * 位置、航向、長寬取自 world_layout（getAirports），主機場由 terrainMesh.ts 既有程式建立。
  * 高精細機場模型於後續階段以 Blender 資產替換，物件名稱沿用 Collider_APT_<機場代碼>_<物件> 規則。
  */
@@ -94,22 +94,25 @@ export function buildSecondaryAirports(textures: ProceduralTexturePack): Seconda
     ap.rotation.y = -(a.heading_deg * Math.PI) / 180; // 本地 -Z = 跑道航向
     const L = a.length_m;
     const W = a.width_m;
+    // 平行滑行道、停機坪、航廈所在側：1 = 航向右側（預設）、-1 = 左側（例如金門在跑道北側）
+    const side = a.taxiway_side ?? 1;
+    const taxiOff = a.taxiway_offset_m ?? W / 2 + 95;
 
     const shoulder = new THREE.Mesh(plane(W + 16, L + 60), shoulderMat);
     shoulder.position.y = -0.03;
     const runway = new THREE.Mesh(plane(W, L), runwayMat);
     const taxi = new THREE.Mesh(plane(23, L - 120), taxiMat);
-    taxi.position.set(W / 2 + 95, -0.01, 0);
+    taxi.position.set(side * taxiOff, -0.01, 0);
     const apron = new THREE.Mesh(plane(180, Math.min(700, L * 0.3)), apronMat);
-    apron.position.set(W / 2 + 205, -0.02, L * 0.12);
+    apron.position.set(side * (W / 2 + 205), -0.02, L * 0.12);
     [shoulder, runway, taxi, apron].forEach((m) => {
       m.receiveShadow = true;
       ap.add(m);
     });
     // 滑行道連接道
     for (let d = -L / 2 + 150; d <= L / 2 - 150; d += 520) {
-      const link = new THREE.Mesh(plane(95, 22), apronMat);
-      link.position.set(W / 2 + 47, -0.015, d);
+      const link = new THREE.Mesh(plane(taxiOff - W / 2, 22), apronMat);
+      link.position.set(side * (W / 2 + (taxiOff - W / 2) / 2), -0.015, d);
       ap.add(link);
     }
 
@@ -120,11 +123,11 @@ export function buildSecondaryAirports(textures: ProceduralTexturePack): Seconda
     const base = new THREE.Mesh(box(46, 14, termLen), concreteMat);
     base.position.y = 7;
     const glass = new THREE.Mesh(box(1.2, 10, termLen - 10), glassMat);
-    glass.position.set(-23.4, 7.5, 0);
+    glass.position.set(-23.4 * side, 7.5, 0);
     const roof = new THREE.Mesh(box(56, 2.2, termLen + 16), roofMat);
     roof.position.y = 15.2;
     terminal.add(base, glass, roof);
-    terminal.position.set(W / 2 + 325, 0, L * 0.12);
+    terminal.position.set(side * (W / 2 + 325), 0, L * 0.12);
     terminal.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) {
         o.castShadow = true;
@@ -149,12 +152,12 @@ export function buildSecondaryAirports(textures: ProceduralTexturePack): Seconda
     const beacon = new THREE.Mesh(beaconGeo, beaconMat);
     beacon.position.y = 46;
     tower.add(shaft, cab, cap, beacon);
-    tower.position.set(W / 2 + 300, 0, -L * 0.08);
+    tower.position.set(side * (W / 2 + 300), 0, -L * 0.08);
     ap.add(tower);
 
     // 跑道燈與 PAPI 由 airportLights.ts 統一建立
     group.add(ap);
-    placeholders.push({ a, ap, terminal, tower, apron, termX: W / 2 + 325, termZ: L * 0.12, termLen, towerX: W / 2 + 300, towerZ: -L * 0.08 });
+    placeholders.push({ a, ap, terminal, tower, apron, side, termX: side * (W / 2 + 325), termZ: L * 0.12, termLen, towerX: side * (W / 2 + 300), towerZ: -L * 0.08 });
   };
   const placeholders: Array<{
     a: WorldAirport;
@@ -162,6 +165,7 @@ export function buildSecondaryAirports(textures: ProceduralTexturePack): Seconda
     terminal: THREE.Group;
     tower: THREE.Group;
     apron: THREE.Mesh;
+    side: number;
     termX: number;
     termZ: number;
     termLen: number;
@@ -222,15 +226,18 @@ export function buildSecondaryAirports(textures: ProceduralTexturePack): Seconda
         const tLen = big ? 300 : 160;
         p.ap.remove(p.terminal);
         p.ap.remove(p.tower);
-        place(big ? termL : termS, p.ap, `Collider_APT_${p.a.id}_Terminal`, p.termX + 10, p.termZ);
+        // 套件空側朝本地 −X；航廈在左側（side = −1）時整組轉 180°
+        const rot = p.side < 0 ? Math.PI : 0;
+        const tx = p.termX + 10 * p.side;
+        place(big ? termL : termS, p.ap, `Collider_APT_${p.a.id}_Terminal`, tx, p.termZ, rot);
         // 空橋：沿航廈空側等距排列，伸向停機坪
         const gates = big ? 6 : 3;
         for (let g = 0; g < gates; g++) {
           const zz = p.termZ - tLen / 2 + (tLen / (gates + 1)) * (g + 1);
-          place(bridge, p.ap, `APT_${p.a.id}_JetBridge_${g + 1}`, p.termX + 10 - 31, zz);
+          place(bridge, p.ap, `APT_${p.a.id}_JetBridge_${g + 1}`, tx - 31 * p.side, zz, rot);
         }
-        place(towerKit, p.ap, `Collider_APT_${p.a.id}_Tower`, p.towerX, p.towerZ);
-        place(hangar, p.ap, `Collider_APT_${p.a.id}_Hangar`, p.termX + 10, p.termZ + tLen / 2 + 120);
+        place(towerKit, p.ap, `Collider_APT_${p.a.id}_Tower`, p.towerX, p.towerZ, rot);
+        place(hangar, p.ap, `Collider_APT_${p.a.id}_Hangar`, tx, p.termZ + tLen / 2 + 120, rot);
       }
       applyKitEmissive();
     })

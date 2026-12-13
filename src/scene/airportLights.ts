@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getAirports, getPapi, type WorldAirport } from '../sim/terrainData';
+import { getAirports, getPapi, sampleTerrainHeight, type WorldAirport } from '../sim/terrainData';
 
 /**
  * 跑道燈與 PAPI（與遊戲優化工作串 2026-11-29 定案的介面）：
@@ -75,10 +75,15 @@ export function buildAirportLights(): AirportLightsBundle {
     const fx = Math.sin(t);
     const fz = -Math.cos(t);
     const m = new THREE.Matrix4();
+    const sc = new THREE.Matrix4();
     lights.forEach((l, i) => {
       const x = a.x + fx * l.a - fz * l.c;
       const z = a.z + fz * l.a + fx * l.c;
-      posts.setMatrixAt(i, m.makeTranslation(x, a.elevation_m, z));
+      // 跑道外的進場燈：地面（或海面）低於跑道時，燈座延伸成支架（海上進場燈架）
+      const ground = Math.abs(l.a) > L / 2 + 2 ? Math.max(0, Math.min(a.elevation_m, sampleTerrainHeight(x, z))) : a.elevation_m;
+      const postH = Math.max(0.6, a.elevation_m - ground + 0.6);
+      m.makeTranslation(x, a.elevation_m + 0.6 - postH, z).multiply(sc.makeScale(postH > 0.6 ? 2.2 : 1, postH / 0.6, postH > 0.6 ? 2.2 : 1));
+      posts.setMatrixAt(i, m);
       bulbs.setMatrixAt(i, m.makeTranslation(x, a.elevation_m + 0.75, z));
       bulbs.setColorAt(i, l.color);
     });

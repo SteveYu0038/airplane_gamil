@@ -3,6 +3,7 @@
 
 import {
   getWorldGrid,
+  getWorldRegions,
   LANDCOVER,
   sampleLandcover,
   sampleTerrainHeight,
@@ -18,6 +19,12 @@ export interface MapRaster {
   metersPerPx: number;
   widthM: number;
   heightM: number;
+  /** 附加區域（金門等）的底圖；主網格以外各自一張畫布 */
+  extras: MapRaster[];
+  /** 名稱（主網格為「北台灣」） */
+  label: string;
+  /** 主網格與所有附加區域的外接範圍（「全圖」用） */
+  bounds: { originX: number; originZ: number; widthM: number; heightM: number };
 }
 
 type RGB = [number, number, number];
@@ -51,7 +58,28 @@ export function getMapRaster(): MapRaster {
 }
 
 function buildRaster(): MapRaster {
-  const grid = getWorldGrid();
+  const main = buildGridRaster(getWorldGrid(), '北台灣');
+  main.extras = getWorldRegions().map((r) => buildGridRaster(r, r.name));
+  const all = [main, ...main.extras];
+  const x0 = Math.min(...all.map((r) => r.originX));
+  const z0 = Math.min(...all.map((r) => r.originZ));
+  const x1 = Math.max(...all.map((r) => r.originX + r.widthM));
+  const z1 = Math.max(...all.map((r) => r.originZ + r.heightM));
+  main.bounds = { originX: x0, originZ: z0, widthM: x1 - x0, heightM: z1 - z0 };
+  return main;
+}
+
+type GridLike = {
+  originX: number;
+  originZ: number;
+  spacing: number;
+  cols: number;
+  rows: number;
+  heights: Float32Array;
+  cover: Uint8Array;
+} | null;
+
+function buildGridRaster(grid: GridLike, label: string): MapRaster {
   let cols: number;
   let rows: number;
   let originX: number;
@@ -92,7 +120,7 @@ function buildRaster(): MapRaster {
   canvas.height = rows;
   const ctx = canvas.getContext('2d');
   if (!ctx) {
-    return { canvas, originX, originZ, metersPerPx: sp, widthM: cols * sp, heightM: rows * sp };
+    return finish({ canvas, originX, originZ, metersPerPx: sp, widthM: cols * sp, heightM: rows * sp, label });
   }
   const img = ctx.createImageData(cols, rows);
   const data = img.data;
@@ -142,12 +170,17 @@ function buildRaster(): MapRaster {
   ctx.putImageData(img, 0, 0);
 
   // 網格中心點即像素中心：影像左上角往西北偏半格
-  return {
+  return finish({
     canvas,
     originX: originX - sp / 2,
     originZ: originZ - sp / 2,
     metersPerPx: sp,
     widthM: cols * sp,
     heightM: rows * sp,
-  };
+    label,
+  });
+}
+
+function finish(r: Omit<MapRaster, 'extras' | 'bounds'>): MapRaster {
+  return { ...r, extras: [], bounds: { originX: r.originX, originZ: r.originZ, widthM: r.widthM, heightM: r.heightM } };
 }

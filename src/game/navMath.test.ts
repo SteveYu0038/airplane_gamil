@@ -79,12 +79,14 @@ test('跑道編號依航向計算', () => {
   assert.deepEqual(runwayDesignators(28), ['03', '21']);
 });
 
-test('興趣點：三座機場、地標與城市都有中文名稱', () => {
+test('興趣點：四座機場、地標與城市都有中文名稱', () => {
   const pois = buildPois(layout, layout.airports);
   const airports = pois.filter((p) => p.kind === 'airport');
-  assert.deepEqual(airports.map((p) => p.name).sort(), ['主機場', '松山機場', '花蓮機場'].sort());
+  assert.deepEqual(airports.map((p) => p.name).sort(), ['主機場', '松山機場', '花蓮機場', '金門機場'].sort());
   assert.ok(pois.some((p) => p.kind === 'landmark' && p.name === '台北101'));
   assert.ok(pois.some((p) => p.kind === 'city' && p.name === '基隆'));
+  assert.ok(pois.some((p) => p.kind === 'landmark' && p.name === '太武山'));
+  assert.ok(pois.some((p) => p.kind === 'city' && p.name === '金城'));
   const yms = pois.find((p) => p.id === 'lm_yangmingshan')!;
   assert.equal(yms.shortName, '陽明山');
   // 未載入世界資料時仍有機場
