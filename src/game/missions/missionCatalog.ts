@@ -344,35 +344,34 @@ export function buildMissionCatalog({ airports, landmarks }: CatalogInput): Miss
     });
   }
 
-  // 9. 松山—金門跨海航線（高級）：松山 28 跑道向西起飛、經淡水河口出海，西南飛越台灣海峽，金門 24 跑道落地
+  // 9. 松山—金門跨海航線（高級）：松山 28 跑道向西起飛、經淡水河口出海，向西飛越台灣海峽，金門 24 跑道落地
+  //    world_v03 起金門在台灣正西方約 38 km（使用者 2026-12-13 定案），全程約 60 km
   if (songshan && kinmen && tamsui) {
     const dep = runwayEnd(songshan, true); // 28 跑道向西起飛，直接朝淡水河口
     const arr = runwayEnd(kinmen, true); // 24 跑道（航向約 243°），自東北方進場
     const finalDist = 11000;
     const finalFix = pointOnCenterline(arr, finalDist);
     const finalAlt = Math.round(glideAltitudeFt(arr, finalDist) / 100) * 100;
-    // 海峽航點：遊戲世界中台灣與金門之間的海面（距離依北台灣投影縮為 0.5 倍）
-    const strait1 = { x: tamsui.x - 45000, z: tamsui.z + 14000 };
-    const strait2 = { x: kinmen.x + 50000, z: kinmen.z - 12000 };
+    // 海峽航點：淡水河口與五邊進場點的中點（台灣與金門之間的海面）
+    const strait = { x: (tamsui.x + finalFix.x) / 2, z: (tamsui.z + finalFix.z) / 2 };
     missions.push({
       id: 'route-songshan-kinmen',
       title: '松山—金門跨海航線',
-      summary: '模擬離島航線：松山起飛，經淡水河口出海，向西南橫越台灣海峽，在金門尚義機場落地。',
+      summary: '模擬離島航線：松山起飛，經淡水河口出海，向西橫越台灣海峽，在金門尚義機場落地。',
       briefing: [
         `由松山 ${dep.designator} 跑道向西起飛，沿淡水河谷爬升，通過淡水河口時高度 3,000 呎以上。`,
-        '出海後轉向西南，爬升到 8,000 呎以上巡航；可按自動駕駛（AP）保持航向與高度。',
-        '海峽航程約 160 公里（遊戲世界縮製距離），請留意燃油與時間，可在全景地圖（M）按「全圖」查看航線。',
+        '出海後轉向西，爬升到 6,000 呎以上巡航；可按自動駕駛（AP）保持航向與高度。',
+        '海峽航程約 40 公里（遊戲世界縮製距離，全程約 10 分鐘），可在全景地圖（M）按「全圖」查看航線。',
         `接近金門時下降，在 ${arr.designator} 跑道東北方 ${finalDist / 1000} 公里的五邊進場點（約 ${fmt(finalAlt)} 呎）對正跑道；太武山在進場航道右側。`,
       ],
       difficulty: 'hard',
-      estMinutes: 22,
-      parTimeSec: 1680,
+      estMinutes: 12,
+      parTimeSec: 900,
       start: { kind: 'runway', airportId: 'songshan', reverse: true, label: `松山 ${dep.designator} 跑道` },
       objectives: [
         { kind: 'takeoff', text: '起飛離地' },
         waypoint(tamsui.name, tamsui.x, tamsui.z, { radiusM: 2000, minFt: 3000 }),
-        waypoint('台灣海峽東段', strait1.x, strait1.z, { radiusM: 3000, minFt: 8000 }),
-        waypoint('台灣海峽西段', strait2.x, strait2.z, { radiusM: 3000, minFt: 6000 }),
+        waypoint('台灣海峽', strait.x, strait.z, { radiusM: 3000, minFt: 5000 }),
         waypoint(`金門 ${arr.designator} 五邊進場點`, finalFix.x, finalFix.z, {
           radiusM: 1000,
           minFt: finalAlt - 300,

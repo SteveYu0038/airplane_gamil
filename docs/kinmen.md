@@ -4,7 +4,7 @@
 
 ## 1. 重點摘要
 
-- **位置**：金門區域以金門機場 ARP（24°25′40″N、118°21′33″E）為錨點，依北台灣投影（主機場為參考點、水平 0.5 倍）放在遊戲座標約 (−145,429, 37,312)，與主機場直線距離約 149 km（遊戲距離）。
+- **位置**：v01（PR #22）依北台灣投影放在約 (−145,429, 37,312)，距主機場約 149 km。**world_v03 起**（世界地圖計畫 W1，使用者 2026-12-13 定案）整個區域平移到台灣正西方，尚義機場 ARP 約在 (−37,979, −2,988)，距主機場約 38 km（遊戲距離），A320neo 約 6～8 分鐘可飛抵；方位與距離刻意不同於真實地理。區域並裁掉機場以東 16 km 以外的海域（region_kinmen_v02）。
 - **比例**：區域「內部」為 1:1（水平、垂直都不縮）。北台灣是「地理 0.5 倍＋跑道與建築 1:1」，金門則讓海岸線、3,000 m 跑道、金門大橋都維持真實比例；因此在全景地圖「全圖」中金門看起來相對較大，屬刻意取捨。
 - **可飛抵**：可飛行範圍改為「北台灣＋金門」外接矩形（`getWorldBounds()`），兩者之間為海面；任務選單（J）新增 3 個金門任務。
 - **資料可信度**：地形與跑道座標有公開資料來源；航廈、滑行道、停機坪、機堡等配置為推估值（雲端環境無法連線 OSM，使用者 2026-12-12 選擇「先依公開資料推估」），均需驗證。
@@ -30,7 +30,7 @@
 | 檔案 | 說明 |
 | --- | --- |
 | `tools/world/build_region_kinmen_v01.py` | 由 GLO-30 產生區域高度圖與地表分類，並把 `regions`、`kinmen` 機場、地標、城鎮、PAPI、`bridges` 寫進 `world_layout_v02.json`（重複執行會先移除舊的金門資料）。需要 `pip install numpy tifffile imagecodecs`，不需 Blender。 |
-| `public/world/region_kinmen_height_v01.bin`／`region_kinmen_landcover_v01.bin` | 1,096 × 642 格、50 m 格距，編碼與北台灣網格相同。 |
+| `public/world/region_kinmen_height_v02.bin`／`region_kinmen_landcover_v02.bin` | 887 × 642 格、50 m 格距（v01 為 1,096 × 642，v02 裁掉東側海域），編碼與台灣本島相同。 |
 | `tools/blender/build_airport_kit.py`（v04） | 新增 `APT_Site_kinmen`（只增不改，松山、花蓮場站逐面相同）。 |
 | `src/scene/kinmenScenery.ts` | 金門大橋（橋面、護欄、墩柱、5 座矮塔與斜拉索、路燈）與防風林（獨立 InstancedMesh）。 |
 | `src/sim/worldFixture.ts` | 測試用：讀取主網格與附加區域。 |

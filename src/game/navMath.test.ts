@@ -23,7 +23,7 @@ import {
 import type { WorldLayout } from '../sim/terrainData';
 
 const layout = JSON.parse(
-  readFileSync(new URL('../../public/world/world_layout_v02.json', import.meta.url), 'utf8'),
+  readFileSync(new URL('../../public/world/world_layout_v03.json', import.meta.url), 'utf8'),
 ) as WorldLayout;
 
 test('方位：+X 為東、−Z 為北，順時針計算', () => {

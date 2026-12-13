@@ -12,19 +12,19 @@
     "totalMaxBytes": 1638400
   },
   "firstLoad": {
-    "$comment": "預設機型 A320neo 進入遊戲時必載的資源（含啟動時一併載入的附加區域）；A350 等選用資源不列入。P3 壓縮後由 18 MiB 收緊為 14.5 MiB（現況約 13.1 MiB，其中地形約 6.3 MiB，待 P4 分塊）。",
+    "$comment": "預設機型 A320neo 進入遊戲時必載的資源：模型、world_v03 版面與總覽網格、金門區域，以及各機場（非附加區域）周邊 worldTilesAroundAirportsM 內的地形分塊（與 terrainData.AIRPORT_PRELOAD_RADIUS_M 一致）。P4 改為分塊後由 14.5 MiB 收緊為 12 MiB。",
     "files": [
       "models/airbus_a320neo.glb",
       "models/airport_kit.glb",
       "models/city_kit.glb",
       "models/landmark_taipei_101.glb",
-      "world/world_height_v02.bin",
-      "world/world_landcover_v02.bin",
-      "world/world_layout_v02.json",
-      "world/region_kinmen_height_v01.bin",
-      "world/region_kinmen_landcover_v01.bin"
+      "world/world_layout_v03.json",
+      "world/overview_v03.bin",
+      "world/region_kinmen_height_v02.bin",
+      "world/region_kinmen_landcover_v02.bin"
     ],
-    "maxBytes": 15204352
+    "maxBytes": 12582912,
+    "worldTilesAroundAirportsM": 8000
   },
   "textureMaxPx": 4096,
   "models": [

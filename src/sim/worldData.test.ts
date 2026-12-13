@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import {
   RUNWAY_CONFIG,
   getAirports,
@@ -12,22 +11,14 @@ import {
   isInAirportSite,
   AIRPORT_SITES,
   LANDCOVER,
-  type WorldLayout,
 } from './terrainData';
 import { loadWorldFixture } from './worldFixture';
 
-const base = new URL('../../public/world/', import.meta.url);
-const layout = JSON.parse(readFileSync(new URL('world_layout_v02.json', base), 'utf8')) as WorldLayout;
-const raw = readFileSync(new URL('world_height_v02.bin', base));
-const u16 = new Uint16Array(raw.buffer, raw.byteOffset, raw.byteLength / 2);
-const heights = new Float32Array(u16.length);
-for (let i = 0; i < u16.length; i++) heights[i] = u16[i] / 10 - 100;
-const coverBuf = readFileSync(new URL('world_landcover_v02.bin', base));
-const cover = new Uint8Array(coverBuf.buffer, coverBuf.byteOffset, coverBuf.byteLength);
-const { regions } = loadWorldFixture();
+const world = loadWorldFixture();
+const { layout } = world;
 
 test('北台灣地形：主跑道全段平坦且維持原標高', () => {
-  setWorldDataForTesting({ layout, heights, cover, regions });
+  setWorldDataForTesting(world);
   for (let z = RUNWAY_CONFIG.centerZ - 1490; z <= RUNWAY_CONFIG.centerZ + 1490; z += 50) {
     for (const dx of [-20, 0, 20]) {
       assert.ok(Math.abs(sampleTerrainHeight(RUNWAY_CONFIG.centerX + dx, z) - RUNWAY_CONFIG.elevation) < 0.01);
@@ -37,7 +28,7 @@ test('北台灣地形：主跑道全段平坦且維持原標高', () => {
 });
 
 test('次要機場：松山、花蓮、金門跑道平坦、可判定為鋪面', () => {
-  setWorldDataForTesting({ layout, heights, cover, regions });
+  setWorldDataForTesting(world);
   const others = getAirports().filter((a) => a.id !== 'main');
   assert.deepEqual(others.map((a) => a.id).sort(), ['hualien', 'kinmen', 'songshan']);
   for (const a of others) {
@@ -53,7 +44,7 @@ test('次要機場：松山、花蓮、金門跑道平坦、可判定為鋪面',
 });
 
 test('北台灣地形：地標與分類合理（101 在城市、南湖大山約 3,000 m、世界外為海）', () => {
-  setWorldDataForTesting({ layout, heights, cover, regions });
+  setWorldDataForTesting(world);
   const lm = (id: string) => layout.landmarks.find((l) => l.id === id)!;
   assert.equal(sampleLandcover(lm('taipei_101').x, lm('taipei_101').z), LANDCOVER.urban);
   assert.ok(sampleTerrainHeight(lm('nanhu_dashan').x, lm('nanhu_dashan').z) > 2500);
@@ -63,7 +54,7 @@ test('北台灣地形：地標與分類合理（101 在城市、南湖大山約 
 });
 
 test('PAPI：四座機場、八個進場端，各 4 盞且位於落地方向左側', () => {
-  setWorldDataForTesting({ layout, heights, cover, regions });
+  setWorldDataForTesting(world);
   const papi = getPapi();
   assert.equal(papi.length, 8);
   for (const p of papi) {
@@ -87,7 +78,7 @@ test('PAPI：四座機場、八個進場端，各 4 盞且位於落地方向左�
 });
 
 test('進場淨空：八個進場端的 3° 下滑道（跑道頭越過高 15 m）在 15 km 內都不被地形擋住', () => {
-  setWorldDataForTesting({ layout, heights, cover, regions });
+  setWorldDataForTesting(world);
   for (const a of getAirports()) {
     for (const dir of [1, -1]) {
       const t = (a.heading_deg * Math.PI) / 180;
@@ -106,7 +97,7 @@ test('進場淨空：八個進場端的 3° 下滑道（跑道頭越過高 15 m�
 });
 
 test('機場場站：松山場站壓平到 6 m、花蓮場站只排除建築；場站外不受影響', () => {
-  setWorldDataForTesting({ layout, heights, cover, regions });
+  setWorldDataForTesting(world);
   for (const site of AIRPORT_SITES) {
     const a = getAirports().find((ap) => ap.id === site.airport)!;
     const t = (a.heading_deg * Math.PI) / 180;

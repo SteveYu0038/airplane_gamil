@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import {
   FIXED_TIME_STEP,
   computeFlightTelemetry,
@@ -15,7 +14,6 @@ import {
   sampleTerrainHeight,
   setWorldDataForTesting,
   type WorldAirport,
-  type WorldLayout,
 } from '../../sim/terrainData';
 import { createSpawnState } from '../../sim/spawn';
 import { EventBus } from '../eventBus';
@@ -32,18 +30,11 @@ import type { MissionDefinition, MissionResult } from './missionTypes';
 // 世界資料（與 worldData.test.ts 相同的載入方式）
 // ---------------------------------------------------------------------------
 
-const base = new URL('../../../public/world/', import.meta.url);
-const layout = JSON.parse(readFileSync(new URL('world_layout_v02.json', base), 'utf8')) as WorldLayout;
-const raw = readFileSync(new URL('world_height_v02.bin', base));
-const u16 = new Uint16Array(raw.buffer, raw.byteOffset, raw.byteLength / 2);
-const heights = new Float32Array(u16.length);
-for (let i = 0; i < u16.length; i++) heights[i] = u16[i] / 10 - 100;
-const coverBuf = readFileSync(new URL('world_landcover_v02.bin', base));
-const cover = new Uint8Array(coverBuf.buffer, coverBuf.byteOffset, coverBuf.byteLength);
-const { regions } = loadWorldFixture();
+const world = loadWorldFixture();
+const { layout } = world;
 
 function withWorld<T>(fn: () => T): T {
-  setWorldDataForTesting({ layout, heights, cover, regions });
+  setWorldDataForTesting(world);
   try {
     return fn();
   } finally {

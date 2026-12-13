@@ -2,10 +2,14 @@ import * as THREE from 'three';
 import {
   WORLD_CONFIG,
   getTerrainRects,
+  getTerrainTilesInfo,
   getWorldLayout,
   isWorldDataLoaded,
+  onTerrainTileLoaded,
+  requestTilesAround,
   sampleBiomeColor,
   sampleTerrainHeight,
+  type WorldRect,
 } from '../sim/terrainData';
 
 /**
@@ -14,7 +18,14 @@ import {
  * - 依相機距離選擇細節層級（每格 1、2、4、8、20 個資料點），遠處自動降低面數。
  * - 區塊邊緣加「裙邊」往下延伸，遮住不同層級之間的接縫。
  * - 每幀最多重建數個區塊，避免卡頓；近的區塊優先。
- * - 北台灣主網格與附加區域（金門）各自切塊；區域之間是海，由跟隨相機的海面補滿。
+ * - 附加區域（金門）各自切塊；區域之間是海，由跟隨相機的海面補滿。
+ *
+ * world_v03（全島 10 km 分塊）起的兩層結構：
+ * - 遠景：每個有資料的 10 km 分塊一個粗網格（500 m 格距），相機 NEAR_ON 以外顯示。
+ * - 近景：相機附近的 10 km 分塊拆成 25 個 2 km 區塊，依距離選細節層級；全部建好後才隱藏遠景，避免破洞。
+ * - 分塊資料載入完成（onTerrainTileLoaded）時重建該範圍。
+ * - 每個網格以區塊左上角為物件原點、頂點用相對座標，離主機場 150 km 以上仍不會有浮點抖動
+ *   （Three.js 在 CPU 以 64 位元計算模型視圖矩陣，GPU 只處理相對相機的小數值）。
  */
 const CHUNK_SIZE = 2000;
 const CELLS = 40;
@@ -23,6 +34,13 @@ const LOD_STEPS = [1, 2, 4, 8, 20];
 const LOD_DIST = [2600, 6000, 12000, 24000];
 const HYSTERESIS = 1.15;
 const MAX_BUILDS_PER_FRAME = 4;
+/** 遠景粗網格：10 km 分塊、20 格（500 m） */
+const FAR_CELLS = 20;
+/** 近景啟用／停用的距離（與分塊外框的水平距離，公尺） */
+const NEAR_ON = 22000;
+const NEAR_OFF = 27000;
+/** 分塊資料預載半徑（相機周邊） */
+const TILE_PREFETCH_M = 32000;
 
 interface Chunk {
   prefix: string;
@@ -30,8 +48,19 @@ interface Chunk {
   cz: number;
   x0: number;
   z0: number;
+  /** 邊長（公尺）與格數 */
+  size: number;
+  cells: number;
   lod: number;
   mesh: THREE.Mesh | null;
+}
+
+/** world_v03 的 10 km 分塊：遠景網格＋（靠近時）25 個近景區塊 */
+interface TileUnit {
+  key: string;
+  rect: WorldRect;
+  far: Chunk;
+  near: Chunk[] | null;
 }
 
 export interface TerrainStreamer {
@@ -49,10 +78,10 @@ function boundsList(): Array<{ prefix: string; minX: number; maxX: number; minZ:
   if (isWorldDataLoaded()) {
     const rects = getTerrainRects();
     const regions = getWorldLayout()?.regions ?? [];
-    return [
-      { prefix: '', minX: WORLD_CONFIG.minX, maxX: WORLD_CONFIG.maxX, minZ: WORLD_CONFIG.minZ, maxZ: WORLD_CONFIG.maxZ },
-      ...rects.slice(1).map((r, i) => ({ prefix: `${regions[i]?.id ?? `region${i}`}_`, ...r })),
-    ];
+    const regionBounds = rects.slice(1).map((r, i) => ({ prefix: `${regions[i]?.id ?? `region${i}`}_`, ...r }));
+    // v03：台灣本島改由 TileUnit 管理，這裡只列附加區域
+    if (getTerrainTilesInfo()) return regionBounds;
+    return [{ prefix: '', ...rects[0] }, ...regionBounds];
   }
   const h = WORLD_CONFIG.terrainSize / 2;
   return [{ prefix: '', minX: -h, maxX: h, minZ: -h, maxZ: h }];
@@ -60,9 +89,9 @@ function boundsList(): Array<{ prefix: string; minX: number; maxX: number; minZ:
 
 const _color = new THREE.Color();
 
-function buildChunkGeometry(x0: number, z0: number, step: number): THREE.BufferGeometry {
-  const n = CELLS / step;
-  const sp = (CHUNK_SIZE / CELLS) * step;
+function buildChunkGeometry(x0: number, z0: number, size: number, cells: number, step: number): THREE.BufferGeometry {
+  const n = cells / step;
+  const sp = (size / cells) * step;
   const side = n + 1;
   const skirtCount = 4 * n;
   const vcount = side * side + skirtCount;
@@ -85,9 +114,10 @@ function buildChunkGeometry(x0: number, z0: number, step: number): THREE.BufferG
       const dz = (hD - hU) / (2 * eps);
       const inv = 1 / Math.hypot(dx, 1, dz);
       const k = iz * side + ix;
-      pos[k * 3] = x;
+      // 相對區塊原點（x0, 0, z0）的座標
+      pos[k * 3] = x - x0;
       pos[k * 3 + 1] = y;
-      pos[k * 3 + 2] = z;
+      pos[k * 3 + 2] = z - z0;
       nor[k * 3] = -dx * inv;
       nor[k * 3 + 1] = inv;
       nor[k * 3 + 2] = -dz * inv;
@@ -113,7 +143,7 @@ function buildChunkGeometry(x0: number, z0: number, step: number): THREE.BufferG
   }
 
   // 裙邊：沿四邊複製邊緣頂點並往下壓，與原邊緣組成垂直帶
-  const skirtDepth = 15 + step * 12;
+  const skirtDepth = 15 + sp * 0.24;
   const edge: number[] = [];
   for (let i = 0; i < n; i++) edge.push(i); // 北邊（iz = 0）由西往東
   for (let i = 0; i < n; i++) edge.push(n + i * side); // 東邊由北往南
@@ -157,23 +187,60 @@ function buildChunkGeometry(x0: number, z0: number, step: number): THREE.BufferG
 export function createTerrainStreamer(material: THREE.Material): TerrainStreamer {
   const group = new THREE.Group();
   group.name = 'TerrainStreamer';
+
+  const makeChunk = (prefix: string, cx: number, cz: number, x0: number, z0: number, size = CHUNK_SIZE, cells = CELLS): Chunk => ({
+    prefix,
+    cx,
+    cz,
+    x0,
+    z0,
+    size,
+    cells,
+    lod: -1,
+    mesh: null,
+  });
+
+  // 附加區域（與舊版無分塊資料時的整個世界）：固定 2 km 區塊
   const chunks: Chunk[] = [];
   for (const b of boundsList()) {
     const nx = Math.ceil((b.maxX - b.minX) / CHUNK_SIZE);
     const nz = Math.ceil((b.maxZ - b.minZ) / CHUNK_SIZE);
     for (let cz = 0; cz < nz; cz++) {
       for (let cx = 0; cx < nx; cx++) {
-        chunks.push({ prefix: b.prefix, cx, cz, x0: b.minX + cx * CHUNK_SIZE, z0: b.minZ + cz * CHUNK_SIZE, lod: -1, mesh: null });
+        chunks.push(makeChunk(b.prefix, cx, cz, b.minX + cx * CHUNK_SIZE, b.minZ + cz * CHUNK_SIZE));
       }
     }
   }
 
+  // world_v03：台灣本島 10 km 分塊（純海分塊不建網格，由海面補滿）
+  const units: TileUnit[] = [];
+  const tiles = getTerrainTilesInfo();
+  if (tiles) {
+    for (const key of tiles.available) {
+      const [ix, iz] = key.split('_').map(Number);
+      const x0 = tiles.origin_x + ix * tiles.tile_size_m;
+      const z0 = tiles.origin_z + iz * tiles.tile_size_m;
+      units.push({
+        key,
+        rect: { minX: x0, maxX: x0 + tiles.tile_size_m, minZ: z0, maxZ: z0 + tiles.tile_size_m },
+        far: makeChunk('far_', ix, iz, x0, z0, tiles.tile_size_m, FAR_CELLS),
+        near: null,
+      });
+    }
+  }
+
+  const distToRect = (r: WorldRect, cam: THREE.Vector3): number => {
+    const dx = Math.max(0, r.minX - cam.x, cam.x - r.maxX);
+    const dz = Math.max(0, r.minZ - cam.z, cam.z - r.maxZ);
+    return Math.hypot(dx, dz);
+  };
+
   const desiredLod = (c: Chunk, cam: THREE.Vector3): number => {
-    const cxm = c.x0 + CHUNK_SIZE / 2;
-    const czm = c.z0 + CHUNK_SIZE / 2;
+    const cxm = c.x0 + c.size / 2;
+    const czm = c.z0 + c.size / 2;
     // 與區塊外框的水平距離，加上相機高度的一半（高空時整體放寬）
-    const dx = Math.max(0, Math.abs(cam.x - cxm) - CHUNK_SIZE / 2);
-    const dz = Math.max(0, Math.abs(cam.z - czm) - CHUNK_SIZE / 2);
+    const dx = Math.max(0, Math.abs(cam.x - cxm) - c.size / 2);
+    const dz = Math.max(0, Math.abs(cam.z - czm) - c.size / 2);
     const d = Math.hypot(dx, dz, Math.max(0, cam.y) * 0.5);
     let lod = LOD_DIST.length;
     for (let i = 0; i < LOD_DIST.length; i++) {
@@ -187,7 +254,9 @@ export function createTerrainStreamer(material: THREE.Material): TerrainStreamer
   };
 
   const setLod = (c: Chunk, lod: number) => {
-    const geo = buildChunkGeometry(c.x0, c.z0, LOD_STEPS[lod]);
+    // 遠景網格只有一個層級（step 1 = 500 m）
+    const step = c.cells === FAR_CELLS ? 1 : LOD_STEPS[lod];
+    const geo = buildChunkGeometry(c.x0, c.z0, c.size, c.cells, step);
     if (c.mesh) {
       c.mesh.geometry.dispose();
       c.mesh.geometry = geo;
@@ -196,19 +265,85 @@ export function createTerrainStreamer(material: THREE.Material): TerrainStreamer
       c.mesh.name = `Terrain_${c.prefix}${c.cx}_${c.cz}`;
       c.mesh.receiveShadow = true;
       c.mesh.castShadow = false;
+      c.mesh.position.set(c.x0, 0, c.z0);
       c.mesh.matrixAutoUpdate = false;
+      c.mesh.updateMatrix();
       group.add(c.mesh);
     }
     c.lod = lod;
   };
 
-  let pending = 0;
-  const update = (cam: THREE.Vector3) => {
-    const todo: Array<{ c: Chunk; lod: number; pri: number }> = [];
+  const disposeChunk = (c: Chunk) => {
+    if (!c.mesh) return;
+    group.remove(c.mesh);
+    c.mesh.geometry.dispose();
+    c.mesh = null;
+    c.lod = -1;
+  };
+
+  const nearChunksFor = (u: TileUnit): Chunk[] => {
+    const per = Math.round((u.rect.maxX - u.rect.minX) / CHUNK_SIZE);
+    const list: Chunk[] = [];
+    for (let cz = 0; cz < per; cz++) {
+      for (let cx = 0; cx < per; cx++) {
+        list.push(makeChunk(`${u.key}_`, cx, cz, u.rect.minX + cx * CHUNK_SIZE, u.rect.minZ + cz * CHUNK_SIZE));
+      }
+    }
+    return list;
+  };
+
+  /** 分塊資料到達：該範圍內的網格全部標記為需重建 */
+  const offTileLoaded = onTerrainTileLoaded((rect) => {
+    const overlaps = (c: Chunk) =>
+      c.x0 <= rect.maxX && c.x0 + c.size >= rect.minX && c.z0 <= rect.maxZ && c.z0 + c.size >= rect.minZ;
+    for (const u of units) {
+      if (overlaps(u.far) && u.far.mesh) u.far.lod = -2;
+      for (const c of u.near ?? []) if (overlaps(c) && c.mesh) c.lod = -2;
+    }
+  });
+
+  /** 收集本幀要建的網格；pri 越小越優先 */
+  const collect = (cam: THREE.Vector3, todo: Array<{ c: Chunk; lod: number; pri: number }>) => {
     for (const c of chunks) {
       const lod = desiredLod(c, cam);
       if (lod !== c.lod) todo.push({ c, lod, pri: lod < c.lod || c.lod < 0 ? lod : lod + 10 });
     }
+    for (const u of units) {
+      const d = distToRect(u.rect, cam);
+      if (!u.near && d < NEAR_ON) u.near = nearChunksFor(u);
+      else if (u.near && d > NEAR_OFF) {
+        u.near.forEach(disposeChunk);
+        u.near = null;
+      }
+      if (u.near) {
+        let ready = true;
+        for (const c of u.near) {
+          const lod = desiredLod(c, cam);
+          if (lod !== c.lod) {
+            todo.push({ c, lod, pri: lod < c.lod || c.lod < 0 ? lod : lod + 10 });
+            if (c.lod < 0 && !c.mesh) ready = false;
+          }
+        }
+        // 近景全部建好才隱藏遠景，避免露出破洞
+        if (u.far.mesh) u.far.mesh.visible = !ready;
+        if (!u.far.mesh) todo.push({ c: u.far, lod: 0, pri: 1 });
+      } else {
+        if (u.far.lod !== 0) todo.push({ c: u.far, lod: 0, pri: u.far.mesh ? 12 : 6 });
+        if (u.far.mesh) u.far.mesh.visible = true;
+      }
+    }
+  };
+
+  let pending = 0;
+  let lastPrefetch = { x: Infinity, z: Infinity };
+  const update = (cam: THREE.Vector3) => {
+    // 相機每移動 2 km 檢查一次周邊分塊是否已載入
+    if (tiles && Math.hypot(cam.x - lastPrefetch.x, cam.z - lastPrefetch.z) > 2000) {
+      requestTilesAround(cam.x, cam.z, TILE_PREFETCH_M);
+      lastPrefetch = { x: cam.x, z: cam.z };
+    }
+    const todo: Array<{ c: Chunk; lod: number; pri: number }> = [];
+    collect(cam, todo);
     pending = todo.length;
     if (!todo.length) return;
     todo.sort((a, b2) => a.pri - b2.pri);
@@ -217,17 +352,29 @@ export function createTerrainStreamer(material: THREE.Material): TerrainStreamer
   };
 
   const primeAt = (p: THREE.Vector3) => {
-    for (const c of chunks) {
-      const lod = desiredLod(c, p);
-      if (lod !== c.lod) setLod(c, lod);
+    if (tiles) requestTilesAround(p.x, p.z, TILE_PREFETCH_M);
+    lastPrefetch = { x: p.x, z: p.z };
+    // 近景兩輪：第一輪建立近景清單與遠景，第二輪把近景建到應有層級
+    for (let pass = 0; pass < 2; pass++) {
+      const todo: Array<{ c: Chunk; lod: number; pri: number }> = [];
+      collect(p, todo);
+      for (const t of todo) setLod(t.c, t.lod);
     }
+    for (const u of units) if (u.near && u.far.mesh) u.far.mesh.visible = false;
     pending = 0;
   };
 
+  const all = () => [...chunks, ...units.flatMap((u) => [u.far, ...(u.near ?? [])])];
+
   const getStats = () => {
     let triangles = 0;
-    for (const c of chunks) if (c.mesh?.geometry.index) triangles += c.mesh.geometry.index.count / 3;
-    return { chunks: chunks.length, triangles, pending };
+    let count = 0;
+    for (const c of all()) {
+      if (!c.mesh) continue;
+      count++;
+      if (c.mesh.visible && c.mesh.geometry.index) triangles += c.mesh.geometry.index.count / 3;
+    }
+    return { chunks: count, triangles, pending };
   };
 
   return {
@@ -236,7 +383,8 @@ export function createTerrainStreamer(material: THREE.Material): TerrainStreamer
     primeAt,
     getStats,
     dispose: () => {
-      for (const c of chunks) c.mesh?.geometry.dispose();
+      offTileLoaded();
+      for (const c of all()) c.mesh?.geometry.dispose();
     },
   };
 }
