@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createGltfLoader } from './loaders/gltf';
 import {
   DEFAULT_AIRCRAFT_ID,
   getAircraftEntry,
@@ -133,7 +133,7 @@ export function createAircraftRig(
     polygonOffsetUnits: -3,
   });
   const contactShadow = new THREE.Mesh(shadowGeo, shadowMat);
-  const gltfLoader = new GLTFLoader();
+  const gltfLoader = createGltfLoader();
 
   const clearExternalModels = () => {
     if (blenderModel) {

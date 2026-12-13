@@ -14,7 +14,7 @@
  *   油門桿 0 = 慢車、−45° ≈ 起飛推力；起落架桿 0 = 放下、−60° = 收起；側桿俯仰正 = 拉桿、滾轉正 = 右壓。
  */
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createGltfLoader } from './loaders/gltf';
 import { A320_CONFIG, type AircraftConfig } from '../sim/aircraftConfig';
 import { type AircraftPhysicsState, type FlightControlInput, type FlightTelemetry } from '../sim/flightPhysics';
 import { CockpitDisplays } from './cockpitDisplays';
@@ -110,7 +110,7 @@ export async function loadAirbusModel(
   url: string = AIRBUS_MODEL_URL,
   config: AircraftConfig = A320_CONFIG
 ): Promise<AirbusModel> {
-  const loader = new GLTFLoader();
+  const loader = createGltfLoader();
   const gltf = await loader.loadAsync(url);
   return bindAirbusModel(gltf.scene, config);
 }

@@ -28,6 +28,7 @@ import { WeatherController } from './engine/WeatherController';
 import { PilotController, type NavTarget } from './engine/PilotController';
 import { InputBindings } from './engine/InputBindings';
 import { createRenderer, detectSoftwareWebGL, FrameScheduler } from './engine/renderSetup';
+import { disposeGltfLoaders } from './loaders/gltf';
 import { PoseInterpolator } from './engine/PoseInterpolator';
 import { FlightSession } from './engine/FlightSession';
 import { createAircraftRig, type AircraftRig, type CustomGlbOptions } from './aircraftBuilder';
@@ -766,6 +767,7 @@ export class FlightEngine {
     this.envRig.dispose();
     this.textures.dispose();
     this.renderer.dispose();
+    disposeGltfLoaders();
 
     if (this.renderer.domElement.parentElement === this.container) {
       this.container.removeChild(this.renderer.domElement);

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createGltfLoader } from './loaders/gltf';
 import { createCityDetail, type CityBuildingRef, type CitySpecialSite } from './cityDetail';
 import {
   LANDCOVER,
@@ -322,7 +322,7 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
     t.add(col);
     group.add(t);
     // 高精細模型（物件/台北101，v01）：載入完成後取代暫代模型；LOD0 近景、LOD1 2.5 km 以外
-    new GLTFLoader()
+    createGltfLoader()
       .loadAsync('/models/landmark_taipei_101.glb')
       .then((gltf) => {
         const lod0 = gltf.scene.getObjectByName('LM_101_LOD0');

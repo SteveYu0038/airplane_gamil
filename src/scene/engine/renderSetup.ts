@@ -1,6 +1,7 @@
 // 繪製器建立與軟體繪製的幀排程（第二輪 B1：由 FlightEngine 抽出）。
 
 import * as THREE from 'three';
+import { registerTextureRenderer } from '../loaders/gltf';
 import { VIEW_CONFIG } from '../environmentRig';
 
 /** 偵測是否為軟體 WebGL（SwiftShader 等，無 GPU 的 CI 或虛擬機） */
@@ -43,6 +44,7 @@ export function createRenderer(container: HTMLElement, isSoftwareGl: boolean): T
   el.style.height = '100%';
   el.dataset.testid = 'flight-canvas';
   container.appendChild(el);
+  registerTextureRenderer(renderer);
   return renderer;
 }
 

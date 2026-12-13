@@ -1,6 +1,6 @@
 # 遊戲資產管理規範
 
-> 版本：1.2（2026-11-29 建立；2026-12-13 依專案實況修訂，修訂內容見第 12 節）
+> 版本：1.3（2026-11-29 建立；2026-12-13 依專案實況修訂，修訂內容見第 12 節）
 > 適用範圍：本專案所有 3D 物件（客機、機場、地標、城市建築）由 Blender 原始檔到遊戲內 GLB 的完整流程，以及世界地形資料檔（`public/world/`）。
 > 相關文件：[資產清單](asset-inventory.md)、資產批次 PR 範本（`.github/pull_request_template.md`）、統計工具 `tools/assets/glb-stats.mjs`
 
@@ -176,7 +176,7 @@ airplane_gamil/
 | 軸向 | Y 軸朝上（`export_yup=True`） |
 | 修改器 | 套用（`export_apply=True`） |
 | 自訂屬性 | 保留（`export_extras=True`） |
-| 貼圖格式 | WebP，品質 85（`EXT_texture_webp`） |
+| 貼圖格式 | Blender 匯出時 WebP，品質 85（`EXT_texture_webp`）；放進遊戲前再經第 6.1 節壓縮為 KTX2 |
 | 不匯出 | 攝影機、燈光、動畫、`Hull_*`（`Collider_*` 為可見網格，須匯出） |
 
 > 相容性：客機匯出腳本 `tools/blender/export_airbus_glb.py` 沿用 v1.0 規則，仍會移除 `Collider_*`，且只在兩個 `textures/` 根目錄依檔名比對貼圖。A320neo 原始檔內的碰撞凸包沿用舊名、貼圖全在根目錄，現階段結果正確；A320neo 改用 `Hull_*` 或 `textures/v<NN>/` 之前，須先更新該腳本（改為只移除 `Hull_*`、優先解析貼圖的相對路徑）。機場、地標、城市由 `build_*.py` 直接建模匯出，不經此腳本。
@@ -185,8 +185,23 @@ airplane_gamil/
 
 1. 從原始檔庫讀取指定版本的 `.blend` 與 `textures/`。
 2. 執行 `tools/blender/export_<資產>_glb.py <輸入.blend> <輸出.glb>`（只讀取，不回存 `.blend`）。
-3. 以 `npm run assets:stats -- public/models/<資產代碼>.glb` 產生數據。
-4. 將帶版本號的 GLB（或世界資料檔、預覽圖）與新版 `.blend` 回存到原始檔庫。
+3. 依第 6.1 節壓縮為遊戲用 GLB，放到 `public/models/<資產代碼>.glb`。
+4. 以 `npm run assets:stats -- public/models/<資產代碼>.glb` 產生數據。
+5. 將帶版本號的**未壓縮** GLB（或世界資料檔、預覽圖）與新版 `.blend` 回存到原始檔庫；壓縮版只放儲存庫。
+
+### 6.1 遊戲用壓縮（P3 起，2026-12-13）
+
+| 項目 | 設定 |
+| --- | --- |
+| 工具 | `tools/assets/optimize/optimize.mjs`（獨立 `package.json`，不進遊戲相依）；貼圖編碼需 Basis Universal `basisu` 執行檔（環境變數 `BASISU`） |
+| 幾何 | `EXT_meshopt_compression`；只量化 NORMAL／TANGENT／TEXCOORD／COLOR，**不量化 POSITION**（量化位置會改寫節點 TRS，使程式驅動的舵面、起落架樞軸偏移） |
+| 貼圖 | `KHR_texture_basisu`（KTX2，ETC1S，品質 160，含 mipmap）；BaseColor／Emission 為 sRGB，ORM 為線性，Normal 加 `-normal_map`；解析度不縮（上限 4096²） |
+| 輸入 | 只接受 Blender 匯出的未壓縮 GLB；已壓縮檔會被拒絕，避免重複壓縮累積失真 |
+| 遊戲端 | `src/scene/loaders/gltf.ts` 的 `createGltfLoader()` 掛好 MeshoptDecoder 與 KTX2Loader；新增載入點一律使用此函式 |
+
+用法：`node tools/assets/optimize/optimize.mjs <未壓縮.glb> public/models/<資產代碼>.glb`。
+
+> 取捨：ETC1S 下載量與 WebP 相近（A320neo 4 張 4096² 由 2.9 MiB 增為 3.5 MiB），但在 GPU 上維持壓縮格式，視訊記憶體約由 360 MB 降到約 45–90 MB（依 GPU 支援的轉碼格式，估算值需於 G2 檢核點在實機驗證）。
 
 ---
 
@@ -289,3 +304,4 @@ airplane_gamil/
 | 1.0 | 2026-11-29 | 建立（PR #3） |
 | 1.1 | 2026-12-13 | 依 2026-12-13 稽核與老魚核准的提案 P1–P10 修訂：資產代碼表補齊機場套件、台北101、世界地形，城市代碼改為 `city_kit`，機場跑道／航廈改為封存；`.blend` 前綴首次使用即固定；貼圖版本子資料夾；腳本以儲存庫為單一來源；世界資料檔帶版本且不得原地修改；`Collider_*` 改為「可見＋碰撞」、純碰撞改用 `Hull_*`；PR 前綴與批次範圍；清單「最後整合」欄格式；**公開文件與原始檔庫說明分離**，儲存庫不再記錄本機路徑與檔案清單 |
 | 1.2 | 2026-12-13 | 5.2 效能預算改為世界地圖計畫 D14 分級（A 客機外觀 200k／座艙 120k、B 每座場站 60k、C 每棟 4k），數值移到 `tools/perf/budget.json` 並由 CI 檢查 |
+| 1.3 | 2026-12-13 | 新增 6.1 遊戲用壓縮（Meshopt＋KTX2 ETC1S）；匯出流程加入壓縮步驟，原始檔庫保存未壓縮 GLB |

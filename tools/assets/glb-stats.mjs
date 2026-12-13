@@ -28,9 +28,10 @@ function readGlb(file) {
   return { size: buf.length, json, bin };
 }
 
-/** 由影像檔頭讀取寬高（支援 PNG、JPEG、WebP） */
+/** 由影像檔頭讀取寬高（支援 PNG、JPEG、WebP、KTX2） */
 function imageSize(b) {
   if (!b || b.length < 30) return null;
+  if (b.readUInt32BE(0) === 0xab4b5458 && b.readUInt32BE(4) === 0x203230bb) return [b.readUInt32LE(20), b.readUInt32LE(24)];
   if (b.readUInt32BE(0) === 0x89504e47) return [b.readUInt32BE(16), b.readUInt32BE(20)];
   if (b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP') {
     const fourcc = b.toString('ascii', 12, 16);
