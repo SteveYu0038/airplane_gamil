@@ -16,7 +16,7 @@
 |---|---|---|
 | `guidanceTypes.ts` | 訊息、快照、設定型別與驗證 | ✓ |
 | `GuidanceCenter.ts` | 訊息單一入口：去重冷卻、字幕存留、朗讀優先權 | ✓ |
-| `navMath.ts` | 跑道兩端、方位距離、3° 下滑道與航向道偏差、選跑道 | ✓ |
+| `navMath.ts` | 跑道兩端、3° 下滑道與航向道偏差、選跑道（方位、航向差、跑道編號、機場名稱來自共用核心 `src/nav/core.ts`） | ✓ |
 | `flightPhase.ts` | 飛行階段判定（含遲滯） | ✓ |
 | `flightAdvisor.ts` | 下一步與提示規則 | ✓ |
 | `callouts.ts` | 自動報高狀態機 | ✓ |
