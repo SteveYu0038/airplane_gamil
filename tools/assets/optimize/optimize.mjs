@@ -14,7 +14,7 @@
  * 輸入必須是 Blender 匯出的未壓縮 GLB；已壓縮的檔案會被拒絕，避免重複壓縮造成品質累積損失。
  */
 import { Logger, NodeIO } from '@gltf-transform/core';
-import { ALL_EXTENSIONS, EXTMeshoptCompression, KHRTextureBasisu } from '@gltf-transform/extensions';
+import { ALL_EXTENSIONS, EXTMeshoptCompression, KHRMeshQuantization, KHRTextureBasisu } from '@gltf-transform/extensions';
 import { reorder, quantize } from '@gltf-transform/functions';
 import { MeshoptEncoder, MeshoptDecoder } from 'meshoptimizer';
 import sharp from 'sharp';
@@ -125,6 +125,8 @@ async function main() {
     reorder({ encoder: MeshoptEncoder }),
     quantize({ pattern: /^(NORMAL|TANGENT|TEXCOORD|COLOR)/, quantizeNormal: 10, quantizeTexcoord: 14, quantizeColor: 8 })
   );
+  // 量化後的法線／UV 為正規化 SHORT／BYTE，依規格必須宣告 KHR_mesh_quantization
+  doc.createExtension(KHRMeshQuantization).setRequired(true);
   doc
     .createExtension(EXTMeshoptCompression)
     .setRequired(true)
