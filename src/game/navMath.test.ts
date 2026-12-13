@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  bearingDeg,
+  bearingTo,
   buildPois,
   cardinal8,
   distanceM,
@@ -27,11 +27,11 @@ const layout = JSON.parse(
 ) as WorldLayout;
 
 test('方位：+X 為東、−Z 為北，順時針計算', () => {
-  assert.equal(bearingDeg(0, 0, 0, -100), 0);
-  assert.equal(bearingDeg(0, 0, 100, 0), 90);
-  assert.equal(bearingDeg(0, 0, 0, 100), 180);
-  assert.equal(bearingDeg(0, 0, -100, 0), 270);
-  assert.ok(Math.abs(bearingDeg(0, 0, 100, -100) - 45) < 1e-9);
+  assert.equal(bearingTo(0, 0, 0, -100), 0);
+  assert.equal(bearingTo(0, 0, 100, 0), 90);
+  assert.equal(bearingTo(0, 0, 0, 100), 180);
+  assert.equal(bearingTo(0, 0, -100, 0), 270);
+  assert.ok(Math.abs(bearingTo(0, 0, 100, -100) - 45) < 1e-9);
   assert.equal(distanceM(0, 0, 3, 4), 5);
 });
 
@@ -40,10 +40,10 @@ test('方位：主機場到松山機場約在東方、台北101 在東偏南', (
   const main = pois.find((p) => p.id === 'apt_main')!;
   const songshan = pois.find((p) => p.id === 'apt_songshan')!;
   const t101 = pois.find((p) => p.id === 'lm_taipei_101')!;
-  const b1 = bearingDeg(main.x, main.z, songshan.x, songshan.z);
+  const b1 = bearingTo(main.x, main.z, songshan.x, songshan.z);
   assert.ok(b1 > 85 && b1 < 95, `主機場→松山 ${b1}`);
   assert.equal(cardinal8(b1), '東');
-  const b2 = bearingDeg(songshan.x, songshan.z, t101.x, t101.z);
+  const b2 = bearingTo(songshan.x, songshan.z, t101.x, t101.z);
   assert.ok(b2 > 90 && b2 < 180, `松山→101 ${b2}`);
 });
 

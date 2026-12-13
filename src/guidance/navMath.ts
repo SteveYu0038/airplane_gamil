@@ -1,4 +1,16 @@
 import type { WorldAirport } from '../sim/terrainData';
+import { airportDesignators, airportName, bearingTo, headingDiff, normalizeHeading } from '../nav/core';
+
+// 方位、航向差、跑道編號與機場名稱由共用核心 src/nav/core.ts 提供；此處轉出維持既有匯入路徑。
+export {
+  AIRPORT_INFO,
+  airportName,
+  airportShortName,
+  bearingTo,
+  headingDiff,
+  normalizeHeading,
+  runwayDesignator,
+} from '../nav/core';
 
 // 導航幾何（純函式）：跑道兩端、方位距離、進場下滑道與航向道偏差。
 // 座標：+X = 東、−Z = 北；航向 0° = 北、90° = 東。
@@ -10,44 +22,6 @@ export const DEFAULT_GLIDE_DEG = 3;
 export const AIM_POINT_M = 300;
 
 const DEG = Math.PI / 180;
-
-/** 機場中文名稱（世界資料只有 id）；未列出的機場顯示 id */
-export const AIRPORT_NAMES: Readonly<Record<string, string>> = {
-  main: '主機場',
-  songshan: '松山機場',
-  hualien: '花蓮機場',
-  kinmen: '金門機場',
-};
-
-export function airportName(id: string): string {
-  return AIRPORT_NAMES[id] ?? id;
-}
-
-/** 0..360 正規化 */
-export function normalizeHeading(deg: number): number {
-  const h = deg % 360;
-  return h < 0 ? h + 360 : h;
-}
-
-/** 兩航向差（−180..180，正值 = b 在 a 右側） */
-export function headingDiff(a: number, b: number): number {
-  let d = normalizeHeading(b) - normalizeHeading(a);
-  if (d > 180) d -= 360;
-  if (d < -180) d += 360;
-  return d;
-}
-
-/** 跑道編號（航向除以 10 四捨五入，兩位數；0 → 36） */
-export function runwayDesignator(headingDeg: number): string {
-  let n = Math.round(normalizeHeading(headingDeg) / 10);
-  if (n === 0) n = 36;
-  return String(n).padStart(2, '0');
-}
-
-/** 由 (x, z) 指向 (tx, tz) 的方位（度） */
-export function bearingTo(x: number, z: number, tx: number, tz: number): number {
-  return normalizeHeading(Math.atan2(tx - x, -(tz - z)) / DEG);
-}
 
 /** 單一跑道端（落地方向） */
 export interface RunwayEnd {
@@ -68,14 +42,15 @@ export interface RunwayEnd {
 /** 機場的兩個跑道端 */
 export function runwayEnds(a: WorldAirport, glideDeg = DEFAULT_GLIDE_DEG): RunwayEnd[] {
   const ends: RunwayEnd[] = [];
-  for (const heading of [a.heading_deg, a.heading_deg + 180]) {
+  const designators = airportDesignators(a);
+  [a.heading_deg, a.heading_deg + 180].forEach((heading, i) => {
     const h = normalizeHeading(heading);
     const fx = Math.sin(h * DEG);
     const fz = -Math.cos(h * DEG);
     ends.push({
       airportId: a.id,
-      airportName: airportName(a.id),
-      runway: runwayDesignator(h),
+      airportName: airportName(a),
+      runway: designators[i],
       headingDeg: h,
       // 落地方向的跑道頭在中點「後方」半個跑道長
       thresholdX: a.x - fx * a.length_m * 0.5,
@@ -84,7 +59,7 @@ export function runwayEnds(a: WorldAirport, glideDeg = DEFAULT_GLIDE_DEG): Runwa
       lengthM: a.length_m,
       glideDeg,
     });
-  }
+  });
   return ends;
 }
 

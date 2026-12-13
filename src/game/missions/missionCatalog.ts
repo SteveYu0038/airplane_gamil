@@ -7,16 +7,9 @@ import type { MissionDefinition, MissionObjective } from './missionTypes';
 // 缺少所需機場或地標（例如地形資料載入失敗）的任務會自動略過。
 // 各航段最低高度已以地形資料檢查（見 missions.test.ts「航段淨空」），保留至少 500 呎餘裕。
 
-export const AIRPORT_NAMES: Readonly<Record<string, string>> = {
-  main: '主機場',
-  songshan: '松山機場',
-  hualien: '花蓮機場',
-  kinmen: '金門機場',
-};
-
-export function airportName(id: string): string {
-  return AIRPORT_NAMES[id] ?? id;
-}
+// 機場名稱統一由 src/nav/core.ts 提供（第二輪 B4）
+import { airportName } from '../../nav/core';
+export { airportName };
 
 interface CatalogInput {
   airports: readonly WorldAirport[];

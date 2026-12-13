@@ -2,13 +2,28 @@
 // 座標慣例與遊戲相同：+X = 東、−Z = 北；航向 0° = 北、90° = 東（順時針）。
 
 import type { WorldAirport, WorldLayout } from '../sim/terrainData';
+import {
+  M_PER_NM,
+  MS_PER_KT,
+  airportDesignators,
+  airportName,
+  airportShortName,
+  bearingTo,
+  distanceM,
+  normalizeHeading,
+} from '../nav/core';
 
-/** 1 海里 = 1,852 公尺（國際定義） */
-export const M_PER_NM = 1852;
-/** 1 公尺 = 3.28084 英尺 */
-export const FT_PER_M = 3.28084;
-/** 1 節 = 1,852 m/h = 0.514444 m/s */
-export const MS_PER_KT = 1852 / 3600;
+// 方位、距離、跑道編號、單位常數由共用核心 src/nav/core.ts 提供；此處轉出供地圖元件使用。
+export {
+  FT_PER_M,
+  M_PER_NM,
+  MS_PER_KT,
+  bearingTo,
+  distanceM,
+  normalizeHeading,
+  relativeBearingDeg,
+  runwayDesignators,
+} from '../nav/core';
 
 /** 地圖用的飛機即時姿態（由 FlightEngine.getNavPose 提供） */
 export interface NavPose {
@@ -48,51 +63,17 @@ export interface NavPoi {
   runway?: NavRunway;
 }
 
-/** 機場顯示名稱（world_layout 只有代碼）；與指引工作串 src/guidance/navMath.ts 的 AIRPORT_NAMES 一致 */
-export const AIRPORT_NAMES: Record<string, { name: string; short: string }> = {
-  main: { name: '主機場', short: '主機場' },
-  songshan: { name: '松山機場', short: '松山' },
-  hualien: { name: '花蓮機場', short: '花蓮' },
-  kinmen: { name: '金門機場', short: '金門' },
-};
-
-/** 角度正規化到 [0, 360) */
-export function normalizeDeg(deg: number): number {
-  const d = deg % 360;
-  return d < 0 ? d + 360 : d;
-}
-
-/** 從 A 點到 B 點的真方位（度，0 = 北、順時針） */
-export function bearingDeg(fromX: number, fromZ: number, toX: number, toZ: number): number {
-  const dx = toX - fromX;
-  const dNorth = -(toZ - fromZ);
-  if (dx === 0 && dNorth === 0) return 0;
-  return normalizeDeg((Math.atan2(dx, dNorth) * 180) / Math.PI);
-}
-
-/** 水平距離（公尺） */
-export function distanceM(fromX: number, fromZ: number, toX: number, toZ: number): number {
-  return Math.hypot(toX - fromX, toZ - fromZ);
-}
-
-/** 相對方位：目標在機頭的左（負）或右（正），範圍 (−180, 180] */
-export function relativeBearingDeg(bearing: number, heading: number): number {
-  let d = normalizeDeg(bearing - heading);
-  if (d > 180) d -= 360;
-  return d;
-}
-
 const CARDINAL_8 = ['北', '東北', '東', '東南', '南', '西南', '西', '西北'] as const;
 
 /** 八方位中文名稱（每 45° 一個扇區，以方位為中心 ±22.5°） */
 export function cardinal8(deg: number): string {
-  const idx = Math.round(normalizeDeg(deg) / 45) % 8;
+  const idx = Math.round(normalizeHeading(deg) / 45) % 8;
   return CARDINAL_8[idx];
 }
 
 /** 三位數方位格式：7 → "007°"、360 → "360°"（航空慣例以 360 取代 000） */
 export function formatBearing(deg: number): string {
-  let n = Math.round(normalizeDeg(deg));
+  let n = Math.round(normalizeHeading(deg));
   if (n === 0) n = 360;
   return `${String(n).padStart(3, '0')}°`;
 }
@@ -130,33 +111,22 @@ export function formatEta(sec: number | null): string {
   return h > 0 ? `${h}:${mm}:${sss}` : `${mm}:${sss}`;
 }
 
-/** 跑道編號：磁/真航向除以 10 四捨五入，0 以 36 表示；回傳 [沿航向端, 反向端] */
-export function runwayDesignators(headingDeg: number): [string, string] {
-  const num = (h: number) => {
-    let n = Math.round(normalizeDeg(h) / 10) % 36;
-    if (n === 0) n = 36;
-    return String(n).padStart(2, '0');
-  };
-  return [num(headingDeg), num(headingDeg + 180)];
-}
-
 /** 由世界資料建立地圖興趣點清單（機場、地標、城市） */
 export function buildPois(layout: WorldLayout | null, airports: readonly WorldAirport[]): NavPoi[] {
   const pois: NavPoi[] = [];
   for (const a of airports) {
-    const label = AIRPORT_NAMES[a.id] ?? { name: `${a.id} 機場`, short: a.id };
     pois.push({
       id: `apt_${a.id}`,
       kind: 'airport',
-      name: label.name,
-      shortName: label.short,
+      name: airportName(a),
+      shortName: airportShortName(a),
       x: a.x,
       z: a.z,
       runway: {
         headingDeg: a.heading_deg,
         lengthM: a.length_m,
         widthM: a.width_m,
-        designators: runwayDesignators(a.heading_deg),
+        designators: airportDesignators(a),
       },
     });
   }
@@ -190,7 +160,7 @@ export function nearestPoi(
       best = p;
     }
   }
-  return best ? { poi: best, distance: bestD, bearing: bearingDeg(x, z, best.x, best.z) } : null;
+  return best ? { poi: best, distance: bestD, bearing: bearingTo(x, z, best.x, best.z) } : null;
 }
 
 /**

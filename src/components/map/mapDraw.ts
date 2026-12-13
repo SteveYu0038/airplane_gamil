@@ -2,7 +2,7 @@
 // 所有疊加物件（航跡、機場、地標、任務航線）都先投影成螢幕座標再畫，文字因此永遠保持正立。
 
 import {
-  bearingDeg,
+  bearingTo,
   distanceM,
   worldToScreen,
   type MapView,
@@ -407,7 +407,7 @@ export function drawCompassRose(ctx: CanvasRenderingContext2D, cx: number, cy: n
 
 /** 目的地方位與距離（給資訊列用） */
 export function targetInfo(pose: NavPose, target: NavPoi): { bearing: number; distance: number } {
-  return { bearing: bearingDeg(pose.x, pose.z, target.x, target.z), distance: distanceM(pose.x, pose.z, target.x, target.z) };
+  return { bearing: bearingTo(pose.x, pose.z, target.x, target.z), distance: distanceM(pose.x, pose.z, target.x, target.z) };
 }
 
 /** 依 devicePixelRatio 調整畫布實際解析度；回傳 CSS 像素尺寸 */
