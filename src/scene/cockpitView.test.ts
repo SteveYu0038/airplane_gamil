@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { CameraRig, COCKPIT_VIEW, cockpitVerticalFov, type CameraTargetPose } from './cameraRig';
-import { applyCockpitWindowWarp, COCKPIT_WINDOW_WARP_KNOTS, warpCockpitHeight } from './cockpitWindowWarp';
 import { PHYSICS_CONSTANTS } from '../sim/flightPhysics';
 
 const DEG = Math.PI / 180;
@@ -17,43 +16,18 @@ test('駕駛艙視野：16:9 時水平視角等於設定值，垂直視角在合
   assert.equal(cockpitVerticalFov(COCKPIT_VIEW.hFovDeg, 5), COCKPIT_VIEW.vFovMinDeg);
 });
 
-test('前窗修正：高度重映射單調遞增、節點對應正確、範圍外不變', () => {
-  for (const [from, to] of COCKPIT_WINDOW_WARP_KNOTS) assert.ok(Math.abs(warpCockpitHeight(from) - to) < 1e-9);
-  assert.equal(warpCockpitHeight(2.0), 2.0);
-  assert.equal(warpCockpitHeight(6.0), 6.0);
-  let prev = -Infinity;
-  for (let y = 3.5; y <= 5.8; y += 0.01) {
-    const w = warpCockpitHeight(y);
-    assert.ok(w > prev, `y=${y.toFixed(2)} 非單調`);
-    prev = w;
-  }
-});
-
-test('前窗修正：機長眼位看出去前窗下緣至少在水平線下 10°', () => {
+test('座艙 v11：機長眼位看出去前窗下緣至少在水平線下 10°、上緣在水平線上 10° 以上', () => {
   const eye = PHYSICS_CONSTANTS.pilotEye;
   const eyeY = eye[1] + COCKPIT_VIEW.eyeOffset[1];
   const eyeZ = eye[2] + COCKPIT_VIEW.eyeOffset[2];
-  // 模型量測：機長正前方前窗下緣 (y 4.58, z −15.70)、上緣 (y 4.90, z −14.93)
-  const below = Math.atan2(eyeY - warpCockpitHeight(4.58), eyeZ - -15.7) / DEG;
-  const above = Math.atan2(warpCockpitHeight(4.9) - eyeY, eyeZ - -14.93) / DEG;
+  // v11 模型量測（tools/blender/build_a320_cockpit_v11.py 回寫）：前窗下緣 (y 4.30, z −15.70)、上緣 (y 5.00, z −14.93)
+  const below = Math.atan2(eyeY - 4.3, eyeZ - -15.7) / DEG;
+  const above = Math.atan2(5.0 - eyeY, eyeZ - -14.93) / DEG;
   assert.ok(below >= 10, `下緣只在水平線下 ${below.toFixed(1)}°`);
   assert.ok(above >= 10, `上緣只在水平線上 ${above.toFixed(1)}°`);
-});
-
-test('前窗修正：只改指定座艙網格，不改其他物件', () => {
-  const root = new THREE.Group();
-  const mk = (name: string) => {
-    const m = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([0, 4.58, -15.7, 0, 4.9, -14.9, 0, 3.0, -15], 3)));
-    m.name = name;
-    root.add(m);
-    return m;
-  };
-  const shell = mk('Airbus_Cockpit_Shell');
-  const other = mk('Airbus_Fuselage');
-  assert.equal(applyCockpitWindowWarp(root), 1);
-  const ys = (m: THREE.Mesh) => Array.from({ length: 3 }, (_, i) => m.geometry.getAttribute('position').getY(i));
-  assert.deepEqual(ys(shell).map((y) => +y.toFixed(3)), [4.3, 5.0, 3.0]);
-  assert.deepEqual(ys(other).map((y) => +y.toFixed(3)), [4.58, 4.9, 3.0]);
+  // 遮光罩前緣上緣（y 4.43, z −14.73）不得擋住前窗下緣的視線
+  const glare = Math.atan2(eyeY - 4.43, eyeZ - -14.73) / DEG;
+  assert.ok(glare > below, `遮光罩 ${glare.toFixed(1)}° 擋住前窗下緣 ${below.toFixed(1)}°`);
 });
 
 test('駕駛艙環視：拖曳轉頭、放開後回正，切換視角重置', () => {

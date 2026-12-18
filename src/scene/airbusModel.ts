@@ -18,7 +18,6 @@ import { createGltfLoader } from './loaders/gltf';
 import { A320_CONFIG, type AircraftConfig } from '../sim/aircraftConfig';
 import { type AircraftPhysicsState, type FlightControlInput, type FlightTelemetry } from '../sim/flightPhysics';
 import { CockpitDisplays } from './cockpitDisplays';
-import { applyCockpitWindowWarp } from './cockpitWindowWarp';
 import { beaconFlash, ExteriorLights, strobeFlash, type ExteriorLightState } from './exteriorLights';
 import { isOnRunway } from '../sim/terrainData';
 import type { TimeOfDay } from './environmentRig';
@@ -123,8 +122,6 @@ export function bindAirbusModel(scene: THREE.Group, config: AircraftConfig = A32
   const missing: string[] = [];
   const airlinerRoot = findNode(scene, 'Airbus_Airliner_Root', missing) ?? scene;
   const cockpitRoot = findNode(scene, 'Airbus_Cockpit_Root', missing);
-  // 前窗開口修正（只改座艙內裝，詳見 cockpitWindowWarp.ts）
-  if (cockpitRoot) applyCockpitWindowWarp(airlinerRoot);
 
   // ---- 材質、陰影、三角形數 ----
   let triangleCount = 0;
@@ -232,6 +229,14 @@ export function bindAirbusModel(scene: THREE.Group, config: AircraftConfig = A32
   const beaconBase = beaconMats.map((m) => m.emissiveIntensity || 1);
   const landingBase = landingMats.map((m) => m.emissiveIntensity || 1);
   const exteriorLights = new ExteriorLights(scene);
+  // 座艙主警告（紅）／主注意（黃）按鈕燈（v11 起，模型內預設發光；遊戲端依狀態點亮）
+  const warnMats = ['Airbus_Cockpit_MasterWarning_L', 'Airbus_Cockpit_MasterWarning_R'].flatMap((n) => cloneMaterialOf(n));
+  const cautMats = ['Airbus_Cockpit_MasterCaution_L', 'Airbus_Cockpit_MasterCaution_R'].flatMap((n) => cloneMaterialOf(n));
+  const setAnnunciator = (mats: THREE.MeshStandardMaterial[], on: boolean) => {
+    for (const m of mats) m.emissiveIntensity = on ? 1.6 : 0.04;
+  };
+  setAnnunciator(warnMats, false);
+  setAnnunciator(cautMats, false);
 
   // ---- 座艙 ----
   /** 座艙桿件：行程取自鉸鏈 extras（travel_min_deg／travel_max_deg） */
@@ -283,6 +288,13 @@ export function bindAirbusModel(scene: THREE.Group, config: AircraftConfig = A32
       wasCockpit = frame.isCockpitView;
       for (const node of exteriorNodes) node.visible = !frame.isCockpitView;
       if (cockpitRoot) cockpitRoot.visible = frame.isCockpitView;
+    }
+
+    // 主警告：失速或超速時以 2 Hz 閃爍；主注意：失速預警時恆亮
+    if (frame.isCockpitView) {
+      const warn = physics.isStalling || !!frame.telemetry?.overspeed;
+      setAnnunciator(warnMats, warn && Math.floor(frame.elapsedTime * 4) % 2 === 0);
+      setAnnunciator(cautMats, physics.stallWarning && !physics.isStalling);
     }
 
     // 1. 操縱面（正值 = 後緣向下）
