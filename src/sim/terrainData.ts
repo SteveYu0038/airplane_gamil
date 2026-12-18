@@ -168,7 +168,8 @@ interface TileSet {
   info: WorldTilesInfo;
   available: Set<string>;
   loaded: Map<string, GridData>;
-  pending: Set<string>;
+  /** 進行中的分塊請求（重複請求共用同一個 Promise） */
+  pending: Map<string, Promise<void>>;
   baseUrl: string;
 }
 interface WorldData {
@@ -211,7 +212,7 @@ export async function loadWorldData(baseUrl = `${WORLD_BASE_URL}world/`): Promis
       layout,
       main: null,
       overview,
-      tiles: { info: t, available: new Set(t.available), loaded: new Map(), pending: new Set(), baseUrl: baseUrl + t.path },
+      tiles: { info: t, available: new Set(t.available), loaded: new Map(), pending: new Map(), baseUrl: baseUrl + t.path },
       regions,
     };
     // 各機場周邊分塊（主機場、松山、花蓮等）先載入，確保起降時地形精確
@@ -290,9 +291,17 @@ function tileKeysAround(t: TileSet, x: number, z: number, radius: number): strin
   return keys;
 }
 
-async function fetchTile(t: TileSet, key: string): Promise<void> {
-  if (t.loaded.has(key) || t.pending.has(key)) return;
-  t.pending.add(key);
+function fetchTile(t: TileSet, key: string): Promise<void> {
+  if (t.loaded.has(key)) return Promise.resolve();
+  // 已在載入中：等待同一個請求完成（出生點取樣需要分塊確實到位）
+  const inflight = t.pending.get(key);
+  if (inflight) return inflight;
+  const p = fetchTileOnce(t, key);
+  t.pending.set(key, p);
+  return p;
+}
+
+async function fetchTileOnce(t: TileSet, key: string): Promise<void> {
   try {
     const res = await fetch(`${t.baseUrl}t_${key}.bin`);
     if (!res.ok) throw new Error(`tile ${key} http ${res.status}`);
@@ -376,7 +385,7 @@ export function setWorldDataForTesting(data: {
         }
       : null;
   const tiles = ter
-    ? { info: ter.tiles, available: new Set(ter.tiles.available), loaded: data.tiles ?? new Map(), pending: new Set<string>(), baseUrl: '' }
+    ? { info: ter.tiles, available: new Set(ter.tiles.available), loaded: data.tiles ?? new Map(), pending: new Map<string, Promise<void>>(), baseUrl: '' }
     : null;
   worldData = { layout: data.layout, main, overview, tiles, regions: data.regions ?? [] };
 }
