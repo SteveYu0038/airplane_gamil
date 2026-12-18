@@ -70,6 +70,7 @@ airplane_gamil/
 | A350-1000 | `airbus_a350_1000` | `Airbus_A350_1000` | `SLX_` |
 | 機場套件 | `airport_kit` | `AirportKit` | `APT_`；場站根節點 `APT_Site_<機場代碼>` |
 | 台北101 | `landmark_taipei_101` | `Taipei101` | `LM_101_`、`Landmark_` |
+| 主題島建築套件 | `island_kit` | `IslandKit` | `ISL_<主題>_`（主題代碼見 `docs/island-kit.md`） |
 | 城市建築 | `city_kit` | `CityKit` | `TW_` |
 | 世界地形 | `world`（北台灣：`world_<類型>_v<NN>`）、`region_<區域>`（例：`region_kinmen_<類型>_v<NN>`） | 無（Python 產生） | — |
 | （封存）機場跑道、機場航廈 | `airport_runway`、`airport_terminal` | `APT_Runway`、`APT_Terminal` | 由 `airport_kit` 取代，代碼保留不再使用 |

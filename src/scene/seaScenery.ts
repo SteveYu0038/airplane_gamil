@@ -371,6 +371,10 @@ export function buildSeaScenery(): SeaSceneryBundle {
   const material = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.62, metalness: 0.08 });
   const batch = new THREE.BatchedMesh(Math.max(1, maxInstances), Math.max(3, maxVerts), 0, material);
   batch.name = 'SeaScenery_Batch';
+  // 船隻池會跟著相機重新配置，setMatrixAt 不會更新整批邊界球；
+  // 關閉整批剔除，改由 perObjectFrustumCulled 逐實例剔除，避免整批被誤剔除。
+  batch.frustumCulled = false;
+  batch.perObjectFrustumCulled = true;
   batch.castShadow = false;
   batch.receiveShadow = true;
   const geoId = {} as Record<keyof typeof geos, number>;
