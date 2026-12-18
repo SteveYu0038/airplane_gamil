@@ -35,6 +35,8 @@ import {
   FlightEngine,
   type CameraMode,
   type DepartureChoice,
+  type HudColor,
+  type HudMode,
   type QualityPreset,
   type StartScenario,
 } from './scene/FlightEngine';
@@ -211,6 +213,8 @@ export default function App() {
   const [weather, setWeather] = useState<WeatherSettings>(initialSettings.weather);
   const [weatherMode, setWeatherMode] = useState<WeatherMode>(initialSettings.weatherMode);
   const [cameraShake, setCameraShake] = useState(initialSettings.cameraShake);
+  const [hudMode, setHudMode] = useState<HudMode>(initialSettings.hudMode);
+  const [hudColor, setHudColor] = useState<HudColor>(initialSettings.hudColor);
   const [guidanceSettings, setGuidanceSettings] = useState<GuidanceSettings>(initialSettings.guidance);
   const [showCredits, setShowCredits] = useState(false);
   const [perfStats, setPerfStats] = useState<FullPerfStats | null>(null);
@@ -272,6 +276,7 @@ export default function App() {
           setWebglLost(true);
           document.body.dataset.webgl = 'lost';
         },
+        onHudModeChange: (mode) => setHudMode(mode),
         onWebglContextRestored: () => {
           setWebglLost(false);
           document.body.dataset.webgl = 'restored';
@@ -302,6 +307,8 @@ export default function App() {
         aircraftId: initialSettings.aircraftId,
         pilotMode: initialSettings.pilotMode,
         flightAssist: initialSettings.flightAssist,
+        hudMode: initialSettings.hudMode,
+        hudColor: initialSettings.hudColor,
       }
     );
     engineRef.current = engine;
@@ -358,6 +365,8 @@ export default function App() {
       aircraftId,
       pilotMode,
       flightAssist,
+      hudMode,
+      hudColor,
     });
   }, [
     cameraMode,
@@ -374,6 +383,8 @@ export default function App() {
     aircraftId,
     pilotMode,
     flightAssist,
+    hudMode,
+    hudColor,
   ]);
 
   // F3 切換效能面板
@@ -494,6 +505,14 @@ export default function App() {
   useEffect(() => {
     engineRef.current?.setCameraShakeEnabled(cameraShake);
   }, [cameraShake]);
+
+  useEffect(() => {
+    engineRef.current?.setHudMode(hudMode);
+  }, [hudMode]);
+
+  useEffect(() => {
+    engineRef.current?.setHudColor(hudColor);
+  }, [hudColor]);
 
   // 指引設定變更時套用（提示、語音朗讀、報高、語音輸入、語速）
   useEffect(() => {
@@ -702,6 +721,10 @@ export default function App() {
         onWeatherModeChange={handleWeatherModeChange}
         cameraShake={cameraShake}
         onCameraShakeToggle={setCameraShake}
+        hudMode={hudMode}
+        onHudModeChange={setHudMode}
+        hudColor={hudColor}
+        onHudColorChange={setHudColor}
         onResetAircraft={handleResetAircraft}
         onOpenLaunchSetup={() => setLaunchSetupOpen(true)}
         onPilotModeChange={handlePilotModeChange}

@@ -64,6 +64,11 @@ export class WeatherController {
     this.fx = new WeatherEffects(deps.scene);
   }
 
+  /** 使用者選的時段（白天／黃昏／夜間；HUD 亮度用） */
+  get selectedTimeOfDay(): TimeOfDay {
+    return this.timeOfDay;
+  }
+
   get lightingMode(): LightingMode {
     return this.lighting;
   }

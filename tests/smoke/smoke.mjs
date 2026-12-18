@@ -394,6 +394,17 @@ try {
   if (missionIds.length > 0 && missionFailures.length === 0) pass(`任務 ${missionIds.length} 項皆可開始並放棄：${missionIds.join('、')}`);
   else fail(`任務異常（共 ${missionIds.length} 項）：${missionFailures.join('；') || '選單中沒有任務'}`);
 
+  // 13a. AR 飛行指引 HUD（H1）：畫布存在，Y 鍵循環 精簡→完整→關閉→精簡
+  const hudCanvas = (await page.locator('canvas[data-testid="hud-canvas"]').count()) === 1;
+  const hudSeq = [await page.evaluate(() => document.body.dataset.hudMode)];
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.press('KeyY');
+    await sleep(300);
+    hudSeq.push(await page.evaluate(() => document.body.dataset.hudMode));
+  }
+  if (hudCanvas && hudSeq.join(',') === 'compact,full,off,compact') pass(`AR 飛行指引：畫布已建立，Y 鍵切換 ${hudSeq.join('→')}`);
+  else fail(`AR 飛行指引異常：畫布 ${hudCanvas}、模式序列 ${hudSeq.join('→')}`);
+
   // 13b. WebGL 內容遺失與恢復（D2）：以 WEBGL_lose_context 模擬，確認提示出現、恢復後自動消失且畫面重新繪製
   const hasLoseExt = await page.evaluate(() => {
     const c = document.querySelector('canvas');

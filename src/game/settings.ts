@@ -36,6 +36,10 @@ export interface GameSettings {
   pilotMode: PilotMode;
   /** 手動駕駛是否啟用操作與航向輔助 */
   flightAssist: boolean;
+  /** AR 飛行指引 HUD 模式（Y 鍵循環切換；計畫 D9 預設精簡） */
+  hudMode: 'off' | 'compact' | 'full';
+  /** HUD 色系（計畫 D11 預設青色） */
+  hudColor: 'cyan' | 'green';
 }
 
 export const SETTINGS_STORAGE_KEY = 'airplane-gamil.settings';
@@ -57,6 +61,8 @@ export const DEFAULT_SETTINGS: Readonly<GameSettings> = Object.freeze({
   aircraftId: DEFAULT_AIRCRAFT_ID,
   pilotMode: 'manual',
   flightAssist: true,
+  hudMode: 'compact',
+  hudColor: 'cyan',
 });
 
 type StorageReader = Pick<Storage, 'getItem'>;
@@ -89,6 +95,8 @@ export function parseSettings(raw: unknown): GameSettings {
     aircraftId: parseAircraftId(src.aircraftId),
     pilotMode: pickEnum(src.pilotMode, ['manual', 'autopilot'] as const, d.pilotMode),
     flightAssist: pickBool(src.flightAssist, d.flightAssist),
+    hudMode: pickEnum(src.hudMode, ['off', 'compact', 'full'] as const, d.hudMode),
+    hudColor: pickEnum(src.hudColor, ['cyan', 'green'] as const, d.hudColor),
   };
 }
 

@@ -37,6 +37,8 @@ import { createProceduralTextures, type ProceduralTexturePack } from './procedur
 import { buildIslandWorld, type IslandWorldBundle } from './terrainMesh';
 import { GameAudio } from '../audio/GameAudio';
 import type { AudioStatus } from '../audio/AudioMixer';
+import { HudSystem } from './hud/HudSystem';
+import { nextHudMode, type HudColor, type HudMode, type HudWaypointInput } from './hud/hudMath';
 import { DEFAULT_AUDIO_VOLUMES, type AudioVolumes, type SoundZone } from '../audio/audioMath';
 import { buildSoundZones } from '../audio/soundZones';
 import { CAMERA_MODES, CameraRig, type CameraMode, type CameraTargetPose } from './cameraRig';
@@ -58,11 +60,14 @@ import type { WeatherMode, WeatherStatus } from '../sim/weather';
 export type { CameraMode } from './cameraRig';
 export type QualityPreset = 'high' | 'medium' | 'low';
 export type { DepartureChoice, StartScenario } from '../sim/scenarioSpawn';
+export type { HudColor, HudMode } from './hud/hudMath';
 
 export interface EngineInitialOptions {
   aircraftId?: BuiltInAircraftId;
   pilotMode?: PilotMode;
   flightAssist?: boolean;
+  hudMode?: HudMode;
+  hudColor?: HudColor;
 }
 
 export interface EngineCallbacks {
@@ -70,6 +75,8 @@ export interface EngineCallbacks {
   onCameraModeChange: (mode: CameraMode) => void;
   onWebglContextLost?: () => void;
   onWebglContextRestored?: () => void;
+  /** HUD 模式改變（Y 鍵循環切換時，供設定保存） */
+  onHudModeChange?: (mode: HudMode) => void;
   /** 音訊狀態改變（idle 尚未啟用、running 播放中、suspended 暫停、unavailable 不支援） */
   onAudioStatusChange?: (status: AudioStatus) => void;
   /** 天候狀態（約每 0.5 秒或型態改變時通知） */
@@ -112,6 +119,10 @@ export class FlightEngine {
   private readonly missionMarker = new MissionMarker();
   /** 3D 手動飛行輔助走廊與導入點浮標 */
   private readonly flightAssistVisuals = new FlightAssistVisuals();
+  private readonly hud: HudSystem;
+  private readonly hudVelocity = new THREE.Vector3();
+  private readonly hudLanding = { x: 0, z: 0, elevationM: 0 };
+  private readonly hudWaypoint: HudWaypointInput = { label: '', x: 0, y: 0, z: 0, minFt: null, maxFt: null };
   /** 自動駕駛與手動飛行輔助 */
   private readonly pilot: PilotController;
   private currentAircraft: AircraftCatalogEntry;
@@ -213,6 +224,11 @@ export class FlightEngine {
     this.feedback = new FlightFeedback(this.events, this.scene);
     this.scene.add(this.missionMarker.group);
     this.scene.add(this.flightAssistVisuals.group);
+    // H1：AR 飛行指引 HUD（3D 跑道外框＋螢幕層 canvas）
+    this.hud = new HudSystem(container, getAirports(), () => this.renderer.getPixelRatio());
+    this.hud.setMode(initialOptions.hudMode ?? 'compact');
+    this.hud.setColor(initialOptions.hudColor ?? 'cyan');
+    this.scene.add(this.hud.group);
     this.weather = new WeatherController({
       scene: this.scene,
       events: this.events,
@@ -594,6 +610,10 @@ export class FlightEngine {
       case 'toggleFlightAssist':
         this.toggleFlightAssist();
         break;
+      case 'cycleHudMode':
+        this.setHudMode(nextHudMode(this.hud.getMode()));
+        this.callbacks.onHudModeChange?.(this.hud.getMode());
+        break;
     }
   }
 
@@ -749,8 +769,9 @@ export class FlightEngine {
     const assistCue = this.pilot.buildAssistCue(telemetry);
     this.flightAssistVisuals.update(assistCue, telemetry, this.renderPos, this.elapsedSec);
 
-    // 3. Render 3D scene
+    // 3. Render 3D scene，之後在螢幕層繪製 HUD（相機矩陣以本幀為準）
     this.renderer.render(this.scene, this.camera);
+    this.updateHud(telemetry);
 
     // 4. Emit throttled HUD telemetry (~16 Hz) and mode/assist state (~10 Hz)
     if (nowMs - this.lastHudEmitMs >= 62) {
@@ -767,8 +788,79 @@ export class FlightEngine {
     this.frames.next(this.tick);
   };
 
+  public setHudMode(mode: HudMode): void {
+    this.hud.setMode(mode);
+  }
+
+  public getHudMode(): HudMode {
+    return this.hud.getMode();
+  }
+
+  public setHudColor(color: HudColor): void {
+    this.hud.setColor(color);
+  }
+
+  /** HUD 航點：任務目標優先，其次為地圖／面板選定的目的地 */
+  private hudWaypointNow(): HudWaypointInput | null {
+    const wp = this.hudWaypoint;
+    const g = this.missions.getGuidance();
+    if (g) {
+      wp.label = g.label;
+      wp.x = g.x;
+      wp.z = g.z;
+      wp.y = g.markerFt / 3.28084;
+      wp.minFt = g.minFt;
+      wp.maxFt = g.maxFt;
+      return wp;
+    }
+    const t = this.pilot.target;
+    if (!t) return null;
+    wp.label = t.label;
+    wp.x = t.x;
+    wp.z = t.z;
+    wp.y = Math.max(sampleTerrainHeight(t.x, t.z), WORLD_CONFIG.waterLevel) + 20;
+    wp.minFt = null;
+    wp.maxFt = null;
+    return wp;
+  }
+
+  private updateHud(telemetry: FlightTelemetry): void {
+    const tod = this.weather.selectedTimeOfDay;
+    const v = this.physics.velocity;
+    this.hudVelocity.copy(v);
+    const waypoint = this.hudWaypointNow();
+    // 航點就是落地跑道所在機場時，才套用下降剖面與下降點
+    const end = this.guidance.getLandingEnd();
+    let landing: { x: number; z: number; elevationM: number } | null = null;
+    if (end && waypoint && Math.hypot(waypoint.x - end.thresholdX, waypoint.z - end.thresholdZ) < 4000) {
+      landing = this.hudLanding;
+      landing.x = end.thresholdX;
+      landing.z = end.thresholdZ;
+      landing.elevationM = end.elevationM;
+    }
+    this.hud.update({
+      phase: this.guidance.getPhase(),
+      altitudeM: this.renderPos.y,
+      aglFt: telemetry.aglFeet,
+      verticalSpeedFpm: telemetry.verticalSpeedFpm,
+      elapsedSec: this.elapsedSec,
+      approach: this.guidance.getApproach(),
+      landing,
+      camera: this.camera,
+      velocity: this.hudVelocity,
+      aircraftX: this.renderPos.x,
+      aircraftZ: this.renderPos.z,
+      groundSpeedKt: Math.hypot(v.x, v.z) / (1852 / 3600),
+      onGround: telemetry.onGround,
+      waypoint,
+      // 計畫書：白天 100%、黃昏 80%、夜間 55%（需試玩調整）
+      brightness: tod === 'night' ? 0.55 : tod === 'dusk' ? 0.8 : 1,
+    });
+  }
+
   public dispose(): void {
     this.disposed = true;
+    this.hud.dispose();
     this.frames.dispose();
 
     this.bindings.dispose();
