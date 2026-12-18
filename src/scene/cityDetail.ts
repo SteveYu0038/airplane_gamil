@@ -49,6 +49,8 @@ export interface CityDetailManager {
   update: (cam: THREE.Vector3) => void;
   setTimeOfDay: (mode: 'day' | 'dusk') => void;
   getStats: () => { detailedCells: number; detailTriangles: number };
+  /** 追加建築與特殊建物（中南部城市在分塊載入後才建立） */
+  addBuildings: (buildings: CityBuildingRef[], specials: CitySpecialSite[]) => void;
   dispose: () => void;
 }
 
@@ -56,17 +58,29 @@ export function createCityDetail(buildings: CityBuildingRef[], specials: CitySpe
   const group = new THREE.Group();
   group.name = 'CityDetail';
   const cells = new Map<string, { list: CityBuildingRef[]; cx: number; cz: number; mesh: THREE.Mesh | null; on: boolean }>();
-  for (const b of buildings) {
-    const ix = Math.floor(b.x / CELL);
-    const iz = Math.floor(b.z / CELL);
-    const key = `${ix}_${iz}`;
-    let c = cells.get(key);
-    if (!c) {
-      c = { list: [], cx: (ix + 0.5) * CELL, cz: (iz + 0.5) * CELL, mesh: null, on: false };
-      cells.set(key, c);
+  const addToCells = (list: CityBuildingRef[]) => {
+    for (const b of list) {
+      const ix = Math.floor(b.x / CELL);
+      const iz = Math.floor(b.z / CELL);
+      const key = `${ix}_${iz}`;
+      let c = cells.get(key);
+      if (!c) {
+        c = { list: [], cx: (ix + 0.5) * CELL, cz: (iz + 0.5) * CELL, mesh: null, on: false };
+        cells.set(key, c);
+      }
+      // 已細模化的格子追加建築時重建
+      if (c.mesh) {
+        if (c.on) {
+          group.remove(c.mesh);
+          setBoxes(c.list, true);
+          c.on = false;
+        }
+        c.mesh.geometry.dispose();
+        c.mesh = null;
+      }
+      c.list.push(b);
     }
-    c.list.push(b);
-  }
+  };
 
   let kit: Record<string, KitGeo> | null = null;
   let material: THREE.MeshStandardMaterial | null = null;
@@ -103,7 +117,7 @@ export function createCityDetail(buildings: CityBuildingRef[], specials: CitySpe
       kit = out;
       if (material) disposables.push(material);
       applyEmissive();
-      buildSpecials();
+      buildSpecials(specials);
     })
     .catch((err) => console.warn('[cityDetail] 城市套件載入失敗，維持方塊建築：', err));
 
@@ -175,7 +189,7 @@ export function createCityDetail(buildings: CityBuildingRef[], specials: CitySpe
   };
 
   // 廟宇與校園：常駐的實例化網格
-  const buildSpecials = () => {
+  const buildSpecials = (specials: CitySpecialSite[]) => {
     const k = kit!;
     const dummy = new THREE.Object3D();
     for (const type of ['temple', 'school'] as const) {
@@ -233,9 +247,19 @@ export function createCityDetail(buildings: CityBuildingRef[], specials: CitySpe
     }
   };
 
+  addToCells(buildings);
+  const pendingSpecials = [...specials];
+  specials = pendingSpecials;
+
   return {
     group,
     update,
+    addBuildings: (list, sp) => {
+      addToCells(list);
+      if (!sp.length) return;
+      if (kit) buildSpecials(sp);
+      else pendingSpecials.push(...sp);
+    },
     setTimeOfDay: (mode) => {
       timeOfDay = mode;
       applyEmissive();

@@ -27,10 +27,10 @@ test('北台灣地形：主跑道全段平坦且維持原標高', () => {
   setWorldDataForTesting(null);
 });
 
-test('次要機場：松山、花蓮、金門跑道平坦、可判定為鋪面', () => {
+test('次要機場：松山、花蓮、金門、高雄、澎湖跑道平坦、可判定為鋪面', () => {
   setWorldDataForTesting(world);
   const others = getAirports().filter((a) => a.id !== 'main');
-  assert.deepEqual(others.map((a) => a.id).sort(), ['hualien', 'kinmen', 'songshan']);
+  assert.deepEqual(others.map((a) => a.id).sort(), ['hualien', 'kaohsiung', 'kinmen', 'penghu', 'songshan']);
   for (const a of others) {
     const t = (a.heading_deg * Math.PI) / 180;
     for (const f of [-0.45, -0.2, 0, 0.2, 0.45]) {
@@ -53,10 +53,10 @@ test('北台灣地形：地標與分類合理（101 在城市、南湖大山約 
   setWorldDataForTesting(null);
 });
 
-test('PAPI：四座機場、八個進場端，各 4 盞且位於落地方向左側', () => {
+test('PAPI：六座機場、十二個進場端，各 4 盞且位於落地方向左側', () => {
   setWorldDataForTesting(world);
   const papi = getPapi();
-  assert.equal(papi.length, 8);
+  assert.equal(papi.length, 12);
   for (const p of papi) {
     assert.equal(p.units.length, 4);
     const t = (p.approach_heading_deg * Math.PI) / 180;

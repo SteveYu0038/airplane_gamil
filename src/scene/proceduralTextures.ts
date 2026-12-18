@@ -56,18 +56,50 @@ export function createRunwayColorMap(
     ctx.fillRect(x, y, 2, 3);
   }
 
-  // 接地區胎痕（兩端各一）
-  const drawSkidZone = (centerM: number) => {
-    const cy = my(centerM);
-    const grad = ctx.createRadialGradient(RW_PX_W / 2, cy, 10, RW_PX_W / 2, cy, my(260));
-    grad.addColorStop(0, 'rgba(12, 14, 17, 0.62)');
-    grad.addColorStop(0.6, 'rgba(18, 20, 24, 0.30)');
+  // 跑道磨耗（Q2）：
+  // - 修補塊：不同批次鋪面的色差（矩形、橫跨部分寬度）
+  // - 中心線兩側的油漬帶：整條跑道淡淡的深色帶（前輪與發動機下方）
+  // - 接地區胎痕：主輪軌跡（中心線兩側約 ±4 m，A320／A350 主輪距約 7.6～10.6 m）上的細長深色條紋，
+  //   集中在跑道頭內 250～1,000 m，越靠近瞄準點越密（形狀為一般印象，需驗證）
+  let wearSeed = Math.round(lengthM * 7 + widthM * 13);
+  const wr = () => {
+    wearSeed = (wearSeed * 48271) % 2147483647;
+    return (wearSeed - 1) / 2147483646;
+  };
+  for (let i = 0; i < Math.round(RW_LEN / 160); i++) {
+    const y = wr() * (RW_LEN - 80);
+    const w = RW_WID * (0.3 + wr() * 0.7);
+    const x = (wr() - 0.5) * (RW_WID - w);
+    const tone = wr() < 0.5 ? '255, 255, 255' : '0, 0, 0';
+    ctx.fillStyle = `rgba(${tone}, ${0.025 + wr() * 0.035})`;
+    rect(x, y, w, 20 + wr() * 90);
+  }
+  const oil = ctx.createLinearGradient(mx(RW_WID / 2 - 4), 0, mx(RW_WID / 2 + 4), 0);
+  oil.addColorStop(0, 'rgba(10, 11, 13, 0)');
+  oil.addColorStop(0.5, 'rgba(10, 11, 13, 0.16)');
+  oil.addColorStop(1, 'rgba(10, 11, 13, 0)');
+  ctx.fillStyle = oil;
+  ctx.fillRect(mx(RW_WID / 2 - 4), 0, mx(8) - mx(0), RW_PX_H);
+  const drawSkidZone = (fromNorth: boolean) => {
+    const cy = my(fromNorth ? 480 : RW_LEN - 480);
+    const grad = ctx.createRadialGradient(RW_PX_W / 2, cy, 10, RW_PX_W / 2, cy, my(300));
+    grad.addColorStop(0, 'rgba(12, 14, 17, 0.42)');
+    grad.addColorStop(0.6, 'rgba(18, 20, 24, 0.2)');
     grad.addColorStop(1, 'rgba(18, 20, 24, 0)');
     ctx.fillStyle = grad;
-    ctx.fillRect(RW_PX_W * 0.18, cy - my(300), RW_PX_W * 0.64, my(600));
+    ctx.fillRect(RW_PX_W * 0.15, cy - my(340), RW_PX_W * 0.7, my(680));
+    for (let k = 0; k < 220; k++) {
+      // 條紋起點集中在接地點附近（三角分布）
+      const d = 250 + ((wr() + wr() + wr()) / 3) * 750;
+      const len = 25 + wr() * 140;
+      const track = (wr() < 0.5 ? -1 : 1) * (3.2 + wr() * 2.4) + (wr() - 0.5) * 0.8;
+      const y = fromNorth ? d : RW_LEN - d - len;
+      ctx.fillStyle = `rgba(8, 9, 11, ${0.16 + wr() * 0.3})`;
+      rect(track, y, 0.25 + wr() * 0.5, len);
+    }
   };
-  drawSkidZone(480);
-  drawSkidZone(RW_LEN - 480);
+  drawSkidZone(true);
+  drawSkidZone(false);
 
   ctx.fillStyle = '#edf1f5';
 

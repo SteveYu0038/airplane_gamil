@@ -11,8 +11,8 @@ import {
 } from '../sim/terrainData';
 
 /**
- * 金門區域景物（world_layout regions / bridges）：
- * - 跨海大橋（金門大橋）：引橋墩柱、橋面、護欄、5 座橋塔與斜拉索（矮塔斜張外形為推估，需驗證）。
+ * 離島區域景物（world_layout regions / bridges）：
+ * - 跨海大橋（金門大橋；v04 起含澎湖跨海大橋，style = girder 時為無橋塔的連續梁）：引橋墩柱、橋面、護欄、5 座橋塔與斜拉索（矮塔斜張外形為推估，需驗證）。
  * - 防風林與造林：金門平地常見成排的木麻黃（細長樹冠），以獨立的 InstancedMesh 建立，
  *   不與北台灣樹木共用，避免包圍球橫跨台灣海峽而無法裁切。
  * 每類物件一個 InstancedMesh，繪製呼叫固定（約 10 次）。
@@ -28,7 +28,8 @@ export function bridgeDeckHeight(b: WorldBridge, t: number): number {
   const L = Math.hypot(b.b.x - b.a.x, b.b.z - b.a.z);
   const ramp = Math.min(700, L * 0.2);
   const s = t * L;
-  const crest = 24;
+  // 連續梁（澎湖跨海大橋）較低；矮塔斜張橋（金門大橋）需通航淨高（皆為推估值，需驗證）
+  const crest = b.style === 'girder' ? 12 : 24;
   const ea = Math.max(b.a.ground_m, 0) + 6;
   const eb = Math.max(b.b.ground_m, 0) + 6;
   const ss = (x: number) => x * x * (3 - 2 * x);
@@ -43,7 +44,7 @@ export function buildKinmenScenery(): KinmenSceneryBundle {
   const disposables: Array<{ dispose: () => void }> = [];
   const layout = getWorldLayout();
   const region = layout?.regions?.find((r) => r.id === 'kinmen');
-  if (!layout || !region) return { group, setTimeOfDay: () => {}, dispose: () => {} };
+  if (!layout) return { group, setTimeOfDay: () => {}, dispose: () => {} };
 
   const dummy = new THREE.Object3D();
   const _dir = new THREE.Vector3();
@@ -76,10 +77,11 @@ export function buildKinmenScenery(): KinmenSceneryBundle {
   };
 
   // ---------------------------------------------------------------------------
-  // 跨海大橋
+  // 跨海大橋（離島區域的橋：金門大橋、澎湖跨海大橋；區域地形啟動時即整區載入）
   // ---------------------------------------------------------------------------
+  const loadedRegions = new Set((layout.regions ?? []).map((r) => r.id));
   for (const b of layout.bridges ?? []) {
-    if (b.region !== 'kinmen') continue;
+    if (!b.region || !loadedRegions.has(b.region)) continue;
     const dx = b.b.x - b.a.x;
     const dz = b.b.z - b.a.z;
     const L = Math.hypot(dx, dz);
@@ -185,11 +187,11 @@ export function buildKinmenScenery(): KinmenSceneryBundle {
     seed = (seed * 48271) % 2147483647;
     return (seed - 1) / 2147483646;
   };
-  const cx = region.projection.anchor_game_x;
-  const cz = region.projection.anchor_game_z;
+  const cx = region?.projection.anchor_game_x ?? 0;
+  const cz = region?.projection.anchor_game_z ?? 0;
   const trees: THREE.Matrix4[] = [];
   const crowns: Array<{ m: THREE.Matrix4; tint: number }> = [];
-  const WANT = 5200;
+  const WANT = region ? 5200 : 0;
   for (let i = 0; i < WANT * 6 && trees.length < WANT; i++) {
     const x = cx - 14000 + rand() * 26000;
     const z = cz - 9000 + rand() * 14000;

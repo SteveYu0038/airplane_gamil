@@ -15,6 +15,8 @@ import {
 import { buildAirportLights } from './airportLights';
 import { buildSecondaryAirports } from './secondaryAirports';
 import { buildKinmenScenery } from './kinmenScenery';
+import { buildSouthLandmarks } from './southLandmarks';
+import { buildAirfieldDetails } from './airfieldDetails';
 import { createTerrainStreamer } from './terrainStreamer';
 import type { ProceduralTexturePack } from './proceduralTextures';
 import { buildUrbanMetropolis } from './urbanCity';
@@ -114,6 +116,7 @@ export function buildIslandWorld(
     }
     terrain.update(cp);
     metropolis.update?.(cp);
+    southLandmarks.update(cp, oceanUniforms.uTime.value);
   };
   group.add(oceanMesh);
 
@@ -535,6 +538,12 @@ export function buildIslandWorld(
   // 金門區域景物：金門大橋、防風林（附加區域未載入時為空群組）
   const kinmenScenery = buildKinmenScenery();
   group.add(kinmenScenery.group);
+  // 中南部地標（85 大樓、鵝鑾鼻燈塔、高雄港、日月潭）：相機接近時才載入分塊並建立
+  const southLandmarks = buildSouthLandmarks();
+  group.add(southLandmarks.group);
+  // 機場地面細節（Q2）：滑行道標誌牌、進場燈架、儀降天線
+  const airfieldDetails = buildAirfieldDetails();
+  group.add(airfieldDetails.group);
 
   // ---------------------------------------------------------------------------
   // 7. Instanced Distant Foothill & Mountain Conifer Forests
@@ -648,6 +657,7 @@ export function buildIslandWorld(
     metropolis.setTimeOfDay(mode);
     secondaryAirports.setTimeOfDay(mode);
     kinmenScenery.setTimeOfDay(mode);
+    southLandmarks.setTimeOfDay(mode);
     airportLights.setTimeOfDay(mode);
     if (mode === 'day') {
       oceanMat.color.setHex(0x0b5b7a);
@@ -668,6 +678,8 @@ export function buildIslandWorld(
       metropolis.dispose();
       secondaryAirports.dispose();
       kinmenScenery.dispose();
+      southLandmarks.dispose();
+      airfieldDetails.dispose();
       airportLights.dispose();
       disposables.forEach((d) => d.dispose());
     },

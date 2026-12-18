@@ -74,6 +74,8 @@ export const AIRPORT_INFO: Readonly<Record<string, { name: string; short: string
   songshan: { name: '松山機場', short: '松山' },
   hualien: { name: '花蓮機場', short: '花蓮' },
   kinmen: { name: '金門機場', short: '金門' },
+  kaohsiung: { name: '高雄小港機場', short: '高雄' },
+  penghu: { name: '澎湖機場', short: '澎湖' },
 };
 
 type NamedAirport = string | Pick<WorldAirport, 'id' | 'name' | 'short_name'>;

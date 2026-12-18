@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createGltfLoader } from './loaders/gltf';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { getAirports, type WorldAirport } from '../sim/terrainData';
 import { createRunwayColorMap, type ProceduralTexturePack } from './proceduralTextures';
 import { airportDesignators } from '../nav/core';
@@ -219,31 +220,36 @@ export function buildSecondaryAirports(textures: ProceduralTexturePack): Seconda
         return o;
       };
       for (const p of placeholders) {
+        // 套件零件先放進暫存群組，最後依材質合併（Q2：松山場站 79 → 16 次繪製呼叫）
+        const kitGroup = new THREE.Group();
+        kitGroup.name = `APT_${p.a.id}_Kit`;
         // 依實際配置的場站（OSM，原點＝跑道中點、本地 −Z＝航向）：取代簡化航廈、塔台與停機坪
         const site = get(`APT_Site_${p.a.id}`);
         if (site) {
           p.ap.remove(p.terminal);
           p.ap.remove(p.tower);
           p.apron.visible = false;
-          place(site, p.ap, `APT_Site_${p.a.id}`, 0, 0);
+          place(site, kitGroup, `APT_Site_${p.a.id}`, 0, 0);
+          p.ap.add(mergeByMaterial(kitGroup, disposables));
           continue;
         }
-        const big = p.a.length_m >= 2600 && p.a.id === 'songshan';
+        const big = p.a.id === 'songshan' || p.a.id === 'kaohsiung';
         const tLen = big ? 300 : 160;
         p.ap.remove(p.terminal);
         p.ap.remove(p.tower);
         // 套件空側朝本地 −X；航廈在左側（side = −1）時整組轉 180°
         const rot = p.side < 0 ? Math.PI : 0;
         const tx = p.termX + 10 * p.side;
-        place(big ? termL : termS, p.ap, `Collider_APT_${p.a.id}_Terminal`, tx, p.termZ, rot);
+        place(big ? termL : termS, kitGroup, `Collider_APT_${p.a.id}_Terminal`, tx, p.termZ, rot);
         // 空橋：沿航廈空側等距排列，伸向停機坪
         const gates = big ? 6 : 3;
         for (let g = 0; g < gates; g++) {
           const zz = p.termZ - tLen / 2 + (tLen / (gates + 1)) * (g + 1);
-          place(bridge, p.ap, `APT_${p.a.id}_JetBridge_${g + 1}`, tx - 31 * p.side, zz, rot);
+          place(bridge, kitGroup, `APT_${p.a.id}_JetBridge_${g + 1}`, tx - 31 * p.side, zz, rot);
         }
-        place(towerKit, p.ap, `Collider_APT_${p.a.id}_Tower`, p.towerX, p.towerZ, rot);
-        place(hangar, p.ap, `Collider_APT_${p.a.id}_Hangar`, tx, p.termZ + tLen / 2 + 120, rot);
+        place(towerKit, kitGroup, `Collider_APT_${p.a.id}_Tower`, p.towerX, p.towerZ, rot);
+        place(hangar, kitGroup, `Collider_APT_${p.a.id}_Hangar`, tx, p.termZ + tLen / 2 + 120, rot);
+        p.ap.add(mergeByMaterial(kitGroup, disposables));
       }
       applyKitEmissive();
     })
@@ -262,4 +268,64 @@ export function buildSecondaryAirports(textures: ProceduralTexturePack): Seconda
     },
     dispose: () => disposables.forEach((d) => d.dispose()),
   };
+}
+
+/**
+ * 依材質合併靜態網格（Q2）：同一材質、同一組頂點屬性的網格合併成一個，降低繪製呼叫。
+ * 座標以 root 為基準（root 本身不可有父物件變換）；回傳新群組，原網格不再使用。
+ */
+export function mergeByMaterial(root: THREE.Object3D, disposables: Array<{ dispose: () => void }>): THREE.Group {
+  const out = new THREE.Group();
+  out.name = root.name;
+  root.updateMatrixWorld(true);
+  const buckets = new Map<string, { mat: THREE.Material; geos: THREE.BufferGeometry[] }>();
+  const keep: THREE.Object3D[] = [];
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    if (Array.isArray(m.material) || (m as THREE.Mesh & { isSkinnedMesh?: boolean }).isSkinnedMesh) {
+      keep.push(m);
+      return;
+    }
+    const g = m.geometry.clone();
+    // Meshopt 壓縮後的法向量為交錯屬性：先拆成一般屬性才能合併
+    for (const [name, at] of Object.entries(g.attributes)) {
+      const il = at as THREE.InterleavedBufferAttribute;
+      if (il.isInterleavedBufferAttribute) g.setAttribute(name, il.clone());
+    }
+    g.applyMatrix4(m.matrixWorld);
+    for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
+    const attrs = Object.keys(g.attributes)
+      .sort()
+      .map((n) => {
+        const at = g.attributes[n] as THREE.BufferAttribute;
+        return `${n}:${at.array.constructor.name}:${at.normalized ? 1 : 0}:${at.itemSize}`;
+      })
+      .join(',');
+    const key = `${m.material.uuid}|${g.index ? 'i' : 'n'}|${attrs}`;
+    let b = buckets.get(key);
+    if (!b) {
+      b = { mat: m.material, geos: [] };
+      buckets.set(key, b);
+    }
+    b.geos.push(g);
+  });
+  for (const { mat, geos } of buckets.values()) {
+    const merged = mergeGeometries(geos, false);
+    geos.forEach((g) => g.dispose());
+    if (!merged) continue;
+    merged.computeBoundingSphere();
+    disposables.push(merged);
+    const mesh = new THREE.Mesh(merged, mat);
+    mesh.name = `${root.name}_${mat.name || 'mat'}`;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    out.add(mesh);
+  }
+  for (const k of keep) {
+    const c = k.clone();
+    k.matrixWorld.decompose(c.position, c.quaternion, c.scale);
+    out.add(c);
+  }
+  return out;
 }
