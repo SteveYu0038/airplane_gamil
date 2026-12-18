@@ -22,8 +22,8 @@ import type { AutopilotController, AutopilotStatus, PilotMode } from '../sim/aut
 import type { FlightAssistCue } from '../guidance/flightAssist';
 import { FlightAssistVisuals } from './flightAssistVisuals';
 import { FlightInputController, type FlightAction, type GamepadSnapshot } from './flightInput';
-import { sampleTerrainHeight, WORLD_CONFIG, getAirports } from '../sim/terrainData';
-import type { StartScenario } from '../sim/scenarioSpawn';
+import { sampleTerrainHeight, WORLD_CONFIG, getAirports, getWorldLayout } from '../sim/terrainData';
+import type { DepartureChoice, StartScenario } from '../sim/scenarioSpawn';
 import { WeatherController } from './engine/WeatherController';
 import { PilotController, type NavTarget } from './engine/PilotController';
 import { InputBindings } from './engine/InputBindings';
@@ -38,6 +38,7 @@ import { buildIslandWorld, type IslandWorldBundle } from './terrainMesh';
 import { GameAudio } from '../audio/GameAudio';
 import type { AudioStatus } from '../audio/AudioMixer';
 import { DEFAULT_AUDIO_VOLUMES, type AudioVolumes, type SoundZone } from '../audio/audioMath';
+import { buildSoundZones } from '../audio/soundZones';
 import { CAMERA_MODES, CameraRig, type CameraMode, type CameraTargetPose } from './cameraRig';
 import { EventBus } from '../game/eventBus';
 import type { GameEvent } from '../game/gameEvents';
@@ -56,7 +57,7 @@ import type { WeatherMode, WeatherStatus } from '../sim/weather';
 
 export type { CameraMode } from './cameraRig';
 export type QualityPreset = 'high' | 'medium' | 'low';
-export type { StartScenario } from '../sim/scenarioSpawn';
+export type { DepartureChoice, StartScenario } from '../sim/scenarioSpawn';
 
 export interface EngineInitialOptions {
   aircraftId?: BuiltInAircraftId;
@@ -68,6 +69,7 @@ export interface EngineCallbacks {
   onTelemetry: (telemetry: FlightTelemetry) => void;
   onCameraModeChange: (mode: CameraMode) => void;
   onWebglContextLost?: () => void;
+  onWebglContextRestored?: () => void;
   /** 音訊狀態改變（idle 尚未啟用、running 播放中、suspended 暫停、unavailable 不支援） */
   onAudioStatusChange?: (status: AudioStatus) => void;
   /** 天候狀態（約每 0.5 秒或型態改變時通知） */
@@ -183,6 +185,8 @@ export class FlightEngine {
       this.currentAircraft.config.engines.map((e) => e.position)
     );
     this.audio.onStatusChange = (status) => this.callbacks.onAudioStatusChange?.(status);
+    // D1：環境音區由世界資料產生（缺音區的機場自動補上）
+    this.audio.setSoundZones(buildSoundZones(getWorldLayout(), getAirports()));
     this.isSoftwareGl = detectSoftwareWebGL();
 
     this.renderer = createRenderer(container, this.isSoftwareGl);
@@ -256,6 +260,12 @@ export class FlightEngine {
       onAction: (action) => this.performAction(action),
       onResize: () => this.handleResize(),
       onContextLost: () => this.callbacks.onWebglContextLost?.(),
+      onContextRestored: () => {
+        // GPU 繪製的資源需重建：環境反射（PMREM）與陰影貼圖；其餘幾何與貼圖由 three 於下一幀自動重新上傳
+        this.envRig.rebuildEnvironmentMap();
+        this.renderer.shadowMap.needsUpdate = true;
+        this.callbacks.onWebglContextRestored?.();
+      },
     });
 
     this.emitTelemetryNow();
@@ -404,8 +414,17 @@ export class FlightEngine {
     return this.session.selectAircraft(id, scenario);
   }
 
-  public startScenario(scenario: StartScenario): void {
-    this.session.startScenario(scenario);
+  public startScenario(scenario: StartScenario): Promise<void> {
+    return this.session.startScenario(scenario);
+  }
+
+  /** 出發機場與跑道端（世界地圖計畫 D15）；設定後下一次情境或重置生效 */
+  public setDeparture(choice: DepartureChoice): void {
+    this.session.setDeparture(choice);
+  }
+
+  public getDeparture(): DepartureChoice {
+    return this.session.getDeparture();
   }
 
   public setPilotMode(mode: PilotMode): void {

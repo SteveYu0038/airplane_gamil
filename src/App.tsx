@@ -34,9 +34,11 @@ import type { TimeOfDay } from './scene/environmentRig';
 import {
   FlightEngine,
   type CameraMode,
+  type DepartureChoice,
   type QualityPreset,
   type StartScenario,
 } from './scene/FlightEngine';
+import { DEFAULT_DEPARTURE } from './sim/scenarioSpawn';
 
 // 開啟時才需要的面板以動態載入分包，縮小首次載入的程式
 const WorldMapPanel = lazy(() => import('./components/map/WorldMapPanel').then((m) => ({ default: m.WorldMapPanel })));
@@ -196,6 +198,7 @@ export default function App() {
   const [pilotMode, setPilotMode] = useState<PilotMode>(initialSettings.pilotMode);
   const [flightAssist, setFlightAssist] = useState<boolean>(initialSettings.flightAssist);
   const [startScenario, setStartScenario] = useState<StartScenario>('runway');
+  const [departure, setDeparture] = useState<DepartureChoice>(DEFAULT_DEPARTURE);
   const [launchSetupOpen, setLaunchSetupOpen] = useState(true);
 
   const [cameraMode, setCameraMode] = useState<CameraMode>(initialSettings.cameraMode);
@@ -267,6 +270,11 @@ export default function App() {
         },
         onWebglContextLost: () => {
           setWebglLost(true);
+          document.body.dataset.webgl = 'lost';
+        },
+        onWebglContextRestored: () => {
+          setWebglLost(false);
+          document.body.dataset.webgl = 'restored';
         },
         onAudioStatusChange: (status) => {
           document.body.dataset.audio = status;
@@ -543,8 +551,29 @@ export default function App() {
 
   const handleScenarioChange = useCallback((scenario: StartScenario) => {
     setStartScenario(scenario);
-    engineRef.current?.startScenario(scenario);
+    void engineRef.current?.startScenario(scenario);
   }, []);
+
+  /** 出發機場／跑道端（D15）：設定後立即把飛機移到該跑道的目前情境起點 */
+  const handleDepartureChange = useCallback(
+    (choice: DepartureChoice) => {
+      setDeparture(choice);
+      const engine = engineRef.current;
+      if (!engine) return;
+      engine.setDeparture(choice);
+      void engine.startScenario(startScenario);
+    },
+    [startScenario]
+  );
+
+  const airportPois = useMemo(() => mapSource.pois.filter((p) => p.kind === 'airport'), [mapSource]);
+
+  const handleDestinationChange = useCallback(
+    (poiId: string | null) => {
+      handleSelectNavTarget(poiId ? mapSource.pois.find((p) => p.id === poiId) ?? null : null);
+    },
+    [handleSelectNavTarget, mapSource]
+  );
 
   const handlePilotModeChange = useCallback((mode: PilotMode) => {
     setPilotMode(mode);
@@ -624,6 +653,11 @@ export default function App() {
         pilotMode={pilotMode}
         flightAssist={flightAssist}
         scenario={startScenario}
+        airports={airportPois}
+        departure={departure}
+        onDepartureChange={handleDepartureChange}
+        destinationId={navTarget?.kind === 'airport' ? navTarget.id : null}
+        onDestinationChange={handleDestinationChange}
         onScenarioChange={handleScenarioChange}
         onSelectAircraft={handleSelectAircraft}
         onPilotModeChange={setPilotMode}
@@ -699,13 +733,16 @@ export default function App() {
 
       {/* Graceful WebGL Context Loss Fallback */}
       {webglLost && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#061016]/95 p-6 text-center">
+        <div
+          className="fixed inset-0 z-40 flex items-center justify-center bg-[#061016]/95 p-6 text-center"
+          data-testid="webgl-lost"
+        >
           <div className="max-w-md p-6 bg-[#081c24] border border-emerald-400/50">
             <h1 className="text-lg font-bold text-emerald-200 mb-2">
               3D 繪圖環境暫時中斷
             </h1>
             <p className="text-sm text-emerald-100/80 mb-4">
-              瀏覽器 WebGL 繪圖上下文已遺失，請重新整理頁面以恢復 3D 飛行模擬器。
+              瀏覽器 WebGL 繪圖環境已遺失（常見於顯示卡驅動重設或系統休眠），正在等待自動恢復；若數秒後仍未恢復，請重新載入。
             </p>
             <button
               type="button"

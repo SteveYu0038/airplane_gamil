@@ -19,6 +19,8 @@ export interface InputBindingsDeps {
   onAction: (action: FlightAction) => void;
   onResize: () => void;
   onContextLost: () => void;
+  /** WebGL 內容恢復（three 會在下一幀重新上傳仍保留在記憶體的幾何與貼圖，含 KTX2 壓縮貼圖） */
+  onContextRestored: () => void;
 }
 
 /** 會讓瀏覽器捲動頁面的按鍵，遊戲中一律攔下 */
@@ -48,6 +50,7 @@ export class InputBindings {
       e.preventDefault();
       deps.onContextLost();
     });
+    this.on(canvas, 'webglcontextrestored', () => deps.onContextRestored());
   }
 
   /** 放開所有按鍵並結束拖曳（失焦或切換分頁時） */

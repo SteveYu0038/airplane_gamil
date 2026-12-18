@@ -49,6 +49,8 @@ export interface EnvironmentRig {
   setWeatherLook: (look: WeatherLook) => void;
   setShadowQuality: (quality: 'high' | 'medium' | 'low', isSoftwareGl: boolean) => void;
   update: (dt: number, focusPos: THREE.Vector3) => void;
+  /** WebGL 內容恢復後重建環境反射貼圖（PMREM 為 GPU 繪製，遺失後無法自動重新上傳） */
+  rebuildEnvironmentMap: () => void;
   dispose: () => void;
 }
 
@@ -122,11 +124,16 @@ export function createEnvironmentRig(
   const disposables: Array<{ dispose: () => void }> = [];
 
   // 1. Studio PBR Environment Reflections via RoomEnvironment (zero external HDR 404s)
-  const pmremGenerator = new THREE.PMREMGenerator(renderer);
-  const envTex = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+  const makeEnvTex = () => {
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    const room = new RoomEnvironment();
+    const tex = pmremGenerator.fromScene(room, 0.04).texture;
+    pmremGenerator.dispose();
+    room.dispose();
+    return tex;
+  };
+  let envTex = makeEnvTex();
   scene.environment = envTex;
-  pmremGenerator.dispose();
-  disposables.push(envTex);
 
   // 2. Procedural Atmospheric Sky Dome Shader
   const skyUniforms = {
@@ -445,7 +452,14 @@ export function createEnvironmentRig(
     setWeatherLook,
     setShadowQuality,
     update,
+    rebuildEnvironmentMap: () => {
+      const old = envTex;
+      envTex = makeEnvTex();
+      scene.environment = envTex;
+      old.dispose();
+    },
     dispose: () => {
+      envTex.dispose();
       disposables.forEach((d) => d.dispose());
     },
   };

@@ -79,7 +79,30 @@ for (const rel of budget.firstLoad.files) {
     rows.push({ item: `首次載入資源 ${rel}`, actual: '檔案不存在', limit: '-', ok: false, pct: 0 });
   }
 }
-check(`首次載入資源（${budget.firstLoad.files.length} 檔，不含 JS）`, firstLoad, budget.firstLoad.maxBytes);
+// world_v03：啟動時預載各機場周邊的地形分塊（與 src/sim/terrainData.ts 的規則相同）
+let tileCount = 0;
+const tileRadius = budget.firstLoad.worldTilesAroundAirportsM ?? 0;
+const layoutPath = path.join(PUBLIC, 'world/world_layout_v03.json');
+if (tileRadius > 0 && fs.existsSync(layoutPath)) {
+  const layout = JSON.parse(fs.readFileSync(layoutPath, 'utf8'));
+  const t = layout.terrain.tiles;
+  const avail = new Set(t.available);
+  const keys = new Set();
+  for (const a of layout.airports.filter((ap) => !ap.region)) {
+    for (let iz = 0; iz < t.tile_rows; iz++) {
+      for (let ix = 0; ix < t.tile_cols; ix++) {
+        const x0 = t.origin_x + ix * t.tile_size_m;
+        const z0 = t.origin_z + iz * t.tile_size_m;
+        const cx = Math.max(x0, Math.min(a.x, x0 + t.tile_size_m));
+        const cz = Math.max(z0, Math.min(a.z, z0 + t.tile_size_m));
+        if (Math.hypot(cx - a.x, cz - a.z) <= tileRadius && avail.has(`${ix}_${iz}`)) keys.add(`${ix}_${iz}`);
+      }
+    }
+  }
+  for (const k of keys) firstLoad += fs.statSync(path.join(PUBLIC, 'world', t.path, `t_${k}.bin`)).size;
+  tileCount = keys.size;
+}
+check(`首次載入資源（${budget.firstLoad.files.length} 檔＋地形分塊 ${tileCount} 塊，不含 JS）`, firstLoad, budget.firstLoad.maxBytes);
 
 // 4. 模型三角面與貼圖
 const stats = JSON.parse(

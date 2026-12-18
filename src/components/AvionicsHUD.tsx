@@ -709,7 +709,7 @@ export const AvionicsHUD: React.FC<AvionicsHUDProps> = ({
             </h2>
             <p className="text-sm text-amber-100 mb-1.5">{telemetry.crashReason ?? '機體受損'}</p>
             <p className="text-sm text-emerald-100/80 mb-5">
-              可立即重置客機返回跑道 36 起點重新起飛。
+              可立即重置客機返回出發跑道起點重新起飛。
             </p>
             <button
               type="button"

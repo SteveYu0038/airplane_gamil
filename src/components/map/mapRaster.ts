@@ -58,7 +58,7 @@ export function getMapRaster(): MapRaster {
 }
 
 function buildRaster(): MapRaster {
-  const main = buildGridRaster(getWorldGrid(), '北台灣');
+  const main = buildGridRaster(getWorldGrid(), '台灣');
   main.extras = getWorldRegions().map((r) => buildGridRaster(r, r.name));
   const all = [main, ...main.extras];
   const x0 = Math.min(...all.map((r) => r.originX));

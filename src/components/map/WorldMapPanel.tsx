@@ -1,4 +1,4 @@
-// 全景地圖（M 鍵開關）：北方朝上的北台灣全圖，顯示本機位置、航向、飛行航跡、機場、地標、城市與任務航線。
+// 全景地圖（M 鍵開關）：北方朝上的台灣全島地圖，顯示本機位置、航向、飛行航跡、機場、地標、城市與任務航線。
 // 滾輪縮放、拖曳平移、點選機場或地標設為「目的地」（小地圖與指引會顯示直飛方位）。
 // 地圖開啟時遊戲照常進行（與一般飛行模擬器的地圖頁相同），鍵盤仍可操作飛機。
 
@@ -67,7 +67,7 @@ export const WorldMapPanel: React.FC<WorldMapPanelProps> = ({ source, target, on
   const [follow, setFollow] = useState(false);
 
   /**
-   * 讓指定範圍剛好放進畫布：'main' = 北台灣（預設）、'all' = 北台灣＋金門、其他 = 附加區域 id。
+   * 讓指定範圍剛好放進畫布：'main' = 台灣全島（預設）、'all' = 台灣＋金門、其他 = 附加區域 id。
    * 縮小下限以「全圖」為準，任何視圖都能再縮小看到金門。
    */
   const fitTo = useCallback((which: string) => {
@@ -298,7 +298,7 @@ export const WorldMapPanel: React.FC<WorldMapPanelProps> = ({ source, target, on
       <div className="flex flex-col w-full max-w-[1500px] bg-[#061016]/92 border border-emerald-400/50 shadow-2xl overflow-hidden">
         {/* 標題列 */}
         <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-emerald-400/30 text-emerald-100">
-          <h2 className="text-sm font-bold tracking-wide text-emerald-200 mr-2">全景地圖・北台灣{regionLabels.length ? `與${regionLabels.join('、')}` : ''}</h2>
+          <h2 className="text-sm font-bold tracking-wide text-emerald-200 mr-2">全景地圖・台灣{regionLabels.length ? `與${regionLabels.join('、')}` : ''}</h2>
           <span className="text-[11px] text-emerald-200/70 hidden md:inline">
             滾輪縮放・拖曳平移・點選機場或地標設為目的地・M／Esc 關閉
           </span>
@@ -306,9 +306,9 @@ export const WorldMapPanel: React.FC<WorldMapPanelProps> = ({ source, target, on
             {[
               { label: '＋', title: '放大', act: () => zoomAt(1.6) },
               { label: '－', title: '縮小', act: () => zoomAt(1 / 1.6) },
-              { label: '北台灣', title: '顯示整個北台灣', act: fitAll },
+              { label: '台灣', title: '顯示台灣全島', act: fitAll },
               ...regionLabels.map((l) => ({ label: l, title: `顯示${l}`, act: () => fitTo(l) })),
-              ...(regionLabels.length ? [{ label: '全圖', title: '顯示北台灣與所有附加區域（含台灣海峽航線）', act: () => fitTo('all') }] : []),
+              ...(regionLabels.length ? [{ label: '全圖', title: '顯示台灣全島與所有附加區域', act: () => fitTo('all') }] : []),
             ].map((b) => (
               <button
                 key={b.label}
@@ -481,7 +481,7 @@ export const WorldMapPanel: React.FC<WorldMapPanelProps> = ({ source, target, on
                 )}
               </ul>
               <p className="mt-2 text-[10.5px] leading-snug text-emerald-200/60">
-                距離為遊戲世界距離。北台灣地理位置在遊戲中水平縮為 0.5 倍（跑道與建築維持 1:1），實際地理距離約為顯示值的 2 倍。
+                距離為遊戲世界距離。台灣本島地理位置在遊戲中水平縮為 0.5 倍（跑道與建築維持 1:1），實際地理距離約為顯示值的 2 倍；金門為縮短航程移到台灣正西方，與真實方位、距離不同。
               </p>
             </section>
           </aside>

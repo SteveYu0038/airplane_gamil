@@ -11,7 +11,7 @@ import {
   sampleLandcover,
   sampleTerrainHeight,
   setWorldDataForTesting,
-  WORLD_CONFIG,
+
 } from './terrainData';
 import { loadWorldFixture } from './worldFixture';
 
@@ -25,29 +25,31 @@ const withWorld = (fn: () => void) => {
   }
 };
 
-test('金門區域：已載入並位於主機場西方約 145 km', () => {
+test('金門區域：已載入並位於主機場正西方約 38 km（world_v03 重排）', () => {
   withWorld(() => {
     const regions = getWorldRegions();
     assert.equal(regions.length, 1);
     assert.equal(regions[0].id, 'kinmen');
     const k = getAirports().find((a) => a.id === 'kinmen')!;
-    assert.ok(k.x < -140000 && k.x > -150000, `金門機場 x = ${k.x}`);
-    assert.ok(k.z > 35000 && k.z < 40000, `金門機場 z = ${k.z}`);
+    assert.ok(k.x < -36000 && k.x > -40000, `金門機場 x = ${k.x}`);
+    assert.ok(k.z > -5000 && k.z < -1000, `金門機場 z = ${k.z}`);
     assert.equal(k.length_m, 3000);
     assert.ok(Math.abs(k.heading_deg - 63) < 1.5, '跑道真航向約 063°');
   });
 });
 
-test('金門區域：可飛行範圍涵蓋北台灣與金門，中間為海', () => {
+test('金門區域：可飛行範圍涵蓋台灣全島與金門，中間為海', () => {
   withWorld(() => {
     const b = getWorldBounds();
     const rects = getTerrainRects();
     assert.equal(rects.length, 2);
-    assert.equal(b.maxX, WORLD_CONFIG.maxX);
-    assert.ok(b.minX <= rects[1].minX && b.minX < -170000);
-    // 台灣海峽中段：任何網格之外 → 海
-    assert.equal(sampleLandcover(-70000, 25000), LANDCOVER.sea);
-    assert.ok(sampleTerrainHeight(-70000, 25000) < 0);
+    assert.equal(b.maxX, rects[0].maxX);
+    assert.ok(b.minX <= rects[1].minX && b.minX < -60000);
+    assert.ok(b.maxZ > 170000, '涵蓋到屏東南端');
+    // 金門與台灣之間、台灣海峽中段（彰化外海）→ 海
+    assert.equal(sampleLandcover(-20000, -3000), LANDCOVER.sea);
+    assert.equal(sampleLandcover(-50000, 60000), LANDCOVER.sea);
+    assert.ok(sampleTerrainHeight(-50000, 60000) < 0);
   });
 });
 

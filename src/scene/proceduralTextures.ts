@@ -18,19 +18,19 @@ export interface ProceduralTexturePack {
 }
 
 /**
- * Generates all procedural CanvasTextures in-memory (zero external URLs / zero 404s).
+ * 跑道色彩貼圖（世界地圖計畫 D3：各機場依自身長寬與跑道編號產生）。
+ * 畫布頂端 = 跑道航向前方端、底端 = 沿航向落地的跑道頭；designators = [沿航向端, 反向端]。
+ * 標線尺寸參考 ICAO Annex 14 Vol. I 第 5 章的一般規定（需驗證）：
+ * 跑道頭斑馬線條數依寬度、中心線 30 m 線段 + 20 m 間隔、瞄準點距跑道頭 400 m、接地區標線每 150 m 一組。
  */
-export function createProceduralTextures(maxAnisotropy: number): ProceduralTexturePack {
-  const aniso = Math.min(Math.max(1, maxAnisotropy), 8);
-
-  // ---------------------------------------------------------------------------
-  // 1. 跑道色彩貼圖：以公尺為單位繪製標線，畫布頂端 = 北端（18）、底端 = 南端（36）
-  //    標線尺寸參考 ICAO Annex 14 Vol. I 第 5 章的一般規定（需驗證）：
-  //    跑道頭 12 條斑馬線（45 m 寬）、中心線 30 m 線段 + 20 m 間隔、
-  //    瞄準點距跑道頭 400 m、接地區標線每 150 m 一組。
-  // ---------------------------------------------------------------------------
-  const RW_LEN = RUNWAY_CONFIG.length;
-  const RW_WID = RUNWAY_CONFIG.width;
+export function createRunwayColorMap(
+  lengthM: number,
+  widthM: number,
+  designators: readonly [string, string],
+  maxAnisotropy: number,
+): THREE.CanvasTexture {
+  const RW_LEN = lengthM;
+  const RW_WID = widthM;
   const RW_PX_W = 512;
   const RW_PX_H = 4096;
   const rwCanvas = document.createElement('canvas');
@@ -59,12 +59,12 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   // 接地區胎痕（兩端各一）
   const drawSkidZone = (centerM: number) => {
     const cy = my(centerM);
-    const grad = ctx.createRadialGradient(256, cy, 10, 256, cy, my(260));
+    const grad = ctx.createRadialGradient(RW_PX_W / 2, cy, 10, RW_PX_W / 2, cy, my(260));
     grad.addColorStop(0, 'rgba(12, 14, 17, 0.62)');
     grad.addColorStop(0.6, 'rgba(18, 20, 24, 0.30)');
     grad.addColorStop(1, 'rgba(18, 20, 24, 0)');
     ctx.fillStyle = grad;
-    ctx.fillRect(92, cy - my(300), 328, my(600));
+    ctx.fillRect(RW_PX_W * 0.18, cy - my(300), RW_PX_W * 0.64, my(600));
   };
   drawSkidZone(480);
   drawSkidZone(RW_LEN - 480);
@@ -75,12 +75,14 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   rect(-RW_WID / 2 + 1.2, 6, 0.9, RW_LEN - 12);
   rect(RW_WID / 2 - 1.2, 6, 0.9, RW_LEN - 12);
 
-  // 跑道頭斑馬線：12 條、長 30 m、寬 1.8 m，從跑道頭內 6 m 開始
+  // 跑道頭斑馬線：每側條數依跑道寬度（ICAO：30 m＝8 條、45 m＝12 條、60 m＝16 條），長 30 m、寬 1.8 m，從跑道頭內 6 m 開始
+  const keysPerSide = Math.max(2, Math.round((RW_WID * 6) / 45));
+  const keyPitch = Math.min(3.4, (RW_WID / 2 - 3.5) / keysPerSide);
   const drawPianoKeys = (fromNorth: boolean) => {
     const yStart = fromNorth ? 6 : RW_LEN - 6 - 30;
     for (let side = -1; side <= 1; side += 2) {
-      for (let k = 0; k < 6; k++) {
-        const x = side * (3 + 1.8 / 2 + k * 3.4);
+      for (let k = 0; k < keysPerSide; k++) {
+        const x = side * (3 + 1.8 / 2 + k * keyPitch);
         rect(x, yStart, 1.8, 30);
       }
     }
@@ -123,12 +125,12 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     rect(0, y, 0.9, 30);
   }
 
-  // 跑道號碼（高約 9 m）：南端「36」（朝北起飛看到）、北端「18」（旋轉 180°）
+  // 跑道號碼（高約 9 m）：底端為沿航向落地／起飛看到的編號，頂端旋轉 180°
   const drawDesignator = (label: string, centerM: number, rotate: boolean) => {
     ctx.save();
-    ctx.translate(256, my(centerM));
+    ctx.translate(RW_PX_W / 2, my(centerM));
     if (rotate) ctx.rotate(Math.PI);
-    ctx.scale(1, my(9) / 108);
+    ctx.scale(45 / RW_WID, my(9) / 108); // 號碼寬度固定以 45 m 跑道為準
     ctx.fillStyle = '#f1f5f9';
     ctx.font = '700 108px "Chakra Petch", sans-serif';
     ctx.textAlign = 'center';
@@ -136,13 +138,26 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     ctx.fillText(label, 0, 0);
     ctx.restore();
   };
-  drawDesignator('36', RW_LEN - 48, false);
-  drawDesignator('18', 48, true);
+  drawDesignator(designators[0], RW_LEN - 48, false);
+  drawDesignator(designators[1], 48, true);
 
-  const runwayColorMap = new THREE.CanvasTexture(rwCanvas);
-  runwayColorMap.colorSpace = THREE.SRGBColorSpace;
-  runwayColorMap.anisotropy = aniso;
-  runwayColorMap.needsUpdate = true;
+  const tex = new THREE.CanvasTexture(rwCanvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.min(Math.max(1, maxAnisotropy), 8);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Generates all procedural CanvasTextures in-memory (zero external URLs / zero 404s).
+ */
+export function createProceduralTextures(maxAnisotropy: number): ProceduralTexturePack {
+  const aniso = Math.min(Math.max(1, maxAnisotropy), 8);
+
+  // ---------------------------------------------------------------------------
+  // 1. 主機場跑道色彩貼圖（36／18）；其他機場由 createRunwayColorMap 依各自資料產生
+  // ---------------------------------------------------------------------------
+  const runwayColorMap = createRunwayColorMap(RUNWAY_CONFIG.length, RUNWAY_CONFIG.width, ['36', '18'], aniso);
 
   // ---------------------------------------------------------------------------
   // 2. Taxiway Asphalt Color Map with Aviation Yellow Centerline
