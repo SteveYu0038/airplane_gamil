@@ -28,6 +28,17 @@ import { TURBULENCE_LEVELS, type TurbulenceLevel, type WeatherSettings } from '.
 import type { GuidanceSettings } from '../guidance/guidanceTypes';
 import { GuidanceSettingsSection } from './GuidanceSettingsSection';
 import { WEATHER_LABELS, WEATHER_MODES, type WeatherMode } from '../sim/weather';
+import type { HudColor, HudMode } from '../scene/hud/hudMath';
+
+const HUD_MODE_OPTIONS: ReadonlyArray<{ id: HudMode; label: string }> = [
+  { id: 'off', label: '關閉' },
+  { id: 'compact', label: '精簡' },
+  { id: 'full', label: '完整' },
+];
+const HUD_COLOR_OPTIONS: ReadonlyArray<{ id: HudColor; label: string }> = [
+  { id: 'cyan', label: '青' },
+  { id: 'green', label: '綠' },
+];
 
 const TURBULENCE_LABELS: Record<TurbulenceLevel, string> = { none: '無', light: '輕度', moderate: '中度' };
 
@@ -68,6 +79,10 @@ interface SettingsPanelProps {
   onWeatherModeChange: (mode: WeatherMode) => void;
   cameraShake: boolean;
   onCameraShakeToggle: (enabled: boolean) => void;
+  hudMode: HudMode;
+  onHudModeChange: (mode: HudMode) => void;
+  hudColor: HudColor;
+  onHudColorChange: (color: HudColor) => void;
   onResetAircraft: () => void;
   onOpenLaunchSetup: () => void;
   onPilotModeChange: (mode: PilotMode) => void;
@@ -112,6 +127,10 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   onWeatherModeChange,
   cameraShake,
   onCameraShakeToggle,
+  hudMode,
+  onHudModeChange,
+  hudColor,
+  onHudColorChange,
   onResetAircraft,
   onOpenLaunchSetup,
   onPilotModeChange,
@@ -485,6 +504,57 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             >
               {cameraShake ? '已開啟' : '已關閉'}
             </button>
+          </div>
+
+          {/* 5c. AR 飛行指引 HUD（Y 鍵循環切換）與色系 */}
+          <div className="space-y-1" data-testid="hud-settings">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] text-emerald-200/90">AR 飛行指引（Y）</span>
+              <div className="flex gap-1">
+                {HUD_COLOR_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    tabIndex={-1}
+                    aria-pressed={hudColor === opt.id}
+                    data-hud-color={opt.id}
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onHudColorChange(opt.id);
+                    }}
+                    className={`px-2 py-0.5 border text-[10px] cursor-pointer ${
+                      hudColor === opt.id
+                        ? 'bg-cyan-500/25 border-cyan-400 text-cyan-100'
+                        : 'bg-[#082028]/70 border-emerald-500/30 text-emerald-300/75 hover:border-emerald-400/50'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-1">
+              {HUD_MODE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  tabIndex={-1}
+                  aria-pressed={hudMode === opt.id}
+                  data-hud-mode={opt.id}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onHudModeChange(opt.id);
+                  }}
+                  className={`py-1 border text-[11px] font-medium cursor-pointer ${
+                    hudMode === opt.id
+                      ? 'bg-cyan-500/25 border-cyan-400 text-cyan-100'
+                      : 'bg-[#082028]/70 border-emerald-500/30 text-emerald-300/75 hover:border-emerald-400/50'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           {/* 6. 天氣（風向、風速、陣風、亂流，自動保存；重置飛機後仍保留） */}
