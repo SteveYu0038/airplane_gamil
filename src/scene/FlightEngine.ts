@@ -121,6 +121,7 @@ export class FlightEngine {
   private readonly flightAssistVisuals = new FlightAssistVisuals();
   private readonly hud: HudSystem;
   private readonly hudVelocity = new THREE.Vector3();
+  private readonly hudLanding = { x: 0, z: 0, elevationM: 0 };
   private readonly hudWaypoint: HudWaypointInput = { label: '', x: 0, y: 0, z: 0, minFt: null, maxFt: null };
   /** 自動駕駛與手動飛行輔助 */
   private readonly pilot: PilotController;
@@ -827,14 +828,31 @@ export class FlightEngine {
     const tod = this.weather.selectedTimeOfDay;
     const v = this.physics.velocity;
     this.hudVelocity.copy(v);
+    const waypoint = this.hudWaypointNow();
+    // 航點就是落地跑道所在機場時，才套用下降剖面與下降點
+    const end = this.guidance.getLandingEnd();
+    let landing: { x: number; z: number; elevationM: number } | null = null;
+    if (end && waypoint && Math.hypot(waypoint.x - end.thresholdX, waypoint.z - end.thresholdZ) < 4000) {
+      landing = this.hudLanding;
+      landing.x = end.thresholdX;
+      landing.z = end.thresholdZ;
+      landing.elevationM = end.elevationM;
+    }
     this.hud.update({
+      phase: this.guidance.getPhase(),
+      altitudeM: this.renderPos.y,
+      aglFt: telemetry.aglFeet,
+      verticalSpeedFpm: telemetry.verticalSpeedFpm,
+      elapsedSec: this.elapsedSec,
+      approach: this.guidance.getApproach(),
+      landing,
       camera: this.camera,
       velocity: this.hudVelocity,
       aircraftX: this.renderPos.x,
       aircraftZ: this.renderPos.z,
       groundSpeedKt: Math.hypot(v.x, v.z) / (1852 / 3600),
       onGround: telemetry.onGround,
-      waypoint: this.hudWaypointNow(),
+      waypoint,
       // 計畫書：白天 100%、黃昏 80%、夜間 55%（需試玩調整）
       brightness: tod === 'night' ? 0.55 : tod === 'dusk' ? 0.8 : 1,
     });

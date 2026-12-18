@@ -12,8 +12,12 @@ import {
   formatHudDistance,
   formatHudEta,
   HUD_MAX_RUNWAY_LABELS,
+  HUD_ROUTE_MAX,
+  type HudApproachInput,
   type HudColor,
   type HudFrame,
+  type HudLandingInput,
+  type HudPhase,
   type HudInput,
   type HudMode,
   type HudRunwayLabelInput,
@@ -49,7 +53,18 @@ export interface HudUpdate {
   waypoint: HudWaypointInput | null;
   /** 0..1：日夜亮度（白天 1、黃昏 0.8、夜間 0.55） */
   brightness: number;
+  phase: HudPhase;
+  altitudeM: number;
+  aglFt: number;
+  verticalSpeedFpm: number;
+  elapsedSec: number;
+  approach: HudApproachInput | null;
+  landing: HudLandingInput | null;
 }
+
+/** 航線框尺寸（公尺）：寬 90、高 54 */
+const ROUTE_HALF_W = 45;
+const ROUTE_HALF_H = 27;
 
 export class HudSystem {
   public readonly group = new THREE.Group();
@@ -68,6 +83,9 @@ export class HudSystem {
   private cssH = 0;
   private dpr = 1;
   private drawnEmpty = false;
+  private readonly routeLines: THREE.LineSegments;
+  private readonly routePos: Float32Array;
+  private readonly routeAttr: THREE.BufferAttribute;
 
   constructor(private readonly container: HTMLElement, airports: readonly WorldAirport[], private readonly pixelRatio: () => number) {
     this.group.name = 'HudWorldLayer';
@@ -89,6 +107,19 @@ export class HudSystem {
       this.runways.push({ airport: a, ends: runwayEnds(a), lines });
     }
     for (let i = 0; i < HUD_MAX_RUNWAY_LABELS; i++) this.labelInputs.push({ runway: '', x: 0, y: 0, z: 0 });
+
+    // 航線框：最多 8 個矩形（每個 4 段、8 個頂點），每幀改寫頂點，1 個繪製呼叫
+    this.routePos = new Float32Array(HUD_ROUTE_MAX * 8 * 3);
+    const rg = new THREE.BufferGeometry();
+    this.routeAttr = new THREE.BufferAttribute(this.routePos, 3);
+    this.routeAttr.setUsage(THREE.DynamicDrawUsage);
+    rg.setAttribute('position', this.routeAttr);
+    rg.setDrawRange(0, 0);
+    this.routeLines = new THREE.LineSegments(rg, this.material);
+    this.routeLines.name = 'HudRoute';
+    this.routeLines.renderOrder = 20;
+    this.routeLines.frustumCulled = false;
+    this.group.add(this.routeLines);
 
     this.canvas = document.createElement('canvas');
     this.canvas.dataset.testid = 'hud-canvas';
@@ -116,6 +147,13 @@ export class HudSystem {
       onGround: true,
       waypoint: null,
       runwayLabels: [],
+      phase: 'parked',
+      altitudeM: 0,
+      aglFt: 0,
+      verticalSpeedFpm: 0,
+      elapsedSec: 0,
+      approach: null,
+      landing: null,
     };
     document.body.dataset.hudMode = this.mode;
   }
@@ -171,10 +209,50 @@ export class HudSystem {
     inp.groundSpeedKt = u.groundSpeedKt;
     inp.onGround = u.onGround;
     inp.waypoint = u.waypoint;
+    inp.phase = u.phase;
+    inp.altitudeM = u.altitudeM;
+    inp.aglFt = u.aglFt;
+    inp.verticalSpeedFpm = u.verticalSpeedFpm;
+    inp.elapsedSec = u.elapsedSec;
+    inp.approach = u.approach;
+    inp.landing = u.landing;
     // 只傳入本幀有效的跑道編號（避免每幀配置新陣列：以長度截斷共用陣列的檢視）
     (inp as { runwayLabels: readonly HudRunwayLabelInput[] }).runwayLabels = this.labelSlice(nLabels);
     buildHudFrame(inp, this.frame);
+    // 跑道外框也依自動精簡規則（地面不顯示）
+    if (!this.frame.show.runway) for (const r of this.runways) r.lines.visible = false;
+    this.updateRoute();
     this.draw(u.brightness);
+  }
+
+  private updateRoute(): void {
+    const r = this.frame.route;
+    const pos = this.routePos;
+    const sh = Math.sin(r.headingRad);
+    const ch = Math.cos(r.headingRad);
+    // 框面垂直航跡：右向量 = (cos h, 0, sin h)
+    const rx = ch * ROUTE_HALF_W;
+    const rz = sh * ROUTE_HALF_W;
+    let k = 0;
+    const put = (x: number, y: number, z: number) => {
+      pos[k++] = x;
+      pos[k++] = y;
+      pos[k++] = z;
+    };
+    for (let i = 0; i < r.count; i++) {
+      const cx = r.centers[i * 3];
+      const cy = r.centers[i * 3 + 1];
+      const cz = r.centers[i * 3 + 2];
+      const lo = cy - ROUTE_HALF_H;
+      const hi = cy + ROUTE_HALF_H;
+      put(cx - rx, lo, cz - rz); put(cx + rx, lo, cz + rz);
+      put(cx + rx, lo, cz + rz); put(cx + rx, hi, cz + rz);
+      put(cx + rx, hi, cz + rz); put(cx - rx, hi, cz - rz);
+      put(cx - rx, hi, cz - rz); put(cx - rx, lo, cz - rz);
+    }
+    this.routeLines.geometry.setDrawRange(0, r.count * 8);
+    this.routeLines.visible = r.count > 0;
+    if (r.count > 0) this.routeAttr.needsUpdate = true;
   }
 
   private labelViews: HudRunwayLabelInput[][] = [];
@@ -272,14 +350,78 @@ export class HudSystem {
       this.text(ctx, lab.text, lab.x, lab.y - 14);
     }
 
+    // −3° 參考線（虛線）
+    const gr = f.gsRef;
+    if (gr.visible) {
+      ctx.setLineDash([6, 6]);
+      this.glowLine(ctx, gr.x1, gr.y1, gr.x2, gr.y2, 0.8);
+      ctx.setLineDash([]);
+    }
+
+    // 下滑道（右側直立刻度）與航向道（下方橫向刻度）偏差
+    const gl = f.glide;
+    if (gl.visible) {
+      const cx = this.cssW / 2;
+      const cy = this.cssH / 2;
+      const dot = 18;
+      ctx.lineWidth = 1.5;
+      // 下滑道：在畫面中心右側 150 px；偏高時菱形在中心下方
+      const gx = cx + 150;
+      for (let d = -2; d <= 2; d++) {
+        if (d === 0) continue;
+        ctx.beginPath();
+        ctx.arc(gx, cy + d * dot, 3, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      this.glowLine(ctx, gx - 10, cy, gx + 10, cy, 0.9);
+      this.diamond(ctx, gx, cy + gl.gsDots * dot, 7);
+      // 航向道：在畫面中心下方 150 px；偏右時菱形在中心左側
+      const ly = cy + 150;
+      for (let d = -2; d <= 2; d++) {
+        if (d === 0) continue;
+        ctx.beginPath();
+        ctx.arc(cx + d * dot, ly, 3, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      this.glowLine(ctx, cx, ly - 10, cx, ly + 10, 0.9);
+      this.diamond(ctx, cx - gl.locDots * dot, ly, 7);
+    }
+
+    // 下降點
+    const tod = f.tod;
+    if (tod.visible) {
+      ctx.textAlign = 'center';
+      ctx.font = '700 12px "JetBrains Mono", ui-monospace, monospace';
+      if (tod.onScreen) {
+        this.glowLine(ctx, tod.x - 12, tod.y, tod.x + 12, tod.y, 0.9);
+        this.text(ctx, `T/D ${formatHudDistance(tod.distanceM)}`, tod.x, tod.y - 12);
+      } else {
+        this.text(ctx, `T/D ${formatHudDistance(tod.distanceM)}`, this.cssW / 2, this.cssH / 2 + 190);
+      }
+    }
+
+    // 拉平提示：FPV 左側顯示無線電高度，閃爍「拉平」
+    const fl = f.flare;
+    if (fl.visible) {
+      const x = f.fpv.visible ? f.fpv.x : this.cssW / 2;
+      const y = f.fpv.visible ? f.fpv.y : this.cssH / 2;
+      ctx.font = '700 14px "JetBrains Mono", "Noto Sans TC", ui-monospace, monospace';
+      ctx.textAlign = 'right';
+      this.text(ctx, `RA ${fl.raFt}`, x - 30, y);
+      if (fl.flash) {
+        ctx.textAlign = 'center';
+        this.text(ctx, '拉平', x, y + 30);
+      }
+    }
+
     // 航點
     const wp = f.waypoint;
     if (wp.visible) {
       ctx.font = '600 12px "JetBrains Mono", "Noto Sans TC", ui-monospace, monospace';
       const dist = formatHudDistance(wp.distanceM);
-      const info = f.mode === 'full' ? `${dist} · ${formatHudEta(wp.etaSec)}` : dist;
+      const info = f.show.eta ? `${dist} · ${formatHudEta(wp.etaSec)}` : dist;
       const alt =
-        f.mode === 'full' && (wp.minFt !== null || wp.maxFt !== null)
+        f.show.eta && (wp.minFt !== null || wp.maxFt !== null)
           ? wp.minFt !== null && wp.maxFt !== null
             ? `${wp.minFt}–${wp.maxFt} ft`
             : wp.minFt !== null
@@ -322,6 +464,16 @@ export class HudSystem {
     ctx.globalAlpha = 1;
   }
 
+  private diamond(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+    ctx.beginPath();
+    ctx.moveTo(x, y - r);
+    ctx.lineTo(x + r, y);
+    ctx.lineTo(x, y + r);
+    ctx.lineTo(x - r, y);
+    ctx.closePath();
+    ctx.fill();
+  }
+
   private text(ctx: CanvasRenderingContext2D, str: string, x: number, y: number): void {
     ctx.shadowBlur = 3;
     ctx.fillText(str, x, y);
@@ -345,6 +497,7 @@ export class HudSystem {
 
   dispose(): void {
     for (const r of this.runways) r.lines.geometry.dispose();
+    this.routeLines.geometry.dispose();
     this.material.dispose();
     this.canvas.remove();
   }

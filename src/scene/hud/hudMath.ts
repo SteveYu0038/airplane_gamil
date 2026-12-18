@@ -91,6 +91,36 @@ export interface HudRunwayLabelInput {
   z: number;
 }
 
+/** 飛行階段（與 src/guidance/flightPhase.ts 相同字串） */
+export type HudPhase =
+  | 'parked'
+  | 'taxi'
+  | 'takeoffRoll'
+  | 'climb'
+  | 'cruise'
+  | 'descent'
+  | 'approach'
+  | 'final'
+  | 'rollout'
+  | 'crashed';
+
+/** 進場資料（來自 guidance 的 ApproachGeometry） */
+export interface HudApproachInput {
+  /** 下滑道偏差（度；正值 = 偏高） */
+  glideDevDeg: number;
+  /** 航向道偏差（度；正值 = 在中心線右側） */
+  locDevDeg: number;
+  /** 至跑道頭水平距離（公尺） */
+  distanceM: number;
+}
+
+/** 目的地為機場時的落地跑道頭（下降點與航線框下降剖面用） */
+export interface HudLandingInput {
+  x: number;
+  z: number;
+  elevationM: number;
+}
+
 export interface HudInput {
   mode: HudMode;
   width: number;
@@ -107,6 +137,15 @@ export interface HudInput {
   waypoint: HudWaypointInput | null;
   /** 15 km 內的跑道頭（標示跑道編號） */
   runwayLabels: readonly HudRunwayLabelInput[];
+  // ---- H2 ----
+  phase: HudPhase;
+  /** 飛機高度（公尺 MSL） */
+  altitudeM: number;
+  aglFt: number;
+  verticalSpeedFpm: number;
+  elapsedSec: number;
+  approach: HudApproachInput | null;
+  landing: HudLandingInput | null;
 }
 
 export const HUD_MAX_RUNWAY_LABELS = 8;
@@ -131,6 +170,71 @@ export interface HudFrame {
     maxFt: number | null;
   };
   runwayLabels: Array<{ visible: boolean; x: number; y: number; text: string }>;
+  /** 航線框（3D 世界層）：中心點 xyz × count、框面朝向（航跡方位，弧度） */
+  route: { count: number; centers: Float32Array; headingRad: number };
+  /** 下降點（T/D） */
+  tod: { visible: boolean; onScreen: boolean; x: number; y: number; distanceM: number };
+  /** 下滑道／航向道偏差刻度（點數，±2 為滿刻度；正值 = 指示菱形往下／往左） */
+  glide: { visible: boolean; gsDots: number; locDots: number };
+  /** −3° 參考線（相機航向兩側） */
+  gsRef: { visible: boolean; x1: number; y1: number; x2: number; y2: number };
+  /** 拉平提示 */
+  flare: { visible: boolean; raFt: number; flash: boolean };
+  /** 本幀各元素是否啟用（依模式與飛行階段自動精簡） */
+  show: HudVisibility;
+}
+
+export interface HudVisibility {
+  fpv: boolean;
+  horizon: boolean;
+  ticks: boolean;
+  waypoint: boolean;
+  eta: boolean;
+  runway: boolean;
+  route: boolean;
+  tod: boolean;
+  glide: boolean;
+  flare: boolean;
+}
+
+/** 航線框：最多 8 框、每 1.5 km 一框（計畫書：每 1–2 km 一框、最多 8 框） */
+export const HUD_ROUTE_MAX = 8;
+export const HUD_ROUTE_SPACING_M = 1500;
+/** 下降剖面角度（度）與瞄準點距跑道頭（公尺） */
+export const HUD_DESCENT_DEG = 3;
+const HUD_AIM_M = 300;
+/** 自動精簡：離地低於此高度隱藏航線框與航點（呎） */
+export const HUD_LOW_AGL_FT = 200;
+/** 拉平提示高度（呎） */
+export const HUD_FLARE_FT = 50;
+/** 下滑道滿刻度（度，2 點）與航向道滿刻度（度，2 點）（參考一般 ILS 顯示比例，需驗證） */
+const GS_FULL_DEG = 0.7;
+const LOC_FULL_DEG = 2.5;
+
+const GROUND_PHASES: ReadonlySet<HudPhase> = new Set(['parked', 'taxi', 'takeoffRoll', 'rollout', 'crashed']);
+
+/**
+ * 依模式與飛行階段決定顯示哪些元素（計畫書「依階段自動精簡」）：
+ * - 地面：只顯示航向（地平線＋刻度）
+ * - 離地 200 呎以下：只留 FPV、地平線、跑道外框、下滑道與拉平提示
+ * - 精簡模式：不畫航線框、下降點、航向刻度與預計時間
+ */
+export function hudVisibility(mode: HudMode, phase: HudPhase, onGround: boolean, aglFt: number, out: HudVisibility): HudVisibility {
+  const on = mode !== 'off';
+  const full = mode === 'full';
+  const ground = onGround || GROUND_PHASES.has(phase);
+  const low = !ground && aglFt < HUD_LOW_AGL_FT;
+  out.horizon = on;
+  out.ticks = on && (full || ground);
+  out.fpv = on && !ground;
+  out.runway = on && !ground;
+  out.waypoint = on && !ground && !low;
+  out.eta = full && out.waypoint;
+  out.route = full && !ground && !low && phase !== 'final';
+  out.tod = full && !ground && !low;
+  out.glide = on && !ground && (phase === 'approach' || phase === 'final');
+  out.flare = on && !ground;
+  return out;
 }
 
 export function createHudFrame(): HudFrame {
@@ -152,7 +256,42 @@ export function createHudFrame(): HudFrame {
       maxFt: null,
     },
     runwayLabels: Array.from({ length: HUD_MAX_RUNWAY_LABELS }, () => ({ visible: false, x: 0, y: 0, text: '' })),
+    route: { count: 0, centers: new Float32Array(HUD_ROUTE_MAX * 3), headingRad: 0 },
+    tod: { visible: false, onScreen: false, x: 0, y: 0, distanceM: 0 },
+    glide: { visible: false, gsDots: 0, locDots: 0 },
+    gsRef: { visible: false, x1: 0, y1: 0, x2: 0, y2: 0 },
+    flare: { visible: false, raFt: 0, flash: false },
+    show: { fpv: false, horizon: false, ticks: false, waypoint: false, eta: false, runway: false, route: false, tod: false, glide: false, flare: false },
   };
+}
+
+/**
+ * 沿航線的目標高度（公尺）：維持目前高度朝目標高度以不超過 3° 的梯度變化；
+ * 目的地為機場時，再以 3° 下降剖面（經瞄準點）為上限。distToGoM = 該點到航點的水平距離。
+ */
+export function routeAltitudeM(
+  currentM: number,
+  alongM: number,
+  distToGoM: number,
+  targetM: number | null,
+  landing: HudLandingInput | null,
+): number {
+  const tan = Math.tan(HUD_DESCENT_DEG * DEG);
+  let alt = currentM;
+  if (targetM !== null) {
+    const maxChange = tan * alongM;
+    alt = currentM + Math.max(-maxChange, Math.min(maxChange, targetM - currentM));
+  }
+  if (landing) {
+    const profile = landing.elevationM + tan * (Math.max(0, distToGoM) + HUD_AIM_M);
+    alt = Math.min(alt, profile);
+  }
+  return alt;
+}
+
+/** 下降點距目的地（公尺）：由目前高度以 3° 下降到瞄準點所需的水平距離 */
+export function todDistanceM(altitudeM: number, landing: HudLandingInput): number {
+  return Math.max(0, (altitudeM - landing.elevationM) / Math.tan(HUD_DESCENT_DEG * DEG) - HUD_AIM_M);
 }
 
 const DEG = Math.PI / 180;
@@ -175,13 +314,13 @@ function onScreen(p: ScreenPoint, w: number, h: number, mx: number, my = mx): bo
 export function buildHudFrame(input: HudInput, out: HudFrame): HudFrame {
   const { width: W, height: H, viewProj: vp } = input;
   out.mode = input.mode;
-  const active = input.mode !== 'off';
+  const show = hudVisibility(input.mode, input.phase, input.onGround, input.aglFt, out.show);
 
   // 1. 飛行路徑向量：速度方向的無限遠點（地面滑行時不顯示）
   const v = input.velocity;
   const speed = v.length();
   out.fpv.visible = false;
-  if (active && !input.onGround && speed > FPV_MIN_SPEED_MS) {
+  if (show.fpv && speed > FPV_MIN_SPEED_MS) {
     projectToScreen(vp, v.x, v.y, v.z, 0, W, H, _p);
     if (onScreen(_p, W, H, 0)) {
       out.fpv.visible = true;
@@ -192,7 +331,7 @@ export function buildHudFrame(input: HudInput, out: HudFrame): HudFrame {
 
   // 2. 對齊地平線：相機航向 ±40° 兩個水平方向的無限遠點連線
   out.horizon.visible = false;
-  if (active) {
+  if (show.horizon) {
     const h = input.cameraHeadingDeg * DEG;
     const a = h - 40 * DEG;
     const b = h + 40 * DEG;
@@ -212,7 +351,7 @@ export function buildHudFrame(input: HudInput, out: HudFrame): HudFrame {
   for (let i = 0; i < HUD_HEADING_TICKS; i++) {
     const t = out.ticks[i];
     t.visible = false;
-    if (input.mode !== 'full') continue;
+    if (!show.ticks) continue;
     const deg = (((base + i * 10) % 360) + 360) % 360;
     projectToScreen(vp, Math.sin(deg * DEG), 0, -Math.cos(deg * DEG), 0, W, H, _p);
     if (!onScreen(_p, W, H, 0)) continue;
@@ -226,7 +365,7 @@ export function buildHudFrame(input: HudInput, out: HudFrame): HudFrame {
   const wp = input.waypoint;
   const o = out.waypoint;
   o.visible = false;
-  if (active && wp) {
+  if (show.waypoint && wp) {
     projectToScreen(vp, wp.x, wp.y, wp.z, 1, W, H, _p);
     o.visible = true;
     o.label = wp.label;
@@ -255,7 +394,7 @@ export function buildHudFrame(input: HudInput, out: HudFrame): HudFrame {
     const lab = out.runwayLabels[i];
     lab.visible = false;
     const src = input.runwayLabels[i];
-    if (!active || !src) continue;
+    if (!show.runway || !src) continue;
     projectToScreen(vp, src.x, src.y, src.z, 1, W, H, _p);
     if (!onScreen(_p, W, H, 0)) continue;
     lab.visible = true;
@@ -263,6 +402,84 @@ export function buildHudFrame(input: HudInput, out: HudFrame): HudFrame {
     lab.y = _p.y;
     lab.text = src.runway;
   }
+
+  // 6. 航線框：由飛機朝航點，每 1.5 km 一框，高度依 routeAltitudeM
+  const route = out.route;
+  route.count = 0;
+  if (show.route && wp) {
+    const dx = wp.x - input.aircraftX;
+    const dz = wp.z - input.aircraftZ;
+    const dist = Math.hypot(dx, dz);
+    if (dist > HUD_ROUTE_SPACING_M) {
+      const ux = dx / dist;
+      const uz = dz / dist;
+      route.headingRad = Math.atan2(ux, -uz);
+      // 目的地為機場時，最後 3 km 交給進場框門與跑道外框
+      const stop = input.landing ? dist - 3000 : dist - 200;
+      // 有高度限制時朝標示高度變化；否則維持目前高度（目的地為機場時再套下降剖面）
+      const targetM = wp.minFt !== null || wp.maxFt !== null ? wp.y : null;
+      for (let i = 0; i < HUD_ROUTE_MAX; i++) {
+        const along = HUD_ROUTE_SPACING_M * (i + 1);
+        if (along > stop) break;
+        const c = route.centers;
+        c[i * 3] = input.aircraftX + ux * along;
+        c[i * 3 + 2] = input.aircraftZ + uz * along;
+        c[i * 3 + 1] = routeAltitudeM(input.altitudeM, along, dist - along, targetM, input.landing);
+        route.count++;
+      }
+    }
+  }
+
+  // 7. 下降點：目的地為機場且尚未到達下降點
+  const tod = out.tod;
+  tod.visible = false;
+  if (show.tod && wp && input.landing) {
+    const L = input.landing;
+    const distToGo = Math.hypot(L.x - input.aircraftX, L.z - input.aircraftZ);
+    const need = todDistanceM(input.altitudeM, L);
+    const ahead = distToGo - need;
+    if (ahead > 300) {
+      const ux = (L.x - input.aircraftX) / distToGo;
+      const uz = (L.z - input.aircraftZ) / distToGo;
+      projectToScreen(vp, input.aircraftX + ux * ahead, input.altitudeM, input.aircraftZ + uz * ahead, 1, W, H, _p);
+      tod.visible = true;
+      tod.distanceM = ahead;
+      tod.onScreen = onScreen(_p, W, H, 0);
+      tod.x = _p.x;
+      tod.y = _p.y;
+    }
+  }
+
+  // 8. 下滑道／航向道偏差與 −3° 參考線（進場、五邊）
+  const gl = out.glide;
+  gl.visible = false;
+  out.gsRef.visible = false;
+  if (show.glide && input.approach && input.approach.distanceM < 15000) {
+    gl.visible = true;
+    gl.gsDots = Math.max(-2.5, Math.min(2.5, (input.approach.glideDevDeg / GS_FULL_DEG) * 2));
+    gl.locDots = Math.max(-2.5, Math.min(2.5, (input.approach.locDevDeg / LOC_FULL_DEG) * 2));
+    const h = input.cameraHeadingDeg * DEG;
+    const pitch = -HUD_DESCENT_DEG * DEG;
+    const cp = Math.cos(pitch);
+    const sp = Math.sin(pitch);
+    const a = h - 6 * DEG;
+    const b = h + 6 * DEG;
+    projectToScreen(vp, Math.sin(a) * cp, sp, -Math.cos(a) * cp, 0, W, H, _p);
+    projectToScreen(vp, Math.sin(b) * cp, sp, -Math.cos(b) * cp, 0, W, H, _q);
+    if (_p.inFront && _q.inFront) {
+      out.gsRef.visible = true;
+      out.gsRef.x1 = _p.x;
+      out.gsRef.y1 = _p.y;
+      out.gsRef.x2 = _q.x;
+      out.gsRef.y2 = _q.y;
+    }
+  }
+
+  // 9. 拉平提示：離地 50 呎以下且在下降
+  const fl = out.flare;
+  fl.visible = show.flare && input.aglFt < HUD_FLARE_FT && input.verticalSpeedFpm < -50;
+  fl.raFt = Math.max(0, Math.round(input.aglFt));
+  fl.flash = Math.floor(input.elapsedSec * 3) % 2 === 0;
   return out;
 }
 
