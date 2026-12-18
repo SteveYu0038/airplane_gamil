@@ -1,6 +1,6 @@
 # 遊戲資產清單
 
-> 最後更新：2026-12-13
+> 最後更新：2026-12-18
 > 數據來源：GLB 以 `npm run assets:stats` 實測；自 P3（2026-12-13）起遊戲內 GLB 皆經 `tools/assets/optimize` 壓縮（Meshopt 幾何＋KTX2 貼圖），三角面數不變；原始檔欄只記檔名與版本；原始檔庫為本機不公開，存放位置與整理紀錄不記於本清單。
 > 規範：見 [遊戲資產管理規範](asset-pipeline.md)。每個資產 PR 必須同步更新本清單。
 
@@ -17,6 +17,7 @@
 | `airport_runway` | 機場跑道 3,000 × 45 m（由 `airport_kit` 取代，代碼保留不用） | 機場 | — | 封存 | — | — | — | — | 現由程式生成（`src/scene/terrainMesh.ts`） | — |
 | `airport_terminal` | 機場航廈（含空橋、塔台；由 `airport_kit` 取代，代碼保留不用） | 機場 | — | 封存 | — | — | — | — | 現由程式生成（`src/scene/terrainMesh.ts`） | — |
 | `city_kit` | 台灣城市建築套件（公寓 4/5/6F、透天厝、騎樓街屋、住宅大樓、辦公大樓、廟宇、校園） | 城市 | v01 | 已整合 | 每棟 130～1,804（公寓約 150～240） | 0.16 MiB（P3 壓縮後；原 0.38） | 1 張 1024² 圖集（底色＋夜間窗光）KTX2（ETC1S） | `CityKit_v01.blend`（腳本 `tools/blender/build_city_kit.py`） | `public/models/city_kit.glb`；`src/scene/cityDetail.ts` 近景 1 km 分格合併、遠景方塊 | 2026-12-03（PR #11） |
+| `island_kit` | 虛構主題島建築套件：8 種主題（荷蘭風、地中海風、英倫歐陸風、東南亞風、中東風、南太平洋風、北歐風、日式風）共 40 個元件（含風車葉片可動件、樹木、碼頭、小船、燈塔、運河），以建築風格呈現，不複製特定建築 | 世界 | v01 | 待整合（W4 放置） | 每件 6～1,924；全套 10,917 | 0.49 MiB（壓縮後；原 0.86） | 1 張 2048² 圖集（底色＋夜間窗光）KTX2（ETC1S） | `IslandKit_v01.blend`（腳本 `tools/blender/build_island_kit.py`） | `public/models/island_kit.glb`（W4 起載入） | 2026-12-18（P6-Q5 PR） |
 | `world_north_taiwan` | 台灣世界地形（v03 起為全島：10 km 分塊高度與地表分類、500 m 總覽網格、配置、PAPI；代碼沿用） | 世界 | world_v04（分塊沿用 v03） | 已整合 | 串流（約 30 萬～75 萬，依視點） | 分塊合計約 15 MB（126 塊、每塊約 121 KB，依位置延遲載入）＋總覽 0.28 MB | — | 腳本 `tools/world/build_world_v03.py`（v03）、`build_world_v02.py`、`add_papi_v02.py`；v02 = v01 + 松山 28 進場走廊壓低；來源資料 Copernicus DEM GLO-90；`world_layout_v02.json` 於 PR #22 原地加入金門（規範 v1.1 起不再原地修改，下次變更升為 v03） | `public/world/world_*_v02.*` | 2026-12-03（PR #6、#12） |
 | `landmark_taipei_101` | 台北101（基座、8 節外傾塔身與每層窗台帶、雙階梯轉角、古錢幣、轉角如意、91 樓觀景平台、頂部收分與尖塔、航空障礙燈、弧頂裙樓） | 地標 | v02 | 已整合 | LOD0 20,652／LOD1 1,386 | 0.60 MiB（P3 壓縮後；原 1.27） | 4 張 1024² KTX2（帷幕玻璃 BaseColor／ORM／Normal／夜間窗光）＋2 張 512² KTX2（裙樓），ETC1S | `Taipei101_v02.blend`（貼圖 `textures/v02/`；腳本 `tools/blender/build_landmark_taipei_101.py`；v01 保留） | `public/models/landmark_taipei_101.glb` | 2026-12-03（PR #8 v01、PR #13 v02） |
 | `airport_songshan` | 台北松山機場（第三機場）：依 OSM 實際配置的場站 `APT_Site_songshan`（國際線第一航廈＋觀景台、國內線第二航廈、6 座空橋與固定連通道、塔台、10 座棚廠、1／3 號停機坪與直升機坪、機位標線、照明桿、地勤車輛） | 機場 | v03（機場套件；v04 未變更） | 已整合 | 場站合計 30,851（第一航廈 4,323、第二航廈 1,032、空橋 456×6、塔台 832、棚廠 12,448、標線 496、地勤 8,368、照明 616） | 共用 `airport_kit.glb` 1.70 MiB（v04，P3 壓縮後；原 3.96） | 13 張 KTX2（ETC1S；原 WebP）（v02 的 10 張＋停機坪 BaseColor／Normal 512²、照明 4²） | `AirportKit_v03.blend`（新增貼圖 `textures/v03/`；腳本 `tools/blender/build_airport_kit.py`；配置資料 `tools/blender/data/airport_layout_osm.json`，© OpenStreetMap contributors，ODbL 1.0） | `src/scene/secondaryAirports.ts` 載入 `APT_Site_songshan`，放在 `Airport_songshan` 群組 (0,0,0) | 2026-12-03（PR #13） |
@@ -34,6 +35,7 @@
 | `landmark_taipei_101` | LOD0 20,652 ／ 40,000（建議，依精修目標 2–4 萬面調整） | 1.27 ／ 5 MiB | 符合 |
 | `airport_kit`（松山、花蓮、金門共用） | 松山場站 30,851（約 79 次繪製呼叫）；花蓮場站 8,192（約 51 次）；金門場站 12,834（約 34 次）；v02 通用元件保留作後備 ／ 60,000 | 3.96 ／ 10 MiB | GLB 符合；整檔 60,417 三角面（含 v02 通用元件後備），略超 60,000 建議值約 0.7%；繪製呼叫偏多，需 MacBook 實機確認 |
 | `city_kit` | 每棟 ≤ 1,804 ／ 每棟 2,000 | 0.38 ／ 15 MiB | 符合 |
+| `island_kit` | 單件 ≤ 1,924 ／ 8,000；單一主題全部元件 ≤ 2,574 ／ 每座島 60,000（W4 試作島依配置估算約 3,100～8,700） | 0.49 ／ 10 MiB | 符合 |
 
 > 上限為初始建議值，需於 MacBook Pro 實機驗證（見規範第 5.2 節）。
 
@@ -108,3 +110,4 @@
 | 2026-12-13 | P3 載入管線：5 個遊戲 GLB 以 `tools/assets/optimize` 壓縮（`EXT_meshopt_compression`＋`KHR_texture_basisu` ETC1S，保留 4096² 解析度，不量化頂點位置以免改動節點樞軸），合計 17.0 → 9.4 MiB；資產版本與三角面不變 | P3 PR |
 | 2026-12-18 | 世界資料 world_v04（W2）：新增高雄小港、澎湖機場與澎湖區域 `region_penghu_v01`（GLO-30，區域內 1:1）、中南部 12 城市與澎湖 4 鄉鎮音區、南部地標；機場細節 Q2（滑行標誌、進場燈支架、ILS 天線、跑道磨耗）；機場套件 GLB 版本不變，遊戲端依材質合併；說明見 `docs/world-v04.md` | P5 PR |
 | 2026-12-18 | A320neo v11（Q1）：座艙寫實化（儀表板螢幕框、遮光罩控制面板、中央台、頂板、主警告／主注意燈）、前窗開口回寫模型並移除遊戲端 `cockpitWindowWarp.ts`、儀表板前移升高（眼睛到 PFD 約 1.46 → 0.89 m）；三角面 54,482 → 57,318、GLB 4.31 → 4.60 MiB | P5-Q1 PR |
+| 2026-12-18 | 新增主題島建築套件 `island_kit` v01（Q5）：8 種主題 40 個元件、共用 2048² 圖集、單一材質；風車葉片為獨立節點（樞軸＝輪轂）；說明見 `docs/island-kit.md` | P6-Q5 PR |

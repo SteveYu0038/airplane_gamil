@@ -82,6 +82,14 @@
       "file": "city_kit.glb",
       "tier": "C",
       "maxTrianglesPerNode": 4000
+    },
+    {
+      "file": "island_kit.glb",
+      "tier": "B",
+      "groupBy": "^ISL_([A-Za-z]+)_",
+      "groupByFallback": "共用",
+      "maxTrianglesPerGroup": 60000,
+      "maxTrianglesPerNode": 8000
     }
   ]
 }
