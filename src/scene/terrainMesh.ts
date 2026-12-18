@@ -15,6 +15,7 @@ import {
 import { buildAirportLights } from './airportLights';
 import { buildSecondaryAirports } from './secondaryAirports';
 import { buildKinmenScenery } from './kinmenScenery';
+import { buildSeaScenery } from './seaScenery';
 import { buildSouthLandmarks } from './southLandmarks';
 import { buildAirfieldDetails } from './airfieldDetails';
 import { createTerrainStreamer } from './terrainStreamer';
@@ -41,6 +42,7 @@ export function buildIslandWorld(
   const group = new THREE.Group();
   const disposables: Array<{ dispose: () => void }> = [];
   const _camPos = new THREE.Vector3();
+  const seaCam = new THREE.Vector3(0, 0, 0);
 
   // ---------------------------------------------------------------------------
   // 1. Procedural Simplex-Noise Coastal Metropolis & Mountain Terrain Mesh
@@ -68,35 +70,89 @@ export function buildIslandWorld(
 
   const oceanUniforms = {
     uTime: { value: 0 },
+    /** 海況 0（平靜）～1（大浪）：影響湧浪振幅與白浪多寡 */
+    uSeaState: { value: 0.35 },
   };
 
   const oceanMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(0x0b5b7a),
-    roughness: 0.22,
-    metalness: 0.18,
+    roughness: 0.3,
+    metalness: 0.05,
     transparent: true,
     opacity: 0.92,
   });
 
-  if (!isSoftwareGl) {
-    oceanMat.onBeforeCompile = (shader) => {
-      shader.uniforms.uTime = oceanUniforms.uTime;
-      shader.vertexShader = shader.vertexShader
-        .replace(
-          '#include <common>',
-          `#include <common>
-          uniform float uTime;`
-        )
-        .replace(
-          '#include <begin_vertex>',
-          `#include <begin_vertex>
-          vec3 oceanWorld = (modelMatrix * vec4(position, 1.0)).xyz;
-          float w1 = sin(oceanWorld.x * 0.015 + uTime * 1.15) * 0.42;
-          float w2 = cos(oceanWorld.z * 0.018 - uTime * 0.92) * 0.36;
-          transformed.y += w1 + w2;`
-        );
-    };
-  }
+  // W3 海浪：頂點只做大尺度起伏（網格約 2.5 km），細部湧浪與白浪在片段著色器以世界座標計算法向量
+  oceanMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = oceanUniforms.uTime;
+    shader.uniforms.uSeaState = oceanUniforms.uSeaState;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uTime;
+        varying vec3 vOceanWorld;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vec3 oceanWorld = (modelMatrix * vec4(position, 1.0)).xyz;
+        ${isSoftwareGl ? '' : 'transformed.y += sin(oceanWorld.x * 0.015 + uTime * 1.15) * 0.42 + cos(oceanWorld.z * 0.018 - uTime * 0.92) * 0.36;'}
+        vOceanWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;`
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uTime;
+        uniform float uSeaState;
+        varying vec3 vOceanWorld;
+        // 方向波的斜率（解析微分）：d = 方向、k = 波數、w = 角頻率、a = 振幅
+        vec2 waveSlope(vec2 p, vec2 d, float k, float w, float a, inout float h) {
+          float ph = dot(p, d) * k - uTime * w;
+          h += sin(ph) * a;
+          return d * cos(ph) * a * k;
+        }
+        float oceanHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float oceanNoise(vec2 p) {
+          vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(oceanHash(i), oceanHash(i + vec2(1.0, 0.0)), f.x), mix(oceanHash(i + vec2(0.0, 1.0)), oceanHash(i + vec2(1.0, 1.0)), f.x), f.y);
+        }`
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+        {
+          vec2 p = vOceanWorld.xz;
+          float dist = length(cameraPosition - vOceanWorld);
+          // 遠處淡出細部（避免閃爍），近處 4 組湧浪＋2 組風浪
+          float detail = 1.0 - smoothstep(1500.0, 9000.0, dist);
+          // 湧浪在 6～20 km 間淡出成平滑海面，避免遠處出現條紋
+          float swellFade = 1.0 - smoothstep(6000.0, 20000.0, dist);
+          float sea = 0.55 + uSeaState;
+          float h = 0.0;
+          vec2 g = vec2(0.0);
+          g += waveSlope(p, normalize(vec2(0.82, 0.57)), 0.021, 0.62, 0.55 * sea, h);
+          g += waveSlope(p, normalize(vec2(0.35, 0.94)), 0.034, 0.80, 0.32 * sea, h);
+          g += waveSlope(p, normalize(vec2(-0.62, 0.78)), 0.058, 1.05, 0.16 * sea, h);
+          g += waveSlope(p, normalize(vec2(0.97, -0.24)), 0.091, 1.32, 0.09 * sea, h);
+          g *= (0.35 + 0.65 * detail) * swellFade;
+          float wind = 0.0;
+          vec2 gw = waveSlope(p, normalize(vec2(0.70, 0.71)), 0.42, 2.9, 0.012 * sea, wind)
+                  + waveSlope(p, normalize(vec2(-0.20, 0.98)), 0.67, 3.6, 0.008 * sea, wind);
+          g += gw * detail;
+          vec3 nW = normalize(vec3(-g.x, 1.0, -g.y));
+          normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);
+          // 白浪：浪峰且雜訊高處，海況越大越多；只在近處繪製
+          float crest = smoothstep(0.55, 1.05, h / max(0.4, sea));
+          float n = oceanNoise(p * 0.045 + vec2(uTime * 0.05, 0.0)) * oceanNoise(p * 0.19 - vec2(0.0, uTime * 0.11));
+          float foam = smoothstep(0.70 - 0.18 * uSeaState, 0.98, n + crest * 0.40) * detail;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.95, 0.96), foam * 0.75);
+          // 浪谷略深、浪峰略亮（次表面散射的簡化）
+          diffuseColor.rgb *= 0.9 + 0.2 * smoothstep(-1.0, 1.0, h / max(0.4, sea));
+        }`
+      );
+  };
   disposables.push(oceanMat);
 
   const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
@@ -117,8 +173,13 @@ export function buildIslandWorld(
     terrain.update(cp);
     metropolis.update?.(cp);
     southLandmarks.update(cp, oceanUniforms.uTime.value);
+    seaCam.copy(cp);
   };
   group.add(oceanMesh);
+
+  // W3 海面景物：船隻、離岸風場、海豚與鯨魚、燈塔（單一 BatchedMesh＋燈光 Points＋船尾浪）
+  const seaScenery = buildSeaScenery();
+  group.add(seaScenery.group);
 
   // ---------------------------------------------------------------------------
   // 3. International Airport Runway 36/18, Parallel Taxiway & Apron
@@ -646,6 +707,7 @@ export function buildIslandWorld(
   // Update loop for ocean ripples, airport radar, windsock, and tower beacon
   const update = (elapsedTime: number, dt: number) => {
     oceanUniforms.uTime.value = elapsedTime;
+    seaScenery.update(seaCam, elapsedTime, dt);
     secondaryAirports.update(elapsedTime);
     radarPivot.rotation.y += dt * 1.15;
     sockMesh.rotation.y = 0.25 + Math.sin(elapsedTime * 2.4) * 0.16;
@@ -658,6 +720,7 @@ export function buildIslandWorld(
     secondaryAirports.setTimeOfDay(mode);
     kinmenScenery.setTimeOfDay(mode);
     southLandmarks.setTimeOfDay(mode);
+    seaScenery.setTimeOfDay(mode);
     airportLights.setTimeOfDay(mode);
     if (mode === 'day') {
       oceanMat.color.setHex(0x0b5b7a);
@@ -679,6 +742,7 @@ export function buildIslandWorld(
       secondaryAirports.dispose();
       kinmenScenery.dispose();
       southLandmarks.dispose();
+      seaScenery.dispose();
       airfieldDetails.dispose();
       airportLights.dispose();
       disposables.forEach((d) => d.dispose());
