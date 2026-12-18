@@ -111,6 +111,8 @@ export class FlightSession {
     const spec = def ? missionSpawnSpec(def, getAirports()) : null;
     if (!def || !spec) return false;
     this.spawnSeq++; // 取消等待中的情境出生
+    // 中南部任務起點的分塊可能尚未載入：立即請求（跑道起點在機場場站內已壓平，不需等待）
+    void loadTilesAround(spec.x, spec.z, SPAWN_TERRAIN_RADIUS_M);
     this.deps.respawn(createSpawnState(spec, this.deps.getAircraft().config));
     this.deps.missions.start(def);
     return true;

@@ -6,6 +6,8 @@ import {
   getAirportBlendFactor,
   getWorldLayout,
   isInAirportSite,
+  loadTilesAround,
+  tilesReadyAround,
   isInAnyRunwayCorridor,
   sampleLandcover,
   sampleTerrainHeight,
@@ -48,8 +50,26 @@ const BRICK_COLORS = [0xb0604a, 0xa85a44, 0xbf7258, 0xc9a58a, 0xd8cbb8].map((c) 
 const TILE_COLORS = [0xa3402c, 0x9a3a28, 0xb24a32, 0x8c3a2a].map((c) => new THREE.Color(c));
 
 /** 每座城市的建築上限（避免面數失控；數值需實機驗證） */
-const CITY_CAP: Record<string, number> = { 台北盆地: 7000, 板橋新莊: 2600, 桃園: 2200, 中壢: 1800, 金城: 2200, 山外: 1200 };
+const CITY_CAP: Record<string, number> = {
+  台北盆地: 7000,
+  板橋新莊: 2600,
+  桃園: 2200,
+  中壢: 1800,
+  金城: 2200,
+  山外: 1200,
+  台中: 3200,
+  高雄: 3200,
+  台南: 2400,
+  新竹: 1800,
+  馬公: 1600,
+};
+/** 相機水平距離小於此值時，才載入城市所在分塊並建立建築（中南部城市不在啟動時建立） */
+const CITY_BUILD_DISTANCE_M = 45000;
 const DEFAULT_CAP = 1200;
+/** 建築最低地面高度（海面為 0 m） */
+const MIN_LAND_HEIGHT_M = 0.8;
+/** 城市遠景隱藏距離：超過此距離的城市（含其所有實例網格）不繪製，限制中南部全建後的繪製呼叫 */
+const CITY_HIDE_DISTANCE_M = 60000;
 
 export function buildTaiwanCities(): TaiwanCitiesBundle {
   const group = new THREE.Group();
@@ -57,8 +77,15 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
   const disposables: Array<{ dispose: () => void }> = [];
   const layout = getWorldLayout();
   if (!layout) return { group, setTimeOfDay: () => {}, dispose: () => {} };
+  let disposed = false;
 
   let seed = 20261129;
+  /** 每座城市以名稱決定亂數種子：城市可依分塊載入順序延遲建立，外觀仍固定 */
+  const seedFor = (id: string) => {
+    let h = 20261129;
+    for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) % 2147483647;
+    seed = h > 0 ? h : 1;
+  };
   const rand = () => {
     seed = (seed * 48271) % 2147483647;
     return (seed - 1) / 2147483646;
@@ -91,7 +118,12 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
   disposables.push(gableGeo);
   const tileMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75, metalness: 0.0 });
   disposables.push(tileMat);
+  /** 每座城市一個群組，依相機距離切換可見 */
+  const cityGroups: Array<{ g: THREE.Group; x: number; z: number; r: number }> = [];
+  let targetGroup: THREE.Group = group;
   const addInstanced = (name: string, boxes: Box[], mat: THREE.Material, geo: THREE.BufferGeometry = boxGeo): THREE.InstancedMesh | null => {
+    // 延遲建立的城市可能在釋放之後才完成
+    if (disposed) return null;
     if (!boxes.length) return null;
     const inst = new THREE.InstancedMesh(geo, mat, boxes.length);
     inst.name = name;
@@ -108,7 +140,7 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
     inst.computeBoundingSphere();
     inst.castShadow = false;
     inst.receiveShadow = true;
-    group.add(inst);
+    targetGroup.add(inst);
     return inst;
   };
   const boxMatrix = (b: Box) => {
@@ -130,7 +162,12 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
 
   const cities = layout.sound_zones.filter((z) => z.type === 'city');
   const SPACING = 70;
-  for (const city of cities) {
+  type CityZone = (typeof cities)[number];
+  /** 建立一座城市的方塊建築；回傳近景細模用的建築參照與廟宇、校園位置 */
+  const buildCity = (city: CityZone): { refs: CityBuildingRef[]; specials: CitySpecialSite[] } => {
+    seedFor(city.id);
+    const cityRefs: CityBuildingRef[] = [];
+    const citySpecials: CitySpecialSite[] = [];
     const name = city.name ?? city.id;
     const cap = CITY_CAP[name] ?? DEFAULT_CAP;
     const r = city.radius_m * 1.4;
@@ -139,9 +176,10 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
     const sheds: Box[] = [];
     const tanks: Box[] = [];
     const roofs: Box[] = [];
-    const kinmen = city.region === 'kinmen';
+    // 離島（金門、澎湖）：區域內為 1:1 比例，閩南合院與 2–4 層街屋
+    const kinmen = !!city.region;
     const cells: Array<{ x: number; z: number; dc: number }> = [];
-    // 金門聚落為緊密的合院與街屋，格距縮小（區域內為 1:1 比例）
+    // 離島聚落為緊密的合院與街屋，格距縮小（區域內為 1:1 比例）
     const step = kinmen ? 26 : SPACING;
     for (let gx = city.x - r; gx <= city.x + r; gx += step) {
       for (let gz = city.z - r; gz <= city.z + r; gz += step) {
@@ -162,13 +200,13 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
         const sx = c.x;
         const sz = c.z;
         const rr = type === 'temple' ? 40 : 95;
-        if (sampleLandcover(sx, sz) !== LANDCOVER.urban) continue;
+        if (sampleLandcover(sx, sz) !== LANDCOVER.urban || sampleTerrainHeight(sx, sz) < MIN_LAND_HEIGHT_M) continue;
         if (getAirportBlendFactor(sx, sz) < 0.95 || isInAnyRunwayCorridor(sx, sz) || isInAirportSite(sx, sz, 100)) continue;
         if (sampleTerrainSlope(sx, sz) > 0.08) continue;
         if (tower101 && Math.hypot(sx - tower101.x, sz - tower101.z) < 300) continue;
         if (reserved.some((q) => Math.hypot(q.x - sx, q.z - sz) < 300)) continue;
         reserved.push({ x: sx, z: sz, r: rr });
-        specials.push({ type, x: sx, y: sampleTerrainHeight(sx, sz) - 0.2, z: sz, rot: (Math.floor(rand() * 4) * Math.PI) / 2 });
+        citySpecials.push({ type, x: sx, y: sampleTerrainHeight(sx, sz) - 0.2, z: sz, rot: (Math.floor(rand() * 4) * Math.PI) / 2 });
         got++;
       }
     }
@@ -181,6 +219,8 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
       const jx = c.x + (rand() - 0.5) * (kinmen ? 6 : 22);
       const jz = c.z + (rand() - 0.5) * (kinmen ? 6 : 22);
       if (sampleLandcover(jx, jz) !== LANDCOVER.urban) continue;
+      // 地表分類的都市格可能延伸到港區海面（分塊 50 m 取樣），低於海面的位置不蓋建築
+      if (sampleTerrainHeight(jx, jz) < MIN_LAND_HEIGHT_M) continue;
       if (rand() < 0.25 + c.dc * 0.35) continue; // 街道與空地
       if (getAirportBlendFactor(jx, jz) < 0.95) continue;
       if (isInAnyRunwayCorridor(jx, jz) || isInAirportSite(jx, jz)) continue;
@@ -250,23 +290,56 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
       }
       count++;
     }
+    const cg = new THREE.Group();
+    cg.name = `City_${city.id}`;
+    group.add(cg);
+    cityGroups.push({ g: cg, x: city.x, z: city.z, r: city.radius_m });
+    targetGroup = cg;
     const mLow = addInstanced(`City_${city.id}_Low`, lows, bldgMat);
     const mTower = addInstanced(`City_${city.id}_Tower`, towers, towerMat);
     const mShed = addInstanced(`City_${city.id}_RoofShed`, sheds, shedMat);
     const mTank = addInstanced(`City_${city.id}_WaterTank`, tanks, tankMat);
     addInstanced(`City_${city.id}_TileRoof`, roofs, tileMat, gableGeo);
+    targetGroup = group;
     for (const r of refs) {
       if (r.kind === 'tower' && mTower) r.boxes.push({ mesh: mTower, index: r._i, matrix: boxMatrix(towers[r._i]) });
       if (r.kind === 'low' && mLow) r.boxes.push({ mesh: mLow, index: r._i, matrix: boxMatrix(lows[r._i]) });
       if (r._shed >= 0 && mShed) r.boxes.push({ mesh: mShed, index: r._shed, matrix: boxMatrix(sheds[r._shed]) });
       if (r._tank >= 0 && mTank) r.boxes.push({ mesh: mTank, index: r._tank, matrix: boxMatrix(tanks[r._tank]) });
-      allRefs.push(r);
+      cityRefs.push(r);
+    }
+    return { refs: cityRefs, specials: citySpecials };
+  };
+
+  // 啟動時建立：離島區域（地形已整區載入）與分塊已預載的城市（主機場、松山、花蓮周邊）；
+  // 其餘城市（宜蘭、中南部等）等相機接近、所在分塊載入後才建立，避免以 500 m 總覽網格取樣造成建築浮空或陷入地面
+  const pending: CityZone[] = [];
+  for (const city of cities) {
+    if (city.region || tilesReadyAround(city.x, city.z, city.radius_m * 1.4)) {
+      const res = buildCity(city);
+      allRefs.push(...res.refs);
+      specials.push(...res.specials);
+    } else {
+      pending.push(city);
     }
   }
   // 近景細模（台灣城市建築套件）與廟宇、校園
   const detail = createCityDetail(allRefs, specials);
   group.add(detail.group);
   disposables.push(detail);
+  const started = new Set<string>();
+  const updatePending = (cam: THREE.Vector3) => {
+    for (const city of pending) {
+      if (started.has(city.id)) continue;
+      if (Math.hypot(cam.x - city.x, cam.z - city.z) > CITY_BUILD_DISTANCE_M) continue;
+      started.add(city.id);
+      void loadTilesAround(city.x, city.z, city.radius_m * 1.4 + 200).then(() => {
+        if (disposed) return;
+        const res = buildCity(city);
+        detail.addBuildings(res.refs, res.specials);
+      });
+    }
+  };
 
   // ---------------------------------------------------------------------------
   // 台北101 暫代模型：基座、8 節外擴的塔身、頂部與尖塔，總高約 508 m
@@ -357,7 +430,11 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
 
   return {
     group,
-    update: (cam) => detail.update(cam),
+    update: (cam) => {
+      updatePending(cam);
+      for (const c of cityGroups) c.g.visible = Math.hypot(cam.x - c.x, cam.z - c.z) - c.r < CITY_HIDE_DISTANCE_M;
+      detail.update(cam);
+    },
     setTimeOfDay: (mode) => {
       timeOfDay = mode;
       detail.setTimeOfDay(mode);
@@ -366,6 +443,9 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
       towerMat.emissive.setHex(mode === 'day' ? 0x000000 : 0x2a2112);
       bldgMat.emissive.setHex(mode === 'day' ? 0x000000 : 0x1a140c);
     },
-    dispose: () => disposables.forEach((d) => d.dispose()),
+    dispose: () => {
+      disposed = true;
+      disposables.forEach((d) => d.dispose());
+    },
   };
 }

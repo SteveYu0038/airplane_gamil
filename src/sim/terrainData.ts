@@ -52,6 +52,12 @@ export interface WorldAirport {
   name?: string;
   /** 短名稱（選填，小地圖等空間有限處使用） */
   short_name?: string;
+  /**
+   * 機場場站範圍（選填，跑道座標：cross＝航向右側、along＝沿航向，原點＝跑道中點）。
+   * 範圍內不放城市建築與樹木、地表視為機場；flatten = true 時遊戲端把地形壓平到機場標高
+   * （v04 起，分塊資料未壓平的機場例如高雄小港改用此欄位，不重寫分塊）。
+   */
+  site?: { cross: [number, number]; along: [number, number]; flatten: boolean };
 }
 /**
  * 附加區域（例如金門）：獨立的高度與地表分類網格，位置沿用北台灣投影，內部比例見 projection。
@@ -77,6 +83,8 @@ export interface WorldBridge {
   deck_width_m: number;
   towers: number;
   tower_spacing_m: number;
+  /** 橋型：未填＝矮塔斜張橋（金門大橋）、girder＝連續梁（澎湖跨海大橋） */
+  style?: 'girder';
   note?: string;
 }
 export interface WorldLandmark {
@@ -86,6 +94,9 @@ export interface WorldLandmark {
   z: number;
   ground_m: number;
   region?: string;
+  /** 湖泊水面高度（選填，例如日月潭）：此半徑內接近水面的地形不加細部起伏，遊戲端另鋪水面 */
+  water_level_m?: number;
+  water_radius_m?: number;
 }
 export interface WorldSoundZone {
   id: string;
@@ -184,10 +195,15 @@ interface WorldData {
 let worldData: WorldData | null = null;
 
 const WORLD_BASE_URL = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
-const WORLD_LAYOUT_FILE = 'world_layout_v03.json';
+const WORLD_LAYOUT_FILE = 'world_layout_v04.json';
 
 /** 啟動時預先載入各機場周邊多少公尺內的分塊（出發機場可任選，降落與起飛都要精確地形） */
 const AIRPORT_PRELOAD_RADIUS_M = 8000;
+/**
+ * 只預載主機場周邊此距離內的機場（北部）。中南部機場（高雄小港等）在選為出發機場時
+ * 由 FlightSession 先載入分塊，或飛近時由地形串流載入，避免首次載入變大。
+ */
+const PRELOAD_AIRPORTS_WITHIN_M = 80000;
 
 /** 載入台灣地形資料；必須在建場景與物理之前呼叫。失敗時保留程序地形。 */
 export async function loadWorldData(baseUrl = `${WORLD_BASE_URL}world/`): Promise<boolean> {
@@ -217,7 +233,9 @@ export async function loadWorldData(baseUrl = `${WORLD_BASE_URL}world/`): Promis
     };
     // 各機場周邊分塊（主機場、松山、花蓮等）先載入，確保起降時地形精確
     await Promise.all(
-      layout.airports.filter((a) => !a.region).map((a) => loadTilesAround(a.x, a.z, AIRPORT_PRELOAD_RADIUS_M))
+      layout.airports
+        .filter((a) => !a.region && Math.hypot(a.x, a.z) <= PRELOAD_AIRPORTS_WITHIN_M)
+        .map((a) => loadTilesAround(a.x, a.z, AIRPORT_PRELOAD_RADIUS_M))
     );
     return true;
   } catch (err) {
@@ -323,6 +341,13 @@ export function loadTilesAround(x: number, z: number, radius: number): Promise<v
   const t = worldData?.tiles;
   if (!t) return Promise.resolve();
   return Promise.all(tileKeysAround(t, x, z, radius).map((k) => fetchTile(t, k))).then(() => undefined);
+}
+
+/** (x, z) 周邊 radius 公尺內的分塊是否都已載入（未使用分塊資料時為 true） */
+export function tilesReadyAround(x: number, z: number, radius: number): boolean {
+  const t = worldData?.tiles;
+  if (!t) return true;
+  return tileKeysAround(t, x, z, radius).every((k) => t.loaded.has(k));
 }
 
 /** 每幀可呼叫：只在需要新分塊時發出請求，回傳尚未載入的分塊數 */
@@ -521,7 +546,12 @@ export function sampleLandcover(x: number, z: number): number {
   const j = Math.round((x - w.ox) / w.sp);
   const i = Math.round((z - w.oz) / w.sp);
   if (i < 0 || j < 0 || i >= w.rows || j >= w.cols) return LANDCOVER.sea;
-  return w.cover[i * w.cols + j];
+  const c = w.cover[i * w.cols + j];
+  // 世界資料標示 site 的機場（分塊未壓平、未標機場地表）：場站內一律視為機場
+  for (const { site, airport } of layoutSites()) {
+    if (siteDistance(site, airport, x, z) <= 0) return LANDCOVER.airport;
+  }
+  return c;
 }
 
 function sampleWorldGrid(x: number, z: number): number {
@@ -666,8 +696,54 @@ export const AIRPORT_SITES: ReadonlyArray<{
   { airport: 'kinmen', cross: [-560, -40], along: [-1550, 1550], flatten: false },
 ];
 
+let lakeCache: { data: WorldData | null; lakes: WorldLandmark[] } | null = null;
+/** 世界資料標示水面高度的湖泊 */
+export function getLakes(): WorldLandmark[] {
+  if (!lakeCache || lakeCache.data !== worldData) {
+    lakeCache = { data: worldData, lakes: (worldData?.layout.landmarks ?? []).filter((l) => l.water_level_m !== undefined) };
+  }
+  return lakeCache.lakes;
+}
+/** (x, z) 是否為湖面（在湖泊半徑內，且原始高度與水面相差 1.2 m 內） */
+function isLakeSurface(x: number, z: number, rawHeight: number): boolean {
+  for (const l of getLakes()) {
+    if (Math.abs(rawHeight - l.water_level_m!) > 1.2) continue;
+    if (Math.hypot(x - l.x, z - l.z) <= (l.water_radius_m ?? 3000)) return true;
+  }
+  return false;
+}
+
+type AirportSite = (typeof AIRPORT_SITES)[number];
+let siteCache: { data: WorldData | null; all: Array<{ site: AirportSite; airport: WorldAirport }>; layout: Array<{ site: AirportSite; airport: WorldAirport }> } | null = null;
+function buildSiteCache() {
+  if (siteCache && siteCache.data === worldData) return siteCache;
+  const all: Array<{ site: AirportSite; airport: WorldAirport }> = [];
+  const fromLayout: Array<{ site: AirportSite; airport: WorldAirport }> = [];
+  const airports = worldData?.layout.airports ?? [];
+  for (const site of AIRPORT_SITES) {
+    const airport = airports.find((ap) => ap.id === site.airport);
+    if (airport) all.push({ site, airport });
+  }
+  for (const airport of airports) {
+    if (!airport.site || AIRPORT_SITES.some((s) => s.airport === airport.id)) continue;
+    const entry = { site: { airport: airport.id, ...airport.site }, airport };
+    all.push(entry);
+    fromLayout.push(entry);
+  }
+  siteCache = { data: worldData, all, layout: fromLayout };
+  return siteCache;
+}
+/** 全部機場場站（內建 AIRPORT_SITES＋世界資料的 site 欄位） */
+function allSites() {
+  return buildSiteCache().all;
+}
+/** 世界資料 site 欄位定義的場站 */
+function layoutSites() {
+  return buildSiteCache().layout;
+}
+
 /** 與機場場站矩形的距離（公尺，內部為 0） */
-function siteDistance(site: (typeof AIRPORT_SITES)[number], a: WorldAirport, x: number, z: number): number {
+function siteDistance(site: AirportSite, a: WorldAirport, x: number, z: number): number {
   const { along, across } = runwayLocal(a, x, z);
   const dc = Math.max(site.cross[0] - across, 0, across - site.cross[1]);
   const da = Math.max(site.along[0] - along, 0, along - site.along[1]);
@@ -677,9 +753,8 @@ function siteDistance(site: (typeof AIRPORT_SITES)[number], a: WorldAirport, x: 
 /** 是否在機場場站範圍內（含 margin 外擴），城市建築、樹木不放置 */
 export function isInAirportSite(x: number, z: number, margin = 30): boolean {
   if (!worldData) return false;
-  for (const site of AIRPORT_SITES) {
-    const a = worldData.layout.airports.find((ap) => ap.id === site.airport);
-    if (a && siteDistance(site, a, x, z) <= margin) return true;
+  for (const { site, airport } of allSites()) {
+    if (siteDistance(site, airport, x, z) <= margin) return true;
   }
   return false;
 }
@@ -712,16 +787,14 @@ export function isInFlightCorridor(x: number, z: number): boolean {
 export function sampleTerrainHeight(x: number, z: number): number {
   if (worldData) {
     let h = sampleWorldGrid(x, z);
-    // 細部起伏：只加在森林與高山，避免影響城市、農田、機場的平坦地面
-    if (h > 40) {
+    // 細部起伏：只加在森林與高山，避免影響城市、農田、機場的平坦地面；湖面（日月潭等）保持平坦
+    if (h > 40 && !isLakeSurface(x, z, h)) {
       const c = sampleLandcover(x, z);
       if (c === LANDCOVER.forest || c === LANDCOVER.alpine) h += detailNoise.fbm(x * 0.006, z * 0.006, 3) * 6;
     }
     // 機場場站壓平（松山航廈與停機坪一帶）：場站內精確平坦，外緣 150 m 平滑過渡
-    for (const site of AIRPORT_SITES) {
+    for (const { site, airport: a } of allSites()) {
       if (!site.flatten) continue;
-      const a = worldData.layout.airports.find((ap) => ap.id === site.airport);
-      if (!a) continue;
       const f = smoothstep(0, 150, siteDistance(site, a, x, z));
       if (f < 1) h = a.elevation_m * (1 - f) + h * f;
     }

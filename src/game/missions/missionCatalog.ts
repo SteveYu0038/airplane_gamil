@@ -382,6 +382,79 @@ export function buildMissionCatalog({ airports, landmarks }: CatalogInput): Miss
     });
   }
 
+  // 10. 高雄小港 09 跑道進場（初級）：從西方海面直線進場，左前方是高雄港與 85 大樓
+  const kaohsiung = ap('kaohsiung');
+  if (kaohsiung) {
+    const rwy = runwayEnd(kaohsiung, false); // 09 跑道（航向約 092°），進場側在西方海面
+    const dist = 9000;
+    const p = pointOnCenterline(rwy, dist);
+    const alt = Math.round(glideAltitudeFt(rwy, dist) / 100) * 100;
+    missions.push({
+      id: 'approach-kaohsiung',
+      title: `高雄小港 ${rwy.designator} 跑道進場`,
+      summary: `從高雄外海 ${dist / 1000} 公里、${fmt(alt)} 呎開始，越過海岸線對正小港機場 ${rwy.designator} 跑道進場落地。`,
+      briefing: [
+        `起點已在 ${rwy.designator} 跑道延長線上（航向約 ${String(Math.round(rwy.headingDeg)).padStart(3, '0')}°），起落架放下、襟翼 2。`,
+        '左前方是高雄港的貨櫃碼頭與 85 大樓，進場航道在港區南側越過海岸。',
+        '小港機場跑道長 3,150 m、寬 60 m，比主機場寬，接地時容易覺得高度偏低，請以 PAPI 為準。',
+        '按 F 放到襟翼 FULL，保持約 140 kt；接地後按 Q 反推、B 煞車。',
+      ],
+      difficulty: 'easy',
+      estMinutes: 3,
+      start: {
+        kind: 'air',
+        x: p.x,
+        z: p.z,
+        altitudeFt: alt,
+        headingDeg: rwy.headingDeg,
+        speedKt: 155,
+        flaps: 2,
+        gearDown: true,
+        throttle: 0.42,
+        label: `高雄西方海面 ${rwy.designator} 跑道五邊`,
+      },
+      objectives: [landObjective(kaohsiung)],
+    });
+  }
+
+  // 11. 高雄—澎湖跨海航線（中級）：小港 27 跑道向西起飛，越過台灣海峽，在澎湖機場 20 跑道落地
+  const penghu = ap('penghu');
+  const penghuBridge = lm('penghu_bridge');
+  if (kaohsiung && penghu) {
+    const dep = runwayEnd(kaohsiung, true); // 27 跑道向西起飛，直接出海
+    const arr = runwayEnd(penghu, true); // 20 跑道（航向約 198°），自北北東方進場
+    const finalDist = 10000;
+    const finalFix = pointOnCenterline(arr, finalDist);
+    const finalAlt = Math.round(glideAltitudeFt(arr, finalDist) / 100) * 100;
+    const coastOut = pointOnCenterline(dep, -6000);
+    const strait = { x: (coastOut.x + finalFix.x) / 2, z: (coastOut.z + finalFix.z) / 2 };
+    missions.push({
+      id: 'route-kaohsiung-penghu',
+      title: '高雄—澎湖跨海航線',
+      summary: '南部離島航線：小港機場向西起飛出海，橫越台灣海峽，在澎湖機場（馬公）落地。',
+      briefing: [
+        `由小港 ${dep.designator} 跑道向西起飛，起飛後直接出海，爬升到 5,000 呎以上。`,
+        '轉向西北巡航，可按自動駕駛（AP）保持航向與高度；海峽航程約 60 公里（遊戲世界距離，全程約 10 分鐘）。',
+        `接近澎湖時下降，在 ${arr.designator} 跑道北北東方 ${finalDist / 1000} 公里的五邊進場點（約 ${fmt(finalAlt)} 呎）對正跑道。`,
+        penghuBridge ? '進場時右前方可看到白沙與西嶼之間的澎湖跨海大橋；澎湖冬季東北季風強，注意側風。' : '澎湖冬季東北季風強，注意側風。',
+      ],
+      difficulty: 'medium',
+      estMinutes: 11,
+      parTimeSec: 840,
+      start: { kind: 'runway', airportId: 'kaohsiung', reverse: true, label: `小港 ${dep.designator} 跑道` },
+      objectives: [
+        { kind: 'takeoff', text: '起飛離地' },
+        waypoint('台灣海峽', strait.x, strait.z, { radiusM: 3000, minFt: 4500 }),
+        waypoint(`澎湖 ${arr.designator} 五邊進場點`, finalFix.x, finalFix.z, {
+          radiusM: 1000,
+          minFt: finalAlt - 300,
+          maxFt: finalAlt + 1500,
+        }),
+        landObjective(penghu),
+      ],
+    });
+  }
+
   return missions;
 }
 
