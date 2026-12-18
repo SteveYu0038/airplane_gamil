@@ -16,6 +16,7 @@ import { buildAirportLights } from './airportLights';
 import { buildSecondaryAirports } from './secondaryAirports';
 import { buildKinmenScenery } from './kinmenScenery';
 import { buildSeaScenery } from './seaScenery';
+import { buildThemeIslands } from './themeIslands';
 import { buildSouthLandmarks } from './southLandmarks';
 import { buildAirfieldDetails } from './airfieldDetails';
 import { createTerrainStreamer } from './terrainStreamer';
@@ -180,6 +181,9 @@ export function buildIslandWorld(
   // W3 海面景物：船隻、離岸風場、海豚與鯨魚、燈塔（單一 BatchedMesh＋燈光 Points＋船尾浪）
   const seaScenery = buildSeaScenery();
   group.add(seaScenery.group);
+  // W4 虛構主題島（風車島、藍灣島）：靠近時才載入 island_kit.glb
+  const themeIslands = buildThemeIslands();
+  group.add(themeIslands.group);
 
   // ---------------------------------------------------------------------------
   // 3. International Airport Runway 36/18, Parallel Taxiway & Apron
@@ -708,6 +712,7 @@ export function buildIslandWorld(
   const update = (elapsedTime: number, dt: number) => {
     oceanUniforms.uTime.value = elapsedTime;
     seaScenery.update(seaCam, elapsedTime, dt);
+    themeIslands.update(seaCam, elapsedTime);
     secondaryAirports.update(elapsedTime);
     radarPivot.rotation.y += dt * 1.15;
     sockMesh.rotation.y = 0.25 + Math.sin(elapsedTime * 2.4) * 0.16;
@@ -721,6 +726,7 @@ export function buildIslandWorld(
     kinmenScenery.setTimeOfDay(mode);
     southLandmarks.setTimeOfDay(mode);
     seaScenery.setTimeOfDay(mode);
+    themeIslands.setTimeOfDay(mode);
     airportLights.setTimeOfDay(mode);
     if (mode === 'day') {
       oceanMat.color.setHex(0x0b5b7a);
@@ -743,6 +749,7 @@ export function buildIslandWorld(
       kinmenScenery.dispose();
       southLandmarks.dispose();
       seaScenery.dispose();
+      themeIslands.dispose();
       airfieldDetails.dispose();
       airportLights.dispose();
       disposables.forEach((d) => d.dispose());

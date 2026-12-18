@@ -5,7 +5,7 @@ import { decodeRegion, decodeTile, type WorldLayout } from './terrainData';
 
 export function loadWorldFixture() {
   const base = new URL('../../public/world/', import.meta.url);
-  const layout = JSON.parse(readFileSync(new URL('world_layout_v04.json', base), 'utf8')) as WorldLayout;
+  const layout = JSON.parse(readFileSync(new URL('world_layout_v05.json', base), 'utf8')) as WorldLayout;
   const buf = (file: string) => {
     const b = readFileSync(new URL(file, base));
     return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;

@@ -17,7 +17,7 @@
 | `airport_runway` | 機場跑道 3,000 × 45 m（由 `airport_kit` 取代，代碼保留不用） | 機場 | — | 封存 | — | — | — | — | 現由程式生成（`src/scene/terrainMesh.ts`） | — |
 | `airport_terminal` | 機場航廈（含空橋、塔台；由 `airport_kit` 取代，代碼保留不用） | 機場 | — | 封存 | — | — | — | — | 現由程式生成（`src/scene/terrainMesh.ts`） | — |
 | `city_kit` | 台灣城市建築套件（公寓 4/5/6F、透天厝、騎樓街屋、住宅大樓、辦公大樓、廟宇、校園） | 城市 | v01 | 已整合 | 每棟 130～1,804（公寓約 150～240） | 0.16 MiB（P3 壓縮後；原 0.38） | 1 張 1024² 圖集（底色＋夜間窗光）KTX2（ETC1S） | `CityKit_v01.blend`（腳本 `tools/blender/build_city_kit.py`） | `public/models/city_kit.glb`；`src/scene/cityDetail.ts` 近景 1 km 分格合併、遠景方塊 | 2026-12-03（PR #11） |
-| `island_kit` | 虛構主題島建築套件：8 種主題（荷蘭風、地中海風、英倫歐陸風、東南亞風、中東風、南太平洋風、北歐風、日式風）共 40 個元件（含風車葉片可動件、樹木、碼頭、小船、燈塔、運河），以建築風格呈現，不複製特定建築 | 世界 | v01 | 待整合（W4 放置） | 每件 6～1,924；全套 10,917 | 0.49 MiB（壓縮後；原 0.86） | 1 張 2048² 圖集（底色＋夜間窗光）KTX2（ETC1S） | `IslandKit_v01.blend`（腳本 `tools/blender/build_island_kit.py`） | `public/models/island_kit.glb`（W4 起載入） | 2026-12-18（P6-Q5 PR） |
+| `island_kit` | 虛構主題島建築套件：8 種主題（荷蘭風、地中海風、英倫歐陸風、東南亞風、中東風、南太平洋風、北歐風、日式風）共 40 個元件（含風車葉片可動件、樹木、碼頭、小船、燈塔、運河），以建築風格呈現，不複製特定建築 | 世界 | v01 | 已整合（W4：風車島、藍灣島） | 每件 6～1,924；全套 10,917 | 0.49 MiB（壓縮後；原 0.86） | 1 張 2048² 圖集（底色＋夜間窗光）KTX2（ETC1S） | `IslandKit_v01.blend`（腳本 `tools/blender/build_island_kit.py`） | `public/models/island_kit.glb`（相機距主題島 45 km 內延遲載入） | 2026-12-18（P6-Q5 PR） |
 | `world_north_taiwan` | 台灣世界地形（v03 起為全島：10 km 分塊高度與地表分類、500 m 總覽網格、配置、PAPI；代碼沿用） | 世界 | world_v04（分塊沿用 v03） | 已整合 | 串流（約 30 萬～75 萬，依視點） | 分塊合計約 15 MB（126 塊、每塊約 121 KB，依位置延遲載入）＋總覽 0.28 MB | — | 腳本 `tools/world/build_world_v03.py`（v03）、`build_world_v02.py`、`add_papi_v02.py`；v02 = v01 + 松山 28 進場走廊壓低；來源資料 Copernicus DEM GLO-90；`world_layout_v02.json` 於 PR #22 原地加入金門（規範 v1.1 起不再原地修改，下次變更升為 v03） | `public/world/world_*_v02.*` | 2026-12-03（PR #6、#12） |
 | `landmark_taipei_101` | 台北101（基座、8 節外傾塔身與每層窗台帶、雙階梯轉角、古錢幣、轉角如意、91 樓觀景平台、頂部收分與尖塔、航空障礙燈、弧頂裙樓） | 地標 | v02 | 已整合 | LOD0 20,652／LOD1 1,386 | 0.60 MiB（P3 壓縮後；原 1.27） | 4 張 1024² KTX2（帷幕玻璃 BaseColor／ORM／Normal／夜間窗光）＋2 張 512² KTX2（裙樓），ETC1S | `Taipei101_v02.blend`（貼圖 `textures/v02/`；腳本 `tools/blender/build_landmark_taipei_101.py`；v01 保留） | `public/models/landmark_taipei_101.glb` | 2026-12-03（PR #8 v01、PR #13 v02） |
 | `airport_songshan` | 台北松山機場（第三機場）：依 OSM 實際配置的場站 `APT_Site_songshan`（國際線第一航廈＋觀景台、國內線第二航廈、6 座空橋與固定連通道、塔台、10 座棚廠、1／3 號停機坪與直升機坪、機位標線、照明桿、地勤車輛） | 機場 | v03（機場套件；v04 未變更） | 已整合 | 場站合計 30,851（第一航廈 4,323、第二航廈 1,032、空橋 456×6、塔台 832、棚廠 12,448、標線 496、地勤 8,368、照明 616） | 共用 `airport_kit.glb` 1.70 MiB（v04，P3 壓縮後；原 3.96） | 13 張 KTX2（ETC1S；原 WebP）（v02 的 10 張＋停機坪 BaseColor／Normal 512²、照明 4²） | `AirportKit_v03.blend`（新增貼圖 `textures/v03/`；腳本 `tools/blender/build_airport_kit.py`；配置資料 `tools/blender/data/airport_layout_osm.json`，© OpenStreetMap contributors，ODbL 1.0） | `src/scene/secondaryAirports.ts` 載入 `APT_Site_songshan`，放在 `Airport_songshan` 群組 (0,0,0) | 2026-12-03（PR #13） |
@@ -25,6 +25,7 @@
 | `airport_kinmen` | 金門尚義機場：推估配置的場站 `APT_Site_kinmen`（跑道北側航廈與附屬棟、空側出口雨遮、30 m 塔台、消防站、民航與空軍停機坪、7 個遠端機位與登機梯、5 座空軍機堡、1 座棚廠、照明桿、地勤車輛）；配置非 OSM 實測，需驗證 | 機場 | v04（機場套件） | 已整合 | 場站合計 12,834（航廈 2,268、塔台 832、消防站 106、棚廠與機堡 4,896、標線 316、地勤 3,888、照明 528） | 共用 `airport_kit.glb` 1.70 MiB（P3 壓縮後） | 同上（未新增貼圖） | `AirportKit_v04.blend`（腳本 `tools/blender/build_airport_kit.py`；配置資料 `tools/blender/data/airport_layout_kinmen_est.json`，推估值） | `src/scene/secondaryAirports.ts` 載入 `APT_Site_kinmen`；平行滑行道依 `taxiway_side`／`taxiway_offset_m` 畫在跑道北側 | 2026-12-13（PR #22） |
 | `world_region_kinmen` | 金門區域地形（大金門、烈嶼與周邊海域，1:1 比例）與金門大橋、防風林、閩南聚落 | 世界 | region_kinmen_v02（v01 平移至台灣正西方並裁切東側海域） | 已整合 | 串流（區域 448 塊，遠離時被視距裁切） | 1.6 MB（未壓縮：高度 1.09 MiB＋分類 0.54 MiB） | — | `tools/world/build_region_kinmen_v01.py`（來源：Copernicus DEM GLO-30 N24 E118 圖塊；跑道：OurAirports） | `public/world/region_kinmen_*_v01.bin`；`world_layout_v02.json` 的 `regions`／`bridges`；`src/scene/kinmenScenery.ts` | 2026-12-13（PR #22） |
 | `world_region_penghu` | 澎湖區域地形（澎湖本島、白沙、西嶼與周邊海域，1:1 比例）與澎湖跨海大橋、馬公等 4 個鄉鎮聚落 | 世界 | region_penghu_v01 | 已整合 | 串流（遠離時被視距裁切） | 1.2 MB（高度 0.81 MB＋分類 0.41 MB） | — | `tools/world/build_world_v04.py`（來源：Copernicus DEM GLO-30 N23 E119 圖塊；跑道：OurAirports） | `public/world/region_penghu_*_v01.bin`；`world_layout_v04.json` 的 `regions`／`bridges` | 2026-12-18（P5 PR） |
+| `world_region_isl` | 虛構主題島地形區域：風車島（`region_isl_windmill_v01`，221 × 221）、藍灣島（`region_isl_bluebay_v01`，201 × 201），程序化產生，非真實地理；建物配置在 `world_layout_v05.json` 的 `islands` | 世界 | region_isl_*_v01 | 已整合 | 串流（遠離時被視距裁切） | 0.26 MB（4 檔合計） | — | `tools/world/build_world_v05.py`（程序化，無外部資料） | `public/world/region_isl_*_v01.bin`；`world_layout_v05.json` 的 `regions`／`islands` | 2026-12-18（P6-W4 PR） |
 
 ### 1.1 預算對照
 
@@ -35,7 +36,7 @@
 | `landmark_taipei_101` | LOD0 20,652 ／ 40,000（建議，依精修目標 2–4 萬面調整） | 1.27 ／ 5 MiB | 符合 |
 | `airport_kit`（松山、花蓮、金門共用） | 松山場站 30,851（約 79 次繪製呼叫）；花蓮場站 8,192（約 51 次）；金門場站 12,834（約 34 次）；v02 通用元件保留作後備 ／ 60,000 | 3.96 ／ 10 MiB | GLB 符合；整檔 60,417 三角面（含 v02 通用元件後備），略超 60,000 建議值約 0.7%；繪製呼叫偏多，需 MacBook 實機確認 |
 | `city_kit` | 每棟 ≤ 1,804 ／ 每棟 2,000 | 0.38 ／ 15 MiB | 符合 |
-| `island_kit` | 單件 ≤ 1,924 ／ 8,000；單一主題全部元件 ≤ 2,574 ／ 每座島 60,000（W4 試作島依配置估算約 3,100～8,700） | 0.49 ／ 10 MiB | 符合 |
+| `island_kit` | 單件 ≤ 1,924 ／ 8,000；單一主題全部元件 ≤ 2,574 ／ 每座島 60,000（W4 試作島依配置實算：風車島約 20,600、藍灣島約 11,200） | 0.49 ／ 10 MiB | 符合 |
 
 > 上限為初始建議值，需於 MacBook Pro 實機驗證（見規範第 5.2 節）。
 
@@ -111,3 +112,4 @@
 | 2026-12-18 | 世界資料 world_v04（W2）：新增高雄小港、澎湖機場與澎湖區域 `region_penghu_v01`（GLO-30，區域內 1:1）、中南部 12 城市與澎湖 4 鄉鎮音區、南部地標；機場細節 Q2（滑行標誌、進場燈支架、ILS 天線、跑道磨耗）；機場套件 GLB 版本不變，遊戲端依材質合併；說明見 `docs/world-v04.md` | P5 PR |
 | 2026-12-18 | A320neo v11（Q1）：座艙寫實化（儀表板螢幕框、遮光罩控制面板、中央台、頂板、主警告／主注意燈）、前窗開口回寫模型並移除遊戲端 `cockpitWindowWarp.ts`、儀表板前移升高（眼睛到 PFD 約 1.46 → 0.89 m）；三角面 54,482 → 57,318、GLB 4.31 → 4.60 MiB | P5-Q1 PR |
 | 2026-12-18 | 新增主題島建築套件 `island_kit` v01（Q5）：8 種主題 40 個元件、共用 2048² 圖集、單一材質；風車葉片為獨立節點（樞軸＝輪轂）；說明見 `docs/island-kit.md` | P6-Q5 PR |
+| 2026-12-18 | 世界資料 world_v05（W4）：新增虛構主題島風車島、藍灣島（地形區域 `region_isl_*_v01`、跑道機場、建物配置）；`island_kit` 改為已整合；說明見 `docs/world-v05.md` | P6-W4 PR |

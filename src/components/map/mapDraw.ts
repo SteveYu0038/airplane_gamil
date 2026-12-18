@@ -45,6 +45,8 @@ export const MAP_COLORS = {
   missionPending: 'rgba(250, 232, 255, 0.9)',
   airport: '#f8fafc',
   airportLabel: '#ecfeff',
+  /** 虛構主題島與其機場 */
+  fictional: '#fcd34d',
   landmark: '#fcd34d',
   city: 'rgba(226, 232, 240, 0.85)',
   boundary: 'rgba(248, 113, 113, 0.75)',
@@ -183,9 +185,12 @@ export function drawAirports(
     // 機場範圍圓（讓縮小時也找得到）
     ctx.beginPath();
     ctx.arc(0, 0, Math.max(lenPx * 0.62, 9), 0, Math.PI * 2);
-    ctx.strokeStyle = p.id === opts.highlightId ? MAP_COLORS.target : 'rgba(248, 250, 252, 0.7)';
+    ctx.strokeStyle = p.id === opts.highlightId ? MAP_COLORS.target : p.fictional ? MAP_COLORS.fictional : 'rgba(248, 250, 252, 0.7)';
     ctx.lineWidth = p.id === opts.highlightId ? 2.5 : 1.5;
+    // 虛構機場：虛線範圍圓
+    if (p.fictional) ctx.setLineDash([4, 3]);
     ctx.stroke();
+    ctx.setLineDash([]);
     ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
     ctx.fillRect(-widPx / 2 - 1, -lenPx / 2 - 1, widPx + 2, lenPx + 2);
     ctx.fillStyle = MAP_COLORS.airport;
@@ -194,7 +199,7 @@ export function drawAirports(
 
     if (opts.labels && insideClip(opts.labelClip, cx, cy)) {
       const r = Math.max(lenPx * 0.62, 9);
-      haloText(ctx, p.name, cx, cy - r - opts.fontPx * 0.75, MAP_COLORS.airportLabel, `700 ${opts.fontPx}px "Noto Sans TC", sans-serif`);
+      haloText(ctx, p.fictional ? `${p.name}（虛構）` : p.name, cx, cy - r - opts.fontPx * 0.75, p.fictional ? MAP_COLORS.fictional : MAP_COLORS.airportLabel, `700 ${opts.fontPx}px "Noto Sans TC", sans-serif`);
       // 跑道兩端編號（跑道夠長時才標）
       if (lenPx > 46) {
         const dx = Math.sin(angle);

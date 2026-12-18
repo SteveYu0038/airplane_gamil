@@ -1,0 +1,2987 @@
+{
+ "version": "world_v05",
+ "generated": "2026-12-19",
+ "projection": {
+  "type": "局部等距圓柱，主機場為參考點",
+  "ref_lon": 121.2328,
+  "ref_lat": 25.0777,
+  "ref_game_x": 0.0,
+  "ref_game_z": 1380.0,
+  "horizontal_scale": 0.5,
+  "vertical_scale": 0.8,
+  "axes": "+X = 東、-Z = 北、+Y = 上；單位公尺",
+  "note": "地理位置水平縮為 0.5 倍，但跑道、建築、飛機維持 1:1；高度 0.8 倍。為相對參照，非精確測繪。"
+ },
+ "airports": [
+  {
+   "id": "main",
+   "x": 0.0,
+   "z": 1380.0,
+   "heading_deg": 360.0,
+   "length_m": 3000,
+   "width_m": 45,
+   "elevation_m": 8.0
+  },
+  {
+   "id": "songshan",
+   "x": 16179.4,
+   "z": 1838.9,
+   "heading_deg": 96.0,
+   "length_m": 2605,
+   "width_m": 60,
+   "elevation_m": 6.0
+  },
+  {
+   "id": "hualien",
+   "x": 19484.1,
+   "z": 59685.7,
+   "heading_deg": 28.0,
+   "length_m": 2750,
+   "width_m": 45,
+   "elevation_m": 14.0
+  },
+  {
+   "id": "kinmen",
+   "x": -37995.8,
+   "z": -2995.8,
+   "heading_deg": 63.1,
+   "length_m": 3000,
+   "width_m": 45,
+   "elevation_m": 19.4,
+   "region": "kinmen",
+   "taxiway_side": -1,
+   "taxiway_offset_m": 182.5,
+   "designators": [
+    "06",
+    "24"
+   ],
+   "icao": "RCBS",
+   "iata": "KNH"
+  },
+  {
+   "id": "kaohsiung",
+   "x": -44676.9,
+   "z": 139630.7,
+   "heading_deg": 92.1,
+   "length_m": 3150,
+   "width_m": 60,
+   "elevation_m": 7.0,
+   "designators": [
+    "09",
+    "27"
+   ],
+   "taxiway_side": -1,
+   "icao": "RCKH",
+   "iata": "KHH",
+   "site": {
+    "cross": [
+     -640,
+     110
+    ],
+    "along": [
+     -1900,
+     1900
+    ],
+    "flatten": true
+   }
+  },
+  {
+   "id": "penghu",
+   "x": -81164.5,
+   "z": 84813.7,
+   "heading_deg": 17.9,
+   "length_m": 3000,
+   "width_m": 45,
+   "elevation_m": 21.6,
+   "designators": [
+    "02",
+    "20"
+   ],
+   "region": "penghu",
+   "taxiway_side": -1,
+   "taxiway_offset_m": 182.5,
+   "icao": "RCQC",
+   "iata": "MZG"
+  },
+  {
+   "id": "windmill",
+   "x": -62194.1,
+   "z": 29275.6,
+   "heading_deg": 75.0,
+   "length_m": 2200,
+   "width_m": 45,
+   "elevation_m": 3.0,
+   "designators": [
+    "08",
+    "26"
+   ],
+   "region": "isl_windmill",
+   "name": "風車島機場",
+   "short_name": "風車島",
+   "fictional": true,
+   "site": {
+    "cross": [
+     -130.0,
+     520.0
+    ],
+    "along": [
+     -1450.0,
+     1450.0
+    ],
+    "flatten": false
+   },
+   "taxiway_side": 1
+  },
+  {
+   "id": "bluebay",
+   "x": -74760.6,
+   "z": 54342.2,
+   "heading_deg": 110.0,
+   "length_m": 2000,
+   "width_m": 45,
+   "elevation_m": 22.0,
+   "designators": [
+    "11",
+    "29"
+   ],
+   "region": "isl_bluebay",
+   "name": "藍灣島機場",
+   "short_name": "藍灣島",
+   "fictional": true,
+   "site": {
+    "cross": [
+     -130.0,
+     520.0
+    ],
+    "along": [
+     -1350.0,
+     1350.0
+    ],
+    "flatten": false
+   },
+   "taxiway_side": 1
+  }
+ ],
+ "landmarks": [
+  {
+   "id": "taipei_101",
+   "name": "台北101",
+   "x": 16786.7,
+   "z": 3796.0,
+   "ground_m": 12.1,
+   "lon": 121.5645,
+   "lat": 25.034
+  },
+  {
+   "id": "yangmingshan",
+   "name": "陽明山（七星山）",
+   "x": 15951.7,
+   "z": -3833.6,
+   "ground_m": 734.9,
+   "lon": 121.548,
+   "lat": 25.172
+  },
+  {
+   "id": "keelung_harbor",
+   "name": "基隆港",
+   "x": 25820.2,
+   "z": -1677.4,
+   "ground_m": -5.1,
+   "lon": 121.743,
+   "lat": 25.133
+  },
+  {
+   "id": "tamsui_estuary",
+   "name": "淡水河口",
+   "x": 8967.8,
+   "z": -4441.7,
+   "ground_m": -29.3,
+   "lon": 121.41,
+   "lat": 25.183
+  },
+  {
+   "id": "xueshan_range",
+   "name": "雪山山脈（棲蘭一帶）",
+   "x": 13522.5,
+   "z": 27790.6,
+   "ground_m": 418.1,
+   "lon": 121.5,
+   "lat": 24.6
+  },
+  {
+   "id": "nanhu_dashan",
+   "name": "南湖大山",
+   "x": 10435.4,
+   "z": 41004.2,
+   "ground_m": 2958.3,
+   "lon": 121.439,
+   "lat": 24.361
+  },
+  {
+   "id": "taroko_gorge",
+   "name": "太魯閣峽谷口",
+   "x": 19595.4,
+   "z": 52227.5,
+   "ground_m": 39.6,
+   "lon": 121.62,
+   "lat": 24.158
+  },
+  {
+   "id": "qingshui_cliff",
+   "name": "清水斷崖",
+   "x": 21619.8,
+   "z": 48246.8,
+   "ground_m": 1380.4,
+   "lon": 121.66,
+   "lat": 24.23
+  },
+  {
+   "id": "lanyang_plain",
+   "name": "蘭陽平原",
+   "x": 26174.5,
+   "z": 22261.9,
+   "ground_m": 8.1,
+   "lon": 121.75,
+   "lat": 24.7
+  },
+  {
+   "id": "guishan_island",
+   "name": "龜山島",
+   "x": 36447.9,
+   "z": 14355.9,
+   "ground_m": 118.3,
+   "lon": 121.953,
+   "lat": 24.843
+  },
+  {
+   "id": "hualien_city",
+   "name": "花蓮市區",
+   "x": 18633.9,
+   "z": 62234.4,
+   "ground_m": 11.6,
+   "lon": 121.601,
+   "lat": 23.977
+  },
+  {
+   "id": "taoyuan_city",
+   "name": "桃園市區",
+   "x": 3451.5,
+   "z": 6062.8,
+   "ground_m": 83.0,
+   "lon": 121.301,
+   "lat": 24.993
+  },
+  {
+   "id": "taiwu_mountain",
+   "name": "太武山",
+   "x": -32056.6,
+   "z": -7114.6,
+   "ground_m": 230.2,
+   "lon": 118.4176,
+   "lat": 24.4651,
+   "region": "kinmen"
+  },
+  {
+   "id": "kinmen_bridge",
+   "name": "金門大橋",
+   "x": -45692.9,
+   "z": -5536.7,
+   "ground_m": -30.0,
+   "lon": 118.28306,
+   "lat": 24.45083,
+   "region": "kinmen"
+  },
+  {
+   "id": "liaoluo_bay",
+   "name": "料羅灣",
+   "x": -30799.8,
+   "z": -1022.0,
+   "ground_m": -22.4,
+   "lon": 118.43,
+   "lat": 24.41,
+   "region": "kinmen"
+  },
+  {
+   "id": "lieyu_island",
+   "name": "烈嶼（小金門）",
+   "x": -48577.4,
+   "z": -4228.6,
+   "ground_m": 99.1,
+   "lon": 118.2546,
+   "lat": 24.439,
+   "region": "kinmen"
+  },
+  {
+   "id": "yushan",
+   "name": "玉山",
+   "x": -13947.6,
+   "z": 90264.9,
+   "ground_m": 3096.0,
+   "lon": 120.9572,
+   "lat": 23.47
+  },
+  {
+   "id": "sun_moon_lake",
+   "name": "日月潭",
+   "x": -16184.5,
+   "z": 68868.8,
+   "ground_m": 597.6,
+   "lon": 120.913,
+   "lat": 23.857,
+   "water_level_m": 597.6,
+   "water_radius_m": 3500
+  },
+  {
+   "id": "kaohsiung_85",
+   "name": "高雄 85 大樓",
+   "x": -47181.9,
+   "z": 137706.7,
+   "ground_m": 6.2,
+   "lon": 120.3005,
+   "lat": 22.6119
+  },
+  {
+   "id": "kaohsiung_port",
+   "name": "高雄港",
+   "x": -48219.4,
+   "z": 138364.6,
+   "ground_m": -4.1,
+   "lon": 120.28,
+   "lat": 22.6
+  },
+  {
+   "id": "eluanbi_lighthouse",
+   "name": "鵝鑾鼻燈塔",
+   "x": -19038.8,
+   "z": 176943.9,
+   "ground_m": 32.3,
+   "lon": 120.8566,
+   "lat": 21.9022
+  },
+  {
+   "id": "magong_port",
+   "name": "馬公港",
+   "x": -87745.9,
+   "z": 85549.0,
+   "ground_m": -22.3,
+   "lon": 119.564,
+   "lat": 23.562,
+   "region": "penghu"
+  },
+  {
+   "id": "penghu_bridge",
+   "name": "澎湖跨海大橋",
+   "x": -89434.6,
+   "z": 75846.8,
+   "ground_m": -38.4,
+   "lon": 119.546,
+   "lat": 23.647,
+   "region": "penghu"
+  }
+ ],
+ "sound_zones": [
+  {
+   "id": "airport_main",
+   "type": "airport",
+   "x": 0.0,
+   "z": 1380.0,
+   "radius_m": 1800
+  },
+  {
+   "id": "airport_songshan",
+   "type": "airport",
+   "x": 16179.4,
+   "z": 1838.9,
+   "radius_m": 1800
+  },
+  {
+   "id": "airport_hualien",
+   "type": "airport",
+   "x": 19484.1,
+   "z": 59685.7,
+   "radius_m": 1800
+  },
+  {
+   "id": "city_0",
+   "type": "city",
+   "name": "台北盆地",
+   "x": 15040.7,
+   "z": 2911.4,
+   "radius_m": 4500.0
+  },
+  {
+   "id": "city_1",
+   "type": "city",
+   "name": "板橋新莊",
+   "x": 10992.1,
+   "z": 4570.1,
+   "radius_m": 2500.0
+  },
+  {
+   "id": "city_2",
+   "type": "city",
+   "name": "桃園",
+   "x": 3906.9,
+   "z": 6228.7,
+   "radius_m": 2500.0
+  },
+  {
+   "id": "city_3",
+   "type": "city",
+   "name": "中壢",
+   "x": -647.8,
+   "z": 7887.3,
+   "radius_m": 2000.0
+  },
+  {
+   "id": "city_4",
+   "type": "city",
+   "name": "基隆",
+   "x": 25668.4,
+   "z": -1511.5,
+   "radius_m": 1250.0
+  },
+  {
+   "id": "city_5",
+   "type": "city",
+   "name": "淡水",
+   "x": 10739.0,
+   "z": -3723.0,
+   "radius_m": 1000.0
+  },
+  {
+   "id": "city_6",
+   "type": "city",
+   "name": "宜蘭",
+   "x": 26174.5,
+   "z": 19497.5,
+   "radius_m": 1500.0
+  },
+  {
+   "id": "city_7",
+   "type": "city",
+   "name": "羅東",
+   "x": 27186.7,
+   "z": 23367.6,
+   "radius_m": 1250.0
+  },
+  {
+   "id": "city_8",
+   "type": "city",
+   "name": "花蓮",
+   "x": 18583.3,
+   "z": 62068.5,
+   "radius_m": 1500.0
+  },
+  {
+   "id": "airport_kinmen",
+   "type": "airport",
+   "x": -37995.8,
+   "z": -2995.8,
+   "radius_m": 1800,
+   "region": "kinmen"
+  },
+  {
+   "id": "city_kinmen_0",
+   "type": "city",
+   "name": "金城",
+   "x": -42151.5,
+   "z": -3565.2,
+   "radius_m": 1100,
+   "region": "kinmen"
+  },
+  {
+   "id": "city_kinmen_1",
+   "type": "city",
+   "name": "山外",
+   "x": -32016.0,
+   "z": -4781.5,
+   "radius_m": 750,
+   "region": "kinmen"
+  },
+  {
+   "id": "city_kinmen_2",
+   "type": "city",
+   "name": "金沙",
+   "x": -32624.1,
+   "z": -10089.1,
+   "radius_m": 600,
+   "region": "kinmen"
+  },
+  {
+   "id": "city_kinmen_3",
+   "type": "city",
+   "name": "金寧",
+   "x": -40529.8,
+   "z": -6108.4,
+   "radius_m": 550,
+   "region": "kinmen"
+  },
+  {
+   "id": "city_kinmen_4",
+   "type": "city",
+   "name": "烈嶼",
+   "x": -49753.1,
+   "z": -3454.6,
+   "radius_m": 500,
+   "region": "kinmen"
+  },
+  {
+   "id": "airport_kaohsiung",
+   "type": "airport",
+   "x": -44676.9,
+   "z": 139630.7,
+   "radius_m": 1800
+  },
+  {
+   "id": "city_s_0",
+   "type": "city",
+   "name": "新竹",
+   "x": -13401.0,
+   "z": 16512.1,
+   "radius_m": 2000.0
+  },
+  {
+   "id": "city_s_1",
+   "type": "city",
+   "name": "苗栗",
+   "x": -20891.0,
+   "z": 30002.1,
+   "radius_m": 1000.0
+  },
+  {
+   "id": "city_s_2",
+   "type": "city",
+   "name": "台中",
+   "x": -28482.2,
+   "z": 52669.7,
+   "radius_m": 4000.0
+  },
+  {
+   "id": "city_s_3",
+   "type": "city",
+   "name": "彰化",
+   "x": -35061.3,
+   "z": 56539.8,
+   "radius_m": 1500.0
+  },
+  {
+   "id": "city_s_4",
+   "type": "city",
+   "name": "南投",
+   "x": -27470.1,
+   "z": 65938.6,
+   "radius_m": 1000.0
+  },
+  {
+   "id": "city_s_5",
+   "type": "city",
+   "name": "斗六",
+   "x": -35061.3,
+   "z": 76996.0,
+   "radius_m": 1000.0
+  },
+  {
+   "id": "city_s_6",
+   "type": "city",
+   "name": "嘉義",
+   "x": -39616.0,
+   "z": 89712.0,
+   "radius_m": 1500.0
+  },
+  {
+   "id": "city_s_7",
+   "type": "city",
+   "name": "新營",
+   "x": -46195.1,
+   "z": 99110.8,
+   "radius_m": 1000.0
+  },
+  {
+   "id": "city_s_8",
+   "type": "city",
+   "name": "台南",
+   "x": -51761.9,
+   "z": 116249.8,
+   "radius_m": 3000.0
+  },
+  {
+   "id": "city_s_9",
+   "type": "city",
+   "name": "高雄",
+   "x": -46701.1,
+   "z": 136706.0,
+   "radius_m": 4000.0
+  },
+  {
+   "id": "city_s_10",
+   "type": "city",
+   "name": "屏東",
+   "x": -37591.7,
+   "z": 134494.5,
+   "radius_m": 1500.0
+  },
+  {
+   "id": "city_s_11",
+   "type": "city",
+   "name": "台東",
+   "x": -4696.4,
+   "z": 129518.7,
+   "radius_m": 1500.0
+  },
+  {
+   "id": "airport_penghu",
+   "type": "airport",
+   "x": -81164.5,
+   "z": 84813.7,
+   "radius_m": 1800,
+   "region": "penghu"
+  },
+  {
+   "id": "city_penghu_0",
+   "type": "city",
+   "name": "馬公",
+   "x": -87541.8,
+   "z": 85106.7,
+   "radius_m": 1400,
+   "region": "penghu"
+  },
+  {
+   "id": "city_penghu_1",
+   "type": "city",
+   "name": "湖西",
+   "x": -77950.7,
+   "z": 83226.9,
+   "radius_m": 500,
+   "region": "penghu"
+  },
+  {
+   "id": "city_penghu_2",
+   "type": "city",
+   "name": "白沙",
+   "x": -84480.8,
+   "z": 74159.9,
+   "radius_m": 450,
+   "region": "penghu"
+  },
+  {
+   "id": "city_penghu_3",
+   "type": "city",
+   "name": "西嶼",
+   "x": -93459.8,
+   "z": 81347.2,
+   "radius_m": 400,
+   "region": "penghu"
+  },
+  {
+   "id": "airport_windmill",
+   "type": "airport",
+   "x": -62194.1,
+   "z": 29275.6,
+   "radius_m": 1500,
+   "region": "isl_windmill"
+  },
+  {
+   "id": "airport_bluebay",
+   "type": "airport",
+   "x": -74760.6,
+   "z": 54342.2,
+   "radius_m": 1500,
+   "region": "isl_bluebay"
+  }
+ ],
+ "collider_naming": {
+  "building": "Collider_Bldg_<資產代碼>_<編號>",
+  "landmark": "Collider_LM_<地標代碼>",
+  "airport": "Collider_APT_<機場代碼>_<物件>"
+ },
+ "source": {
+  "dem": "Copernicus DEM GLO-90（ESA，Copernicus 計畫）：北緯 21～25、東經 119～121 共 12 個圖塊",
+  "access": "https://registry.opendata.aws/copernicus-dem/",
+  "accessed": "2026-12-13",
+  "attribution": "produced using Copernicus WorldDEM-90 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved",
+  "note": "遊戲內地形經重新取樣、縮製與進場走廊修整，屬修改後資料，依授權（COP-DEM-GLO-90-F 第 6 條）使用修改版署名",
+  "w2": "高雄小港、澎湖跑道：OurAirports（Public Domain，2026-12-18）；澎湖地形：Copernicus DEM GLO-30；城市、地標、鄉鎮座標為公開資料概略值（需驗證）",
+  "w4": "風車島、藍灣島為虛構島嶼：地形、跑道與建物配置由 tools/world/build_world_v05.py 程序化產生（無外部資料）"
+ },
+ "stats": {
+  "height_min": -45.0,
+  "height_max": 3117.656005859375,
+  "tiles": 126,
+  "land_ratio": 0.3691936241262467,
+  "urban_cells": 119427
+ },
+ "papi": [
+  {
+   "airport": "main",
+   "runway": "36",
+   "x": -51.0,
+   "z": 2580.0,
+   "y": 8.5,
+   "approach_heading_deg": 360.0,
+   "glide_deg": 3.0,
+   "units": [
+    {
+     "id": 1,
+     "x": -64.5,
+     "z": 2580.0
+    },
+    {
+     "id": 2,
+     "x": -55.5,
+     "z": 2580.0
+    },
+    {
+     "id": 3,
+     "x": -46.5,
+     "z": 2580.0
+    },
+    {
+     "id": 4,
+     "x": -37.5,
+     "z": 2580.0
+    }
+   ]
+  },
+  {
+   "airport": "main",
+   "runway": "18",
+   "x": 51.0,
+   "z": 180.0,
+   "y": 8.5,
+   "approach_heading_deg": 180.0,
+   "glide_deg": 3.0,
+   "units": [
+    {
+     "id": 1,
+     "x": 64.5,
+     "z": 180.0
+    },
+    {
+     "id": 2,
+     "x": 55.5,
+     "z": 180.0
+    },
+    {
+     "id": 3,
+     "x": 46.5,
+     "z": 180.0
+    },
+    {
+     "id": 4,
+     "x": 37.5,
+     "z": 180.0
+    }
+   ]
+  },
+  {
+   "airport": "songshan",
+   "runway": "10",
+   "x": 15188.51,
+   "z": 1675.93,
+   "y": 6.5,
+   "approach_heading_deg": 96.0,
+   "glide_deg": 3.0,
+   "units": [
+    {
+     "id": 1,
+     "x": 15189.92,
+     "z": 1662.5
+    },
+    {
+     "id": 2,
+     "x": 15188.98,
+     "z": 1671.46
+    },
+    {
+     "id": 3,
+     "x": 15188.04,
+     "z": 1680.41
+    },
+    {
+     "id": 4,
+     "x": 15187.1,
+     "z": 1689.36
+    }
+   ]
+  },
+  {
+   "airport": "songshan",
+   "runway": "28",
+   "x": 17170.29,
+   "z": 2001.87,
+   "y": 6.5,
+   "approach_heading_deg": 276.0,
+   "glide_deg": 3.0,
+   "units": [
+    {
+     "id": 1,
+     "x": 17168.88,
+     "z": 2015.3
+    },
+    {
+     "id": 2,
+     "x": 17169.82,
+     "z": 2006.34
+    },
+    {
+     "id": 3,
+     "x": 17170.76,
+     "z": 1997.39
+    },
+    {
+     "id": 4,
+     "x": 17171.7,
+     "z": 1988.44
+    }
+   ]
+  },
+  {
+   "airport": "hualien",
+   "runway": "03",
+   "x": 18934.39,
+   "z": 60610.93,
+   "y": 14.5,
+   "approach_heading_deg": 28.0,
+   "glide_deg": 3.0,
+   "units": [
+    {
+     "id": 1,
+     "x": 18922.47,
+     "z": 60604.59
+    },
+    {
+     "id": 2,
+     "x": 18930.41,
+     "z": 60608.81
+    },
+    {
+     "id": 3,
+     "x": 18938.36,
+     "z": 60613.04
+    },
+    {
+     "id": 4,
+     "x": 18946.31,
+     "z": 60617.26
+    }
+   ]
+  },
+  {
+   "airport": "hualien",
+   "runway": "21",
+   "x": 20033.82,
+   "z": 58760.47,
+   "y": 14.5,
+   "approach_heading_deg": 208.0,
+   "glide_deg": 3.0,
+   "units": [
+    {
+     "id": 1,
+     "x": 20045.73,
+     "z": 58766.81
+    },
+    {
+     "id": 2,
+     "x": 20037.79,
+     "z": 58762.59
+    },
+    {
+     "id": 3,
+     "x": 20029.84,
+     "z": 58758.36
+    },
+    {
+     "id": 4,
+     "x": 20021.89,
+     "z": 58754.14
+    }
+   ]
+  },
+  {
+   "airport": "kinmen",
+   "runway": "06",
+   "x": -39089.0,
+   "z": -2498.4,
+   "y": 19.9,
+   "approach_heading_deg": 63.1,
+   "glide_deg": 3.0,
+   "units": [
+    {
+     "id": 1,
+     "x": -39095.1,
+     "z": -2510.4
+    },
+    {
+     "id": 2,
+     "x": -39091.1,
+     "z": -2502.4
+    },
+    {
+     "id": 3,
+     "x": -39087.0,
+     "z": -2494.3
+    },
+    {
+     "id": 4,
+     "x": -39082.9,
+     "z": -2486.3
+    }
+   ]
+  },
+  {
+   "airport": "kinmen",
+   "runway": "24",
+   "x": -36902.6,
+   "z": -3493.2,
+   "y": 19.9,
+   "approach_heading_deg": 243.1,
+   "glide_deg": 3.0,
+   "units": [
+    {
+     "id": 1,
+     "x": -36896.5,
+     "z": -3481.2
+    },
+    {
+     "id": 2,
+     "x": -36900.5,
+     "z": -3489.2
+    },
+    {
+     "id": 3,
+     "x": -36904.6,
+     "z": -3497.2
+    },
+    {
+     "id": 4,
+     "x": -36908.7,
+     "z": -3505.3
+    }
+   ]
+  },
+  {
+   "airport": "kaohsiung",
+   "runway": "09",
+   "x": -45948.9,
+   "z": 139525.52,
+   "y": 7.5,
+   "approach_heading_deg": 92.1,
+   "glide_deg": 3.0,
+   "units": [
+    {
+     "id": 1,
+     "x": -45948.41,
+     "z": 139512.03
+    },
+    {
+     "id": 2,
+     "x": -45948.74,
+     "z": 139521.02
+    },
+    {
+     "id": 3,
+     "x": -45949.06,
+     "z": 139530.02
+    },
+    {
+     "id": 4,
+     "x": -45949.39,
+     "z": 139539.01
+    }
+   ]
+  },
+  {
+   "airport": "kaohsiung",
+   "runway": "27",
+   "x": -43404.9,
+   "z": 139735.88,
+   "y": 7.5,
+   "approach_heading_deg": 272.1,
+   "glide_deg": 3.0,
+   "units": [
+    {
+     "id": 1,
+     "x": -43405.39,
+     "z": 139749.37
+    },
+    {
+     "id": 2,
+     "x": -43405.06,
+     "z": 139740.38
+    },
+    {
+     "id": 3,
+     "x": -43404.74,
+     "z": 139731.38
+    },
+    {
+     "id": 4,
+     "x": -43404.41,
+     "z": 139722.39
+    }
+   ]
+  },
+  {
+   "airport": "penghu",
+   "runway": "02",
+   "x": -81581.86,
+   "z": 85939.93,
+   "y": 22.1,
+   "approach_heading_deg": 17.9,
+   "glide_deg": 3.0,
+   "units": [
+    {
+     "id": 1,
+     "x": -81594.71,
+     "z": 85935.79
+    },
+    {
+     "id": 2,
+     "x": -81586.14,
+     "z": 85938.55
+    },
+    {
+     "id": 3,
+     "x": -81577.58,
+     "z": 85941.32
+    },
+    {
+     "id": 4,
+     "x": -81569.01,
+     "z": 85944.09
+    }
+   ]
+  },
+  {
+   "airport": "penghu",
+   "runway": "20",
+   "x": -80747.14,
+   "z": 83687.46,
+   "y": 22.1,
+   "approach_heading_deg": 197.9,
+   "glide_deg": 3.0,
+   "units": [
+    {
+     "id": 1,
+     "x": -80734.29,
+     "z": 83691.61
+    },
+    {
+     "id": 2,
+     "x": -80742.86,
+     "z": 83688.85
+    },
+    {
+     "id": 3,
+     "x": -80751.42,
+     "z": 83686.08
+    },
+    {
+     "id": 4,
+     "x": -80759.99,
+     "z": 83683.31
+    }
+   ]
+  },
+  {
+   "airport": "windmill",
+   "runway": "08",
+   "x": -62980.04,
+   "z": 29433.4,
+   "y": 3.5,
+   "approach_heading_deg": 75.0,
+   "glide_deg": 3.0,
+   "units": [
+    {
+     "id": 1,
+     "x": -62983.53,
+     "z": 29420.35
+    },
+    {
+     "id": 2,
+     "x": -62981.21,
+     "z": 29429.05
+    },
+    {
+     "id": 3,
+     "x": -62978.88,
+     "z": 29437.74
+    },
+    {
+     "id": 4,
+     "x": -62976.55,
+     "z": 29446.43
+    }
+   ]
+  },
+  {
+   "airport": "windmill",
+   "runway": "26",
+   "x": -61408.15,
+   "z": 29117.81,
+   "y": 3.5,
+   "approach_heading_deg": 255.0,
+   "glide_deg": 3.0,
+   "units": [
+    {
+     "id": 1,
+     "x": -61404.67,
+     "z": 29130.85
+    },
+    {
+     "id": 2,
+     "x": -61406.99,
+     "z": 29122.15
+    },
+    {
+     "id": 3,
+     "x": -61409.32,
+     "z": 29113.46
+    },
+    {
+     "id": 4,
+     "x": -61411.65,
+     "z": 29104.77
+    }
+   ]
+  },
+  {
+   "airport": "bluebay",
+   "runway": "11",
+   "x": -75400.94,
+   "z": 54054.86,
+   "y": 22.5,
+   "approach_heading_deg": 110.0,
+   "glide_deg": 3.0,
+   "units": [
+    {
+     "id": 1,
+     "x": -75396.32,
+     "z": 54042.18
+    },
+    {
+     "id": 2,
+     "x": -75399.4,
+     "z": 54050.63
+    },
+    {
+     "id": 3,
+     "x": -75402.48,
+     "z": 54059.09
+    },
+    {
+     "id": 4,
+     "x": -75405.56,
+     "z": 54067.55
+    }
+   ]
+  },
+  {
+   "airport": "bluebay",
+   "runway": "29",
+   "x": -74120.26,
+   "z": 54629.54,
+   "y": 22.5,
+   "approach_heading_deg": 290.0,
+   "glide_deg": 3.0,
+   "units": [
+    {
+     "id": 1,
+     "x": -74124.88,
+     "z": 54642.22
+    },
+    {
+     "id": 2,
+     "x": -74121.8,
+     "z": 54633.77
+    },
+    {
+     "id": 3,
+     "x": -74118.72,
+     "z": 54625.31
+    },
+    {
+     "id": 4,
+     "x": -74115.64,
+     "z": 54616.85
+    }
+   ]
+  }
+ ],
+ "papi_note": "位置為 ICAO 一般配置的暫定值（需驗證）；物件名稱 APT_<機場>_PAPI_<跑道>_<1-4>",
+ "bridges": [
+  {
+   "id": "kinmen_bridge",
+   "name": "金門大橋",
+   "region": "kinmen",
+   "a": {
+    "x": -43715.5,
+    "z": -6501.1,
+    "ground_m": 7.0
+   },
+   "b": {
+    "x": -47378.1,
+    "z": -4714.8,
+    "ground_m": 3.1
+   },
+   "sea_span_m": 4075.0,
+   "deck_width_m": 15.0,
+   "towers": 5,
+   "tower_spacing_m": 200.0,
+   "note": "中心座標 24.45083N 118.28306E、全長約 5.4 km、橋面寬 15 m、5 座橋塔（Wikipedia）；端點為海岸線推算，主跨 200 m 與 280 m 資料不一致，暫採 200 m（需驗證）"
+  },
+  {
+   "id": "penghu_bridge",
+   "name": "澎湖跨海大橋",
+   "region": "penghu",
+   "style": "girder",
+   "a": {
+    "x": -88903.0,
+    "z": 74757.1,
+    "ground_m": 5.8
+   },
+   "b": {
+    "x": -89966.1,
+    "z": 76936.6,
+    "ground_m": 5.2
+   },
+   "sea_span_m": 2425.0,
+   "deck_width_m": 13.0,
+   "towers": 0,
+   "tower_spacing_m": 0,
+   "note": "白沙島—西嶼，跨吼門水道；全長約 2.5 km（一般資料），端點為海岸線推算，橋型以連續梁簡化（需驗證）"
+  }
+ ],
+ "regions": [
+  {
+   "id": "kinmen",
+   "name": "金門",
+   "version": "region_kinmen_v02",
+   "generated": "2026-12-13",
+   "grid": {
+    "origin_x": -66300.0,
+    "origin_z": -24250.0,
+    "spacing_m": 50.0,
+    "cols": 887,
+    "rows": 642
+   },
+   "height_file": "region_kinmen_height_v02.bin",
+   "landcover_file": "region_kinmen_landcover_v02.bin",
+   "projection": {
+    "anchor_lon": 118.35916666666667,
+    "anchor_lat": 24.42777777777778,
+    "anchor_game_x": -37979.1,
+    "anchor_game_z": -2987.8,
+    "horizontal_scale": 1.0,
+    "vertical_scale": 1.0,
+    "note": "區域內部 1:1，高度不縮。v02 起錨點不再依地理投影，而是放在台灣正西方（遊戲距離主機場約 38 km，使用者 2026-12-13 定案）"
+   },
+   "bounds_geo": [
+    118.08,
+    24.33,
+    118.517,
+    24.62
+   ],
+   "source": {
+    "dem": "Copernicus DEM GLO-30（ESA，Copernicus 計畫）",
+    "access": "https://registry.opendata.aws/copernicus-dem/",
+    "accessed": "2026-12-12",
+    "attribution": "produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved",
+    "runway": "OurAirports runways.csv（Public Domain），2026-12-12 下載"
+   }
+  },
+  {
+   "id": "penghu",
+   "name": "澎湖",
+   "version": "region_penghu_v01",
+   "generated": "2026-12-18",
+   "grid": {
+    "origin_x": -102450.0,
+    "origin_z": 64750.0,
+    "spacing_m": 50.0,
+    "cols": 654,
+    "rows": 620
+   },
+   "height_file": "region_penghu_height_v01.bin",
+   "landcover_file": "region_penghu_landcover_v01.bin",
+   "projection": {
+    "anchor_lon": 119.627998,
+    "anchor_lat": 23.568701,
+    "anchor_game_x": -81216.0,
+    "anchor_game_z": 84808.0,
+    "horizontal_scale": 1.0,
+    "vertical_scale": 1.0,
+    "note": "錨點（馬公機場 ARP）位置依台灣投影（水平 0.5 倍）；區域內部 1:1，高度不縮（比照金門）"
+   },
+   "bounds_geo": [
+    119.42,
+    23.47,
+    119.74,
+    23.75
+   ],
+   "source": {
+    "dem": "Copernicus DEM GLO-30（ESA，Copernicus 計畫）",
+    "access": "https://registry.opendata.aws/copernicus-dem/",
+    "accessed": "2026-12-18",
+    "attribution": "produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved",
+    "runway": "OurAirports runways.csv（Public Domain），2026-12-18 下載"
+   }
+  },
+  {
+   "id": "isl_windmill",
+   "name": "風車島",
+   "version": "region_isl_windmill_v01",
+   "generated": "2026-12-19",
+   "fictional": true,
+   "theme": "NL",
+   "grid": {
+    "origin_x": -67500.0,
+    "origin_z": 24500.0,
+    "spacing_m": 50.0,
+    "cols": 221,
+    "rows": 221
+   },
+   "height_file": "region_isl_windmill_height_v01.bin",
+   "landcover_file": "region_isl_windmill_landcover_v01.bin",
+   "projection": {
+    "anchor_game_x": -62000.0,
+    "anchor_game_z": 30000.0,
+    "horizontal_scale": 1.0,
+    "vertical_scale": 1.0,
+    "note": "虛構島嶼：地形由 tools/world/build_world_v05.py 程序化產生，非真實地理"
+   },
+   "source": {
+    "dem": "程序化產生（虛構島嶼，無外部資料）",
+    "attribution": ""
+   }
+  },
+  {
+   "id": "isl_bluebay",
+   "name": "藍灣島",
+   "version": "region_isl_bluebay_v01",
+   "generated": "2026-12-19",
+   "fictional": true,
+   "theme": "GR",
+   "grid": {
+    "origin_x": -80000.0,
+    "origin_z": 50000.0,
+    "spacing_m": 50.0,
+    "cols": 201,
+    "rows": 201
+   },
+   "height_file": "region_isl_bluebay_height_v01.bin",
+   "landcover_file": "region_isl_bluebay_landcover_v01.bin",
+   "projection": {
+    "anchor_game_x": -75000.0,
+    "anchor_game_z": 55000.0,
+    "horizontal_scale": 1.0,
+    "vertical_scale": 1.0,
+    "note": "虛構島嶼：地形由 tools/world/build_world_v05.py 程序化產生，非真實地理"
+   },
+   "source": {
+    "dem": "程序化產生（虛構島嶼，無外部資料）",
+    "attribution": ""
+   }
+  }
+ ],
+ "terrain": {
+  "height_decode": "height_m = uint16 / 10 - 100",
+  "landcover_classes": {
+   "0": "海",
+   "1": "海岸沙灘",
+   "2": "農田（稻田、魚塭）",
+   "3": "城市",
+   "4": "森林",
+   "5": "高山草原與岩壁",
+   "7": "機場"
+  },
+  "tiles": {
+   "path": "v03/tiles/",
+   "name": "t_<ix>_<iz>.bin",
+   "origin_x": -70000.0,
+   "origin_z": -20000.0,
+   "tile_size_m": 10000.0,
+   "spacing_m": 50.0,
+   "samples": 201,
+   "tile_cols": 12,
+   "tile_rows": 20,
+   "layout": "uint16 LE 高度 samples×samples（列 0 = 北，欄 0 = 西）後接 uint8 地表分類 samples×samples；相鄰分塊共用邊界樣本",
+   "available": [
+    "0_0",
+    "8_0",
+    "6_1",
+    "7_1",
+    "8_1",
+    "9_1",
+    "10_1",
+    "5_2",
+    "6_2",
+    "7_2",
+    "8_2",
+    "9_2",
+    "10_2",
+    "5_3",
+    "6_3",
+    "7_3",
+    "8_3",
+    "9_3",
+    "10_3",
+    "4_4",
+    "5_4",
+    "6_4",
+    "7_4",
+    "8_4",
+    "9_4",
+    "10_4",
+    "3_5",
+    "4_5",
+    "5_5",
+    "6_5",
+    "7_5",
+    "8_5",
+    "9_5",
+    "10_5",
+    "3_6",
+    "4_6",
+    "5_6",
+    "6_6",
+    "7_6",
+    "8_6",
+    "9_6",
+    "2_7",
+    "3_7",
+    "4_7",
+    "5_7",
+    "6_7",
+    "7_7",
+    "8_7",
+    "9_7",
+    "2_8",
+    "3_8",
+    "4_8",
+    "5_8",
+    "6_8",
+    "7_8",
+    "8_8",
+    "9_8",
+    "1_9",
+    "2_9",
+    "3_9",
+    "4_9",
+    "5_9",
+    "6_9",
+    "7_9",
+    "8_9",
+    "1_10",
+    "2_10",
+    "3_10",
+    "4_10",
+    "5_10",
+    "6_10",
+    "7_10",
+    "8_10",
+    "0_11",
+    "1_11",
+    "2_11",
+    "3_11",
+    "4_11",
+    "5_11",
+    "6_11",
+    "7_11",
+    "8_11",
+    "1_12",
+    "2_12",
+    "3_12",
+    "4_12",
+    "5_12",
+    "6_12",
+    "7_12",
+    "8_12",
+    "0_13",
+    "1_13",
+    "2_13",
+    "3_13",
+    "4_13",
+    "5_13",
+    "6_13",
+    "7_13",
+    "1_14",
+    "2_14",
+    "3_14",
+    "4_14",
+    "5_14",
+    "6_14",
+    "7_14",
+    "1_15",
+    "2_15",
+    "3_15",
+    "4_15",
+    "5_15",
+    "6_15",
+    "8_15",
+    "2_16",
+    "3_16",
+    "4_16",
+    "5_16",
+    "2_17",
+    "3_17",
+    "4_17",
+    "5_17",
+    "4_18",
+    "5_18",
+    "8_18",
+    "4_19",
+    "5_19",
+    "8_19"
+   ],
+   "color": {
+    "reserved": true,
+    "name": "t_<ix>_<iz>_color.bin",
+    "format": "預留：RGB565 little-endian samples×samples（Q4 衛星影像或程序化色彩），本版未提供"
+   },
+   "missing_tile": "不在 available 的分塊為海，取總覽網格"
+  },
+  "overview": {
+   "file": "overview_v03.bin",
+   "origin_x": -70000.0,
+   "origin_z": -20000.0,
+   "spacing_m": 500.0,
+   "cols": 241,
+   "rows": 401,
+   "layout": "uint16 LE 高度 rows×cols 後接 uint8 地表分類 rows×cols"
+  }
+ },
+ "islands": [
+  {
+   "id": "isl_windmill",
+   "name": "風車島",
+   "theme": "NL",
+   "fictional": true,
+   "region": "isl_windmill",
+   "airport": "windmill",
+   "x": -62000.0,
+   "z": 30000.0,
+   "radius_m": 4362.0,
+   "kit": "island_kit.glb",
+   "description": "荷蘭風：風車群、運河屋、紅磚稜堡、鬱金香田（呼應台灣荷蘭時期歷史）",
+   "placements": [
+    {
+     "part": "ISL_NL_Canal_Row",
+     "x": -62151.8,
+     "z": 31288.2,
+     "rot_deg": 15.0,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_NL_Canal_Row",
+     "x": -62063.8,
+     "z": 31616.6,
+     "rot_deg": 195.0,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_NL_Canal_Row",
+     "x": -62050.7,
+     "z": 31240.4,
+     "rot_deg": 15.0,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_NL_Canal_Row",
+     "x": -61953.6,
+     "z": 31602.6,
+     "rot_deg": 195.0,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_NL_Canal_Row",
+     "x": -61939.3,
+     "z": 31231.2,
+     "rot_deg": 15.0,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_NL_Canal_Row",
+     "x": -61851.3,
+     "z": 31559.6,
+     "rot_deg": 195.0,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_NL_Canal_Row",
+     "x": -61838.2,
+     "z": 31183.4,
+     "rot_deg": 15.0,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_NL_Canal_Row",
+     "x": -61741.1,
+     "z": 31545.7,
+     "rot_deg": 195.0,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_NL_Canal_Row",
+     "x": -61726.8,
+     "z": 31174.3,
+     "rot_deg": 15.0,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_NL_Canal_Row",
+     "x": -61638.8,
+     "z": 31502.7,
+     "rot_deg": 195.0,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_NL_Canal_Row",
+     "x": -61625.7,
+     "z": 31126.5,
+     "rot_deg": 15.0,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_NL_Canal_Row",
+     "x": -61528.6,
+     "z": 31488.7,
+     "rot_deg": 195.0,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_NL_Canal_Row",
+     "x": -61514.3,
+     "z": 31117.4,
+     "rot_deg": 15.0,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_NL_Canal_Row",
+     "x": -61426.3,
+     "z": 31445.8,
+     "rot_deg": 195.0,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_NL_Canal_Row",
+     "x": -61413.2,
+     "z": 31069.6,
+     "rot_deg": 15.0,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_NL_Canal_Row",
+     "x": -61316.1,
+     "z": 31431.8,
+     "rot_deg": 195.0,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Common_Canal",
+     "x": -61700.8,
+     "z": 31348.5,
+     "rot_deg": 15.0,
+     "on": "canal"
+    },
+    {
+     "part": "ISL_Common_Canal",
+     "x": -62765.8,
+     "z": 30619.3,
+     "rot_deg": 105.0,
+     "on": "canal"
+    },
+    {
+     "part": "ISL_Common_Canal",
+     "x": -61316.9,
+     "z": 30231.1,
+     "rot_deg": 105.0,
+     "on": "canal"
+    },
+    {
+     "part": "ISL_NL_Fort",
+     "x": -59697.3,
+     "z": 29900.6,
+     "rot_deg": 105.0,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_NL_Windmill",
+     "x": -64084.4,
+     "z": 32266.7,
+     "rot_deg": 135.0,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_NL_Windmill",
+     "x": -63788.9,
+     "z": 32187.5,
+     "rot_deg": 135.0,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_NL_Windmill",
+     "x": -63493.4,
+     "z": 32108.4,
+     "rot_deg": 135.0,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_NL_Windmill",
+     "x": -63198.0,
+     "z": 32029.2,
+     "rot_deg": 135.0,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_NL_Windmill",
+     "x": -62902.5,
+     "z": 31950.0,
+     "rot_deg": 135.0,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_NL_Windmill",
+     "x": -62607.1,
+     "z": 31870.9,
+     "rot_deg": 135.0,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_NL_Windmill",
+     "x": -62311.6,
+     "z": 31791.7,
+     "rot_deg": 135.0,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_NL_TulipField",
+     "x": -61800.6,
+     "z": 30920.3,
+     "rot_deg": 195.0,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_NL_TulipField",
+     "x": -60058.0,
+     "z": 29660.0,
+     "rot_deg": 195.0,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_NL_TulipField",
+     "x": -60565.2,
+     "z": 29916.9,
+     "rot_deg": 105.0,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_NL_TulipField",
+     "x": -64013.5,
+     "z": 31268.6,
+     "rot_deg": 195.0,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_NL_TulipField",
+     "x": -62660.0,
+     "z": 30949.3,
+     "rot_deg": 105.0,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_NL_TulipField",
+     "x": -62313.3,
+     "z": 30043.4,
+     "rot_deg": 195.0,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_NL_TulipField",
+     "x": -63384.5,
+     "z": 30489.8,
+     "rot_deg": 195.0,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_NL_TulipField",
+     "x": -62973.4,
+     "z": 30656.5,
+     "rot_deg": 105.0,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_NL_Farmhouse",
+     "x": -63330.3,
+     "z": 31853.3,
+     "rot_deg": 185.8,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_NL_Farmhouse",
+     "x": -63716.6,
+     "z": 31311.3,
+     "rot_deg": 279.6,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_NL_Farmhouse",
+     "x": -61082.7,
+     "z": 31153.0,
+     "rot_deg": 14.3,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_NL_Farmhouse",
+     "x": -61720.1,
+     "z": 30470.4,
+     "rot_deg": 22.4,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_NL_Farmhouse",
+     "x": -60970.6,
+     "z": 31002.5,
+     "rot_deg": 213.5,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_NL_Farmhouse",
+     "x": -62891.4,
+     "z": 31493.4,
+     "rot_deg": 183.4,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_NL_Farmhouse",
+     "x": -61672.1,
+     "z": 31004.8,
+     "rot_deg": 53.3,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_NL_Farmhouse",
+     "x": -60153.9,
+     "z": 30468.1,
+     "rot_deg": 283.4,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -63425.2,
+     "z": 31591.9,
+     "rot_deg": 68.9,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -63991.2,
+     "z": 31946.0,
+     "rot_deg": 310.1,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -59904.5,
+     "z": 29382.7,
+     "rot_deg": 98.7,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -64609.0,
+     "z": 31309.0,
+     "rot_deg": 259.2,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -63449.1,
+     "z": 30973.8,
+     "rot_deg": 289.8,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -59724.1,
+     "z": 28103.3,
+     "rot_deg": 173.6,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -59849.7,
+     "z": 29179.6,
+     "rot_deg": 212.2,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -64484.9,
+     "z": 31382.0,
+     "rot_deg": 330.9,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -59786.9,
+     "z": 30935.5,
+     "rot_deg": 237.7,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -63155.4,
+     "z": 31389.9,
+     "rot_deg": 76.2,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -60549.9,
+     "z": 27988.2,
+     "rot_deg": 297.2,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -63986.2,
+     "z": 30105.7,
+     "rot_deg": 114.0,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -61222.9,
+     "z": 28612.3,
+     "rot_deg": 142.7,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -62806.0,
+     "z": 28758.2,
+     "rot_deg": 227.9,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -62441.2,
+     "z": 31033.0,
+     "rot_deg": 235.4,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -62020.6,
+     "z": 31464.3,
+     "rot_deg": 227.6,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -62033.2,
+     "z": 28897.3,
+     "rot_deg": 358.6,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -60323.4,
+     "z": 30360.6,
+     "rot_deg": 46.3,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -61177.1,
+     "z": 31132.4,
+     "rot_deg": 261.5,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -63102.0,
+     "z": 28852.1,
+     "rot_deg": 73.2,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -59081.5,
+     "z": 30321.8,
+     "rot_deg": 284.8,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -60441.7,
+     "z": 30005.7,
+     "rot_deg": 330.4,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -60924.3,
+     "z": 29764.9,
+     "rot_deg": 27.8,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -62326.8,
+     "z": 29039.3,
+     "rot_deg": 47.8,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -61680.1,
+     "z": 31058.1,
+     "rot_deg": 106.2,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -60456.8,
+     "z": 29736.4,
+     "rot_deg": 53.7,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -59476.3,
+     "z": 28998.8,
+     "rot_deg": 106.3,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -60402.7,
+     "z": 28185.2,
+     "rot_deg": 264.1,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -63838.9,
+     "z": 30132.7,
+     "rot_deg": 83.5,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -60180.6,
+     "z": 29143.2,
+     "rot_deg": 350.9,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -61099.9,
+     "z": 30552.3,
+     "rot_deg": 187.7,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -59802.9,
+     "z": 28318.5,
+     "rot_deg": 355.8,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -62647.3,
+     "z": 30239.8,
+     "rot_deg": 6.0,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -61571.5,
+     "z": 31743.4,
+     "rot_deg": 102.8,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -63227.9,
+     "z": 31932.2,
+     "rot_deg": 6.1,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -62610.0,
+     "z": 32126.7,
+     "rot_deg": 94.4,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -59930.4,
+     "z": 29902.0,
+     "rot_deg": 290.2,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -60979.5,
+     "z": 27964.5,
+     "rot_deg": 160.9,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -62726.9,
+     "z": 30158.7,
+     "rot_deg": 45.9,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -63482.3,
+     "z": 30686.6,
+     "rot_deg": 139.6,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -60252.4,
+     "z": 29986.2,
+     "rot_deg": 310.1,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -60587.8,
+     "z": 30063.4,
+     "rot_deg": 103.5,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -61500.6,
+     "z": 30967.1,
+     "rot_deg": 190.5,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -61808.3,
+     "z": 28215.0,
+     "rot_deg": 67.2,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -60940.8,
+     "z": 30038.3,
+     "rot_deg": 57.1,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -59785.6,
+     "z": 28134.4,
+     "rot_deg": 183.7,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -63773.3,
+     "z": 31359.6,
+     "rot_deg": 99.5,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -64471.6,
+     "z": 28974.9,
+     "rot_deg": 62.9,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -63678.3,
+     "z": 30643.1,
+     "rot_deg": 162.4,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -60161.4,
+     "z": 30216.4,
+     "rot_deg": 304.2,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -64260.4,
+     "z": 30122.2,
+     "rot_deg": 33.7,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -64010.1,
+     "z": 31513.3,
+     "rot_deg": 234.2,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -61836.6,
+     "z": 28223.1,
+     "rot_deg": 154.6,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -61278.6,
+     "z": 28542.1,
+     "rot_deg": 138.8,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -63657.3,
+     "z": 30168.9,
+     "rot_deg": 166.8,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -64355.6,
+     "z": 31932.5,
+     "rot_deg": 22.3,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -63823.7,
+     "z": 32314.7,
+     "rot_deg": 271.2,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -63247.7,
+     "z": 28977.1,
+     "rot_deg": 139.2,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -62529.4,
+     "z": 31627.9,
+     "rot_deg": 150.8,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -63919.9,
+     "z": 32201.1,
+     "rot_deg": 224.0,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -64504.8,
+     "z": 29241.2,
+     "rot_deg": 167.7,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -64146.2,
+     "z": 31131.5,
+     "rot_deg": 221.9,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -64314.1,
+     "z": 31849.4,
+     "rot_deg": 283.2,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -59497.3,
+     "z": 30033.5,
+     "rot_deg": 249.4,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -64326.8,
+     "z": 28851.5,
+     "rot_deg": 23.6,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -59245.4,
+     "z": 29871.9,
+     "rot_deg": 340.9,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -62586.5,
+     "z": 31186.5,
+     "rot_deg": 23.5,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -61650.2,
+     "z": 30177.9,
+     "rot_deg": 179.6,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -62337.7,
+     "z": 30432.3,
+     "rot_deg": 348.0,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -61898.7,
+     "z": 31317.3,
+     "rot_deg": 20.1,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Common_Pier",
+     "x": -61593.5,
+     "z": 31671.7,
+     "rot_deg": 15.0,
+     "on": "sea"
+    },
+    {
+     "part": "ISL_Common_Boat_Sail",
+     "x": -61580.0,
+     "z": 32185.8,
+     "rot_deg": 138.7,
+     "on": "sea"
+    },
+    {
+     "part": "ISL_Common_Boat_Sail",
+     "x": -61314.7,
+     "z": 32094.0,
+     "rot_deg": 201.7,
+     "on": "sea"
+    },
+    {
+     "part": "ISL_Common_Boat_Sail",
+     "x": -61133.1,
+     "z": 32076.4,
+     "rot_deg": 223.2,
+     "on": "sea"
+    },
+    {
+     "part": "ISL_Common_Lighthouse",
+     "x": -59015.1,
+     "z": 29355.5,
+     "rot_deg": 105.0,
+     "on": "ground"
+    }
+   ]
+  },
+  {
+   "id": "isl_bluebay",
+   "name": "藍灣島",
+   "theme": "GR",
+   "fictional": true,
+   "region": "isl_bluebay",
+   "airport": "bluebay",
+   "x": -75000.0,
+   "z": 55000.0,
+   "radius_m": 3943.0,
+   "kit": "island_kit.glb",
+   "description": "地中海風：白牆藍頂聚落、海灣港口、山脊風車、燈塔",
+   "placements": [
+    {
+     "part": "ISL_GR_House_Cluster",
+     "x": -77049.8,
+     "z": 56150.1,
+     "rot_deg": 44.4,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_GR_House_Cluster",
+     "x": -77127.5,
+     "z": 56070.9,
+     "rot_deg": 44.4,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_GR_House_Cluster",
+     "x": -76894.5,
+     "z": 56154.7,
+     "rot_deg": 38.8,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_GR_House_Cluster",
+     "x": -76964.3,
+     "z": 56067.8,
+     "rot_deg": 38.8,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_GR_House_Cluster",
+     "x": -77034.0,
+     "z": 55981.0,
+     "rot_deg": 38.8,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_GR_House_Cluster",
+     "x": -76810.5,
+     "z": 56087.9,
+     "rot_deg": 33.2,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_GR_House_Cluster",
+     "x": -76871.7,
+     "z": 55994.2,
+     "rot_deg": 33.2,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_GR_House_Cluster",
+     "x": -76932.9,
+     "z": 55900.6,
+     "rot_deg": 33.2,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_GR_House_Cluster",
+     "x": -76721.0,
+     "z": 56029.5,
+     "rot_deg": 27.6,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_GR_House_Cluster",
+     "x": -76773.1,
+     "z": 55929.9,
+     "rot_deg": 27.6,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_GR_House_Cluster",
+     "x": -76825.2,
+     "z": 55830.3,
+     "rot_deg": 27.6,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_GR_House_Cluster",
+     "x": -76626.8,
+     "z": 55980.2,
+     "rot_deg": 22.1,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_GR_House_Cluster",
+     "x": -76669.3,
+     "z": 55875.5,
+     "rot_deg": 22.1,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_GR_House_Cluster",
+     "x": -76711.8,
+     "z": 55770.9,
+     "rot_deg": 22.1,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_GR_House_Cluster",
+     "x": -76528.7,
+     "z": 55940.3,
+     "rot_deg": 16.7,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_GR_House_Cluster",
+     "x": -76561.2,
+     "z": 55831.6,
+     "rot_deg": 16.7,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_GR_House_Cluster",
+     "x": -76593.7,
+     "z": 55722.9,
+     "rot_deg": 16.7,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_GR_House_Cluster",
+     "x": -76427.7,
+     "z": 55910.2,
+     "rot_deg": 11.2,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_GR_Chapel",
+     "x": -74752.5,
+     "z": 55781.8,
+     "rot_deg": 94.1,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_GR_Chapel",
+     "x": -76778.7,
+     "z": 55800.0,
+     "rot_deg": 262.3,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_GR_Windmill",
+     "x": -76484.7,
+     "z": 55570.6,
+     "rot_deg": 135.0,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_GR_Windmill",
+     "x": -76258.4,
+     "z": 55623.5,
+     "rot_deg": 135.0,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_GR_Windmill",
+     "x": -76032.1,
+     "z": 55676.4,
+     "rot_deg": 135.0,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_GR_Windmill",
+     "x": -75805.7,
+     "z": 55729.3,
+     "rot_deg": 135.0,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_GR_Harbor",
+     "x": -75893.1,
+     "z": 56138.2,
+     "rot_deg": 340.0,
+     "on": "sea"
+    },
+    {
+     "part": "ISL_Common_Boat_Sail",
+     "x": -76202.1,
+     "z": 57184.8,
+     "rot_deg": 98.9,
+     "on": "sea"
+    },
+    {
+     "part": "ISL_Common_Boat_Fishing",
+     "x": -76309.7,
+     "z": 56588.1,
+     "rot_deg": 54.0,
+     "on": "sea"
+    },
+    {
+     "part": "ISL_Common_Boat_Sail",
+     "x": -76692.8,
+     "z": 57044.0,
+     "rot_deg": 152.1,
+     "on": "sea"
+    },
+    {
+     "part": "ISL_Common_Boat_Fishing",
+     "x": -76448.6,
+     "z": 56420.5,
+     "rot_deg": 245.8,
+     "on": "sea"
+    },
+    {
+     "part": "ISL_Common_Boat_Sail",
+     "x": -76439.7,
+     "z": 57087.0,
+     "rot_deg": 124.5,
+     "on": "sea"
+    },
+    {
+     "part": "ISL_Common_Boat_Fishing",
+     "x": -76754.1,
+     "z": 56766.2,
+     "rot_deg": 279.1,
+     "on": "sea"
+    },
+    {
+     "part": "ISL_Common_Lighthouse",
+     "x": -75077.0,
+     "z": 56807.7,
+     "rot_deg": 114.5,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -72863.9,
+     "z": 55828.8,
+     "rot_deg": 249.8,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -76571.1,
+     "z": 53114.9,
+     "rot_deg": 72.7,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -73315.7,
+     "z": 56442.4,
+     "rot_deg": 305.7,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -75079.0,
+     "z": 55478.9,
+     "rot_deg": 310.4,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -74868.5,
+     "z": 56434.2,
+     "rot_deg": 179.3,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -73974.4,
+     "z": 55370.6,
+     "rot_deg": 323.2,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -73212.9,
+     "z": 55382.1,
+     "rot_deg": 350.5,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -74902.4,
+     "z": 56185.5,
+     "rot_deg": 146.6,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -76200.1,
+     "z": 53500.3,
+     "rot_deg": 65.2,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -74060.9,
+     "z": 54058.7,
+     "rot_deg": 7.2,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -72882.0,
+     "z": 54438.5,
+     "rot_deg": 162.2,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -75253.6,
+     "z": 55515.3,
+     "rot_deg": 181.4,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -73131.8,
+     "z": 56772.2,
+     "rot_deg": 206.8,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -74464.1,
+     "z": 55379.1,
+     "rot_deg": 347.3,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -76664.8,
+     "z": 55257.8,
+     "rot_deg": 199.8,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -73224.4,
+     "z": 56865.8,
+     "rot_deg": 4.6,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -75496.5,
+     "z": 53153.1,
+     "rot_deg": 297.9,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -76498.7,
+     "z": 52965.8,
+     "rot_deg": 353.5,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -77207.6,
+     "z": 53944.9,
+     "rot_deg": 131.8,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -74341.7,
+     "z": 53562.2,
+     "rot_deg": 53.3,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -76452.2,
+     "z": 54409.5,
+     "rot_deg": 108.8,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -75055.5,
+     "z": 56147.5,
+     "rot_deg": 23.0,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -76598.9,
+     "z": 54416.5,
+     "rot_deg": 240.7,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -73444.0,
+     "z": 57092.8,
+     "rot_deg": 285.8,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -73974.2,
+     "z": 53991.4,
+     "rot_deg": 91.8,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -75686.9,
+     "z": 56044.1,
+     "rot_deg": 296.7,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -75164.0,
+     "z": 56189.2,
+     "rot_deg": 146.2,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -72769.5,
+     "z": 56363.1,
+     "rot_deg": 348.4,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -75005.7,
+     "z": 55953.3,
+     "rot_deg": 69.3,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -73191.4,
+     "z": 56454.4,
+     "rot_deg": 73.8,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -76239.0,
+     "z": 54580.5,
+     "rot_deg": 294.6,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -73555.5,
+     "z": 54146.8,
+     "rot_deg": 169.2,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -74753.7,
+     "z": 55720.4,
+     "rot_deg": 249.4,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -76680.2,
+     "z": 54140.6,
+     "rot_deg": 204.8,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -72966.4,
+     "z": 56683.8,
+     "rot_deg": 265.8,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Broadleaf",
+     "x": -76270.3,
+     "z": 55260.1,
+     "rot_deg": 342.6,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Palm",
+     "x": -76761.4,
+     "z": 55698.7,
+     "rot_deg": 243.9,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Palm",
+     "x": -75453.2,
+     "z": 56368.6,
+     "rot_deg": 40.2,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Palm",
+     "x": -76584.8,
+     "z": 55522.3,
+     "rot_deg": 298.6,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Palm",
+     "x": -74774.0,
+     "z": 56153.9,
+     "rot_deg": 284.1,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Palm",
+     "x": -75478.9,
+     "z": 56373.1,
+     "rot_deg": 97.3,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Palm",
+     "x": -75394.9,
+     "z": 56046.8,
+     "rot_deg": 27.4,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Palm",
+     "x": -75290.0,
+     "z": 55981.1,
+     "rot_deg": 251.9,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Palm",
+     "x": -76450.9,
+     "z": 55795.4,
+     "rot_deg": 321.0,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Palm",
+     "x": -76541.7,
+     "z": 55752.2,
+     "rot_deg": 127.8,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Palm",
+     "x": -76667.2,
+     "z": 55709.4,
+     "rot_deg": 65.4,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Palm",
+     "x": -75261.6,
+     "z": 56296.1,
+     "rot_deg": 101.9,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Palm",
+     "x": -74806.5,
+     "z": 56318.3,
+     "rot_deg": 241.7,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Palm",
+     "x": -75356.3,
+     "z": 56075.6,
+     "rot_deg": 4.2,
+     "on": "ground"
+    },
+    {
+     "part": "ISL_Tree_Palm",
+     "x": -75100.1,
+     "z": 56536.7,
+     "rot_deg": 61.3,
+     "on": "ground"
+    }
+   ]
+  }
+ ]
+}

@@ -103,7 +103,7 @@ test('任務幾何：主機場 36 跑道頭在南端 z = 2,880，松山 28 跑�
 
 test('任務清單：載入世界資料時提供 9 個任務（含金門 3 個），編號唯一且都有目標', () => {
   const list = catalog();
-  assert.equal(list.length, 11);
+  assert.equal(list.length, 13);
   for (const id of ['approach-kinmen', 'tour-kinmen', 'route-songshan-kinmen']) assert.ok(list.some((m) => m.id === id), id);
   assert.equal(new Set(list.map((m) => m.id)).size, list.length);
   for (const m of list) {
