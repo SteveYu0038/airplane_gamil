@@ -586,9 +586,11 @@ export function buildIslandWorld(
     }
     seaScenery.update(seaCam, elapsedTime, dt);
     vegetation.update(seaCam, dt);
-    // 海岸場建置分散在多幀：近場每幀最多 1.5 ms、遠場 0.5 ms
-    coastNear.update(seaCam.x, seaCam.z, dt, 1.5);
-    coastFar.update(seaCam.x, seaCam.z, dt, 0.5);
+    // 海岸場建置分散在多幀：近場每幀 1.5 ms、遠場 0.5 ms；幀很慢時（軟體繪製）改用幀時間的 4%／1.5%，
+    // 否則每秒只有幾幀時要數分鐘才建好。尚未就緒時沒有東西可顯示，近場預算加倍。
+    const frameMs = dt * 1000;
+    coastNear.update(seaCam.x, seaCam.z, dt, Math.max(1.5, frameMs * 0.04) * (coastNear.ready ? 1 : 2));
+    coastFar.update(seaCam.x, seaCam.z, dt, Math.max(0.5, frameMs * 0.015));
     themeIslands.update(seaCam, elapsedTime);
     secondaryAirports.update(elapsedTime);
     radarPivot.rotation.y += dt * 1.15;
