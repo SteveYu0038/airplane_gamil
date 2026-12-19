@@ -50,6 +50,7 @@ import { createProceduralTextures, type ProceduralTexturePack } from './procedur
 import { buildIslandWorld, type IslandWorldBundle } from './terrainMesh';
 import { VEGETATION_SOFTWARE_GL } from './vegetation/vegetationSystem';
 import { ROADS_SOFTWARE_GL } from './roads/roadSystem';
+import { CLOUDS_SOFTWARE_GL } from './clouds/cloudField';
 import { GameAudio } from '../audio/GameAudio';
 import type { AudioStatus } from '../audio/AudioMixer';
 import { HudSystem } from './hud/HudSystem';
@@ -368,6 +369,7 @@ export class FlightEngine {
     document.body.dataset.vegetation = veg.enabled ? 'on' : 'off';
     const roads = this.isSoftwareGl && !this.postFxOnSoftwareGl ? ROADS_SOFTWARE_GL : p.roads;
     this.world.setRoads(roads);
+    this.envRig.setCloudSettings(this.isSoftwareGl && !this.postFxOnSoftwareGl ? CLOUDS_SOFTWARE_GL : p.clouds);
     document.body.dataset.roads = roads.enabled ? 'on' : 'off';
   }
 
@@ -860,6 +862,12 @@ export class FlightEngine {
 
     const sw = this.weather.surfaceWind;
     this.world.setSeaWind(sw.windSpeedKt, sw.windFromDeg);
+    // V2 雲：雲層高度的風約為地面風 1.5 倍（一般理解，需驗證），最少 3 m/s；風向角為風的來向
+    {
+      const ms = Math.max(3, sw.windSpeedKt * 0.5144 * 1.5);
+      const to = THREE.MathUtils.degToRad(sw.windFromDeg + 180);
+      this.envRig.setCloudWind(Math.sin(to) * ms, -Math.cos(to) * ms);
+    }
     this.world.update(this.elapsedSec, simSpan);
     this.envRig.update(simSpan, this.renderRootPos);
     this.renderer.getDrawingBufferSize(this._drawSize);
@@ -916,6 +924,8 @@ export class FlightEngine {
       document.body.dataset.coastfield = ws.coastReady ? 'ready' : 'pending';
       // V5 道路網格數
       document.body.dataset.roadmeshes = String(this.world.getRoadStats().meshes);
+      // V2 雲團數
+      document.body.dataset.cloudpuffs = String(this.envRig.getCloudStats().puffs);
     }
     this.postFx.setAoRadius(this.cameraMode === 'cockpit' ? AO_RADIUS_COCKPIT_M : AO_RADIUS_EXTERIOR_M);
     this.postFx.render(rawDt);

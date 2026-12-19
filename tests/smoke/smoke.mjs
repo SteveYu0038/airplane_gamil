@@ -197,6 +197,16 @@ try {
   if (engineVolume === '40') pass('音量滑桿可調整並在重新整理後保留；素材致謝頁可開啟與關閉，第三方授權聲明可下載');
   else fail(`重新整理後引擎音量為 ${engineVolume}，音量設定沒有保存`);
 
+  // 7b. V2 積雲：預設晴天（積雲雲量 15%）時應產生雲團（之後的步驟會切到雷雨，積雲埋進層雲）
+  {
+    const puffs = await page
+      .waitForFunction(() => Number(document.body.dataset.cloudpuffs ?? 0) > 0, null, { timeout: 30_000, polling: 500 })
+      .then(() => page.evaluate(() => Number(document.body.dataset.cloudpuffs)))
+      .catch(() => 0);
+    if (puffs > 0) pass(`積雲：雲團 ${puffs} 個`);
+    else fail('積雲異常：晴天沒有產生雲團');
+  }
+
   // 8. 天氣：設定 090° / 15 kt 正側風後 HUD 顯示風向風速，並保存到設定；K 鍵切換自動煞車
   await page.locator('input[data-weather="windFromDeg"]').fill('90');
   await page.locator('input[data-weather="windSpeedKt"]').fill('15');
