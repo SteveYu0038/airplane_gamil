@@ -9,6 +9,8 @@ test('畫質分級由高到低單調：陰影解析度、各向異性、像素�
     assert.ok(hi.shadowMapSize >= lo.shadowMapSize, `${QUALITY_PRESETS[i - 1]} 陰影`);
     assert.ok(hi.anisotropy >= lo.anisotropy, `${QUALITY_PRESETS[i - 1]} 各向異性`);
     assert.ok(hi.pixelRatioCap >= lo.pixelRatioCap, `${QUALITY_PRESETS[i - 1]} 像素比`);
+    assert.ok(hi.terrainDetail >= lo.terrainDetail, `${QUALITY_PRESETS[i - 1]} 地表細節`);
+    assert.ok(hi.terrainDetailFarM >= lo.terrainDetailFarM, `${QUALITY_PRESETS[i - 1]} 細節距離`);
   }
 });
 
