@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { applyTerrainDetail } from './terrainDetail';
 import { getSatelliteInfo, getTerrainTilesInfo, type SatelliteDomain } from '../sim/terrainData';
 import { trackTexture } from './loaders/gltf';
 
@@ -37,6 +38,8 @@ export type SatelliteFrame = Pick<SatelliteDomain, 'min_x' | 'min_z' | 'max_x' |
 export function patchTerrainMaterial(mat: THREE.MeshStandardMaterial): void {
   mat.vertexColors = true;
   mat.onBeforeCompile = (shader) => {
+    // V3 近景細節須先接（它保留 color_fragment 的 include 文字，下面才換掉）
+    applyTerrainDetail(shader);
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <map_fragment>',
@@ -58,7 +61,7 @@ export function patchTerrainMaterial(mat: THREE.MeshStandardMaterial): void {
         #endif`
       );
   };
-  mat.customProgramCacheKey = () => 'terrain-sat-v1';
+  mat.customProgramCacheKey = () => 'terrain-sat-v2-detail';
 }
 
 function prepTexture(tex: THREE.Texture): THREE.Texture {

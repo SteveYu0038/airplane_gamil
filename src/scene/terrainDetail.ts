@@ -1,0 +1,187 @@
+import * as THREE from 'three';
+
+/**
+ * V3 地表近景細節材質（第三輪世界寫實化）。
+ *
+ * 衛星影像約 9.8 m／像素，低空（500 m 以下）看起來是一片模糊色塊。這裡不新增任何貼圖檔，
+ * 改在地形片段著色器中依「基底顏色」判斷地表類別，再疊上程序化的細節：
+ * - 植被：樹冠團塊（約 2～8 m）與色相微變化，凹凸使樹冠有立體陰影
+ * - 都市：以約 11～19 m 的格子模擬屋頂明暗與邊緣，並略壓暗，修正低空偏白
+ * - 岩石：坡度大於約 47° 的地方依高度做層理條紋
+ * - 裸土／沙灘：細顆粒（約 1～3 m）
+ *
+ * 另有中尺度（26／47／60 m）變化，淡出距離為近景 3 倍，從進場高度就看得到。
+ * 細節依像素涵蓋的地面大小（fwidth）逐層淡出，避免遠處閃爍，再以 uTDFar 做距離上限。
+ * 雜湊函式採用不含 sin 的整數雜湊（Hoskins, "Hash without Sine", Shadertoy 4djSRW, MIT），
+ * 並先把格子索引取 4096 的餘數，避免世界座標達數十公里時浮點精度不足。
+ */
+
+export interface TerrainDetailSettings {
+  /** 細節強度 0（關閉）～1 */
+  strength: number;
+  /** 細節完全淡出的距離（公尺） */
+  farM: number;
+}
+
+export const DEFAULT_TERRAIN_DETAIL: Readonly<TerrainDetailSettings> = { strength: 1, farM: 2500 };
+
+/** 所有地形材質共用的 uniform（同一個物件，改一次全部生效） */
+export const terrainDetailUniforms = {
+  uTDStrength: { value: DEFAULT_TERRAIN_DETAIL.strength },
+  uTDFar: { value: DEFAULT_TERRAIN_DETAIL.farM },
+};
+
+export function setTerrainDetail(s: Partial<TerrainDetailSettings>): void {
+  if (s.strength !== undefined) terrainDetailUniforms.uTDStrength.value = Math.max(0, Math.min(1, s.strength));
+  if (s.farM !== undefined) terrainDetailUniforms.uTDFar.value = Math.max(100, s.farM);
+}
+
+export const TERRAIN_DETAIL_VERTEX_PARS = /* glsl */ `
+varying vec3 vTDWorld;
+varying vec3 vTDNormal;
+`;
+
+/** 放在 #include <worldpos_vertex> 之後；transformed／objectNormal 為 three 內建變數 */
+export const TERRAIN_DETAIL_VERTEX = /* glsl */ `
+vTDWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
+vTDNormal = normalize(mat3(modelMatrix) * objectNormal);
+`;
+
+export const TERRAIN_DETAIL_FRAGMENT_PARS = /* glsl */ `
+uniform float uTDStrength;
+uniform float uTDFar;
+varying vec3 vTDWorld;
+varying vec3 vTDNormal;
+
+float tdHash(vec2 i) {
+  vec3 p3 = fract(vec3(mod(i, 4096.0).xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+float tdNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(tdHash(i), tdHash(i + vec2(1.0, 0.0)), u.x),
+             mix(tdHash(i + vec2(0.0, 1.0)), tdHash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+// 依像素涵蓋的地面大小 fw 淡出：特徵尺寸 scale 小於約 2 個像素就不畫
+float tdLod(float scale, float fw) {
+  return 1.0 - smoothstep(0.25 * scale, 0.6 * scale, fw);
+}
+`;
+
+/**
+ * 放在顏色決定之後（diffuseColor 已含衛星色／程序化色）。
+ * 產生：diffuseColor 乘上細節、tdH（細節高度，給法線擾動）、tdRough（粗糙度偏移）。
+ */
+export const TERRAIN_DETAIL_ALBEDO = /* glsl */ `
+float tdH = 0.0;
+float tdRough = 0.0;
+float tdDist = length(vTDWorld - cameraPosition);
+float tdFade = uTDStrength * (1.0 - smoothstep(uTDFar * 0.35, uTDFar, tdDist));
+// 中尺度（20～60 m：樹叢、田塊、街廓）可見距離較遠，淡出距離為近景的 3 倍
+float tdFadeMid = uTDStrength * (1.0 - smoothstep(uTDFar, uTDFar * 3.0, tdDist));
+if (tdFadeMid > 0.001) {
+  vec2 xz = vTDWorld.xz;
+  float fw = max(length(fwidth(xz)), 1e-3);
+  vec3 a = diffuseColor.rgb;
+  float lum = dot(a, vec3(0.2126, 0.7152, 0.0722));
+  float mx = max(a.r, max(a.g, a.b));
+  float sat = (mx - min(a.r, min(a.g, a.b))) / (mx + 1e-4);
+  float slope = 1.0 - clamp(vTDNormal.y, 0.0, 1.0);
+
+  // 地表類別權重（線性色彩空間）
+  // 植被需同時偏綠且有一定飽和度；灰白偏綠的水泥屋頂不算
+  float wVeg = smoothstep(0.004, 0.03, a.g - max(a.r, a.b * 1.05)) * smoothstep(0.26, 0.46, sat);
+  float wUrban = (1.0 - wVeg) * (1.0 - smoothstep(0.22, 0.40, sat)) * smoothstep(0.06, 0.16, lum);
+  float wRock = smoothstep(0.32, 0.55, slope) * (1.0 - wUrban);
+  wVeg *= 1.0 - wRock * 0.6;
+  float wSoil = max(0.0, 1.0 - wVeg - wUrban - wRock);
+
+  // 植被：樹冠團塊＋細葉層
+  float l1 = tdLod(7.0, fw), l2 = tdLod(2.2, fw), l3 = tdLod(0.8, fw);
+  float c1 = tdNoise(xz / 7.0);
+  float c2 = tdNoise(xz / 2.2 + 17.3);
+  float c3 = tdNoise(xz / 0.8 + 41.7);
+  float canopy = (c1 - 0.5) * l1 + (c2 - 0.5) * 0.6 * l2 + (c3 - 0.5) * 0.25 * l3;
+  float hue = (tdNoise(xz / 23.0 + 5.1) - 0.5) * tdLod(23.0, fw);
+  vec3 mVeg = vec3(1.0 + canopy * 0.55 + hue * 0.18, 1.0 + canopy * 0.55, 1.0 + canopy * 0.50 - hue * 0.10);
+
+  // 都市：兩組錯位格子模擬屋頂大小不一，格子邊緣產生凹凸（屋簷陰影）
+  float lu = tdLod(11.0, fw);
+  vec2 g1 = xz / 13.0;
+  vec2 g2 = xz / 19.0 + 0.37;
+  float r1 = tdHash(floor(g1));
+  float r2 = tdHash(floor(g2) + 91.0);
+  float roof = mix(r1, r2, step(0.5, tdHash(floor(g2) + 7.0)));
+  vec2 e1 = abs(fract(g1) - 0.5);
+  float edge = smoothstep(0.40, 0.48, max(e1.x, e1.y));
+  float urb = ((roof - 0.5) * 0.55 - edge * 0.25) * lu;
+  float grit = (tdNoise(xz / 1.3 + 3.3) - 0.5) * 0.18 * tdLod(1.3, fw);
+  vec3 mUrban = vec3(0.90 + urb + grit);
+
+  // 岩石：沿高度的層理＋破碎面
+  float lr = tdLod(3.0, fw);
+  float strata = tdNoise(vec2(dot(xz, vec2(0.6, 0.8)) / 18.0, vTDWorld.y / 2.6));
+  float crack = tdNoise(xz / 3.0 + vTDWorld.y * 0.21);
+  float rk = ((strata - 0.5) * 0.45 + (crack - 0.5) * 0.35) * lr;
+  vec3 rockTint = mix(vec3(1.0), vec3(1.06, 1.0, 0.92), 0.6);
+  vec3 mRock = rockTint * (1.0 + rk);
+
+  // 裸土、沙灘：細顆粒
+  float ls = tdLod(1.6, fw);
+  float soil = ((tdNoise(xz / 1.6 + 9.9) - 0.5) * 0.30 + (tdNoise(xz / 6.0 + 2.2) - 0.5) * 0.20) * ls;
+  vec3 mSoil = vec3(1.0 + soil);
+
+  vec3 m = mVeg * wVeg + mUrban * wUrban + mRock * wRock + mSoil * wSoil;
+
+  // 中尺度：植被樹叢／田塊、都市街廓明暗、裸土斑塊
+  float lm1 = tdLod(26.0, fw), lm2 = tdLod(60.0, fw);
+  float n26 = tdNoise(xz / 26.0 + 61.0) - 0.5;
+  float n60 = tdNoise(xz / 60.0 + 13.0) - 0.5;
+  float mid = (n26 * lm1 * 0.8 + n60 * lm2) ;
+  float block = (tdHash(floor(xz / 47.0) + 33.0) - 0.5) * lm2;
+  vec3 mMid = vec3(1.0 + mid * (0.34 * wVeg + 0.22 * wSoil + 0.16 * wRock) + block * 0.22 * wUrban);
+
+  // 都市高光壓縮：衛星影像的水泥屋頂在低空看偏白（Q4 觀察），亮處往灰調收
+  float urbanTone = mix(1.0, 0.78, smoothstep(0.18, 0.55, lum) * wUrban);
+
+  vec3 near = mix(vec3(1.0), max(m, vec3(0.2)), tdFade);
+  vec3 farm = mix(vec3(1.0), mMid * urbanTone, tdFadeMid);
+  diffuseColor.rgb *= near * farm;
+
+  tdH = (canopy * 1.0 * wVeg + urb * 1.6 * wUrban + rk * 1.8 * wRock + soil * 0.5 * wSoil) * tdFade
+    + (mid * 3.0 * (wVeg + wRock)) * tdFadeMid;
+  tdRough = (0.04 * wVeg - 0.10 * wUrban - 0.04 * wRock) * tdFadeMid;
+}
+`;
+
+/** 放在 #include <normal_fragment_maps> 之後：以 tdH 的螢幕空間導數擾動法線（同 three bumpMap 做法） */
+export const TERRAIN_DETAIL_NORMAL = /* glsl */ `
+#ifdef USE_BUMPMAP
+if (tdFadeMid > 0.001) {
+  vec2 tdDH = vec2(dFdx(tdH), dFdy(tdH)) * 0.6;
+  normal = perturbNormalArb(-vViewPosition, normal, tdDH, faceDirection);
+}
+#endif
+`;
+
+/** 放在 #include <roughnessmap_fragment> 之後 */
+export const TERRAIN_DETAIL_ROUGHNESS = /* glsl */ `
+roughnessFactor = clamp(roughnessFactor + tdRough, 0.04, 1.0);
+`;
+
+/** 把細節著色器接到 onBeforeCompile 取得的 shader 上 */
+export function applyTerrainDetail(shader: THREE.WebGLProgramParametersWithUniforms): void {
+  shader.uniforms.uTDStrength = terrainDetailUniforms.uTDStrength;
+  shader.uniforms.uTDFar = terrainDetailUniforms.uTDFar;
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', `#include <common>\n${TERRAIN_DETAIL_VERTEX_PARS}`)
+    .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>\n${TERRAIN_DETAIL_VERTEX}`);
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', `#include <common>\n${TERRAIN_DETAIL_FRAGMENT_PARS}`)
+    .replace('#include <color_fragment>', `#include <color_fragment>\n${TERRAIN_DETAIL_ALBEDO}`)
+    .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${TERRAIN_DETAIL_ROUGHNESS}`)
+    .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${TERRAIN_DETAIL_NORMAL}`);
+}

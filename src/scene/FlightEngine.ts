@@ -39,6 +39,7 @@ import { InputBindings } from './engine/InputBindings';
 import { createRenderer, detectSoftwareWebGL, FrameScheduler } from './engine/renderSetup';
 import { disposeGltfLoaders, setTextureAnisotropy, trackTexture } from './loaders/gltf';
 import { QUALITY_PROFILES, type QualityPreset } from './engine/qualityProfiles';
+import { setTerrainDetail } from './terrainDetail';
 import { PoseInterpolator } from './engine/PoseInterpolator';
 import { FlightSession } from './engine/FlightSession';
 import { createAircraftRig, type AircraftRig, type CustomGlbOptions } from './aircraftBuilder';
@@ -335,7 +336,9 @@ export class FlightEngine {
 
   public setQuality(quality: QualityPreset): void {
     this.envRig.setShadowQuality(quality, this.isSoftwareGl);
-    setTextureAnisotropy(QUALITY_PROFILES[quality].anisotropy);
+    const p = QUALITY_PROFILES[quality];
+    setTextureAnisotropy(p.anisotropy);
+    setTerrainDetail({ strength: p.terrainDetail, farM: p.terrainDetailFarM });
   }
 
   private get cameraMode(): CameraMode {
