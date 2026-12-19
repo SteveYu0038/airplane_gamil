@@ -1,6 +1,6 @@
 # 遊戲資產清單
 
-> 最後更新：2026-12-18
+> 最後更新：2026-12-19
 > 數據來源：GLB 以 `npm run assets:stats` 實測；自 P3（2026-12-13）起遊戲內 GLB 皆經 `tools/assets/optimize` 壓縮（Meshopt 幾何＋KTX2 貼圖），三角面數不變；原始檔欄只記檔名與版本；原始檔庫為本機不公開，存放位置與整理紀錄不記於本清單。
 > 規範：見 [遊戲資產管理規範](asset-pipeline.md)。每個資產 PR 必須同步更新本清單。
 
@@ -40,6 +40,25 @@
 | `island_kit` | 單件 ≤ 1,924 ／ 8,000；單一主題全部元件 ≤ 2,574 ／ 每座島 60,000（依配置實算：每座島約 5,700～20,600，最大為風車島） | 0.49 ／ 10 MiB | 符合 |
 
 > 上限為初始建議值，需於 MacBook Pro 實機驗證（見規範第 5.2 節）。
+
+### 1.2 來源與授權
+
+> 本節自 2026-12-19 起建立：每筆資產登錄「來源網址、授權、取得日期」。自製資產的授權依本專案 [LICENSE](../LICENSE)（保留所有權利）；外部資料依其原授權，並須同步登錄遊戲內致謝頁（`src/game/credits.ts`）。未知者標「待補」。打包進遊戲的 npm 套件授權全文由建置自動產生 `THIRD_PARTY_NOTICES.txt`，不在本表列出。星宇航空相關資產本輪不處理。
+
+| 資產代碼 | 來源 | 來源網址 | 授權 | 取得日期 |
+| --- | --- | --- | --- | --- |
+| `airbus_a320neo` | 自製（Blender） | — | 本專案保留所有權利 | 自製（不適用） |
+| `city_kit` | 自製（Blender 腳本程序化產生） | — | 本專案保留所有權利 | 自製（不適用） |
+| `island_kit` | 自製（Blender 腳本程序化產生） | — | 本專案保留所有權利 | 自製（不適用） |
+| `landmark_taipei_101` | 自製（Blender，依公開外觀建模） | — | 本專案保留所有權利 | 自製（不適用） |
+| `world_north_taiwan` | Copernicus DEM GLO-90（高程） | https://registry.opendata.aws/copernicus-dem | Copernicus DEM 授權（GLO-90，免費，需署名） | 2026-11-29 |
+| `airport_songshan` | OpenStreetMap（場站配置）＋自製模型 | https://www.openstreetmap.org/copyright | 配置資料 ODbL 1.0；模型本專案保留所有權利 | 待補 |
+| `airport_hualien` | OpenStreetMap（場站配置）＋自製模型 | https://www.openstreetmap.org/copyright | 配置資料 ODbL 1.0；模型本專案保留所有權利 | 待補 |
+| `airport_kinmen` | 推估配置（自製）＋OurAirports（跑道座標） | https://ourairports.com/data/ | 跑道座標公眾領域；模型本專案保留所有權利 | 2026-12-12 |
+| `world_region_kinmen` | Copernicus DEM GLO-30（高程）＋OurAirports（跑道） | https://registry.opendata.aws/copernicus-dem | Copernicus DEM 授權（GLO-30，免費，需署名）；跑道公眾領域 | 2026-12-12 |
+| `world_region_penghu` | Copernicus DEM GLO-30（高程）＋OurAirports（跑道） | https://registry.opendata.aws/copernicus-dem | Copernicus DEM 授權（GLO-30，免費，需署名）；跑道公眾領域 | 待補 |
+| `world_region_isl` | 自製（程序化產生，無外部資料） | — | 本專案保留所有權利 | 自製（不適用） |
+| `world_satellite` | ESA WorldCover 2021 Sentinel-2 合成影像 | https://esa-worldcover.org | CC BY 4.0（需驗證） | 2026-12-19 |
 
 ---
 
@@ -117,3 +136,4 @@
 | 2026-12-19 | 世界資料 world_v06（W4 續）：新增其餘 6 座虛構主題島（古堡島、櫻嶼、峽灣島、椰影環礁、金塔島、沙丘島，無跑道）與地形區域 `region_isl_*_v01`；說明見 `docs/world-v06.md` | P6-W4 續 PR |
 | 2026-12-19 | 世界資料 world_v07（Q4）：新增地表寫實色彩 `world_satellite`（ESA WorldCover 2021 Sentinel-2 合成影像），版面僅加 `terrain.satellite`，地形資料沿用；說明見 `docs/terrain-satellite.md` | P7-Q4 PR |
 | 2026-12-19 | 城市建築套件 `city_kit` v02（Q3）：圖集 1024² → 2048²、立面實體細節、新增 7 個元件（華廈 8F／12F、南部透天、南部騎樓、巴洛克立面街屋、鐵皮工廠、三合院）、v01 元件名稱不變；近景選型依地區風格；修正壓縮後量化 UV／法線未還原造成近景建築貼圖錯亂（P3 起）；說明見 `docs/city-kit-v02.md` | P7-Q3 PR |
+| 2026-12-19 | 新增 1.2「來源與授權」欄位（來源網址、授權、取得日期），未知者標待補；新增 LICENSE 與建置自動產生的 THIRD_PARTY_NOTICES | 授權聲明 PR |
