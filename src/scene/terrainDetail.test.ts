@@ -32,4 +32,10 @@ test('地形材質著色器：細節片段接在衛星混色之後，且每個�
   assert.ok(fs.indexOf('satTexel') < fs.indexOf('float tdH = 0.0;'));
   assert.ok(!fs.includes('#include <color_fragment>'), 'color_fragment 應已被替換');
   assert.equal(shader.uniforms.uTDStrength, terrainDetailUniforms.uTDStrength);
+  // V7b 遠距陰影：只乘在方向光（太陽）迴圈內，點光源、聚光燈不受影響
+  assert.ok(fs.includes('float tdFarShadow = farShadowFactor();'), '缺少遠距陰影取樣');
+  assert.ok(!fs.includes('#include <lights_fragment_begin>'), 'lights_fragment_begin 應已展開');
+  assert.equal(fs.split('directLight.color *= tdFarShadow;').length - 1, 1, '遠距陰影應只出現在方向光迴圈');
+  const dirAt = fs.indexOf('NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )');
+  assert.ok(dirAt > 0 && fs.indexOf('directLight.color *= tdFarShadow;') > dirAt);
 });
