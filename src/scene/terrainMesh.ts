@@ -572,16 +572,13 @@ export function buildIslandWorld(
       const k = 1 - Math.exp(-dt / 4);
       seaLook.seaState += (seaTarget.seaState - seaLook.seaState) * k;
       seaLook.whitecap += (seaTarget.whitecap - seaLook.whitecap) * k;
-      const dx = seaLook.dirX + (seaTarget.dirX - seaLook.dirX) * k;
-      const dz = seaLook.dirZ + (seaTarget.dirZ - seaLook.dirZ) * k;
-      const len = Math.hypot(dx, dz);
-      if (len > 1e-4) {
-        seaLook.dirX = dx / len;
-        seaLook.dirZ = dz / len;
-      } else {
-        seaLook.dirX = seaTarget.dirX;
-        seaLook.dirZ = seaTarget.dirZ;
-      }
+      // 風向以角度沿最短弧內插（向量直接相加在風向反轉 180° 時會卡住不動）
+      const a0 = Math.atan2(seaLook.dirZ, seaLook.dirX);
+      let da = Math.atan2(seaTarget.dirZ, seaTarget.dirX) - a0;
+      da = Math.atan2(Math.sin(da), Math.cos(da));
+      const a1 = a0 + da * k;
+      seaLook.dirX = Math.cos(a1);
+      seaLook.dirZ = Math.sin(a1);
       ocean.setSeaLook(seaLook);
     }
     seaScenery.update(seaCam, elapsedTime, dt);
