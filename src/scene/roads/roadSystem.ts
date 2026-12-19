@@ -69,6 +69,8 @@ interface TileState {
   builtAt: Record<Tier, number>;
   /** 分塊附近有機場場站（需逐點檢查是否在場站內） */
   nearAirport: boolean;
+  /** 下載失敗後可再試的時間（this.time，秒） */
+  retryAt: number;
 }
 
 interface BuildJob {
@@ -82,6 +84,8 @@ interface BuildJob {
   water: RibbonSink;
 }
 
+/** 分塊下載失敗後再試的間隔（秒） */
+const RETRY_DELAY_S = 10;
 const ROAD_STEP_M = 24;
 const LOAD_MARGIN_M = 1500;
 const RELEASE_MARGIN_M = 4000;
@@ -313,7 +317,9 @@ export class RoadSystem {
     });
   }
 
+  /** B 層顯示距離；低畫質（近距 0）只顯示 A 層，B 層也關閉 */
   private get midM(): number {
+    if (this.settings.nearM <= 0) return 0;
     return Math.max(this.settings.nearM, this.settings.farM * 0.5);
   }
 
@@ -385,6 +391,7 @@ export class RoadSystem {
           dirty: { a: false, b: false, c: false },
           builtAt: { a: -1e9, b: -1e9, c: -1e9 },
           nearAirport: false,
+          retryAt: 0,
         });
       }
     });
@@ -399,7 +406,9 @@ export class RoadSystem {
       .then((data) => {
         if (this.disposed) return;
         if (!data) {
+          // 暫時性的網路失敗：10 秒後再試（scan 會把到期的 error 改回 idle）
           t.status = 'error';
+          t.retryAt = this.time + RETRY_DELAY_S;
           return;
         }
         t.data = data;
@@ -426,11 +435,12 @@ export class RoadSystem {
         }
         continue;
       }
+      if (t.status === 'error' && this.time >= t.retryAt) t.status = 'idle';
       if (t.status === 'idle' && d < farM + LOAD_MARGIN_M && this.loading < MAX_CONCURRENT_LOADS) this.loadTile(t);
       if (t.status !== 'ready') continue;
       const mid = this.midM;
       this.want(t, 'a', d, d < farM, d > farM + LOAD_MARGIN_M);
-      this.want(t, 'b', d, d < mid, d > mid + LOAD_MARGIN_M);
+      this.want(t, 'b', d, mid > 0 && d < mid, d > mid + LOAD_MARGIN_M || mid <= 0);
       this.want(t, 'c', d, nearM > 0 && d < nearM, d > nearM + LOAD_MARGIN_M || nearM <= 0);
     }
     // 遠景層優先（從高處先看到主要道路與河川），同層由近到遠
