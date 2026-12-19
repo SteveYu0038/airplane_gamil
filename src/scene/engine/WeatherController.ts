@@ -170,9 +170,13 @@ export class WeatherController {
       visibilityM: visibilityAt(c, camY),
       inCloud: layer.inCloud,
       flash,
-      cumulusCover: c.cumulusCover,
+      // 有層雲（陰天、雨天）時積雲埋在雲層裡，不另外畫（與高層雲相同處理）
+      cumulusCover: c.cumulusCover * (1 - Math.min(1, c.layerCover)),
       highCover: c.highCover * (1 - c.layerCover),
       cloudGrey: Math.max(c.precipitation, c.layerCover * 0.4),
+      // V2：積雲雲底約 1,400 m（晴天積雲常見高度，一般理解，需驗證）；有層雲時降到層雲雲底；雷雨時長成積雨雲
+      cumulusBaseM: 1400 + (Math.min(1400, c.layerBaseM) - 1400) * Math.min(1, c.layerCover),
+      towering: c.lightning,
     });
     this.fx.update({
       cameraPosition: camera.position,
