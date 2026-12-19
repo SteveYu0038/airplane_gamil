@@ -98,6 +98,12 @@ if (tdFadeMid > 0.001) {
   float wRock = smoothstep(0.32, 0.55, slope) * (1.0 - wUrban);
   wVeg *= 1.0 - wRock * 0.6;
   float wSoil = max(0.0, 1.0 - wVeg - wUrban - wRock);
+  // 權重正規化：陡峭植被坡等情況下各類別權重和可能超過 1（例如 1.4），乘數以 1 為中心，不正規化會整體變亮
+  float wSum = wVeg + wUrban + wRock + wSoil;
+  wVeg /= wSum;
+  wUrban /= wSum;
+  wRock /= wSum;
+  wSoil /= wSum;
 
   // 植被：樹冠團塊＋細葉層
   float l1 = tdLod(7.0, fw), l2 = tdLod(2.2, fw), l3 = tdLod(0.8, fw);
