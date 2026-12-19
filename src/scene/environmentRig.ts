@@ -6,6 +6,8 @@ import { CloudField, type CloudFrame, type CloudSettings, type CloudStats } from
 /** 雲的日光與天空光增益【視覺調校值】：雲反照率高，直接用日光強度會在色調映射後過曝並觸發泛光 */
 const CLOUD_SUN_GAIN = 0.55;
 const CLOUD_SKY_GAIN = 1.1;
+/** 雲反照色向時段調色盤 cloudColor 靠攏的比例【視覺調校值】 */
+const CLOUD_ALBEDO_MIX: Record<TimeOfDay, number> = { day: 1, dusk: 0.35, night: 0.75 };
 import {
   DAY_SKY,
   DUSK_SKY,
@@ -536,6 +538,8 @@ export function createEnvironmentRig(
       sky.lerp(_tmpColor.setRGB(lum * 0.8, lum * 0.95, lum * 1.25), 0.6).multiplyScalar(hemiLight.intensity * CLOUD_SKY_GAIN);
     }
     cf.groundColor.copy(hemiLight.groundColor).multiplyScalar(hemiLight.intensity);
+    // 雲的反照色套用時段調色盤：黃昏只取部分暖色（日光本身已偏橘，全套會整朵發橘），夜間取偏暗的藍灰
+    cf.albedo.setRGB(1, 1, 1).lerp(palette.cloudColor, CLOUD_ALBEDO_MIX[timeOfDay]);
     clouds.update(cf);
   };
 
