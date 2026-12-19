@@ -854,6 +854,8 @@ export class FlightEngine {
       telemetry: this.cameraMode === 'cockpit' ? telemetry : null,
     });
 
+    const sw = this.weather.surfaceWind;
+    this.world.setSeaWind(sw.windSpeedKt, sw.windFromDeg);
     this.world.update(this.elapsedSec, simSpan);
     this.envRig.update(simSpan, this.renderRootPos);
     this.renderer.getDrawingBufferSize(this._drawSize);
@@ -905,6 +907,9 @@ export class FlightEngine {
       this.vegStatAge = 0;
       const v = this.vegetationPerf();
       document.body.dataset.vegtrees = String(v.nearTrees + v.farTrees);
+      // V6 海岸場：建好後為 ready
+      const ws = this.world.getWaterStats();
+      document.body.dataset.coastfield = ws.coastReady ? 'ready' : 'pending';
     }
     this.postFx.setAoRadius(this.cameraMode === 'cockpit' ? AO_RADIUS_COCKPIT_M : AO_RADIUS_EXTERIOR_M);
     this.postFx.render(rawDt);

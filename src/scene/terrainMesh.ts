@@ -23,6 +23,9 @@ import { createTerrainStreamer } from './terrainStreamer';
 import type { ProceduralTexturePack } from './proceduralTextures';
 import type { SatelliteRange } from './terrainSatellite';
 import { buildUrbanMetropolis } from './urbanCity';
+import { CoastField } from './water/coastField';
+import { createOceanMaterial, OCEAN_DAY_COLOR, OCEAN_DUSK_COLOR } from './water/oceanMaterial';
+import { seaLookFromWind } from './water/seaState';
 import { VegetationSystem, type VegetationSettings, type VegetationStats } from './vegetation/vegetationSystem';
 
 export interface IslandWorldBundle {
@@ -35,6 +38,10 @@ export interface IslandWorldBundle {
   setVegetation: (settings: VegetationSettings) => void;
   prepareVegetation: (renderer: THREE.WebGLRenderer) => void;
   getVegetationStats: () => VegetationStats;
+  /** V6 海況：地面平均風速（kt）與來向（度）→ 湧浪、白浪、碎浪 */
+  setSeaWind: (windSpeedKt: number, windFromDeg: number) => void;
+  /** V6 海岸場是否已建好（煙霧測試用） */
+  getWaterStats: () => { coastReady: boolean; coastBuilds: number };
   dispose: () => void;
 }
 
@@ -77,91 +84,23 @@ export function buildIslandWorld(
   oceanGeo.rotateX(-Math.PI / 2);
   disposables.push(oceanGeo);
 
-  const oceanUniforms = {
-    uTime: { value: 0 },
-    /** 海況 0（平靜）～1（大浪）：影響湧浪振幅與白浪多寡 */
-    uSeaState: { value: 0.35 },
-  };
-
-  const oceanMat = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(0x0b5b7a),
-    roughness: 0.3,
-    metalness: 0.05,
-    transparent: true,
-    opacity: 0.92,
+  // V6 海岸場：近場 512² × 24 m（岸邊碎浪、沖刷帶）、遠場 256² × 400 m（大範圍水色）
+  const coastNear = new CoastField({
+    size: 512,
+    cellM: 24,
+    recenterM: 2000,
+    sample: (x, z) => terrain.surfaceHeight(x, z) ?? sampleTerrainHeight(x, z),
   });
-
-  // W3 海浪：頂點只做大尺度起伏（網格約 2.5 km），細部湧浪與白浪在片段著色器以世界座標計算法向量
-  oceanMat.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = oceanUniforms.uTime;
-    shader.uniforms.uSeaState = oceanUniforms.uSeaState;
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        '#include <common>',
-        `#include <common>
-        uniform float uTime;
-        varying vec3 vOceanWorld;`
-      )
-      .replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-        vec3 oceanWorld = (modelMatrix * vec4(position, 1.0)).xyz;
-        ${isSoftwareGl ? '' : 'transformed.y += sin(oceanWorld.x * 0.015 + uTime * 1.15) * 0.42 + cos(oceanWorld.z * 0.018 - uTime * 0.92) * 0.36;'}
-        vOceanWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;`
-      );
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        '#include <common>',
-        `#include <common>
-        uniform float uTime;
-        uniform float uSeaState;
-        varying vec3 vOceanWorld;
-        // 方向波的斜率（解析微分）：d = 方向、k = 波數、w = 角頻率、a = 振幅
-        vec2 waveSlope(vec2 p, vec2 d, float k, float w, float a, inout float h) {
-          float ph = dot(p, d) * k - uTime * w;
-          h += sin(ph) * a;
-          return d * cos(ph) * a * k;
-        }
-        float oceanHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-        float oceanNoise(vec2 p) {
-          vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
-          return mix(mix(oceanHash(i), oceanHash(i + vec2(1.0, 0.0)), f.x), mix(oceanHash(i + vec2(0.0, 1.0)), oceanHash(i + vec2(1.0, 1.0)), f.x), f.y);
-        }`
-      )
-      .replace(
-        '#include <normal_fragment_maps>',
-        `#include <normal_fragment_maps>
-        {
-          vec2 p = vOceanWorld.xz;
-          float dist = length(cameraPosition - vOceanWorld);
-          // 遠處淡出細部（避免閃爍），近處 4 組湧浪＋2 組風浪
-          float detail = 1.0 - smoothstep(1500.0, 9000.0, dist);
-          // 湧浪在 6～20 km 間淡出成平滑海面，避免遠處出現條紋
-          float swellFade = 1.0 - smoothstep(6000.0, 20000.0, dist);
-          float sea = 0.55 + uSeaState;
-          float h = 0.0;
-          vec2 g = vec2(0.0);
-          g += waveSlope(p, normalize(vec2(0.82, 0.57)), 0.021, 0.62, 0.55 * sea, h);
-          g += waveSlope(p, normalize(vec2(0.35, 0.94)), 0.034, 0.80, 0.32 * sea, h);
-          g += waveSlope(p, normalize(vec2(-0.62, 0.78)), 0.058, 1.05, 0.16 * sea, h);
-          g += waveSlope(p, normalize(vec2(0.97, -0.24)), 0.091, 1.32, 0.09 * sea, h);
-          g *= (0.35 + 0.65 * detail) * swellFade;
-          float wind = 0.0;
-          vec2 gw = waveSlope(p, normalize(vec2(0.70, 0.71)), 0.42, 2.9, 0.012 * sea, wind)
-                  + waveSlope(p, normalize(vec2(-0.20, 0.98)), 0.67, 3.6, 0.008 * sea, wind);
-          g += gw * detail;
-          vec3 nW = normalize(vec3(-g.x, 1.0, -g.y));
-          normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);
-          // 白浪：浪峰且雜訊高處，海況越大越多；只在近處繪製
-          float crest = smoothstep(0.55, 1.05, h / max(0.4, sea));
-          float n = oceanNoise(p * 0.045 + vec2(uTime * 0.05, 0.0)) * oceanNoise(p * 0.19 - vec2(0.0, uTime * 0.11));
-          float foam = smoothstep(0.70 - 0.18 * uSeaState, 0.98, n + crest * 0.40) * detail;
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.95, 0.96), foam * 0.75);
-          // 浪谷略深、浪峰略亮（次表面散射的簡化）
-          diffuseColor.rgb *= 0.9 + 0.2 * smoothstep(-1.0, 1.0, h / max(0.4, sea));
-        }`
-      );
-  };
+  const coastFar = new CoastField({ size: 256, cellM: 400, recenterM: 20000, sample: sampleTerrainHeight });
+  terrain.onSurfaceChanged((r) => coastNear.markDirty(r));
+  disposables.push(coastNear, coastFar);
+  const ocean = createOceanMaterial(isSoftwareGl, coastNear, coastFar);
+  const oceanUniforms = ocean.uniforms;
+  const oceanMat = ocean.material;
+  // 海況隨風改變時約 4 秒平滑過渡（玩家改風速是瞬間的）
+  const seaLook = seaLookFromWind(0, 0);
+  const seaTarget = { ...seaLook };
+  ocean.setSeaLook(seaLook);
   disposables.push(oceanMat);
 
   const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
@@ -629,8 +568,26 @@ export function buildIslandWorld(
   // Update loop for ocean ripples, airport radar, windsock, and tower beacon
   const update = (elapsedTime: number, dt: number) => {
     oceanUniforms.uTime.value = elapsedTime;
+    {
+      const k = 1 - Math.exp(-dt / 4);
+      seaLook.seaState += (seaTarget.seaState - seaLook.seaState) * k;
+      seaLook.whitecap += (seaTarget.whitecap - seaLook.whitecap) * k;
+      // 風向以角度沿最短弧內插（向量直接相加在風向反轉 180° 時會卡住不動）
+      const a0 = Math.atan2(seaLook.dirZ, seaLook.dirX);
+      let da = Math.atan2(seaTarget.dirZ, seaTarget.dirX) - a0;
+      da = Math.atan2(Math.sin(da), Math.cos(da));
+      const a1 = a0 + da * k;
+      seaLook.dirX = Math.cos(a1);
+      seaLook.dirZ = Math.sin(a1);
+      ocean.setSeaLook(seaLook);
+    }
     seaScenery.update(seaCam, elapsedTime, dt);
     vegetation.update(seaCam, dt);
+    // 海岸場建置分散在多幀：近場每幀 1.5 ms、遠場 0.5 ms；幀很慢時（軟體繪製）改用幀時間的 4%／1.5%，
+    // 否則每秒只有幾幀時要數分鐘才建好。尚未就緒時沒有東西可顯示，近場預算加倍。
+    const frameMs = dt * 1000;
+    coastNear.update(seaCam.x, seaCam.z, dt, Math.max(1.5, frameMs * 0.04) * (coastNear.ready ? 1 : 2));
+    coastFar.update(seaCam.x, seaCam.z, dt, Math.max(0.5, frameMs * 0.015));
     themeIslands.update(seaCam, elapsedTime);
     secondaryAirports.update(elapsedTime);
     radarPivot.rotation.y += dt * 1.15;
@@ -648,11 +605,11 @@ export function buildIslandWorld(
     themeIslands.setTimeOfDay(mode);
     airportLights.setTimeOfDay(mode);
     if (mode === 'day') {
-      oceanMat.color.setHex(0x0b5b7a);
+      oceanMat.color.setHex(OCEAN_DAY_COLOR);
       lightBulbMat.emissiveIntensity = 1.5;
       terminalGlassMat.emissiveIntensity = 0.08;
     } else {
-      oceanMat.color.setHex(0x1b3656);
+      oceanMat.color.setHex(OCEAN_DUSK_COLOR);
       lightBulbMat.emissiveIntensity = 3.6; // Vivid runway & taxiway lighting at dusk
       terminalGlassMat.emissiveIntensity = 1.15; // Warm airport terminal interior glow
     }
@@ -666,6 +623,8 @@ export function buildIslandWorld(
     setVegetation: (settings) => vegetation.apply(settings),
     prepareVegetation: (renderer) => vegetation.prepare(renderer),
     getVegetationStats: () => vegetation.getStats(),
+    setSeaWind: (kt, fromDeg) => Object.assign(seaTarget, seaLookFromWind(kt, fromDeg)),
+    getWaterStats: () => ({ coastReady: coastNear.ready, coastBuilds: coastNear.buildCount }),
     dispose: () => {
       vegetation.dispose();
       metropolis.dispose();
