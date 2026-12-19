@@ -40,6 +40,7 @@ import { createRenderer, detectSoftwareWebGL, FrameScheduler } from './engine/re
 import { disposeGltfLoaders, setTextureAnisotropy, trackTexture } from './loaders/gltf';
 import { QUALITY_PROFILES, type QualityPreset } from './engine/qualityProfiles';
 import { setTerrainDetail } from './terrainDetail';
+import { AO_RADIUS_COCKPIT_M, AO_RADIUS_EXTERIOR_M, PostFx, POSTFX_OFF } from './engine/postFx';
 import { PoseInterpolator } from './engine/PoseInterpolator';
 import { FlightSession } from './engine/FlightSession';
 import { createAircraftRig, type AircraftRig, type CustomGlbOptions } from './aircraftBuilder';
@@ -106,6 +107,9 @@ export class FlightEngine {
   private readonly container: HTMLElement;
   private readonly callbacks: EngineCallbacks;
   private readonly isSoftwareGl: boolean;
+  /** V7 後處理；軟體繪製預設關閉（網址加 ?postfx=1 可強制開啟，供截圖比對） */
+  private readonly postFx: PostFx;
+  private readonly postFxOnSoftwareGl: boolean;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
@@ -229,6 +233,8 @@ export class FlightEngine {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(58, width / height, 0.35, VIEW_CONFIG.far);
     this.cameraRig = new CameraRig(this.camera);
+    this.postFx = new PostFx(this.renderer, this.scene, this.camera);
+    this.postFxOnSoftwareGl = new URLSearchParams(window.location.search).get('postfx') === '1';
 
     // Build textures, environment, coastal metropolis + airport, and Airbus commercial airliner
     this.textures = createProceduralTextures(
@@ -302,6 +308,7 @@ export class FlightEngine {
         // GPU 繪製的資源需重建：環境反射（PMREM）與陰影貼圖；其餘幾何與貼圖由 three 於下一幀自動重新上傳
         this.envRig.rebuildEnvironmentMap();
         this.renderer.shadowMap.needsUpdate = true;
+        this.postFx.rebuild();
         this.callbacks.onWebglContextRestored?.();
       },
     });
@@ -339,6 +346,10 @@ export class FlightEngine {
     const p = QUALITY_PROFILES[quality];
     setTextureAnisotropy(p.anisotropy);
     setTerrainDetail({ strength: p.terrainDetail, farM: p.terrainDetailFarM });
+    this.postFx.apply(this.isSoftwareGl && !this.postFxOnSoftwareGl ? POSTFX_OFF : p.postFx);
+    this.postFx.refreshSize();
+    // 煙霧測試用：後處理合成器是否啟用
+    document.body.dataset.postfx = this.postFx.active ? 'on' : 'off';
   }
 
   private get cameraMode(): CameraMode {
@@ -606,6 +617,7 @@ export class FlightEngine {
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height);
+    this.postFx.setSize(width, height);
   }
 
   private performAction(action: FlightAction): void {
@@ -863,7 +875,8 @@ export class FlightEngine {
     this.flightAssistVisuals.update(assistCue, telemetry, this.renderPos, this.elapsedSec);
 
     // 3. Render 3D scene，之後在螢幕層繪製 HUD（相機矩陣以本幀為準）
-    this.renderer.render(this.scene, this.camera);
+    this.postFx.setAoRadius(this.cameraMode === 'cockpit' ? AO_RADIUS_COCKPIT_M : AO_RADIUS_EXTERIOR_M);
+    this.postFx.render(rawDt);
     this.updateHud(telemetry);
 
     // 4. Emit throttled HUD telemetry (~16 Hz) and mode/assist state (~10 Hz)
@@ -978,6 +991,7 @@ export class FlightEngine {
     this.audio.dispose();
     this.aircraft.dispose();
     this.world.dispose();
+    this.postFx.dispose();
     this.envRig.dispose();
     this.textures.dispose();
     this.renderer.dispose();
