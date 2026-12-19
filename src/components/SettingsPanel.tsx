@@ -27,7 +27,7 @@ import type { PilotMode } from '../sim/autopilot';
 import { AUDIO_BUSES, AUDIO_BUS_LABELS, type AudioBus, type AudioVolumes } from '../audio/audioMath';
 import { TURBULENCE_LEVELS, type TurbulenceLevel, type WeatherSettings } from '../sim/wind';
 import type { GuidanceSettings } from '../guidance/guidanceTypes';
-import { GuidanceSettingsSection } from './GuidanceSettingsSection';
+import { GuidanceSettingsSection, type VoiceOption } from './GuidanceSettingsSection';
 import { WEATHER_LABELS, WEATHER_MODES, type WeatherMode } from '../sim/weather';
 import type { HudColor, HudMode } from '../scene/hud/hudMath';
 import { DIFFICULTY_OPTIONS, matchDifficulty, type DifficultyLevel } from '../game/difficulty';
@@ -99,6 +99,9 @@ interface SettingsPanelProps {
   /** 飛行指引與語音互動設定 */
   guidance: GuidanceSettings;
   onGuidanceChange: (patch: Partial<GuidanceSettings>) => void;
+  /** 可選用的中文聲音與試聽（強化內建語音） */
+  getVoiceOptions?: () => VoiceOption[];
+  onPreviewVoice?: (channel: 'guide' | 'tower') => void;
 }
 
 export const SettingsPanel: React.FC<SettingsPanelProps> = ({
@@ -144,6 +147,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   onRestoreDefaultModel,
   guidance,
   onGuidanceChange,
+  getVoiceOptions,
+  onPreviewVoice,
 }) => {
   const [expanded, setExpanded] = useState(false);
   const difficulty = matchDifficulty({ flightAssist, hudMode, hints: guidance.hints });
@@ -673,7 +678,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           </div>
 
           {/* 6b. 飛行指引與語音互動 */}
-          <GuidanceSettingsSection settings={guidance} onChange={onGuidanceChange} />
+          <GuidanceSettingsSection settings={guidance} onChange={onGuidanceChange} getVoiceOptions={getVoiceOptions} onPreviewVoice={onPreviewVoice} />
 
           {/* 7. 音量（7 個音軌，自動保存） */}
           <div className="pt-2.5 border-t border-emerald-500/25 space-y-1.5" data-testid="volume-settings">

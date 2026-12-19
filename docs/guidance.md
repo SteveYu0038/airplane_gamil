@@ -77,3 +77,11 @@ engine.guidance.setWeatherReporter(() => '小雨，能見度 5 公里'); // 天�
 - 依 2026-11-29 使用者決定（一律免費、用開源或合成語音）：本批次採瀏覽器內建語音，不產生音檔、不呼叫付費 API。
 - 之後若改用預先合成的開源語音檔（如 BreezyVoice），只需另寫一個 `SpeechSink` 實作，經 `GuidanceCenter.setSpeechSink()` 替換。
 - 參考：MDN〈Using the Web Speech API〉、〈SpeechSynthesis〉、〈SpeechRecognition〉。
+
+### 強化內建語音（P7-E，2026-12-19）
+
+- 評估開源離線語音後，決定**繼續使用瀏覽器內建語音並強化**，不下載開源模型。理由：常見開源中文模型 Piper 只有中國大陸普通話（zh_CN）聲音，口音與用詞不符台灣習慣；模型檔約 20～60 MB（需驗證），超過 Cloudflare 單檔 25 MiB 上限者需拆檔。
+- 設定面板「指引與語音」新增**指引聲音**、**塔台聲音**選單與**試聽**按鈕。預設「自動」：依 `rankChineseVoices` 排序（zh-TW 優先、本機聲音優先），塔台自動取同語系的另一個聲音，讓塔台與指引聽起來是不同人。
+- 設定欄位 `guidance.voiceName`、`guidance.towerVoiceName`（`null`＝自動）。指定的聲音在另一台電腦找不到時，退回自動選擇並在面板提示。選擇邏輯為純函式 `resolveVoices()`（有單元測試）。
+- 選單標示「線上」的聲音（例如 Chrome 的 Google 聲音）可能需要網路連線；本機聲音可離線使用（依瀏覽器實作，需驗證）。
+- 找不到中文聲音時只顯示字幕，面板提示安裝方式：macOS 在「系統設定 > 輔助使用 > 朗讀內容」加入中文（台灣）聲音；Windows 安裝中文（台灣）語音套件（介面名稱依系統版本可能不同）。

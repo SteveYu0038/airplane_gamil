@@ -122,6 +122,10 @@ export interface GuidanceSettings {
   voiceInput: boolean;
   /** 語速倍率 0.7～1.5 */
   speechRate: number;
+  /** 指引、報高與任務的聲音名稱（null＝自動，優先本機台灣中文聲音） */
+  voiceName: string | null;
+  /** 塔台聲音名稱（null＝自動，盡量與指引不同人） */
+  towerVoiceName: string | null;
 }
 
 export const DEFAULT_GUIDANCE_SETTINGS: Readonly<GuidanceSettings> = Object.freeze({
@@ -130,7 +134,14 @@ export const DEFAULT_GUIDANCE_SETTINGS: Readonly<GuidanceSettings> = Object.free
   callouts: true,
   voiceInput: false,
   speechRate: 1,
+  voiceName: null,
+  towerVoiceName: null,
 });
+
+/** 聲音名稱：非空字串（上限 200 字）才採用，其餘為自動 */
+function voiceNameOrNull(v: unknown): string | null {
+  return typeof v === 'string' && v.trim() !== '' && v.length <= 200 ? v : null;
+}
 
 /** 將任意資料轉為合法的指引設定 */
 export function parseGuidanceSettings(raw: unknown): GuidanceSettings {
@@ -147,5 +158,7 @@ export function parseGuidanceSettings(raw: unknown): GuidanceSettings {
     callouts: bool(src.callouts, d.callouts),
     voiceInput: bool(src.voiceInput, d.voiceInput),
     speechRate: rate,
+    voiceName: voiceNameOrNull(src.voiceName),
+    towerVoiceName: voiceNameOrNull(src.towerVoiceName),
   };
 }

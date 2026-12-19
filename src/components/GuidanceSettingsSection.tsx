@@ -1,13 +1,29 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import type { GuidanceSettings } from '../guidance/guidanceTypes';
 import { getRecognitionCtor } from '../guidance/SpeechInput';
 import { VOICE_COMMAND_EXAMPLES } from '../guidance/voiceCommands';
 
 // 設定面板：飛行指引與語音互動（提示、語音朗讀、自動報高、語音輸入、語速）。
 
+export interface VoiceOption {
+  name: string;
+  lang: string;
+  localService: boolean;
+}
+
 interface Props {
   settings: GuidanceSettings;
   onChange: (patch: Partial<GuidanceSettings>) => void;
+  /** 取得可選用的中文聲音（已排序） */
+  getVoiceOptions?: () => VoiceOption[];
+  onPreviewVoice?: (channel: 'guide' | 'tower') => void;
+}
+
+/** 聲音選單的顯示文字：名稱＋語系＋本機／線上 */
+export function voiceOptionLabel(v: VoiceOption): string {
+  const lang = v.lang.replace('_', '-');
+  const region = /tw|hant/i.test(lang) ? '台灣' : /hk|yue/i.test(lang) ? '香港' : /cn|hans/i.test(lang) ? '中國' : lang;
+  return `${v.name}（${region}${v.localService ? '' : '・線上'}）`;
 }
 
 const TOGGLES: ReadonlyArray<{ key: 'hints' | 'voice' | 'callouts' | 'voiceInput'; label: string }> = [
@@ -17,8 +33,17 @@ const TOGGLES: ReadonlyArray<{ key: 'hints' | 'voice' | 'callouts' | 'voiceInput
   { key: 'voiceInput', label: '語音指令（按住 T 說話）' },
 ];
 
-export const GuidanceSettingsSection: React.FC<Props> = ({ settings, onChange }) => {
+export const GuidanceSettingsSection: React.FC<Props> = ({ settings, onChange, getVoiceOptions, onPreviewVoice }) => {
   const speechOutSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
+  const [voices, setVoices] = useState<VoiceOption[]>(() => getVoiceOptions?.() ?? []);
+  // 聲音清單在部分瀏覽器（Chrome）非同步載入，收到 voiceschanged 後重新讀取
+  useEffect(() => {
+    if (!speechOutSupported || !getVoiceOptions) return;
+    const refresh = () => setVoices(getVoiceOptions());
+    refresh();
+    window.speechSynthesis.addEventListener?.('voiceschanged', refresh);
+    return () => window.speechSynthesis.removeEventListener?.('voiceschanged', refresh);
+  }, [speechOutSupported, getVoiceOptions]);
   const speechInSupported = getRecognitionCtor() !== null;
   return (
     <div className="pt-2.5 border-t border-emerald-500/25 space-y-1.5" data-testid="guidance-settings">
@@ -71,6 +96,59 @@ export const GuidanceSettingsSection: React.FC<Props> = ({ settings, onChange })
         />
         <span className="font-telemetry text-right text-emerald-300/80">{settings.speechRate.toFixed(2)}×</span>
       </label>
+      {speechOutSupported && getVoiceOptions && (
+        <div className="space-y-1" data-testid="voice-select">
+          {voices.length === 0 ? (
+            <p className="text-[10px] text-amber-300/80">
+              找不到中文聲音，只顯示字幕。macOS 可在「系統設定 &gt; 輔助使用 &gt; 朗讀內容」加入中文（台灣）聲音；Windows 需安裝中文（台灣）語音套件。
+            </p>
+          ) : (
+            (
+              [
+                { key: 'voiceName', channel: 'guide', label: '指引聲音' },
+                { key: 'towerVoiceName', channel: 'tower', label: '塔台聲音' },
+              ] as const
+            ).map((row) => (
+              <div key={row.key} className="grid grid-cols-[56px_1fr_40px] items-center gap-1.5 text-[11px] text-emerald-200/90">
+                <span className="truncate">{row.label}</span>
+                <select
+                  tabIndex={-1}
+                  aria-label={row.label}
+                  data-voice-select={row.channel}
+                  value={settings[row.key] ?? ''}
+                  onChange={(e) => {
+                    onChange({ [row.key]: e.currentTarget.value || null });
+                    e.currentTarget.blur();
+                  }}
+                  className="min-w-0 bg-[#082028] border border-emerald-500/30 text-emerald-100 text-[11px] py-0.5 px-1 cursor-pointer"
+                >
+                  <option value="">自動（優先本機台灣聲音）</option>
+                  {voices.map((v) => (
+                    <option key={v.name} value={v.name}>
+                      {voiceOptionLabel(v)}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  data-voice-preview={row.channel}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onPreviewVoice?.(row.channel);
+                  }}
+                  className="py-0.5 border border-emerald-500/30 text-[10px] text-emerald-200 hover:border-cyan-400 cursor-pointer"
+                >
+                  試聽
+                </button>
+              </div>
+            ))
+          )}
+          {settings.voiceName && !voices.some((v) => v.name === settings.voiceName) && voices.length > 0 && (
+            <p className="text-[10px] text-amber-300/80">已選的指引聲音在這台電腦上找不到，暫用自動選擇。</p>
+          )}
+        </div>
+      )}
       {settings.voiceInput && speechInSupported && (
         <div className="text-[10px] leading-relaxed text-emerald-300/70">
           <p>可說：</p>

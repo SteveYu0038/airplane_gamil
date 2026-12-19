@@ -27,7 +27,7 @@ import {
   runwayEnds,
   windComponents,
 } from './navMath';
-import { rankChineseVoices } from './SpeechOutput';
+import { rankChineseVoices, resolveVoices } from './SpeechOutput';
 import { handleTowerRequest, type TowerContext } from './towerController';
 import { parseVoiceCommand } from './voiceCommands';
 
@@ -392,4 +392,24 @@ test('報高的 HUD 顯示文字：高度轉數字、收油門顯示 RETARD', as
   assert.equal(calloutHudText('五百'), '500');
   assert.equal(calloutHudText('十'), '10');
   assert.equal(calloutHudText('收油門'), 'RETARD');
+});
+
+test('聲音選擇：指定名稱存在時採用，否則自動；塔台自動時取同語系另一個聲音', () => {
+  const ranked = rankChineseVoices([
+    { name: 'Google 國語（臺灣）', lang: 'zh-TW', localService: false },
+    { name: 'Meijia', lang: 'zh-TW', localService: true },
+    { name: 'Tingting', lang: 'zh-CN', localService: true },
+  ]);
+  assert.equal(ranked[0].name, 'Meijia');
+  assert.deepEqual(resolveVoices(ranked, null, null), { guide: 'Meijia', tower: 'Google 國語（臺灣）' });
+  assert.deepEqual(resolveVoices(ranked, 'Tingting', null), { guide: 'Tingting', tower: 'Tingting' });
+  assert.deepEqual(resolveVoices(ranked, '不存在的聲音', 'Tingting'), { guide: 'Meijia', tower: 'Tingting' });
+  assert.deepEqual(resolveVoices([], 'Meijia', null), { guide: null, tower: null });
+});
+
+test('聲音設定：名稱需為非空字串，否則為自動（null）', () => {
+  assert.equal(parseGuidanceSettings({}).voiceName, null);
+  assert.equal(parseGuidanceSettings({ voiceName: 'Meijia', towerVoiceName: 3 }).voiceName, 'Meijia');
+  assert.equal(parseGuidanceSettings({ voiceName: 'Meijia', towerVoiceName: 3 }).towerVoiceName, null);
+  assert.equal(parseGuidanceSettings({ voiceName: '   ' }).voiceName, null);
 });

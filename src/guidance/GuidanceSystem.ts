@@ -28,7 +28,7 @@ import {
   type RunwayEnd,
 } from './navMath';
 import { SpeechInput } from './SpeechInput';
-import { SpeechOutput } from './SpeechOutput';
+import { SpeechOutput, type VoiceInfo } from './SpeechOutput';
 import { CALLSIGN, handleTowerRequest, TOWER_MENU, towerName, type TowerRequest } from './towerController';
 import { parseVoiceCommand, type VoiceIntent } from './voiceCommands';
 
@@ -188,8 +188,23 @@ export class GuidanceSystem {
     this.center.setHintsEnabled(settings.hints);
     this.speechOut?.setEnabled(settings.voice);
     this.speechOut?.setRate(settings.speechRate);
+    this.speechOut?.setPreferredVoices(settings.voiceName, settings.towerVoiceName);
     if (!settings.voiceInput && this.listening) this.speechIn?.stop();
     this.snapshotDirty = true;
+  }
+
+  /** 可選用的中文聲音（設定面板用；瀏覽器不支援時為空） */
+  public getVoiceOptions(): VoiceInfo[] {
+    return this.speechOut?.getVoiceOptions() ?? [];
+  }
+
+  /** 試聽指引或塔台聲音 */
+  public previewVoice(channel: 'guide' | 'tower'): void {
+    const text =
+      channel === 'tower'
+        ? '藍天 320，主機場塔台，跑道 36 可以起飛。'
+        : '這是飛行指引的聲音，一千呎，五百呎。';
+    this.speechOut?.preview(channel, text);
   }
 
   /** 語音音量（總音量 × 無線電音軌；靜音傳 0） */

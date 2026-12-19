@@ -7,7 +7,8 @@ import type { GuidanceChannel, GuidanceMessage } from './guidanceTypes';
 // - 實際可用聲音依作業系統而異：macOS 內建中文（台灣）語音（例如「美佳」，需驗證），
 //   Windows 需安裝中文（台灣）語音套件。
 // 參考：MDN「SpeechSynthesis」「Using the Web Speech API」。
-// 之後批次 6 若改用預先合成的開源語音檔（BreezyVoice 等），只要另寫一個 SpeechSink 實作替換即可。
+// - 玩家可在設定指定指引與塔台聲音（P7-E，2026-12-19 使用者選擇強化內建語音而非下載開源模型）。
+// 之後若改用預先合成的開源語音檔，只要另寫一個 SpeechSink 實作替換即可。
 
 interface ChannelVoice {
   rate: number;
@@ -40,6 +41,9 @@ export class SpeechOutput implements SpeechSink {
   private enabled = true;
   private volume = 0.8;
   private rateScale = 1;
+  /** 玩家指定的聲音名稱（null＝自動） */
+  private preferredGuide: string | null = null;
+  private preferredTower: string | null = null;
   private queuedAt = new Map<SpeechSynthesisUtterance, number>();
   /** 開始朗讀塔台訊息時呼叫（播放無線電雜訊音、壓低音樂） */
   public onTowerSpeak: (() => void) | null = null;
@@ -52,6 +56,39 @@ export class SpeechOutput implements SpeechSink {
       this.pickVoices();
       // Chrome 的聲音清單非同步載入，需等 voiceschanged 事件
       this.synth.addEventListener?.('voiceschanged', this.onVoicesChanged);
+    }
+  }
+
+  /** 指定聲音（null＝自動）；名稱在本機找不到時退回自動選擇 */
+  public setPreferredVoices(guide: string | null, tower: string | null): void {
+    if (guide === this.preferredGuide && tower === this.preferredTower) return;
+    this.preferredGuide = guide;
+    this.preferredTower = tower;
+    this.pickVoices();
+  }
+
+  /** 可選用的中文聲音（已排序，第一個為自動選擇的結果） */
+  public getVoiceOptions(): VoiceInfo[] {
+    return rankChineseVoices(this.listVoices().map(toInfo));
+  }
+
+  /** 試聽：以指定頻道的聲音與聲線朗讀一句（會中斷目前朗讀；不受「語音朗讀」開關限制） */
+  public preview(channel: GuidanceChannel, text: string): void {
+    const synth = this.synth;
+    const v = channel === 'tower' && this.towerVoice ? this.towerVoice : this.voice;
+    if (!synth || !v) return;
+    this.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.voice = v;
+    u.lang = v.lang;
+    const cv = CHANNEL_VOICE[channel];
+    u.rate = cv.rate * this.rateScale;
+    u.pitch = cv.pitch;
+    u.volume = Math.max(this.volume, 0.5);
+    try {
+      synth.speak(u);
+    } catch (err) {
+      console.warn('[語音] 試聽失敗', err);
     }
   }
 
@@ -123,21 +160,44 @@ export class SpeechOutput implements SpeechSink {
     this.synth?.removeEventListener?.('voiceschanged', this.onVoicesChanged);
   }
 
+  private listVoices(): SpeechSynthesisVoice[] {
+    if (!this.synth) return [];
+    try {
+      return this.synth.getVoices();
+    } catch {
+      return [];
+    }
+  }
+
   private pickVoices(): void {
     if (!this.synth) return;
-    let voices: SpeechSynthesisVoice[] = [];
-    try {
-      voices = this.synth.getVoices();
-    } catch {
-      voices = [];
-    }
-    const ranked = rankChineseVoices(voices.map((v) => ({ name: v.name, lang: v.lang, localService: v.localService })));
-    const byName = (n: string | undefined) => voices.find((v) => v.name === n) ?? null;
-    this.voice = byName(ranked[0]?.name);
-    // 塔台用另一個同語系聲音（若有）
-    this.towerVoice = byName(ranked.find((r, i) => i > 0 && r.lang === ranked[0]?.lang)?.name) ?? this.voice;
+    const voices = this.listVoices();
+    const picked = resolveVoices(rankChineseVoices(voices.map(toInfo)), this.preferredGuide, this.preferredTower);
+    const byName = (n: string | null) => voices.find((v) => v.name === n) ?? null;
+    this.voice = byName(picked.guide);
+    this.towerVoice = byName(picked.tower) ?? this.voice;
     this.onStatusChange?.(this.status);
   }
+}
+
+const toInfo = (v: SpeechSynthesisVoice): VoiceInfo => ({ name: v.name, lang: v.lang, localService: v.localService });
+
+/**
+ * 決定指引與塔台聲音（純函式，可測試）。
+ * - 指定的名稱存在於清單時採用，否則自動取排序第一名。
+ * - 塔台自動時，取與指引同語系的另一個聲音（讓塔台聽起來是另一個人）；沒有就共用指引聲音。
+ */
+export function resolveVoices(
+  ranked: readonly VoiceInfo[],
+  preferredGuide: string | null,
+  preferredTower: string | null
+): { guide: string | null; tower: string | null } {
+  const has = (n: string | null) => n !== null && ranked.some((v) => v.name === n);
+  const guideInfo = (has(preferredGuide) ? ranked.find((v) => v.name === preferredGuide) : ranked[0]) ?? null;
+  const guide = guideInfo?.name ?? null;
+  if (has(preferredTower)) return { guide, tower: preferredTower };
+  const other = ranked.find((v) => v.name !== guide && v.lang === guideInfo?.lang);
+  return { guide, tower: other?.name ?? guide };
 }
 
 export interface VoiceInfo {
