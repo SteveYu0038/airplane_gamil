@@ -1,6 +1,11 @@
 import { QUALITY_PROFILES, resolvePixelRatio, type QualityPreset } from './engine/qualityProfiles';
 import * as THREE from 'three';
 import { installAerialFog, setAerialFog } from './atmosphere/aerialFog';
+import { CloudField, type CloudFrame, type CloudSettings, type CloudStats } from './clouds/cloudField';
+
+/** 雲的日光與天空光增益【視覺調校值】：雲反照率高，直接用日光強度會在色調映射後過曝並觸發泛光 */
+const CLOUD_SUN_GAIN = 0.55;
+const CLOUD_SKY_GAIN = 1.1;
 import {
   DAY_SKY,
   DUSK_SKY,
@@ -37,6 +42,9 @@ export interface WeatherLook {
   highCover: number;
   /** 積雲變灰程度（降雨、雷雨） */
   cloudGrey: number;
+  /** V2：積雲雲底（海拔 m）與積雨雲程度（0..1，雷雨） */
+  cumulusBaseM: number;
+  towering: number;
 }
 
 export const CLEAR_WEATHER_LOOK: Readonly<WeatherLook> = Object.freeze({
@@ -47,6 +55,8 @@ export const CLEAR_WEATHER_LOOK: Readonly<WeatherLook> = Object.freeze({
   cumulusCover: 0.15,
   highCover: 0.3,
   cloudGrey: 0,
+  cumulusBaseM: 1400,
+  towering: 0,
 });
 
 /** 視距設定（北台灣 48 × 78 km 世界）：FlightEngine 的相機遠平面與對數深度緩衝讀取此值 */
@@ -63,6 +73,10 @@ export interface EnvironmentRig {
   setWeatherLook: (look: WeatherLook) => void;
   setShadowQuality: (quality: QualityPreset, isSoftwareGl: boolean) => void;
   update: (dt: number, focusPos: THREE.Vector3) => void;
+  /** V2 雲：畫質設定、雲層高度的風（m/s，指向風吹去的方向）、統計 */
+  setCloudSettings: (s: CloudSettings) => void;
+  setCloudWind: (x: number, z: number) => void;
+  getCloudStats: () => CloudStats;
   /** WebGL 內容恢復後重建環境反射貼圖（PMREM 為 GPU 繪製，遺失後無法自動重新上傳） */
   rebuildEnvironmentMap: () => void;
   dispose: () => void;
@@ -349,94 +363,24 @@ export function createEnvironmentRig(
   );
   scene.add(hemiLight);
 
-  // 5. Multi-Layer Dynamic Drifting Low-Poly Cloud Clusters (InstancedMesh)
-  const cloudPuffGeo = new THREE.IcosahedronGeometry(1, 1);
-  const cloudMat = new THREE.MeshStandardMaterial({
-    color: DAY_PALETTE.cloudColor,
-    roughness: 0.94,
-    metalness: 0.0,
-    transparent: true,
-    opacity: 0.9,
-  });
-  disposables.push(cloudPuffGeo, cloudMat);
-
-  interface CloudCluster {
-    x: number;
-    y: number;
-    z: number;
-    speed: number;
-    puffs: Array<{ ox: number; oy: number; oz: number; sx: number; sy: number; sz: number }>;
-  }
-
-  const clusters: CloudCluster[] = [];
-  let cSeed = 8831;
-  const rand = () => {
-    cSeed = (cSeed * 48271) % 2147483647;
-    return (cSeed - 1) / 2147483646;
+  // 5. V2 積雲（雲團公告板）與卷雲：跟隨相機、依天候雲量產生，涵蓋整個世界（取代舊版只在北台灣的低多邊形雲團）
+  const clouds = new CloudField(scene);
+  disposables.push(clouds);
+  const _cloudFrame: CloudFrame = {
+    camera: new THREE.Vector3(),
+    dt: 0,
+    cumulusCover: 0,
+    highCover: 0,
+    baseM: 1400,
+    towering: 0,
+    grey: 0,
+    flash: 0,
+    sunDir: new THREE.Vector3(0, 1, 0),
+    sunColor: new THREE.Color(),
+    skyColor: new THREE.Color(),
+    groundColor: new THREE.Color(),
+    albedo: new THREE.Color(1, 1, 1),
   };
-
-  // 兩層雲：積雲雲底約 1,500 m、高層雲約 4,000 m，分布在整個北台灣世界上空
-  const totalClusters = 260;
-  let totalPuffs = 0;
-  for (let i = 0; i < totalClusters; i++) {
-    const isHighLayer = i >= 170;
-    const puffCount = isHighLayer ? 3 : 4 + Math.floor(rand() * 3);
-    const puffs: CloudCluster['puffs'] = [];
-    for (let p = 0; p < puffCount; p++) {
-      const spread = isHighLayer ? 900 : 420;
-      const baseScale = isHighLayer ? 520 + rand() * 380 : 200 + rand() * 180;
-      puffs.push({
-        ox: (rand() - 0.5) * spread * 1.8,
-        oy: (rand() - 0.5) * (isHighLayer ? 60 : 140),
-        oz: (rand() - 0.5) * spread * 1.3,
-        sx: baseScale * (1.2 + rand() * 0.6),
-        sy: baseScale * (0.42 + rand() * 0.22),
-        sz: baseScale * (0.95 + rand() * 0.45),
-      });
-    }
-    totalPuffs += puffCount;
-    clusters.push({
-      x: -11800 + rand() * 48000,
-      y: isHighLayer ? 3900 + rand() * 400 : 1450 + rand() * 250,
-      z: -12000 + rand() * 78400,
-      speed: isHighLayer ? 9 + rand() * 5 : 5 + rand() * 4,
-      puffs,
-    });
-  }
-
-  const cloudInst = new THREE.InstancedMesh(cloudPuffGeo, cloudMat, totalPuffs);
-  cloudInst.frustumCulled = false;
-  scene.add(cloudInst);
-
-  const dummy = new THREE.Object3D();
-  // 雲量：依叢集順序（位置為隨機分布）只顯示前段比例，其餘縮為 0；邊界叢集逐步放大避免突然出現
-  const LOW_CLUSTERS = 170;
-  const HIGH_CLUSTERS = totalClusters - LOW_CLUSTERS;
-  let lowCover = CLEAR_WEATHER_LOOK.cumulusCover;
-  let highCover = CLEAR_WEATHER_LOOK.highCover;
-  const clusterScale = (c: number) => {
-    const isHigh = c >= LOW_CLUSTERS;
-    const visible = isHigh ? highCover * HIGH_CLUSTERS : lowCover * LOW_CLUSTERS;
-    const k = isHigh ? c - LOW_CLUSTERS : c;
-    return Math.min(1, Math.max(0, visible - k));
-  };
-  const syncClouds = () => {
-    let idx = 0;
-    for (let c = 0; c < clusters.length; c++) {
-      const cl = clusters[c];
-      const cs = clusterScale(c);
-      for (let p = 0; p < cl.puffs.length; p++) {
-        const pf = cl.puffs[p];
-        dummy.position.set(cl.x + pf.ox, cl.y + pf.oy, cl.z + pf.oz);
-        dummy.scale.set(pf.sx * cs, pf.sy * cs, pf.sz * cs);
-        dummy.rotation.set(0, 0, 0);
-        dummy.updateMatrix();
-        cloudInst.setMatrixAt(idx++, dummy.matrix);
-      }
-    }
-    cloudInst.instanceMatrix.needsUpdate = true;
-  };
-  syncClouds();
 
   let currentSunDir = DAY_PALETTE.sunDir.clone();
   let palette: Palette = DAY_PALETTE;
@@ -525,10 +469,6 @@ export function createEnvironmentRig(
       envDirty = true;
     }
 
-    cloudMat.color.copy(p.cloudColor).multiplyScalar(1 - 0.55 * THREE.MathUtils.clamp(look.cloudGrey, 0, 1));
-    cloudMat.emissive.setScalar(look.flash * 0.6);
-    lowCover = THREE.MathUtils.clamp(look.cumulusCover, 0, 1);
-    highCover = THREE.MathUtils.clamp(look.highCover, 0, 1);
     currentSunDir = p.sunDir;
   };
 
@@ -577,14 +517,26 @@ export function createEnvironmentRig(
     sunLight.target.position.copy(focusPos);
     sunLight.position.copy(focusPos).addScaledVector(currentSunDir, 260);
 
-    // Drift cloud clusters gently eastward with seamless wrap-around
-    for (let i = 0; i < clusters.length; i++) {
-      clusters[i].x += clusters[i].speed * dt;
-      if (clusters[i].x > 36200) {
-        clusters[i].x = -11800;
-      }
+    // V2 雲：光照取自目前的日光與天空光（已含天候減光）
+    const cf = _cloudFrame;
+    cf.camera.copy(focusPos);
+    cf.dt = dt;
+    cf.cumulusCover = THREE.MathUtils.clamp(look.cumulusCover, 0, 1);
+    cf.highCover = THREE.MathUtils.clamp(look.highCover, 0, 1);
+    cf.baseM = look.cumulusBaseM;
+    cf.towering = THREE.MathUtils.clamp(look.towering, 0, 1);
+    cf.grey = THREE.MathUtils.clamp(look.cloudGrey, 0, 1);
+    cf.flash = look.flash;
+    cf.sunDir.copy(currentSunDir);
+    cf.sunColor.copy(sunLight.color).multiplyScalar(sunLight.intensity * CLOUD_SUN_GAIN);
+    // 雲的背光面主要受天頂方向的藍天照明：天空光色去飽和後偏冷（黃昏時陰影面才會偏藍紫，而不是整朵橘色）
+    {
+      const sky = cf.skyColor.copy(hemiLight.color);
+      const lum = sky.r * 0.2126 + sky.g * 0.7152 + sky.b * 0.0722;
+      sky.lerp(_tmpColor.setRGB(lum * 0.8, lum * 0.95, lum * 1.25), 0.6).multiplyScalar(hemiLight.intensity * CLOUD_SKY_GAIN);
     }
-    syncClouds();
+    cf.groundColor.copy(hemiLight.groundColor).multiplyScalar(hemiLight.intensity);
+    clouds.update(cf);
   };
 
   // 初始狀態：白天晴空，立即產生一次環境貼圖（第一幀即有正確反射）
@@ -599,6 +551,9 @@ export function createEnvironmentRig(
     setWeatherLook,
     setShadowQuality,
     update,
+    setCloudSettings: (cs: CloudSettings) => clouds.apply(cs),
+    setCloudWind: (x: number, z: number) => clouds.setWind(x, z),
+    getCloudStats: () => clouds.getStats(),
     rebuildEnvironmentMap: rebuildEnv,
     dispose: () => {
       envTex?.dispose();
