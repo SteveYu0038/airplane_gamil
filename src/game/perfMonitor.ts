@@ -23,7 +23,13 @@ export interface RenderStats {
   textures: number;
 }
 
-export type FullPerfStats = PerfStats & RenderStats & { softwareGl: boolean };
+/** V4 植被：近景 3D 樹與遠景面片的實例數（含配置區塊中的空位） */
+export interface VegetationPerf {
+  nearTrees: number;
+  farTrees: number;
+}
+
+export type FullPerfStats = PerfStats & RenderStats & { softwareGl: boolean; vegetation?: VegetationPerf };
 
 /** 第 p 百分位數（最近排名法）；空陣列回傳 0 */
 export function percentile(values: readonly number[], p: number): number {

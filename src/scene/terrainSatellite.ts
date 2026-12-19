@@ -16,6 +16,9 @@ import { trackTexture } from './loaders/gltf';
  * - 影像載入失敗或資料版本沒有衛星影像時，材質沒有貼圖，畫面與 Q4 之前相同。
  */
 
+export type SatelliteImage = ImageBitmap | HTMLImageElement | HTMLCanvasElement;
+export type SatelliteImageListener = (id: string, image: SatelliteImage, frame: NonNullable<SatelliteFrame>) => void;
+
 /**
  * 分塊影像的載入／釋放距離（相機與分塊外框，公尺）與是否載入分塊影像。
  * 預設對應「高」畫質；畫質分級可用 TerrainStreamer.setSatelliteRange() 調整
@@ -113,6 +116,11 @@ export interface TerrainSatellite {
   /** 依相機距離載入／釋放分塊影像；onReady 在某分塊影像可用時呼叫 */
   wantTile: (key: string, want: boolean) => void;
   onTileReady: (cb: (key: string) => void) => void;
+  /**
+   * 影像解碼完成時通知（V4 植被依影像判斷林地）：id 為 'overview'、分塊鍵或 'region:<區域 id>'，
+   * frame 為影像涵蓋範圍。回呼內須立即讀取像素：分塊釋放時影像會被關閉。
+   */
+  onImage: (cb: SatelliteImageListener) => void;
   getStats: () => { tileTextures: number };
   dispose: () => void;
 }
@@ -130,6 +138,7 @@ export function createTerrainSatellite(base: THREE.MeshStandardMaterial): Terrai
       tileMaterial: () => null,
       wantTile: () => {},
       onTileReady: () => {},
+      onImage: () => {},
       getStats: () => ({ tileTextures: 0 }),
       dispose: () => {},
     };
@@ -138,6 +147,21 @@ export function createTerrainSatellite(base: THREE.MeshStandardMaterial): Terrai
   let disposed = false;
   const owned: THREE.Material[] = [];
   const textures: THREE.Texture[] = [];
+  const imageCbs: SatelliteImageListener[] = [];
+  const persistent: Array<{ id: string; img: SatelliteImage; frame: NonNullable<SatelliteFrame> }> = [];
+  const emitImage = (id: string, tex: THREE.Texture, frame: NonNullable<SatelliteFrame>) => {
+    const img = tex.image as SatelliteImage | null;
+    if (!img) return;
+    // 總覽與區域影像常駐：記下來，之後才註冊的監聽器也收得到（分塊影像會釋放，不保留）
+    if (id === 'overview' || id.startsWith('region:')) persistent.push({ id, img, frame });
+    for (const cb of imageCbs) {
+      try {
+        cb(id, img, frame);
+      } catch (err) {
+        console.warn('[terrainSatellite] 影像監聽器錯誤', err);
+      }
+    }
+  };
   const cloneWithMap = (url: string, setup?: (tex: THREE.Texture) => void): THREE.MeshStandardMaterial => {
     const mat = base.clone();
     patchTerrainMaterial(mat);
@@ -155,9 +179,11 @@ export function createTerrainSatellite(base: THREE.MeshStandardMaterial): Terrai
   };
 
   const ov = info.overview;
-  const mainMaterial = cloneWithMap(info.baseUrl + ov.file);
+  const mainMaterial = cloneWithMap(info.baseUrl + ov.file, (tex) => emitImage('overview', tex, ov));
   const regionMats = new Map<string, { frame: SatelliteFrame; mat: THREE.Material }>();
-  for (const r of info.regions) regionMats.set(r.id, { frame: r, mat: cloneWithMap(info.baseUrl + r.file) });
+  for (const r of info.regions) {
+    regionMats.set(r.id, { frame: r, mat: cloneWithMap(info.baseUrl + r.file, (tex) => emitImage(`region:${r.id}`, tex, r)) });
+  }
 
   // 分塊影像：offset／repeat 把總覽範圍的 uv1 換成分塊範圍
   const tileKeys = new Set(info.tiles);
@@ -183,6 +209,9 @@ export function createTerrainSatellite(base: THREE.MeshStandardMaterial): Terrai
         mat.map = tex;
         entry.mat = mat;
         entry.tex = tex;
+        const mx = ov.min_x + ix * tileSize;
+        const mz = ov.min_z + iz * tileSize;
+        emitImage(key, tex, { min_x: mx, min_z: mz, max_x: mx + tileSize, max_z: mz + tileSize });
         for (const cb of readyCbs) cb(key);
       })
       .catch((err) => {
@@ -216,6 +245,10 @@ export function createTerrainSatellite(base: THREE.MeshStandardMaterial): Terrai
     },
     onTileReady: (cb) => {
       readyCbs.push(cb);
+    },
+    onImage: (cb) => {
+      imageCbs.push(cb);
+      for (const p of persistent) cb(p.id, p.img, p.frame);
     },
     getStats: () => ({ tileTextures: [...tiles.values()].filter((t) => t.mat).length }),
     dispose: () => {

@@ -23,6 +23,7 @@ import { createTerrainStreamer } from './terrainStreamer';
 import type { ProceduralTexturePack } from './proceduralTextures';
 import type { SatelliteRange } from './terrainSatellite';
 import { buildUrbanMetropolis } from './urbanCity';
+import { VegetationSystem, type VegetationSettings, type VegetationStats } from './vegetation/vegetationSystem';
 
 export interface IslandWorldBundle {
   group: THREE.Group;
@@ -30,6 +31,10 @@ export interface IslandWorldBundle {
   setTimeOfDay: (mode: 'day' | 'dusk') => void;
   /** 衛星分塊影像載入／釋放距離與開關（畫質分級用，見 docs/terrain-satellite.md） */
   setSatelliteRange: (range: Partial<SatelliteRange>) => void;
+  /** V4 植被：畫質設定、遠景圖集烘焙（需繪製器）與統計 */
+  setVegetation: (settings: VegetationSettings) => void;
+  prepareVegetation: (renderer: THREE.WebGLRenderer) => void;
+  getVegetationStats: () => VegetationStats;
   dispose: () => void;
 }
 
@@ -616,107 +621,16 @@ export function buildIslandWorld(
   group.add(airfieldDetails.group);
 
   // ---------------------------------------------------------------------------
-  // 7. Instanced Distant Foothill & Mountain Conifer Forests
+  // 7. V4 全島植被：依相機位置串流的樹木（取代原本主機場周邊兩區的圓錐樹）
   // ---------------------------------------------------------------------------
-  const treeCoords: Array<{ x: number; y: number; z: number; scale: number; rot: number; tint: number }> = [];
-  let seed = 7719;
-  const nextRand = () => {
-    seed = (seed * 16807) % 2147483647;
-    return (seed - 1) / 2147483646;
-  };
-
-  // 樹木：散布在主機場與台北盆地周邊的森林、田野邊緣（遠山以地表顏色呈現）
-  const treeCenters = isWorldDataLoaded()
-    ? [
-        { x: 2000, z: 3000, r: 9000, n: 2600 },
-        { x: 14000, z: 0, r: 9000, n: 2600 },
-      ]
-    : [{ x: 0, z: 0, r: WORLD_CONFIG.islandRadius * 0.78, n: 320 }];
-  for (const tc of treeCenters) {
-    let placed = 0;
-    for (let i = 0; i < tc.n * 4 && placed < tc.n; i++) {
-      const angle = nextRand() * Math.PI * 2;
-      const dist = 360 + Math.sqrt(nextRand()) * tc.r;
-      const tx = tc.x + Math.cos(angle) * dist;
-      const tz = tc.z + Math.sin(angle) * dist;
-      if (getAirportBlendFactor(tx, tz) < 0.85) continue;
-      if (isInAnyRunwayCorridor(tx, tz) || isInAirportSite(tx, tz)) continue;
-      const cover = sampleLandcover(tx, tz);
-      if (cover !== LANDCOVER.forest && cover !== LANDCOVER.farmland) continue;
-      if (cover === LANDCOVER.farmland && nextRand() < 0.85) continue;
-      const ty = sampleTerrainHeight(tx, tz);
-      const slope = sampleTerrainSlope(tx, tz);
-      if (ty > 2 && ty < 1400 && slope < 0.6) {
-        treeCoords.push({
-          x: tx,
-          y: ty,
-          z: tz,
-          scale: 1.6 + nextRand() * 1.2,
-          rot: nextRand() * Math.PI * 2,
-          tint: nextRand(),
-        });
-        placed++;
-      }
-    }
-  }
-
-  const trunkGeo = new THREE.CylinderGeometry(0.4, 0.62, 3.6, 5);
-  trunkGeo.translate(0, 1.8, 0);
-  const trunkMat = new THREE.MeshStandardMaterial({
-    color: 0x5c4033,
-    roughness: 0.92,
-    metalness: 0.02,
-  });
-  const crownLowGeo = new THREE.ConeGeometry(3.6, 7.0, 6);
-  crownLowGeo.translate(0, 6.0, 0);
-  const crownTopGeo = new THREE.ConeGeometry(2.6, 6.0, 6);
-  crownTopGeo.translate(0, 9.8, 0);
-  const foliageMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    roughness: 0.84,
-    metalness: 0.04,
-  });
-  disposables.push(trunkGeo, trunkMat, crownLowGeo, crownTopGeo, foliageMat);
-
-  const count = treeCoords.length;
-  if (count > 0) {
-    const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, count);
-    const crownLowInst = new THREE.InstancedMesh(crownLowGeo, foliageMat, count);
-    const crownTopInst = new THREE.InstancedMesh(crownTopGeo, foliageMat, count);
-    const treeColor = new THREE.Color();
-
-    for (let i = 0; i < count; i++) {
-      const t = treeCoords[i];
-      dummy.position.set(t.x, t.y - 0.2, t.z);
-      dummy.rotation.set(0, t.rot, 0);
-      dummy.scale.setScalar(t.scale);
-      dummy.updateMatrix();
-
-      trunkInst.setMatrixAt(i, dummy.matrix);
-      crownLowInst.setMatrixAt(i, dummy.matrix);
-      crownTopInst.setMatrixAt(i, dummy.matrix);
-
-      treeColor.setHSL(0.34 + (t.tint - 0.5) * 0.05, 0.42, 0.23 + t.tint * 0.1);
-      crownLowInst.setColorAt(i, treeColor);
-      treeColor.offsetHSL(0, 0.03, 0.04);
-      crownTopInst.setColorAt(i, treeColor);
-    }
-    trunkInst.instanceMatrix.needsUpdate = true;
-    crownLowInst.instanceMatrix.needsUpdate = true;
-    crownTopInst.instanceMatrix.needsUpdate = true;
-    if (crownLowInst.instanceColor) crownLowInst.instanceColor.needsUpdate = true;
-    if (crownTopInst.instanceColor) crownTopInst.instanceColor.needsUpdate = true;
-    trunkInst.computeBoundingSphere();
-    crownLowInst.computeBoundingSphere();
-    crownTopInst.computeBoundingSphere();
-
-    group.add(trunkInst, crownLowInst, crownTopInst);
-  }
+  const vegetation = new VegetationSystem(terrain);
+  group.add(vegetation.group);
 
   // Update loop for ocean ripples, airport radar, windsock, and tower beacon
   const update = (elapsedTime: number, dt: number) => {
     oceanUniforms.uTime.value = elapsedTime;
     seaScenery.update(seaCam, elapsedTime, dt);
+    vegetation.update(seaCam, dt);
     themeIslands.update(seaCam, elapsedTime);
     secondaryAirports.update(elapsedTime);
     radarPivot.rotation.y += dt * 1.15;
@@ -749,7 +663,11 @@ export function buildIslandWorld(
     update,
     setTimeOfDay,
     setSatelliteRange: (range) => terrain.setSatelliteRange(range),
+    setVegetation: (settings) => vegetation.apply(settings),
+    prepareVegetation: (renderer) => vegetation.prepare(renderer),
+    getVegetationStats: () => vegetation.getStats(),
     dispose: () => {
+      vegetation.dispose();
       metropolis.dispose();
       secondaryAirports.dispose();
       kinmenScenery.dispose();
