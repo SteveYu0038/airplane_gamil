@@ -1,0 +1,38 @@
+// 畫質分級（效能預算 v2，2026-12-19）：每幀負擔由此控管，資產內容上限見 tools/perf/budget.json。
+// 「極致」為世界地圖計畫 D14 新增的分級：給效能足夠的電腦，不犧牲真實感與細膩度。
+// 數值依據與實機驗證方式見 docs/perf-budget.md。
+
+export type QualityPreset = 'ultra' | 'high' | 'medium' | 'low';
+
+export const QUALITY_PRESETS: readonly QualityPreset[] = ['ultra', 'high', 'medium', 'low'];
+
+export interface QualityProfile {
+  /** 設定面板顯示名稱 */
+  label: string;
+  /** 太陽光是否投射陰影 */
+  shadows: boolean;
+  /** 陰影貼圖邊長（像素）；涵蓋飛機周圍約 390 m 見方 */
+  shadowMapSize: number;
+  /** 繪製解析度 = devicePixelRatio × pixelRatioScale，再以 pixelRatioCap 夾住 */
+  pixelRatioScale: number;
+  pixelRatioCap: number;
+  /** 貼圖各向異性過濾倍數（受 GPU 上限夾住） */
+  anisotropy: number;
+}
+
+export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> = Object.freeze({
+  // 極致：陰影 4096²（約 9.5 cm／像素）、超取樣 1.25 倍、各向異性 16×
+  ultra: { label: '極致', shadows: true, shadowMapSize: 4096, pixelRatioScale: 1.25, pixelRatioCap: 3, anisotropy: 16 },
+  // 高：陰影 2048²（v1 為 1024²）、原生解析度（上限 2）、各向異性 8×
+  high: { label: '高', shadows: true, shadowMapSize: 2048, pixelRatioScale: 1, pixelRatioCap: 2, anisotropy: 8 },
+  medium: { label: '中', shadows: true, shadowMapSize: 1024, pixelRatioScale: 1, pixelRatioCap: 1.5, anisotropy: 4 },
+  low: { label: '低', shadows: false, shadowMapSize: 1024, pixelRatioScale: 1, pixelRatioCap: 1, anisotropy: 2 },
+});
+
+/** 依畫質與螢幕像素比計算繪製像素比；軟體繪製固定 1 */
+export function resolvePixelRatio(quality: QualityPreset, devicePixelRatio: number, isSoftwareGl: boolean): number {
+  if (isSoftwareGl) return 1;
+  const p = QUALITY_PROFILES[quality];
+  const dpr = Number.isFinite(devicePixelRatio) && devicePixelRatio > 0 ? devicePixelRatio : 1;
+  return Math.min(dpr * p.pixelRatioScale, p.pixelRatioCap);
+}

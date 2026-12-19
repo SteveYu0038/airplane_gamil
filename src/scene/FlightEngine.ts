@@ -28,7 +28,8 @@ import { WeatherController } from './engine/WeatherController';
 import { PilotController, type NavTarget } from './engine/PilotController';
 import { InputBindings } from './engine/InputBindings';
 import { createRenderer, detectSoftwareWebGL, FrameScheduler } from './engine/renderSetup';
-import { disposeGltfLoaders } from './loaders/gltf';
+import { disposeGltfLoaders, setTextureAnisotropy, trackTexture } from './loaders/gltf';
+import { QUALITY_PROFILES, type QualityPreset } from './engine/qualityProfiles';
 import { PoseInterpolator } from './engine/PoseInterpolator';
 import { FlightSession } from './engine/FlightSession';
 import { createAircraftRig, type AircraftRig, type CustomGlbOptions } from './aircraftBuilder';
@@ -58,7 +59,7 @@ import type { GuidanceSettings } from '../guidance/guidanceTypes';
 import type { WeatherMode, WeatherStatus } from '../sim/weather';
 
 export type { CameraMode } from './cameraRig';
-export type QualityPreset = 'high' | 'medium' | 'low';
+export type { QualityPreset } from './engine/qualityProfiles';
 export type { DepartureChoice, StartScenario } from '../sim/scenarioSpawn';
 export type { HudColor, HudMode } from './hud/hudMath';
 
@@ -214,6 +215,8 @@ export class FlightEngine {
     this.textures = createProceduralTextures(
       this.renderer.capabilities.getMaxAnisotropy()
     );
+    // 程序貼圖也隨畫質調整各向異性過濾（預算 v2）
+    for (const t of Object.values(this.textures)) if (t instanceof THREE.Texture) trackTexture(t);
     this.envRig = createEnvironmentRig(this.scene, this.renderer, this.isSoftwareGl);
     this.world = buildIslandWorld(this.textures, this.isSoftwareGl);
     this.scene.add(this.world.group);
@@ -314,6 +317,7 @@ export class FlightEngine {
 
   public setQuality(quality: QualityPreset): void {
     this.envRig.setShadowQuality(quality, this.isSoftwareGl);
+    setTextureAnisotropy(QUALITY_PROFILES[quality].anisotropy);
   }
 
   private get cameraMode(): CameraMode {

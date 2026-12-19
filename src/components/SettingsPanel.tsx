@@ -18,6 +18,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import type { CameraMode, QualityPreset } from '../scene/FlightEngine';
+import { QUALITY_PRESETS, QUALITY_PROFILES } from '../scene/engine/qualityProfiles';
 import type { CustomGlbOptions } from '../scene/aircraftBuilder';
 import type { TimeOfDay } from '../scene/environmentRig';
 import { FLAP_LABELS, type FlapSetting } from '../sim/flightPhysics';
@@ -398,14 +399,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           {/* 3. Graphics Quality */}
           <div className="space-y-1.5">
             <div className="text-[11px] font-medium text-emerald-300/90">畫質設定</div>
-            <div className="grid grid-cols-3 gap-1.5">
-              {(
-                [
-                  { id: 'high', label: '高' },
-                  { id: 'medium', label: '中' },
-                  { id: 'low', label: '低' },
-                ] as const
-              ).map((q) => (
+            <div className="grid grid-cols-4 gap-1.5">
+              {QUALITY_PRESETS.map((id) => ({ id, label: QUALITY_PROFILES[id].label })).map((q) => (
                 <button
                   key={q.id}
                   type="button"

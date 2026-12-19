@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // 效能預算檢查（第二輪 C3）：建置後執行，超出 tools/perf/budget.json 任一上限即以非 0 結束。
-// 檢查：部署單檔上限（Cloudflare 靜態資源 25 MiB）、首包與總 JS、首次載入資源總量、
-//       各模型依 D14 分級的三角面上限、貼圖最大解析度。
+// 檢查：部署單檔上限（Cloudflare 靜態資源 25 MiB）、首包與總 JS、首次載入資源總量（附加區域另列小計）、
+//       各模型檔案大小、依 D14／預算 v2 分級的三角面上限、貼圖最大解析度、貼圖顯示記憶體估算。
+// 使用率達 budget.warnAtPct（預設 85%）標示「注意」但不算失敗，提醒下一批資產前先評估。
 // 用法：npm run build && npm run perf:budget
 // 在 GitHub Actions 中會把報告寫入 GITHUB_STEP_SUMMARY。
 import fs from 'node:fs';
@@ -18,10 +19,18 @@ const rows = [];
 let failed = 0;
 const fmt = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(2)} MiB` : n >= 1024 ? `${(n / 1024).toFixed(1)} KiB` : `${n} B`);
 const num = (n) => n.toLocaleString('en-US');
-function check(item, actual, limit, show = fmt) {
+const WARN_PCT = budget.warnAtPct ?? 85;
+let warned = 0;
+function check(item, actual, limit, show = fmt, { warnable = true } = {}) {
   const ok = actual <= limit;
   if (!ok) failed += 1;
-  rows.push({ item, actual: show(actual), limit: show(limit), ok, pct: limit ? Math.round((actual / limit) * 100) : 0 });
+  const pct = limit ? Math.round((actual / limit) * 100) : 0;
+  const warn = warnable && ok && pct >= WARN_PCT;
+  if (warn) warned += 1;
+  rows.push({ item, actual: show(actual), limit: show(limit), ok, warn, pct });
+}
+function note(item, actual) {
+  rows.push({ item, actual, limit: '-', ok: true, info: true, pct: 0 });
 }
 
 function walk(dir) {
@@ -79,16 +88,20 @@ for (const rel of budget.firstLoad.files) {
     rows.push({ item: `首次載入資源 ${rel}`, actual: '檔案不存在', limit: '-', ok: false, pct: 0 });
   }
 }
-// world_v03：啟動時預載各機場周邊的地形分塊（與 src/sim/terrainData.ts 的規則相同）
+// world_v03 起：啟動時預載各機場周邊的地形分塊（與 src/sim/terrainData.ts 的規則相同：
+// 只算非附加區域、且距世界原點 preloadAirportsWithinM 內的機場）
 let tileCount = 0;
+let tileBytes = 0;
 const tileRadius = budget.firstLoad.worldTilesAroundAirportsM ?? 0;
-const layoutPath = path.join(PUBLIC, 'world/world_layout_v03.json');
-if (tileRadius > 0 && fs.existsSync(layoutPath)) {
+const airportRange = budget.firstLoad.preloadAirportsWithinM ?? Infinity;
+const layoutRel = budget.firstLoad.files.find((f) => /world_layout_v\d+\.json$/.test(f));
+const layoutPath = layoutRel ? path.join(PUBLIC, layoutRel) : null;
+if (tileRadius > 0 && layoutPath && fs.existsSync(layoutPath)) {
   const layout = JSON.parse(fs.readFileSync(layoutPath, 'utf8'));
   const t = layout.terrain.tiles;
   const avail = new Set(t.available);
   const keys = new Set();
-  for (const a of layout.airports.filter((ap) => !ap.region)) {
+  for (const a of layout.airports.filter((ap) => !ap.region && Math.hypot(ap.x, ap.z) <= airportRange)) {
     for (let iz = 0; iz < t.tile_rows; iz++) {
       for (let ix = 0; ix < t.tile_cols; ix++) {
         const x0 = t.origin_x + ix * t.tile_size_m;
@@ -99,10 +112,16 @@ if (tileRadius > 0 && fs.existsSync(layoutPath)) {
       }
     }
   }
-  for (const k of keys) firstLoad += fs.statSync(path.join(PUBLIC, 'world', t.path, `t_${k}.bin`)).size;
+  for (const k of keys) tileBytes += fs.statSync(path.join(PUBLIC, 'world', t.path, `t_${k}.bin`)).size;
+  firstLoad += tileBytes;
   tileCount = keys.size;
 }
 check(`首次載入資源（${budget.firstLoad.files.length} 檔＋地形分塊 ${tileCount} 塊，不含 JS）`, firstLoad, budget.firstLoad.maxBytes);
+// 小計：讓下一批資產知道空間花在哪裡（不另設上限）
+const sumOf = (re) => budget.firstLoad.files.filter((f) => re.test(f)).reduce((a, f) => a + (fs.existsSync(path.join(PUBLIC, f)) ? fs.statSync(path.join(PUBLIC, f)).size : 0), 0);
+note('　└ 模型（models/）', fmt(sumOf(/^models\//)));
+note('　└ 附加區域（world/region_*，啟動時全部載入）', fmt(sumOf(/^world\/region_/)));
+note(`　└ 世界版面＋總覽網格＋機場周邊分塊 ${tileCount} 塊`, fmt(sumOf(/^world\/(?!region_)/) + tileBytes));
 
 // 4. 模型三角面與貼圖
 const stats = JSON.parse(
@@ -116,6 +135,7 @@ for (const m of budget.models) {
     rows.push({ item: `${m.file}`, actual: '檔案不存在', limit: '-', ok: false, pct: 0 });
     continue;
   }
+  if (m.maxFileBytes) check(`${m.file} 檔案大小（${m.tier} 級）`, s.size, m.maxFileBytes);
   const nodes = s.nodeTriangles ?? [];
   if (m.groups) {
     for (const g of m.groups) {
@@ -139,9 +159,30 @@ for (const m of budget.models) {
     check(`${m.file} 最大單一物件 ${worst.name}（${m.tier} 級）三角面`, worst.triangles, m.maxTrianglesPerNode, num);
   }
 }
+const tierOf = new Map(budget.models.map((m) => [m.file, m.tier]));
 for (const s of stats) {
   const maxPx = Math.max(0, ...s.images.map((i) => (i.dims ? Math.max(...i.dims) : 0)));
-  if (maxPx > 0) check(`${path.basename(s.file)} 最大貼圖邊長`, maxPx, budget.textureMaxPx, (v) => `${v} px`);
+  const limitPx = budget.textureMaxPxByTier?.[tierOf.get(path.basename(s.file))] ?? budget.textureMaxPx;
+  // 貼圖用到上限邊長是刻意的（精細度優先），不列「注意」
+  if (maxPx > 0) check(`${path.basename(s.file)} 最大貼圖邊長`, maxPx, limitPx, (v) => `${v} px`, { warnable: false });
+}
+
+// 5. 貼圖顯示記憶體估算（GPU 端解壓後的大小，與下載大小無關）
+//    KTX2 以最壞情況 8 bpp（BC7／ASTC 4×4，UASTC 或 ETC1S 轉 BC7）計；PNG／JPEG／WebP 以 RGBA8 32 bpp 計；含 mipmap ×4/3。
+const gpu = budget.gpuTexture;
+if (gpu) {
+  const bytesOf = (img) => {
+    if (!img.dims) return 0;
+    const bpp = img.mimeType === 'image/ktx2' ? 1 : 4;
+    return Math.round(img.dims[0] * img.dims[1] * bpp * (4 / 3));
+  };
+  let total = 0;
+  for (const s of stats) {
+    const b = s.images.reduce((a, i) => a + bytesOf(i), 0);
+    total += b;
+    if (gpu.perModelMaxBytes && b > 0) check(`${path.basename(s.file)} 貼圖顯示記憶體（估算）`, b, gpu.perModelMaxBytes);
+  }
+  if (gpu.totalMaxBytes) check(`全部模型貼圖顯示記憶體（估算，${stats.length} 檔同時載入）`, total, gpu.totalMaxBytes);
 }
 
 // 輸出
@@ -150,9 +191,14 @@ const lines = [
   '',
   '| 項目 | 實際 | 上限 | 使用率 | 結果 |',
   '| --- | --- | --- | --- | --- |',
-  ...rows.map((r) => `| ${r.item} | ${r.actual} | ${r.limit} | ${r.pct}% | ${r.ok ? '通過' : '**超標**'} |`),
+  ...rows.map((r) =>
+    r.info
+      ? `| ${r.item} | ${r.actual} | - | - | 小計 |`
+      : `| ${r.item} | ${r.actual} | ${r.limit} | ${r.pct}% | ${!r.ok ? '**超標**' : r.warn ? '注意' : '通過'} |`,
+  ),
   '',
   failed ? `共 ${failed} 項超出預算。` : '全部項目皆在預算內。',
+  warned ? `另有 ${warned} 項使用率達 ${WARN_PCT}% 以上（標示「注意」，不算失敗），下一批資產前請先評估。` : '',
 ];
 console.log(lines.join('\n'));
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join('\n') + '\n');
