@@ -3,7 +3,11 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {
   buildHudFrame,
+  combinerRect,
   createHudFrame,
+  hudWeatherLook,
+  COMBINER_HALF_V_DEG,
+  HUD_CALLOUT_SEC,
   formatHudDistance,
   formatHudEta,
   hudVisibility,
@@ -230,4 +234,68 @@ test('HUD 下滑道偏差與拉平（H2）：偏高時菱形往下、偏右時�
   assert.equal(flare.flare.raFt, 35);
   const climbing = buildHudFrame(baseInput(vp, { phase: 'climb', aglFt: 35, verticalSpeedFpm: 900 }), createHudFrame());
   assert.equal(climbing.flare.visible, false, '起飛爬升不顯示拉平');
+});
+
+// ---- H3 ----
+
+test('投影鏡範圍：以機頭投影為中心、垂直半角換算像素並夾在畫面內', () => {
+  const fov = 60;
+  const r = combinerRect(W, H, fov, { x: W / 2, y: H / 2 - 100, inFront: true }, { x: 0, y: 0, w: 0, h: 0 });
+  const pxPerTan = H / 2 / Math.tan((fov / 2) * (Math.PI / 180));
+  assert.ok(Math.abs(r.h / 2 - Math.tan(COMBINER_HALF_V_DEG * (Math.PI / 180)) * pxPerTan) < 0.01);
+  assert.ok(Math.abs(r.y + r.h / 2 - (H / 2 - 100)) < 0.01, '中心應在機頭投影');
+  // 機頭在畫面外：仍夾在畫面內；在後方：以畫面中心代替
+  const edge = combinerRect(W, H, fov, { x: W / 2, y: -500, inFront: true }, { x: 0, y: 0, w: 0, h: 0 });
+  assert.equal(edge.y, 0);
+  const back = combinerRect(W, H, fov, { x: 0, y: 0, inFront: false }, { x: 0, y: 0, w: 0, h: 0 });
+  assert.ok(Math.abs(back.x + back.w / 2 - W / 2) < 0.01 && Math.abs(back.y + back.h / 2 - H / 2) < 0.01);
+});
+
+test('投影鏡裁切：畫面外航點箭頭夾在投影鏡邊上，而非全畫面邊緣', () => {
+  const vp = camera(60);
+  const clip = { x: 600, y: 250, w: 400, h: 400 };
+  const f = buildHudFrame(baseInput(vp, { waypoint: { label: 'X', x: 5000, y: 1000, z: -100, minFt: null, maxFt: null }, clip }), createHudFrame());
+  assert.ok(f.clip.active);
+  assert.ok(f.waypoint.visible && !f.waypoint.onScreen);
+  assert.ok(f.waypoint.x <= clip.x + clip.w && f.waypoint.x >= clip.x, `箭頭 x ${f.waypoint.x} 應在投影鏡內`);
+  const full = buildHudFrame(baseInput(vp, { waypoint: { label: 'X', x: 5000, y: 1000, z: -100, minFt: null, maxFt: null } }), createHudFrame());
+  assert.ok(!full.clip.active && full.clip.w === W);
+});
+
+test('天候亮度：夜間低能見度降亮度、白天霧雨加深描邊', () => {
+  const o = { brightness: 0, halo: 0 };
+  assert.deepEqual(hudWeatherLook('day', 50000, 0, o), { brightness: 1, halo: 0.85 });
+  assert.equal(hudWeatherLook('dusk', 50000, 0, o).brightness, 0.8);
+  assert.equal(hudWeatherLook('night', 50000, 0, o).brightness, 0.55);
+  assert.ok(Math.abs(hudWeatherLook('night', 500, 0, o).brightness - 0.45) < 1e-9);
+  assert.ok(Math.abs(hudWeatherLook('day', 500, 0, o).halo - 1) < 1e-9);
+  assert.ok(hudWeatherLook('day', 20000, 0.6, o).halo > 0.9);
+});
+
+test('警示閃示：失速優先於超速、HUD 關閉不顯示、4 Hz 閃爍', () => {
+  const vp = camera(60);
+  const f = createHudFrame();
+  buildHudFrame(baseInput(vp, { alerts: { stallWarning: true, overspeed: true } }), f);
+  assert.ok(f.alert.visible);
+  assert.equal(f.alert.text, '失速');
+  buildHudFrame(baseInput(vp, { alerts: { stallWarning: false, overspeed: true } }), f);
+  assert.equal(f.alert.text, '超速');
+  buildHudFrame(baseInput(vp, { mode: 'off', alerts: { stallWarning: true, overspeed: false } }), f);
+  assert.ok(!f.alert.visible);
+  const a = buildHudFrame(baseInput(vp, { elapsedSec: 0.1, alerts: { stallWarning: true, overspeed: false } }), createHudFrame()).alert.flash;
+  const b = buildHudFrame(baseInput(vp, { elapsedSec: 0.35, alerts: { stallWarning: true, overspeed: false } }), createHudFrame()).alert.flash;
+  assert.notEqual(a, b);
+});
+
+test('報高同步：報出後 1.5 秒內顯示並淡出，地面不顯示', () => {
+  const vp = camera(60);
+  const f = createHudFrame();
+  buildHudFrame(baseInput(vp, { aglFt: 480, callout: { text: '500', ageSec: 0.2 } }), f);
+  assert.ok(f.callout.visible && f.callout.text === '500' && f.callout.alpha === 1);
+  buildHudFrame(baseInput(vp, { aglFt: 480, callout: { text: '500', ageSec: HUD_CALLOUT_SEC - 0.25 } }), f);
+  assert.ok(f.callout.visible && f.callout.alpha < 0.6);
+  buildHudFrame(baseInput(vp, { aglFt: 480, callout: { text: '500', ageSec: HUD_CALLOUT_SEC + 0.1 } }), f);
+  assert.ok(!f.callout.visible);
+  buildHudFrame(baseInput(vp, { onGround: true, phase: 'rollout', callout: { text: '10', ageSec: 0.1 } }), f);
+  assert.ok(!f.callout.visible);
 });

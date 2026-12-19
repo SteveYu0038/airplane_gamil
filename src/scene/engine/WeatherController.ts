@@ -73,6 +73,11 @@ export class WeatherController {
     return this.lighting;
   }
 
+  /** 目前天候（能見度、降水量；HUD 亮度與描邊用） */
+  get condition(): { readonly visibilityM: number; readonly precipitation: number } {
+    return this.director.condition;
+  }
+
   get rain(): number {
     return this.rainAtAircraft;
   }

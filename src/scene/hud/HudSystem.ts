@@ -8,7 +8,9 @@ import { runwayEnds, type RunwayEnd } from '../../guidance/navMath';
 import type { WorldAirport } from '../../sim/terrainData';
 import {
   buildHudFrame,
+  combinerRect,
   createHudFrame,
+  projectToScreen,
   formatHudDistance,
   formatHudEta,
   HUD_MAX_RUNWAY_LABELS,
@@ -19,6 +21,8 @@ import {
   type HudLandingInput,
   type HudPhase,
   type HudInput,
+  type HudRect,
+  type ScreenPoint,
   type HudMode,
   type HudRunwayLabelInput,
   type HudWaypointInput,
@@ -36,6 +40,8 @@ const COLORS: Record<HudColor, { css: string; hex: number }> = {
 };
 
 const DEG = Math.PI / 180;
+/** 警示色（失速、超速）：紅色，任何 HUD 色系下都使用 */
+const ALERT_CSS = '#f87171';
 
 interface RunwayItem {
   airport: WorldAirport;
@@ -60,6 +66,13 @@ export interface HudUpdate {
   elapsedSec: number;
   approach: HudApproachInput | null;
   landing: HudLandingInput | null;
+  // ---- H3 ----
+  /** 0.85..1：文字與線條深色描邊濃度（霧、雨的亮背景加深） */
+  halo?: number;
+  /** 駕駛艙視角：以投影鏡範圍裁切；boresight＝機頭方向（世界座標單位向量） */
+  cockpit?: { boresight: THREE.Vector3 } | null;
+  alerts?: { stallWarning: boolean; overspeed: boolean } | null;
+  callout?: { text: string; ageSec: number } | null;
 }
 
 /** 航線框尺寸（公尺）：寬 90、高 54 */
@@ -86,6 +99,16 @@ export class HudSystem {
   private readonly routeLines: THREE.LineSegments;
   private readonly routePos: Float32Array;
   private readonly routeAttr: THREE.BufferAttribute;
+  private readonly clipRect: HudRect = { x: 0, y: 0, w: 0, h: 0 };
+  private readonly bore: ScreenPoint = { x: 0, y: 0, inFront: false, behind: false } as ScreenPoint;
+  /** 3D 世界層的投影鏡裁切平面（駕駛艙視角才啟用；需 renderer.localClippingEnabled） */
+  private readonly clipPlanes = [new THREE.Plane(), new THREE.Plane(), new THREE.Plane(), new THREE.Plane()];
+  private readonly _ndc = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  private readonly _camPos = new THREE.Vector3();
+  private readonly _inside = new THREE.Vector3();
+  private halo = 0.85;
+  private lastClipState = '';
+  private lastAlertState: string | null = null;
 
   constructor(private readonly container: HTMLElement, airports: readonly WorldAirport[], private readonly pixelRatio: () => number) {
     this.group.name = 'HudWorldLayer';
@@ -216,13 +239,55 @@ export class HudSystem {
     inp.elapsedSec = u.elapsedSec;
     inp.approach = u.approach;
     inp.landing = u.landing;
+    inp.alerts = u.alerts ?? null;
+    inp.callout = u.callout ?? null;
+    this.halo = u.halo ?? 0.85;
+    // 駕駛艙視角：投影鏡範圍（以機頭方向為中心）
+    if (u.cockpit) {
+      const b = u.cockpit.boresight;
+      projectToScreen(this.viewProj, b.x, b.y, b.z, 0, this.cssW, this.cssH, this.bore);
+      inp.clip = combinerRect(this.cssW, this.cssH, cam.fov, this.bore, this.clipRect);
+      this.updateClipPlanes(cam);
+      this.material.clippingPlanes = this.clipPlanes;
+    } else {
+      inp.clip = null;
+      this.material.clippingPlanes = null;
+    }
     // 只傳入本幀有效的跑道編號（避免每幀配置新陣列：以長度截斷共用陣列的檢視）
     (inp as { runwayLabels: readonly HudRunwayLabelInput[] }).runwayLabels = this.labelSlice(nLabels);
     buildHudFrame(inp, this.frame);
+    // 供煙霧測試讀取（只在變化時寫入，避免每幀改動 DOM 屬性）
+    const clipState = this.frame.clip.active ? 'combiner' : 'full';
+    if (clipState !== this.lastClipState) document.body.dataset.hudClip = this.lastClipState = clipState;
+    const alertState = this.frame.alert.visible ? this.frame.alert.text : '';
+    if (alertState !== this.lastAlertState) document.body.dataset.hudAlert = this.lastAlertState = alertState;
     // 跑道外框也依自動精簡規則（地面不顯示）
     if (!this.frame.show.runway) for (const r of this.runways) r.lines.visible = false;
     this.updateRoute();
     this.draw(u.brightness);
+  }
+
+  /** 由投影鏡矩形四角建立四個通過相機位置的裁切平面（法向朝內，保留矩形內） */
+  private updateClipPlanes(cam: THREE.PerspectiveCamera): void {
+    const r = this.clipRect;
+    const toNdcX = (x: number) => (x / this.cssW) * 2 - 1;
+    const toNdcY = (y: number) => 1 - (y / this.cssH) * 2;
+    const x0 = toNdcX(r.x);
+    const x1 = toNdcX(r.x + r.w);
+    const y0 = toNdcY(r.y + r.h);
+    const y1 = toNdcY(r.y);
+    // 左下、右下、右上、左上（相機前方遠處的點）
+    this._ndc[0].set(x0, y0, 0.5).unproject(cam);
+    this._ndc[1].set(x1, y0, 0.5).unproject(cam);
+    this._ndc[2].set(x1, y1, 0.5).unproject(cam);
+    this._ndc[3].set(x0, y1, 0.5).unproject(cam);
+    cam.getWorldPosition(this._camPos);
+    this._inside.set((x0 + x1) / 2, (y0 + y1) / 2, 0.5).unproject(cam);
+    for (let i = 0; i < 4; i++) {
+      const pl = this.clipPlanes[i];
+      pl.setFromCoplanarPoints(this._camPos, this._ndc[i], this._ndc[(i + 1) % 4]);
+      if (pl.distanceToPoint(this._inside) < 0) pl.negate();
+    }
   }
 
   private updateRoute(): void {
@@ -294,8 +359,20 @@ export class HudSystem {
     ctx.font = '600 12px "JetBrains Mono", ui-monospace, monospace';
     ctx.textBaseline = 'middle';
     // 文字加深色描邊，亮背景（雲、跑道、城市）上仍可讀
-    ctx.shadowColor = 'rgba(0, 20, 30, 0.85)';
+    ctx.shadowColor = `rgba(0, 20, 30, ${this.halo.toFixed(2)})`;
     ctx.shadowBlur = 0;
+    ctx.save();
+    if (f.clip.active) {
+      // 駕駛艙投影鏡：淡淡畫出玻璃邊緣，並把所有符號裁切在範圍內
+      const c = f.clip;
+      ctx.globalAlpha = brightness * 0.18;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(c.x + 0.5, c.y + 0.5, c.w - 1, c.h - 1);
+      ctx.globalAlpha = brightness;
+      ctx.beginPath();
+      ctx.rect(c.x, c.y, c.w, c.h);
+      ctx.clip();
+    }
 
     // 地平線：延伸到畫面兩側，中央留空讓 FPV 清楚
     const hz = f.horizon;
@@ -306,7 +383,7 @@ export class HudSystem {
       const ux = dx / len;
       const uy = dy / len;
       // 畫面中心在地平線上的投影點
-      const t = (this.cssW / 2 - hz.x1) * ux + (this.cssH / 2 - hz.y1) * uy;
+      const t = (f.clip.x + f.clip.w / 2 - hz.x1) * ux + (f.clip.y + f.clip.h / 2 - hz.y1) * uy;
       const mx = hz.x1 + ux * t;
       const my = hz.y1 + uy * t;
       const span = Math.hypot(this.cssW, this.cssH);
@@ -361,12 +438,15 @@ export class HudSystem {
     // 下滑道（右側直立刻度）與航向道（下方橫向刻度）偏差
     const gl = f.glide;
     if (gl.visible) {
-      const cx = this.cssW / 2;
-      const cy = this.cssH / 2;
-      const dot = 18;
+      // 以可繪製範圍（駕駛艙為投影鏡）的中心為基準，小範圍時等比例縮小間距
+      const c = f.clip;
+      const cx = c.x + c.w / 2;
+      const cy = c.y + c.h / 2;
+      const off = Math.min(150, c.w * 0.38, c.h * 0.38);
+      const dot = Math.min(18, off / 3.2);
       ctx.lineWidth = 1.5;
-      // 下滑道：在畫面中心右側 150 px；偏高時菱形在中心下方
-      const gx = cx + 150;
+      // 下滑道：在中心右側；偏高時菱形在中心下方
+      const gx = cx + off;
       for (let d = -2; d <= 2; d++) {
         if (d === 0) continue;
         ctx.beginPath();
@@ -375,8 +455,8 @@ export class HudSystem {
       }
       this.glowLine(ctx, gx - 10, cy, gx + 10, cy, 0.9);
       this.diamond(ctx, gx, cy + gl.gsDots * dot, 7);
-      // 航向道：在畫面中心下方 150 px；偏右時菱形在中心左側
-      const ly = cy + 150;
+      // 航向道：在中心下方；偏右時菱形在中心左側
+      const ly = cy + off;
       for (let d = -2; d <= 2; d++) {
         if (d === 0) continue;
         ctx.beginPath();
@@ -396,15 +476,15 @@ export class HudSystem {
         this.glowLine(ctx, tod.x - 12, tod.y, tod.x + 12, tod.y, 0.9);
         this.text(ctx, `T/D ${formatHudDistance(tod.distanceM)}`, tod.x, tod.y - 12);
       } else {
-        this.text(ctx, `T/D ${formatHudDistance(tod.distanceM)}`, this.cssW / 2, this.cssH / 2 + 190);
+        this.text(ctx, `T/D ${formatHudDistance(tod.distanceM)}`, f.clip.x + f.clip.w / 2, f.clip.y + f.clip.h / 2 + Math.min(190, f.clip.h * 0.45));
       }
     }
 
     // 拉平提示：FPV 左側顯示無線電高度，閃爍「拉平」
     const fl = f.flare;
     if (fl.visible) {
-      const x = f.fpv.visible ? f.fpv.x : this.cssW / 2;
-      const y = f.fpv.visible ? f.fpv.y : this.cssH / 2;
+      const x = f.fpv.visible ? f.fpv.x : f.clip.x + f.clip.w / 2;
+      const y = f.fpv.visible ? f.fpv.y : f.clip.y + f.clip.h / 2;
       ctx.font = '700 14px "JetBrains Mono", "Noto Sans TC", ui-monospace, monospace';
       ctx.textAlign = 'right';
       this.text(ctx, `RA ${fl.raFt}`, x - 30, y);
@@ -461,6 +541,38 @@ export class HudSystem {
         this.text(ctx, info, ix, iy + 8);
       }
     }
+
+    // 報高同步：FPV 下方顯示語音報出的數字
+    const co = f.callout;
+    if (co.visible) {
+      const x = f.fpv.visible ? f.fpv.x : f.clip.x + f.clip.w / 2;
+      const y = (f.fpv.visible ? f.fpv.y : f.clip.y + f.clip.h / 2) + (f.flare.visible && f.flare.flash ? 54 : 34);
+      ctx.globalAlpha = brightness * co.alpha;
+      ctx.font = '700 16px "JetBrains Mono", ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      this.text(ctx, co.text, x, y);
+      ctx.globalAlpha = brightness;
+    }
+
+    // 警示閃示：紅色外框文字＋FPV 加框，4 Hz 閃爍（失速優先）
+    const al = f.alert;
+    if (al.visible && al.flash) {
+      const x = f.clip.x + f.clip.w / 2;
+      const y = f.clip.y + Math.min(90, f.clip.h * 0.22);
+      ctx.save();
+      ctx.globalAlpha = Math.max(0.75, brightness);
+      ctx.strokeStyle = ALERT_CSS;
+      ctx.fillStyle = ALERT_CSS;
+      ctx.lineWidth = 2.5;
+      ctx.font = '800 22px "Noto Sans TC", "JetBrains Mono", sans-serif';
+      ctx.textAlign = 'center';
+      const w = ctx.measureText(al.text).width + 28;
+      ctx.strokeRect(x - w / 2, y - 18, w, 36);
+      this.text(ctx, al.text, x, y);
+      if (f.fpv.visible) ctx.strokeRect(f.fpv.x - 30, f.fpv.y - 22, 60, 44);
+      ctx.restore();
+    }
+    ctx.restore();
     ctx.globalAlpha = 1;
   }
 

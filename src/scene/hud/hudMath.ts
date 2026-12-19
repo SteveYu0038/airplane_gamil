@@ -50,6 +50,14 @@ export function projectToScreen(
   return out;
 }
 
+/** 螢幕上的矩形（CSS px）：HUD 可繪製範圍（駕駛艙視角為投影鏡範圍，其餘為全畫面） */
+export interface HudRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 /** 畫面外目標的邊緣箭頭：由畫面中心往目標方向，夾在內縮 margin 的矩形邊上 */
 export function clampToEdge(
   p: ScreenPoint,
@@ -59,19 +67,73 @@ export function clampToEdge(
   marginY: number,
   out: { x: number; y: number; angle: number },
 ): void {
-  const cx = width / 2;
-  const cy = height / 2;
+  clampToRect(p, { x: 0, y: 0, w: width, h: height }, marginX, marginY, out);
+}
+
+/** 同 clampToEdge，但以任意矩形（例如駕駛艙投影鏡）為邊界；方向由矩形中心起算 */
+export function clampToRect(
+  p: ScreenPoint,
+  r: HudRect,
+  marginX: number,
+  marginY: number,
+  out: { x: number; y: number; angle: number },
+): void {
+  const cx = r.x + r.w / 2;
+  const cy = r.y + r.h / 2;
   const dx = p.x - cx;
   let dy = p.y - cy;
   // projectToScreen 以 |w| 相除，後方點的左右上下已與相機座標一致；
   // 正後方附近無法判斷方向時，指向下方（「回頭」）
   if (p.behind && Math.abs(dx) < 1 && Math.abs(dy) < 1) dy = 1;
-  const hw = Math.max(1, cx - marginX);
-  const hh = Math.max(1, cy - marginY);
+  const hw = Math.max(1, r.w / 2 - marginX);
+  const hh = Math.max(1, r.h / 2 - marginY);
   const s = 1 / Math.max(Math.abs(dx) / hw, Math.abs(dy) / hh, 1e-9);
   out.x = cx + dx * s;
   out.y = cy + dy * s;
   out.angle = Math.atan2(dy, dx);
+}
+
+/**
+ * 駕駛艙投影鏡（combiner）的視野半角（度）。一般民航 HUD 約水平 ±15°、垂直 ±12°（概略值，需驗證）。
+ */
+export const COMBINER_HALF_H_DEG = 15;
+export const COMBINER_HALF_V_DEG = 12;
+
+/**
+ * 投影鏡在螢幕上的範圍：以機頭方向（boresight）在畫面上的投影為中心，依視野半角與相機垂直 FOV 換算像素，
+ * 再夾在畫面內。boresight 在相機後方時以畫面中心代替。
+ */
+export function combinerRect(width: number, height: number, fovDeg: number, boresight: ScreenPoint | null, out: HudRect): HudRect {
+  const pxPerTan = height / 2 / Math.tan((fovDeg * DEG) / 2);
+  const hw = Math.min(width / 2, Math.tan(COMBINER_HALF_H_DEG * DEG) * pxPerTan);
+  const hh = Math.min(height / 2, Math.tan(COMBINER_HALF_V_DEG * DEG) * pxPerTan);
+  const cx = boresight && boresight.inFront ? boresight.x : width / 2;
+  const cy = boresight && boresight.inFront ? boresight.y : height / 2;
+  out.w = hw * 2;
+  out.h = hh * 2;
+  out.x = Math.max(0, Math.min(width - out.w, cx - hw));
+  out.y = Math.max(0, Math.min(height - out.h, cy - hh));
+  return out;
+}
+
+export type HudLighting = 'day' | 'dusk' | 'night';
+
+/**
+ * 依時段與天候決定 HUD 亮度與文字描邊（halo）濃度。
+ * - 亮度：白天 100%、黃昏 80%、夜間 55%（計畫書暫定值）；夜間低能見度時再降到 45%，避免霧中光暈刺眼。
+ * - 描邊：白天霧、雨的背景偏白，加深描邊維持對比（0.85 → 最高 1）；夜間不加。
+ * 數值為暫定，需試玩調整。
+ */
+export function hudWeatherLook(lighting: HudLighting, visibilityM: number, precipitation: number, out: { brightness: number; halo: number }) {
+  const murk = Math.max(Math.min(1, Math.max(0, (10000 - visibilityM) / 9500)), Math.min(1, Math.max(0, precipitation)));
+  if (lighting === 'night') {
+    out.brightness = 0.55 - 0.1 * murk;
+    out.halo = 0.85;
+  } else {
+    out.brightness = lighting === 'dusk' ? 0.8 : 1;
+    out.halo = 0.85 + 0.15 * murk;
+  }
+  return out;
 }
 
 export interface HudWaypointInput {
@@ -146,6 +208,13 @@ export interface HudInput {
   elapsedSec: number;
   approach: HudApproachInput | null;
   landing: HudLandingInput | null;
+  // ---- H3 ----
+  /** 可繪製範圍（駕駛艙視角＝投影鏡）；null 為全畫面 */
+  clip?: HudRect | null;
+  /** 警示：失速預警、超速 */
+  alerts?: { stallWarning: boolean; overspeed: boolean } | null;
+  /** 最近一次自動報高（語音同步）；ageSec = 報出後經過秒數 */
+  callout?: { text: string; ageSec: number } | null;
 }
 
 export const HUD_MAX_RUNWAY_LABELS = 8;
@@ -180,6 +249,12 @@ export interface HudFrame {
   gsRef: { visible: boolean; x1: number; y1: number; x2: number; y2: number };
   /** 拉平提示 */
   flare: { visible: boolean; raFt: number; flash: boolean };
+  /** 投影鏡範圍（active = 本幀以投影鏡裁切） */
+  clip: { active: boolean } & HudRect;
+  /** 警示閃示：失速優先於超速；flash 為 2 Hz 閃爍相位 */
+  alert: { visible: boolean; text: string; flash: boolean };
+  /** 報高同步：語音報出時在 FPV 下方顯示同一數字，1.5 秒內淡出 */
+  callout: { visible: boolean; text: string; alpha: number };
   /** 本幀各元素是否啟用（依模式與飛行階段自動精簡） */
   show: HudVisibility;
 }
@@ -261,6 +336,9 @@ export function createHudFrame(): HudFrame {
     glide: { visible: false, gsDots: 0, locDots: 0 },
     gsRef: { visible: false, x1: 0, y1: 0, x2: 0, y2: 0 },
     flare: { visible: false, raFt: 0, flash: false },
+    clip: { active: false, x: 0, y: 0, w: 0, h: 0 },
+    alert: { visible: false, text: '', flash: false },
+    callout: { visible: false, text: '', alpha: 0 },
     show: { fpv: false, horizon: false, ticks: false, waypoint: false, eta: false, runway: false, route: false, tod: false, glide: false, flare: false },
   };
 }
@@ -314,6 +392,20 @@ function onScreen(p: ScreenPoint, w: number, h: number, mx: number, my = mx): bo
 export function buildHudFrame(input: HudInput, out: HudFrame): HudFrame {
   const { width: W, height: H, viewProj: vp } = input;
   out.mode = input.mode;
+  // 可繪製範圍：駕駛艙視角為投影鏡，其餘為全畫面
+  const R = out.clip;
+  R.active = !!input.clip;
+  if (input.clip) {
+    R.x = input.clip.x;
+    R.y = input.clip.y;
+    R.w = input.clip.w;
+    R.h = input.clip.h;
+  } else {
+    R.x = 0;
+    R.y = 0;
+    R.w = W;
+    R.h = H;
+  }
   const show = hudVisibility(input.mode, input.phase, input.onGround, input.aglFt, out.show);
 
   // 1. 飛行路徑向量：速度方向的無限遠點（地面滑行時不顯示）
@@ -374,15 +466,15 @@ export function buildHudFrame(input: HudInput, out: HudFrame): HudFrame {
     o.minFt = wp.minFt;
     o.maxFt = wp.maxFt;
     // 小畫面時邊界按比例縮小
-    const mx = Math.min(EDGE_MARGIN_X_PX, W * 0.2);
-    const my = Math.min(EDGE_MARGIN_Y_PX, H * 0.2);
-    o.onScreen = onScreen(_p, W, H, mx, my);
+    const mx = Math.min(EDGE_MARGIN_X_PX, R.w * 0.2);
+    const my = Math.min(EDGE_MARGIN_Y_PX, R.h * 0.2);
+    o.onScreen = inRect(_p, R, mx, my);
     if (o.onScreen) {
       o.x = _p.x;
       o.y = _p.y;
       o.angle = 0;
     } else {
-      clampToEdge(_p, W, H, mx, my, _edge);
+      clampToRect(_p, R, mx, my, _edge);
       o.x = _edge.x;
       o.y = _edge.y;
       o.angle = _edge.angle;
@@ -480,7 +572,28 @@ export function buildHudFrame(input: HudInput, out: HudFrame): HudFrame {
   fl.visible = show.flare && input.aglFt < HUD_FLARE_FT && input.verticalSpeedFpm < -50;
   fl.raFt = Math.max(0, Math.round(input.aglFt));
   fl.flash = Math.floor(input.elapsedSec * 3) % 2 === 0;
+
+  // 10. 警示閃示（H3）：失速預警優先；HUD 關閉時不顯示（聲音警告不受影響）
+  const al = out.alert;
+  const alerts = input.alerts;
+  al.visible = input.mode !== 'off' && !!alerts && (alerts.stallWarning || alerts.overspeed);
+  al.text = alerts?.stallWarning ? '失速' : alerts?.overspeed ? '超速' : '';
+  al.flash = Math.floor(input.elapsedSec * 4) % 2 === 0;
+
+  // 11. 報高同步（H3）：語音報出後 1.5 秒內顯示，最後 0.5 秒淡出
+  const co = out.callout;
+  const c = input.callout;
+  co.visible = input.mode !== 'off' && show.flare && !!c && c.text !== '' && c.ageSec >= 0 && c.ageSec < HUD_CALLOUT_SEC;
+  co.text = co.visible ? c!.text : '';
+  co.alpha = co.visible ? Math.min(1, (HUD_CALLOUT_SEC - c!.ageSec) / 0.5) : 0;
   return out;
+}
+
+/** 報高數字在 HUD 上停留秒數 */
+export const HUD_CALLOUT_SEC = 1.5;
+
+function inRect(p: ScreenPoint, r: HudRect, mx: number, my: number): boolean {
+  return p.inFront && p.x >= r.x + mx && p.x <= r.x + r.w - mx && p.y >= r.y + my && p.y <= r.y + r.h - my;
 }
 
 /** 距離文字：1 km 以上顯示公里（一位小數），以下顯示公尺 */
