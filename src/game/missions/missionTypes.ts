@@ -69,6 +69,22 @@ export type MissionObjective =
       /** 需累積的繞行角度（度），一圈 = 360 */
       degrees: number;
     }
+  /**
+   * 保持飛行狀態（教學用）：同時符合航向、高度、坡度條件並連續維持 holdSec 秒；
+   * 條件中斷時計時歸零。未指定的條件不檢查。
+   */
+  | {
+      kind: 'hold';
+      text: string;
+      holdSec: number;
+      headingDeg?: number;
+      /** 航向容許誤差（度），預設 8 */
+      headingTolDeg?: number;
+      minFt?: number;
+      maxFt?: number;
+      /** 最大坡度（度） */
+      maxBankDeg?: number;
+    }
   /** 在指定機場跑道落地並減速到 30 kt 以下（任一跑道方向皆可） */
   | { kind: 'land'; text: string; airportId: string; airportName: string };
 
@@ -88,6 +104,8 @@ export interface MissionDefinition {
   parTimeSec?: number;
   start: MissionStart;
   objectives: MissionObjective[];
+  /** 新手教學路徑的順序（1 起；未設定則不屬於教學路徑） */
+  tutorialStep?: number;
 }
 
 export type MissionGrade = 'S' | 'A' | 'B' | 'C' | 'D';

@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, ChevronUp, Circle, Flag, ListChecks, Navigation, Play, RotateCcw, Target, Trophy, X } from 'lucide-react';
 import type { FlightEngine } from '../scene/FlightEngine';
 import { formatClock } from '../game/missions/missionRunner';
 import { loadMissionRecords, saveMissionResult, type MissionRecords } from '../game/missions/missionRecords';
+import { nextTutorialMission, orderMissionsForMenu } from '../game/missions/missionCatalog';
 import {
   DIFFICULTY_LABELS,
   type MissionDefinition,
@@ -334,8 +335,14 @@ const MissionMenu: React.FC<{
   activeId: string | null;
   onStart: (id: string) => void;
   onClose: () => void;
-}> = ({ catalog, records, activeId, onStart, onClose }) => {
-  const [selectedId, setSelectedId] = useState<string | null>(activeId ?? catalog[0]?.id ?? null);
+}> = ({ catalog: rawCatalog, records, activeId, onStart, onClose }) => {
+  // 新手教學排最前；尚未有進行中任務時預設選取下一課
+  const catalog = useMemo(() => orderMissionsForMenu(rawCatalog), [rawCatalog]);
+  const nextLesson = useMemo(
+    () => nextTutorialMission(rawCatalog, (id) => records[id]?.completions ?? 0),
+    [rawCatalog, records]
+  );
+  const [selectedId, setSelectedId] = useState<string | null>(activeId ?? nextLesson?.id ?? catalog[0]?.id ?? null);
   const selected = catalog.find((m) => m.id === selectedId) ?? null;
 
   return (
@@ -389,8 +396,14 @@ const MissionMenu: React.FC<{
                         )}
                       </div>
                       <div className="mt-1 flex items-center gap-2 text-[10px]">
+                        {m.tutorialStep !== undefined && (
+                          <span className="px-1.5 border border-cyan-400/60 text-cyan-200 bg-cyan-500/10" data-tutorial-step={m.tutorialStep}>
+                            教學 {m.tutorialStep}
+                          </span>
+                        )}
                         <span className={`px-1.5 border ${DIFFICULTY_STYLES[m.difficulty]}`}>{DIFFICULTY_LABELS[m.difficulty]}</span>
                         <span className="text-fuchsia-200/60">約 {m.estMinutes} 分鐘</span>
+                        {m.id === nextLesson?.id && m.id !== activeId && <span className="text-cyan-300">建議下一課</span>}
                         {m.id === activeId && <span className="text-fuchsia-300">進行中</span>}
                       </div>
                     </button>

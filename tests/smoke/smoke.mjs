@@ -493,6 +493,35 @@ try {
   if (satLoaded.has('overview.webp') && satTiles > 0) pass(`衛星地表色彩：總覽影像與 ${satTiles} 張分塊影像已載入`);
   else fail(`衛星地表色彩未載入：${[...satLoaded].join('、') || '無'}`);
 
+  // 13e. 新手教學與難度（E）：任務選單教學 1～4 排最前；難度預設一次切換 HUD 與飛行輔助，套用後可還原
+  {
+    await page.keyboard.press('KeyJ');
+    await page.locator('[data-testid="mission-menu"]').waitFor({ timeout: 5_000 });
+    const steps = await page.$$eval('[data-tutorial-step]', (els) => els.map((el) => el.getAttribute('data-tutorial-step')));
+    const firstItem = await page.$eval('[data-testid^="mission-item-"]', (el) => el.getAttribute('data-testid'));
+    await page.keyboard.press('KeyJ');
+
+    let opened = false;
+    if (!(await page.locator('[data-testid="difficulty-settings"]').isVisible().catch(() => false))) {
+      await page.getByRole('button', { name: '環境與畫質設定' }).click();
+      opened = true;
+    }
+    const diffSeq = [];
+    for (const level of ['beginner', 'realistic', 'standard']) {
+      await page.locator(`[data-difficulty-option="${level}"]`).click();
+      await page
+        .waitForFunction((w) => document.querySelector('[data-testid="difficulty-settings"]')?.getAttribute('data-difficulty') === w, level, { timeout: 5_000, polling: 200 })
+        .catch(() => {});
+      const shown = await page.getAttribute('[data-testid="difficulty-settings"]', 'data-difficulty');
+      diffSeq.push(`${shown}:${await page.evaluate(() => document.body.dataset.hudMode)}`);
+    }
+    if (opened) await page.getByRole('button', { name: '環境與畫質設定' }).click();
+    const tutorialOk = steps.join(',') === '1,2,3,4' && firstItem === 'mission-item-takeoff-climb';
+    const diffOk = diffSeq.join(',') === 'beginner:full,realistic:off,standard:compact';
+    if (tutorialOk && diffOk) pass(`新手教學：選單教學 ${steps.join('→')} 排最前；難度 ${diffSeq.join('、')}`);
+    else fail(`新手教學或難度異常：教學 ${steps.join(',')}（首項 ${firstItem}）、難度 ${diffSeq.join('、')}`);
+  }
+
   // 14. 全程無執行期錯誤
   if (pageErrors.length === 0) pass('全程無頁面例外、主控台錯誤或失敗請求');
   else pageErrors.forEach((e) => fail(e));

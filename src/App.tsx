@@ -13,6 +13,7 @@ import type { TimeWarpLevel } from './sim/timeWarp';
 import { MiniMap } from './components/map/MiniMap';
 import type { MapDataSource } from './components/map/mapDraw';
 import type { GuidanceSettings, GuidanceSnapshot } from './guidance/guidanceTypes';
+import { difficultyPreset, type DifficultyLevel } from './game/difficulty';
 import type { FlightAssistCue } from './guidance/flightAssist';
 import { buildPois, TrackRecorder, type NavPoi } from './game/navMath';
 import type { FullPerfStats } from './game/perfMonitor';
@@ -526,6 +527,15 @@ export default function App() {
     setGuidanceSettings((prev) => ({ ...prev, ...patch }));
   }, []);
 
+  // 難度預設：一次套用飛行輔助、HUD 模式與指引提示（各項仍可個別調整）
+  const handleDifficultyChange = useCallback((level: DifficultyLevel) => {
+    const p = difficultyPreset(level);
+    setFlightAssist(p.flightAssist);
+    engineRef.current?.setFlightAssistEnabled(p.flightAssist);
+    setHudMode(p.hudMode);
+    setGuidanceSettings((prev) => ({ ...prev, hints: p.hints }));
+  }, []);
+
   // Esc 關閉素材致謝頁
   useEffect(() => {
     if (!showCredits) return;
@@ -732,6 +742,7 @@ export default function App() {
         onOpenLaunchSetup={() => setLaunchSetupOpen(true)}
         onPilotModeChange={handlePilotModeChange}
         onFlightAssistChange={handleFlightAssistChange}
+        onDifficultyChange={handleDifficultyChange}
         onImportGlb={handleImportGlb}
         onRestoreDefaultModel={handleRestoreDefaultModel}
         guidance={guidanceSettings}
