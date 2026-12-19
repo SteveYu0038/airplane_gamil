@@ -40,6 +40,9 @@ jobs:
       - name: 資產統計
         run: bun run assets:stats
 
+      - name: glTF 規格驗證
+        run: bun run assets:validate
+
       - name: 效能預算檢查
         run: bun run perf:budget
 
