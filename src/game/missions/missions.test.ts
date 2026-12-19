@@ -20,7 +20,7 @@ import { EventBus } from '../eventBus';
 import type { GameEvent } from '../gameEvents';
 import { bearingDeg, glideAltitudeFt, pointOnCenterline, runwayDesignator, runwayEnd, wrap180, FEET_PER_METER } from './geo';
 import { gradeFor, scoreLanding } from './landingScore';
-import { buildMissionCatalog, missionSpawnSpec } from './missionCatalog';
+import { buildMissionCatalog, missionSpawnSpec, nextTutorialMission, orderMissionsForMenu } from './missionCatalog';
 import { loadWorldFixture } from '../../sim/worldFixture';
 import { mergeMissionResult, sanitizeRecords } from './missionRecords';
 import { MissionRunner, type MissionFrame } from './missionRunner';
@@ -101,9 +101,9 @@ test('任務幾何：主機場 36 跑道頭在南端 z = 2,880，松山 28 跑�
 // 任務清單
 // ---------------------------------------------------------------------------
 
-test('任務清單：載入世界資料時提供 9 個任務（含金門 3 個），編號唯一且都有目標', () => {
+test('任務清單：載入世界資料時提供 14 個任務（含金門 3 個、教學 4 個），編號唯一且都有目標', () => {
   const list = catalog();
-  assert.equal(list.length, 13);
+  assert.equal(list.length, 14);
   for (const id of ['approach-kinmen', 'tour-kinmen', 'route-songshan-kinmen']) assert.ok(list.some((m) => m.id === id), id);
   assert.equal(new Set(list.map((m) => m.id)).size, list.length);
   for (const m of list) {
@@ -117,7 +117,7 @@ test('任務清單：載入世界資料時提供 9 個任務（含金門 3 個�
 
 test('任務清單：沒有世界資料時只保留主機場的任務', () => {
   const list = buildMissionCatalog({ airports: getAirports(), landmarks: [] });
-  assert.deepEqual(list.map((m) => m.id), ['takeoff-climb', 'circuit-main']);
+  assert.deepEqual(list.map((m) => m.id), ['takeoff-climb', 'basic-handling', 'circuit-main']);
 });
 
 test('任務清單：每個航段的地形最高點比航點最低高度至少低 300 呎', () => {
@@ -146,7 +146,9 @@ test('任務清單：進場任務的 3° 下滑道全程高於地形，起點在
     for (const m of buildMissionCatalog({ airports: getAirports(), landmarks: getWorldLayout()!.landmarks })) {
       if (m.start.kind !== 'air') continue;
       const land = m.objectives.find((o) => o.kind === 'land');
-      assert.ok(land && land.kind === 'land');
+      // 空中起點但不以落地為目標的任務（基本操控教學）不是進場任務
+      if (!land) continue;
+      assert.ok(land.kind === 'land');
       const airport = getAirports().find((a) => a.id === land.airportId)!;
       const start = m.start;
       const end = [runwayEnd(airport, false), runwayEnd(airport, true)].find((e) => Math.abs(wrap180(e.headingDeg - start.headingDeg)) < 1)!;
@@ -196,7 +198,10 @@ test('起點：空中進場起點在中立操縱下 10 秒內保持穩定', () =
       assert.ok(!t.isStalling, `${m.id} 不應失速`);
       assert.ok(Math.abs(t.altitudeFeet - m.start.altitudeFt) < 500, `${m.id} 10 秒後高度 ${Math.round(t.altitudeFeet)} 呎`);
       assert.ok(Math.abs(wrap180(t.headingDeg - m.start.headingDeg)) < 5, `${m.id} 航向偏差過大`);
-      assert.ok(t.airspeedKnots > 120 && t.airspeedKnots < 190, `${m.id} 空速 ${Math.round(t.airspeedKnots)} kt`);
+      // 進場任務 120～190 kt；巡航高度的教學任務 200～300 kt
+      const approach = m.objectives.some((o) => o.kind === 'land');
+      const [lo, hi] = approach ? [120, 190] : [200, 300];
+      assert.ok(t.airspeedKnots > lo && t.airspeedKnots < hi, `${m.id} 空速 ${Math.round(t.airspeedKnots)} kt`);
     }
   });
 });
@@ -461,4 +466,51 @@ test('任務紀錄：保留最佳成績、累計次數，並略過格式錯誤�
   assert.equal(records.m.attempts, 3);
   assert.equal(records.m.bestTimeSec, 100);
   assert.deepEqual(sanitizeRecords({ a: { bestScore: 'x' }, b: records.m, c: null }), { b: records.m });
+});
+
+test('新手教學路徑：依序 1～4 為起飛、基本操控、起落航線、進場', () => {
+  const list = catalog();
+  const path = list.filter((m) => m.tutorialStep !== undefined).sort((a, b) => a.tutorialStep! - b.tutorialStep!);
+  assert.deepEqual(path.map((m) => m.id), ['takeoff-climb', 'basic-handling', 'circuit-main', 'approach-hualien']);
+  assert.deepEqual(path.map((m) => m.tutorialStep), [1, 2, 3, 4]);
+});
+
+test('保持目標：條件連續維持才完成，中斷時重新計時；轉彎中不檢查坡度', () => {
+  const def: MissionDefinition = {
+    id: 'hold-test',
+    title: 't',
+    summary: 't',
+    briefing: ['t'],
+    difficulty: 'intro',
+    estMinutes: 1,
+    start: { kind: 'air', x: 0, z: 0, altitudeFt: 4000, headingDeg: 0, speedKt: 250, flaps: 0, gearDown: false, throttle: 0.6, label: 't' },
+    objectives: [{ kind: 'hold', text: '左轉到 270', holdSec: 2, headingDeg: 270, minFt: 3500, maxFt: 4500, maxBankDeg: 8 }],
+  };
+  const { runner } = setup();
+  runner.start(def);
+  const hold = (patch: Partial<FlightTelemetry>) => tel({ altitudeFeet: 4000, aglFeet: 4000, onGround: false, airspeedKnots: 250, ...patch });
+  // 轉彎中：航向未到、坡度 25° 不算違規，但也不計時
+  for (let i = 0; i < 30; i++) runner.update({ dt: 0.1, x: 0, z: 0, telemetry: hold({ headingDeg: 320, rollDeg: -25 }) });
+  assert.equal(runner.getStatus(), 'active');
+  // 到達航向但未改平：不計時
+  for (let i = 0; i < 30; i++) runner.update({ dt: 0.1, x: 0, z: 0, telemetry: hold({ headingDeg: 272, rollDeg: -20 }) });
+  assert.equal(runner.getStatus(), 'active');
+  // 改平維持 1.5 秒後高度跑掉：重新計時
+  for (let i = 0; i < 15; i++) runner.update({ dt: 0.1, x: 0, z: 0, telemetry: hold({ headingDeg: 271, rollDeg: 2 }) });
+  runner.update({ dt: 0.1, x: 0, z: 0, telemetry: hold({ headingDeg: 271, rollDeg: 2, altitudeFeet: 4700 }) });
+  for (let i = 0; i < 15; i++) runner.update({ dt: 0.1, x: 0, z: 0, telemetry: hold({ headingDeg: 271, rollDeg: 2 }) });
+  assert.equal(runner.getStatus(), 'active');
+  for (let i = 0; i < 8; i++) runner.update({ dt: 0.1, x: 0, z: 0, telemetry: hold({ headingDeg: 271, rollDeg: 2 }) });
+  assert.equal(runner.getStatus(), 'completed');
+});
+
+test('任務選單：教學排最前，下一課為第一個未完成的教學', () => {
+  const list = catalog();
+  const ordered = orderMissionsForMenu(list);
+  assert.equal(ordered.length, list.length);
+  assert.deepEqual(ordered.slice(0, 4).map((m) => m.tutorialStep), [1, 2, 3, 4]);
+  assert.equal(nextTutorialMission(list, () => 0)?.id, 'takeoff-climb');
+  const done = new Set(['takeoff-climb', 'basic-handling']);
+  assert.equal(nextTutorialMission(list, (id) => (done.has(id) ? 1 : 0))?.id, 'circuit-main');
+  assert.equal(nextTutorialMission(list, () => 1), null);
 });

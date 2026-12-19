@@ -30,6 +30,7 @@ import type { GuidanceSettings } from '../guidance/guidanceTypes';
 import { GuidanceSettingsSection } from './GuidanceSettingsSection';
 import { WEATHER_LABELS, WEATHER_MODES, type WeatherMode } from '../sim/weather';
 import type { HudColor, HudMode } from '../scene/hud/hudMath';
+import { DIFFICULTY_OPTIONS, matchDifficulty, type DifficultyLevel } from '../game/difficulty';
 
 const HUD_MODE_OPTIONS: ReadonlyArray<{ id: HudMode; label: string }> = [
   { id: 'off', label: '關閉' },
@@ -88,6 +89,8 @@ interface SettingsPanelProps {
   onOpenLaunchSetup: () => void;
   onPilotModeChange: (mode: PilotMode) => void;
   onFlightAssistChange: (enabled: boolean) => void;
+  /** 套用難度預設（飛行輔助、HUD 模式、指引提示） */
+  onDifficultyChange: (level: DifficultyLevel) => void;
   onImportGlb: (
     file: File,
     options?: CustomGlbOptions & { physicsAircraftId?: BuiltInAircraftId }
@@ -136,12 +139,14 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   onOpenLaunchSetup,
   onPilotModeChange,
   onFlightAssistChange,
+  onDifficultyChange,
   onImportGlb,
   onRestoreDefaultModel,
   guidance,
   onGuidanceChange,
 }) => {
   const [expanded, setExpanded] = useState(false);
+  const difficulty = matchDifficulty({ flightAssist, hudMode, hints: guidance.hints });
   const [loadingGlb, setLoadingGlb] = useState(false);
   const [glbError, setGlbError] = useState<string | null>(null);
   const [glbPhysicsPreset, setGlbPhysicsPreset] = useState<BuiltInAircraftId>(aircraftId);
@@ -291,6 +296,39 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 <Cpu className="w-3 h-3 shrink-0" />
                 <span>自動駕駛 AP</span>
               </button>
+            </div>
+            <div className="space-y-1" data-testid="difficulty-settings" data-difficulty={difficulty}>
+              <div className="flex items-center justify-between text-[11px] text-emerald-300/90">
+                <span>難度</span>
+                <span className="text-[10px] text-emerald-300/60">
+                  {difficulty === 'custom'
+                    ? '自訂（已個別調整）'
+                    : DIFFICULTY_OPTIONS.find((o) => o.id === difficulty)?.description}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-1">
+                {DIFFICULTY_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    tabIndex={-1}
+                    aria-pressed={difficulty === opt.id}
+                    data-difficulty-option={opt.id}
+                    title={opt.description}
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onDifficultyChange(opt.id);
+                    }}
+                    className={`py-1 border text-[11px] font-medium cursor-pointer ${
+                      difficulty === opt.id
+                        ? 'bg-cyan-500/25 border-cyan-400 text-cyan-100'
+                        : 'bg-[#082028]/70 border-emerald-500/30 text-emerald-300/75 hover:border-emerald-400/50'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
             </div>
             <label className="flex items-center justify-between px-2 py-1 bg-[#082028]/70 border border-emerald-500/25 text-[11px] cursor-pointer">
               <span className="flex items-center gap-1.5 text-emerald-200/90">

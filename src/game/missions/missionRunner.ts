@@ -243,7 +243,12 @@ export class MissionRunner {
       activeIndex: this.index,
       guidance: this.getGuidance(),
       elapsedSec: this.elapsed,
-      progress: obj?.kind === 'orbit' && this.status === 'active' ? Math.min(1, Math.abs(this.orbit.accumDeg) / obj.degrees) : null,
+      progress:
+        obj?.kind === 'orbit' && this.status === 'active'
+          ? Math.min(1, Math.abs(this.orbit.accumDeg) / obj.degrees)
+          : obj?.kind === 'hold' && this.status === 'active'
+            ? Math.min(1, this.holdSec / obj.holdSec)
+            : null,
       prompt: this.lastPrompt
         ? { text: this.lastPrompt.text, priority: this.lastPrompt.priority, ageSec: this.elapsed - this.lastPrompt.at }
         : null,
@@ -282,6 +287,31 @@ export class MissionRunner {
     this.landing = { touchdown: null, bounces: 0, liftoffAt: null };
     this.orbit = { accumDeg: 0, lastBearing: null, inBand: false, quarter: 0 };
     this.approachPrompted = false;
+    this.holdSec = 0;
+  }
+
+  /** 保持類目標已連續維持的秒數 */
+  private holdSec = 0;
+
+  private evaluateHold(obj: Extract<MissionObjective, { kind: 'hold' }>, frame: MissionFrame): boolean {
+    const t = frame.telemetry;
+    const tol = obj.headingTolDeg ?? 8;
+    const hdgErr = obj.headingDeg === undefined ? 0 : Math.abs((((t.headingDeg - obj.headingDeg) % 360) + 540) % 360 - 180);
+    const hdgOk = hdgErr <= tol;
+    const altLow = obj.minFt !== undefined && t.altitudeFeet < obj.minFt;
+    const altHigh = obj.maxFt !== undefined && t.altitudeFeet > obj.maxFt;
+    // 轉彎中（航向尚未到）不檢查坡度，到達目標航向後才要求改平
+    const bankOk = obj.maxBankDeg === undefined || !hdgOk || Math.abs(t.rollDeg) <= obj.maxBankDeg;
+    const ok = !t.onGround && hdgOk && !altLow && !altHigh && bankOk;
+    if (ok) {
+      this.holdSec += frame.dt;
+    } else {
+      this.holdSec = 0;
+      if (altLow) this.prompt(`高度偏低，請帶桿爬升到 ${fmtInt(obj.minFt!)} 呎以上`, 'warning', 'hold-alt', 12);
+      else if (altHigh) this.prompt(`高度偏高，請輕推桿下降到 ${fmtInt(obj.maxFt!)} 呎以下`, 'warning', 'hold-alt', 12);
+      else if (hdgOk && !bankOk) this.prompt('已到達航向，請反向壓桿把機翼改平', 'info', 'hold-bank', 12);
+    }
+    return this.holdSec >= obj.holdSec;
   }
 
   private evaluate(obj: MissionObjective, frame: MissionFrame): boolean {
@@ -322,6 +352,8 @@ export class MissionRunner {
       }
       case 'orbit':
         return this.evaluateOrbit(obj, frame);
+      case 'hold':
+        return this.evaluateHold(obj, frame);
       case 'land':
         return this.evaluateLanding(obj, frame);
     }

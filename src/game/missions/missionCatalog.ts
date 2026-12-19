@@ -66,11 +66,55 @@ export function buildMissionCatalog({ airports, landmarks }: CatalogInput): Miss
       difficulty: 'intro',
       estMinutes: 3,
       parTimeSec: 180,
+      tutorialStep: 1,
       start: { kind: 'runway', airportId: 'main', reverse: false, label: `${airportName('main')} ${rwy.designator} 跑道` },
       objectives: [
         { kind: 'takeoff', text: '起飛滑跑並抬輪離地' },
         { kind: 'configure', text: '收起落架（G）與襟翼（V）', gearUp: true, flapsUp: true },
         { kind: 'altitude', text: '爬升到 3,000 呎', minFt: 3000 },
+      ],
+    });
+  }
+
+  // 1b. 新手教學：基本操控（入門）。在主機場北方海面上空開始，練習平飛、左右轉與爬升下降
+  if (main) {
+    const rwy = runwayEnd(main, false);
+    const p = pointOnCenterline(rwy, -(rwy.lengthM + 12000));
+    const h = ((Math.round(rwy.headingDeg) % 360) + 360) % 360;
+    const left = (h + 270) % 360;
+    const hdg = (d: number) => String(d === 0 ? 360 : d).padStart(3, '0');
+    missions.push({
+      id: 'basic-handling',
+      title: '基本操控練習',
+      summary: '在海面上空練習平飛、左右轉彎、爬升與下降，熟悉方向鍵與油門的反應。',
+      briefing: [
+        '方向鍵 ↑／↓ 控制俯仰（↓ 拉桿抬頭），←／→ 控制滾轉；放開按鍵後，正常飛控律會保持當時的姿態。',
+        '轉彎時壓桿到約 25° 坡度後放開，接近目標航向時反向壓桿改平。',
+        'W／S 增減油門：爬升前先加油門，下降時收油門，空速保持 220～280 kt。',
+        '每個練習需連續維持數秒，左上角的進度條會顯示累積時間；條件中斷時重新計時。',
+      ],
+      difficulty: 'intro',
+      estMinutes: 5,
+      parTimeSec: 360,
+      tutorialStep: 2,
+      start: {
+        kind: 'air',
+        x: p.x,
+        z: p.z,
+        altitudeFt: 4000,
+        headingDeg: h,
+        speedKt: 250,
+        flaps: 0,
+        gearDown: false,
+        throttle: 0.62,
+        label: `${airportName('main')}北方海面 4,000 呎`,
+      },
+      objectives: [
+        { kind: 'hold', text: '保持平飛：機翼水平、高度 3,700～4,300 呎，維持 8 秒', holdSec: 8, minFt: 3700, maxFt: 4300, maxBankDeg: 5 },
+        { kind: 'hold', text: `左轉到航向 ${hdg(left)}，改平後維持 5 秒`, holdSec: 5, headingDeg: left, minFt: 3500, maxFt: 4500, maxBankDeg: 8 },
+        { kind: 'hold', text: `右轉回航向 ${hdg(h)}，改平後維持 5 秒`, holdSec: 5, headingDeg: h, minFt: 3500, maxFt: 4500, maxBankDeg: 8 },
+        { kind: 'altitude', text: '加油門並帶桿爬升到 5,000 呎', minFt: 5000 },
+        { kind: 'hold', text: '收油門下降，在 2,700～3,300 呎改平並維持 8 秒', holdSec: 8, minFt: 2700, maxFt: 3300, maxBankDeg: 5 },
       ],
     });
   }
@@ -100,6 +144,7 @@ export function buildMissionCatalog({ airports, landmarks }: CatalogInput): Miss
       difficulty: 'easy',
       estMinutes: 8,
       parTimeSec: 540,
+      tutorialStep: 3,
       start: { kind: 'runway', airportId: 'main', reverse: false, label: `${airportName('main')} ${rwy.designator} 跑道` },
       objectives: [
         { kind: 'takeoff', text: '起飛離地' },
@@ -130,6 +175,7 @@ export function buildMissionCatalog({ airports, landmarks }: CatalogInput): Miss
       ],
       difficulty: 'easy',
       estMinutes: 3,
+      tutorialStep: 4,
       start: {
         kind: 'air',
         x: p.x,
@@ -553,4 +599,18 @@ export function missionSpawnSpec(def: MissionDefinition, airports: readonly Worl
   const end = runwayEnd(airport, s.reverse);
   const p = pointOnCenterline(end, -RUNWAY_SPAWN_INSET_M);
   return { kind: 'runway', x: p.x, z: p.z, headingDeg: end.headingDeg };
+}
+
+/** 任務選單排序：新手教學依 tutorialStep 排在最前，其餘維持原順序 */
+export function orderMissionsForMenu(list: readonly MissionDefinition[]): MissionDefinition[] {
+  const tutorial = list.filter((m) => m.tutorialStep !== undefined).sort((a, b) => a.tutorialStep! - b.tutorialStep!);
+  return [...tutorial, ...list.filter((m) => m.tutorialStep === undefined)];
+}
+
+/** 新手教學的下一課：第一個尚未完成的教學任務；全部完成時回傳 null */
+export function nextTutorialMission(
+  list: readonly MissionDefinition[],
+  completions: (id: string) => number
+): MissionDefinition | null {
+  return orderMissionsForMenu(list).find((m) => m.tutorialStep !== undefined && completions(m.id) <= 0) ?? null;
 }
