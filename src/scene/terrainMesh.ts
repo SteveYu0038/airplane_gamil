@@ -21,12 +21,15 @@ import { buildSouthLandmarks } from './southLandmarks';
 import { buildAirfieldDetails } from './airfieldDetails';
 import { createTerrainStreamer } from './terrainStreamer';
 import type { ProceduralTexturePack } from './proceduralTextures';
+import type { SatelliteRange } from './terrainSatellite';
 import { buildUrbanMetropolis } from './urbanCity';
 
 export interface IslandWorldBundle {
   group: THREE.Group;
   update: (elapsedTime: number, dt: number) => void;
   setTimeOfDay: (mode: 'day' | 'dusk') => void;
+  /** 衛星分塊影像載入／釋放距離與開關（畫質分級用，見 docs/terrain-satellite.md） */
+  setSatelliteRange: (range: Partial<SatelliteRange>) => void;
   dispose: () => void;
 }
 
@@ -743,6 +746,7 @@ export function buildIslandWorld(
     group,
     update,
     setTimeOfDay,
+    setSatelliteRange: (range) => terrain.setSatelliteRange(range),
     dispose: () => {
       metropolis.dispose();
       secondaryAirports.dispose();

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {
+  LANDCOVER,
   WORLD_CONFIG,
   getTerrainRects,
   getTerrainTilesInfo,
@@ -7,10 +8,13 @@ import {
   isWorldDataLoaded,
   onTerrainTileLoaded,
   requestTilesAround,
+  isInAirportSite,
   sampleBiomeColor,
+  sampleLandcover,
   sampleTerrainHeight,
   type WorldRect,
 } from '../sim/terrainData';
+import { DEFAULT_SATELLITE_RANGE, createTerrainSatellite, type SatelliteFrame, type SatelliteRange } from './terrainSatellite';
 
 /**
  * 地形分塊串流（階段 1）：
@@ -53,6 +57,10 @@ interface Chunk {
   cells: number;
   lod: number;
   mesh: THREE.Mesh | null;
+  /** 衛星影像涵蓋範圍（uv1 換算）；null = 只用程序化配色 */
+  frame: SatelliteFrame;
+  /** 此網格使用的材質（台灣本島近景在分塊影像載入後會換成分塊材質） */
+  material: THREE.Material;
 }
 
 /** world_v03 的 10 km 分塊：遠景網格＋（靠近時）25 個近景區塊 */
@@ -70,26 +78,46 @@ export interface TerrainStreamer {
   /** 立即把所有區塊建到目前位置應有的層級（初始化用） */
   primeAt: (pos: THREE.Vector3) => void;
   getStats: () => { chunks: number; triangles: number; pending: number };
+  /** 衛星分塊影像的載入／釋放距離與開關（畫質分級用；未指定的欄位維持原值） */
+  setSatelliteRange: (range: Partial<SatelliteRange>) => void;
   dispose: () => void;
 }
 
 /** 要切塊的範圍：主網格 + 各附加區域（名稱前綴用於物件命名） */
-function boundsList(): Array<{ prefix: string; minX: number; maxX: number; minZ: number; maxZ: number }> {
+function boundsList(): Array<{ prefix: string; regionId: string | null; minX: number; maxX: number; minZ: number; maxZ: number }> {
   if (isWorldDataLoaded()) {
     const rects = getTerrainRects();
     const regions = getWorldLayout()?.regions ?? [];
-    const regionBounds = rects.slice(1).map((r, i) => ({ prefix: `${regions[i]?.id ?? `region${i}`}_`, ...r }));
+    const regionBounds = rects.slice(1).map((r, i) => ({ prefix: `${regions[i]?.id ?? `region${i}`}_`, regionId: regions[i]?.id ?? null, ...r }));
     // v03：台灣本島改由 TileUnit 管理，這裡只列附加區域
     if (getTerrainTilesInfo()) return regionBounds;
-    return [{ prefix: '', ...rects[0] }, ...regionBounds];
+    return [{ prefix: '', regionId: null, ...rects[0] }, ...regionBounds];
   }
   const h = WORLD_CONFIG.terrainSize / 2;
-  return [{ prefix: '', minX: -h, maxX: h, minZ: -h, maxZ: h }];
+  return [{ prefix: '', regionId: null, minX: -h, maxX: h, minZ: -h, maxZ: h }];
 }
 
 const _color = new THREE.Color();
 
-function buildChunkGeometry(x0: number, z0: number, size: number, cells: number, step: number): THREE.BufferGeometry {
+/**
+ * 衛星影像區域的程序化權重（頂點顏色 alpha）：海面、沙灘、機場場站周邊用程序化配色（1），其餘用影像（0）。
+ * 遊戲跑道與場站為 1:1，影像中的機場為地理 0.5 倍，因此場站一律不疊影像。
+ */
+function proceduralWeight(x: number, z: number, y: number): number {
+  if (y < 0.8) return 1;
+  const c = sampleLandcover(x, z);
+  if (c === LANDCOVER.sea || c === LANDCOVER.beach || c === LANDCOVER.airport) return 1;
+  return isInAirportSite(x, z, 150) ? 1 : 0;
+}
+
+function buildChunkGeometry(
+  x0: number,
+  z0: number,
+  size: number,
+  cells: number,
+  step: number,
+  frame: SatelliteFrame = null
+): THREE.BufferGeometry {
   const n = cells / step;
   const sp = (size / cells) * step;
   const side = n + 1;
@@ -97,8 +125,11 @@ function buildChunkGeometry(x0: number, z0: number, size: number, cells: number,
   const vcount = side * side + skirtCount;
   const pos = new Float32Array(vcount * 3);
   const nor = new Float32Array(vcount * 3);
-  const col = new Float32Array(vcount * 3);
+  const col = new Float32Array(vcount * 4);
   const uv = new Float32Array(vcount * 2);
+  const uv1 = frame ? new Float32Array(vcount * 2) : null;
+  const fw = frame ? frame.max_x - frame.min_x : 1;
+  const fh = frame ? frame.max_z - frame.min_z : 1;
   const eps = Math.max(25, sp * 0.5);
 
   for (let iz = 0; iz < side; iz++) {
@@ -123,11 +154,16 @@ function buildChunkGeometry(x0: number, z0: number, size: number, cells: number,
       nor[k * 3 + 2] = -dz * inv;
       const c = sampleBiomeColor(y, Math.hypot(dx, dz), x, z);
       _color.setRGB(c.r, c.g, c.b, THREE.SRGBColorSpace);
-      col[k * 3] = _color.r;
-      col[k * 3 + 1] = _color.g;
-      col[k * 3 + 2] = _color.b;
+      col[k * 4] = _color.r;
+      col[k * 4 + 1] = _color.g;
+      col[k * 4 + 2] = _color.b;
+      col[k * 4 + 3] = frame ? proceduralWeight(x, z, y) : 1;
       uv[k * 2] = x / 200;
       uv[k * 2 + 1] = z / 200;
+      if (uv1 && frame) {
+        uv1[k * 2] = (x - frame.min_x) / fw;
+        uv1[k * 2 + 1] = (z - frame.min_z) / fh;
+      }
     }
   }
 
@@ -159,11 +195,13 @@ function buildChunkGeometry(x0: number, z0: number, size: number, cells: number,
     nor[dst * 3] = nor[src * 3];
     nor[dst * 3 + 1] = nor[src * 3 + 1];
     nor[dst * 3 + 2] = nor[src * 3 + 2];
-    col[dst * 3] = col[src * 3];
-    col[dst * 3 + 1] = col[src * 3 + 1];
-    col[dst * 3 + 2] = col[src * 3 + 2];
+    for (let ch = 0; ch < 4; ch++) col[dst * 4 + ch] = col[src * 4 + ch];
     uv[dst * 2] = uv[src * 2];
     uv[dst * 2 + 1] = uv[src * 2 + 1];
+    if (uv1) {
+      uv1[dst * 2] = uv1[src * 2];
+      uv1[dst * 2 + 1] = uv1[src * 2 + 1];
+    }
   }
   for (let e = 0; e < skirtCount; e++) {
     const a = edge[e];
@@ -177,18 +215,31 @@ function buildChunkGeometry(x0: number, z0: number, size: number, cells: number,
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
-  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 4));
   geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  if (uv1) geo.setAttribute('uv1', new THREE.BufferAttribute(uv1, 2));
   geo.setIndex(index);
   geo.computeBoundingSphere();
   return geo;
 }
 
-export function createTerrainStreamer(material: THREE.Material): TerrainStreamer {
+export function createTerrainStreamer(material: THREE.MeshStandardMaterial): TerrainStreamer {
   const group = new THREE.Group();
   group.name = 'TerrainStreamer';
+  const sat = createTerrainSatellite(material);
+  const satRange: SatelliteRange = { ...DEFAULT_SATELLITE_RANGE };
 
-  const makeChunk = (prefix: string, cx: number, cz: number, x0: number, z0: number, size = CHUNK_SIZE, cells = CELLS): Chunk => ({
+  const makeChunk = (
+    prefix: string,
+    cx: number,
+    cz: number,
+    x0: number,
+    z0: number,
+    size = CHUNK_SIZE,
+    cells = CELLS,
+    frame: SatelliteFrame = null,
+    mat: THREE.Material = material
+  ): Chunk => ({
     prefix,
     cx,
     cz,
@@ -198,6 +249,8 @@ export function createTerrainStreamer(material: THREE.Material): TerrainStreamer
     cells,
     lod: -1,
     mesh: null,
+    frame,
+    material: mat,
   });
 
   // 附加區域（與舊版無分塊資料時的整個世界）：固定 2 km 區塊
@@ -207,7 +260,9 @@ export function createTerrainStreamer(material: THREE.Material): TerrainStreamer
     const nz = Math.ceil((b.maxZ - b.minZ) / CHUNK_SIZE);
     for (let cz = 0; cz < nz; cz++) {
       for (let cx = 0; cx < nx; cx++) {
-        chunks.push(makeChunk(b.prefix, cx, cz, b.minX + cx * CHUNK_SIZE, b.minZ + cz * CHUNK_SIZE));
+        const frame = b.regionId ? sat.regionFrame(b.regionId) : sat.mainFrame;
+        const mat = b.regionId ? sat.regionMaterial(b.regionId) : sat.mainMaterial;
+        chunks.push(makeChunk(b.prefix, cx, cz, b.minX + cx * CHUNK_SIZE, b.minZ + cz * CHUNK_SIZE, CHUNK_SIZE, CELLS, frame, mat));
       }
     }
   }
@@ -223,7 +278,7 @@ export function createTerrainStreamer(material: THREE.Material): TerrainStreamer
       units.push({
         key,
         rect: { minX: x0, maxX: x0 + tiles.tile_size_m, minZ: z0, maxZ: z0 + tiles.tile_size_m },
-        far: makeChunk('far_', ix, iz, x0, z0, tiles.tile_size_m, FAR_CELLS),
+        far: makeChunk('far_', ix, iz, x0, z0, tiles.tile_size_m, FAR_CELLS, sat.mainFrame, sat.mainMaterial),
         near: null,
       });
     }
@@ -256,12 +311,12 @@ export function createTerrainStreamer(material: THREE.Material): TerrainStreamer
   const setLod = (c: Chunk, lod: number) => {
     // 遠景網格只有一個層級（step 1 = 500 m）
     const step = c.cells === FAR_CELLS ? 1 : LOD_STEPS[lod];
-    const geo = buildChunkGeometry(c.x0, c.z0, c.size, c.cells, step);
+    const geo = buildChunkGeometry(c.x0, c.z0, c.size, c.cells, step, c.frame);
     if (c.mesh) {
       c.mesh.geometry.dispose();
       c.mesh.geometry = geo;
     } else {
-      c.mesh = new THREE.Mesh(geo, material);
+      c.mesh = new THREE.Mesh(geo, c.material);
       c.mesh.name = `Terrain_${c.prefix}${c.cx}_${c.cz}`;
       c.mesh.receiveShadow = true;
       c.mesh.castShadow = false;
@@ -286,7 +341,19 @@ export function createTerrainStreamer(material: THREE.Material): TerrainStreamer
     const list: Chunk[] = [];
     for (let cz = 0; cz < per; cz++) {
       for (let cx = 0; cx < per; cx++) {
-        list.push(makeChunk(`${u.key}_`, cx, cz, u.rect.minX + cx * CHUNK_SIZE, u.rect.minZ + cz * CHUNK_SIZE));
+        list.push(
+          makeChunk(
+            `${u.key}_`,
+            cx,
+            cz,
+            u.rect.minX + cx * CHUNK_SIZE,
+            u.rect.minZ + cz * CHUNK_SIZE,
+            CHUNK_SIZE,
+            CELLS,
+            sat.mainFrame,
+            sat.tileMaterial(u.key) ?? sat.mainMaterial
+          )
+        );
       }
     }
     return list;
@@ -302,6 +369,19 @@ export function createTerrainStreamer(material: THREE.Material): TerrainStreamer
     }
   });
 
+  /** 換掉某分塊近景網格的材質（分塊影像載入完成或釋放） */
+  const setNearMaterial = (u: TileUnit, mat: THREE.Material) => {
+    for (const c of u.near ?? []) {
+      c.material = mat;
+      if (c.mesh) c.mesh.material = mat;
+    }
+  };
+  sat.onTileReady((key) => {
+    const u = units.find((v) => v.key === key);
+    const mat = sat.tileMaterial(key);
+    if (u && mat) setNearMaterial(u, mat);
+  });
+
   /** 收集本幀要建的網格；pri 越小越優先 */
   const collect = (cam: THREE.Vector3, todo: Array<{ c: Chunk; lod: number; pri: number }>) => {
     for (const c of chunks) {
@@ -310,6 +390,14 @@ export function createTerrainStreamer(material: THREE.Material): TerrainStreamer
     }
     for (const u of units) {
       const d = distToRect(u.rect, cam);
+      // 分塊衛星影像：較近才載入，遠離後換回總覽影像並釋放
+      if (sat.enabled) {
+        if (satRange.tiles && d < satRange.loadM) sat.wantTile(u.key, true);
+        else if (!satRange.tiles || d > satRange.releaseM) {
+          if (sat.tileMaterial(u.key)) setNearMaterial(u, sat.mainMaterial);
+          sat.wantTile(u.key, false);
+        }
+      }
       if (!u.near && d < NEAR_ON) u.near = nearChunksFor(u);
       else if (u.near && d > NEAR_OFF) {
         u.near.forEach(disposeChunk);
@@ -382,9 +470,15 @@ export function createTerrainStreamer(material: THREE.Material): TerrainStreamer
     update,
     primeAt,
     getStats,
+    setSatelliteRange: (range) => {
+      Object.assign(satRange, range);
+      // 釋放距離不得小於載入距離，避免同一分塊每幀來回載入
+      satRange.releaseM = Math.max(satRange.releaseM, satRange.loadM + 1000);
+    },
     dispose: () => {
       offTileLoaded();
       for (const c of all()) c.mesh?.geometry.dispose();
+      sat.dispose();
     },
   };
 }

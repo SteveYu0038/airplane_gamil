@@ -41,6 +41,16 @@ export const CREDITS: readonly CreditEntry[] = [
     url: 'https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM',
     note: '地形高程經重新取樣、縮製與進場走廊修整；Copernicus Digital Elevation Model (DEM) was accessed on 2026-11-29 from https://registry.opendata.aws/copernicus-dem.',
   },
+  // Q4 地表色彩（2026-12-19）：ESA WorldCover 2021 Sentinel-2 合成影像，GeoTIFF 中繼資料 license 欄位為 CC-BY 4.0
+  {
+    category: '地圖資料',
+    title: 'ESA WorldCover 2021 Sentinel-2 合成影像（地表色彩）',
+    author: 'ESA WorldCover consortium',
+    notice: 'ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium',
+    license: 'CC BY 4.0',
+    url: 'https://esa-worldcover.org',
+    note: '台灣本島、金門、澎湖地表色彩：Sentinel-2 中位數合成影像（RGB）經色調調整並依遊戲投影重新取樣（屬修改後資料）；資料取自 esa-worldcover-s2 公開 S3 桶，2026-12-19。',
+  },
   // 金門區域（2026-12-12）：GLO-30 修改版署名；跑道座標取自 OurAirports（公眾領域）
   {
     category: '地圖資料',
