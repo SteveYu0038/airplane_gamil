@@ -49,6 +49,7 @@ import { VIEW_CONFIG, createEnvironmentRig, type EnvironmentRig, type TimeOfDay 
 import { createProceduralTextures, type ProceduralTexturePack } from './proceduralTextures';
 import { buildIslandWorld, type IslandWorldBundle } from './terrainMesh';
 import { VEGETATION_SOFTWARE_GL } from './vegetation/vegetationSystem';
+import { ROADS_SOFTWARE_GL } from './roads/roadSystem';
 import { GameAudio } from '../audio/GameAudio';
 import type { AudioStatus } from '../audio/AudioMixer';
 import { HudSystem } from './hud/HudSystem';
@@ -365,6 +366,9 @@ export class FlightEngine {
     // 煙霧測試用：後處理合成器、植被是否啟用
     document.body.dataset.postfx = this.postFx.active ? 'on' : 'off';
     document.body.dataset.vegetation = veg.enabled ? 'on' : 'off';
+    const roads = this.isSoftwareGl && !this.postFxOnSoftwareGl ? ROADS_SOFTWARE_GL : p.roads;
+    this.world.setRoads(roads);
+    document.body.dataset.roads = roads.enabled ? 'on' : 'off';
   }
 
   private get cameraMode(): CameraMode {
@@ -910,6 +914,8 @@ export class FlightEngine {
       // V6 海岸場：建好後為 ready
       const ws = this.world.getWaterStats();
       document.body.dataset.coastfield = ws.coastReady ? 'ready' : 'pending';
+      // V5 道路網格數
+      document.body.dataset.roadmeshes = String(this.world.getRoadStats().meshes);
     }
     this.postFx.setAoRadius(this.cameraMode === 'cockpit' ? AO_RADIUS_COCKPIT_M : AO_RADIUS_EXTERIOR_M);
     this.postFx.render(rawDt);

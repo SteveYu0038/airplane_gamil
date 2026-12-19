@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { createGltfLoader } from './loaders/gltf';
+import { FrontagePlacer } from './roads/frontage';
+import { loadRoadsInRect } from './roads/roadData';
+import type { RoadLine } from './roads/roadTiles';
 import { createCityDetail, type CityBuildingRef, type CitySpecialSite, type CityStyle } from './cityDetail';
 import {
   LANDCOVER,
@@ -164,7 +167,7 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
   const SPACING = 70;
   type CityZone = (typeof cities)[number];
   /** 建立一座城市的方塊建築；回傳近景細模用的建築參照與廟宇、校園位置 */
-  const buildCity = (city: CityZone): { refs: CityBuildingRef[]; specials: CitySpecialSite[] } => {
+  const buildCity = (city: CityZone, roads?: readonly RoadLine[]): { refs: CityBuildingRef[]; specials: CitySpecialSite[] } => {
     seedFor(city.id);
     const cityRefs: CityBuildingRef[] = [];
     const citySpecials: CitySpecialSite[] = [];
@@ -213,84 +216,130 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
       }
     }
     const refs: Array<CityBuildingRef & { _i: number; _shed: number; _tank: number }> = [];
-    // 由市中心往外，越外圍越稀疏
-    cells.sort((a, b) => a.dc - b.dc);
-    let count = 0;
-    for (const c of cells) {
-      if (count >= cap) break;
-      const jx = c.x + (rand() - 0.5) * (kinmen ? 6 : 22);
-      const jz = c.z + (rand() - 0.5) * (kinmen ? 6 : 22);
-      if (sampleLandcover(jx, jz) !== LANDCOVER.urban) continue;
+    /** 頂樓鐵皮加蓋與水塔（公寓、透天厝） */
+    const addRoofItems = (ref: (typeof refs)[number], jx: number, jz: number, y: number, w: number, d: number, h: number, rot: number) => {
+      if (rand() < (kinmen ? 0.22 : 0.62)) {
+        sheds.push({
+          x: jx + (rand() - 0.5) * w * 0.2,
+          y: y + h,
+          z: jz + (rand() - 0.5) * d * 0.2,
+          w: w * (0.6 + rand() * 0.3),
+          h: 2.6 + rand() * 0.8,
+          d: d * (0.6 + rand() * 0.3),
+          rot,
+          color: pick(SHED_COLORS),
+        });
+        ref._shed = sheds.length - 1;
+      }
+      if (rand() < 0.55) {
+        const s = 2.2 + rand() * 1.2;
+        tanks.push({
+          x: jx + (rand() - 0.5) * w * 0.5,
+          y: y + h + (rand() < 0.5 ? 3.2 : 0),
+          z: jz + (rand() - 0.5) * d * 0.5,
+          w: s,
+          h: s * 1.1,
+          d: s,
+          rot,
+          color: pick(TANK_COLORS),
+        });
+        ref._tank = tanks.length - 1;
+      }
+    };
+    const addTower = (jx: number, jz: number, y: number, w: number, d: number, h: number, rot: number) => {
+      towers.push({ x: jx, y, z: jz, w, h, d, rot, color: pick(TOWER_COLORS) });
+      refs.push({ kind: 'tower', x: jx, y, z: jz, w, d, h, floors: Math.round(h / 3.3), rot, style, boxes: [], _i: towers.length - 1, _shed: -1, _tank: -1 });
+    };
+    const addLow = (jx: number, jz: number, y: number, w: number, d: number, floors: number, rot: number) => {
+      const h = floors * 3.2;
+      lows.push({ x: jx, y, z: jz, w, h, d, rot, color: pick(WALL_COLORS) });
+      const ref = { kind: 'low' as const, x: jx, y, z: jz, w, d, h, floors, rot, style, boxes: [], _i: lows.length - 1, _shed: -1, _tank: -1 };
+      refs.push(ref);
+      addRoofItems(ref, jx, jz, y, w, d, h, rot);
+    };
+    /** 位置是否可蓋（地表分類、海面、機場、坡度、101、保留地） */
+    const siteOk = (jx: number, jz: number, slopeMax: number) => {
+      if (sampleLandcover(jx, jz) !== LANDCOVER.urban) return false;
       // 地表分類的都市格可能延伸到港區海面（分塊 50 m 取樣），低於海面的位置不蓋建築
-      if (sampleTerrainHeight(jx, jz) < MIN_LAND_HEIGHT_M) continue;
-      if (rand() < 0.25 + c.dc * 0.35) continue; // 街道與空地
-      if (getAirportBlendFactor(jx, jz) < 0.95) continue;
-      if (isInAnyRunwayCorridor(jx, jz) || isInAirportSite(jx, jz)) continue;
-      if (sampleTerrainSlope(jx, jz) > 0.18) continue;
-      if (tower101 && Math.hypot(jx - tower101.x, jz - tower101.z) < 120) continue;
-      if (reserved.some((q) => Math.hypot(q.x - jx, q.z - jz) < q.r)) continue;
-      const y = sampleTerrainHeight(jx, jz) - 0.5;
-      const rot = (Math.floor(rand() * 4) * Math.PI) / 2 + (rand() - 0.5) * 0.08;
-      // 台北信義一帶（101 周邊 3 km）與市中心較多高樓
+      if (sampleTerrainHeight(jx, jz) < MIN_LAND_HEIGHT_M) return false;
+      if (getAirportBlendFactor(jx, jz) < 0.95) return false;
+      if (isInAnyRunwayCorridor(jx, jz) || isInAirportSite(jx, jz)) return false;
+      if (sampleTerrainSlope(jx, jz) > slopeMax) return false;
+      if (tower101 && Math.hypot(jx - tower101.x, jz - tower101.z) < 120) return false;
+      if (reserved.some((q) => Math.hypot(q.x - jx, q.z - jz) < q.r)) return false;
+      return true;
+    };
+    const highChanceAt = (jx: number, jz: number, dc: number) => {
       const near101 = tower101 ? Math.hypot(jx - tower101.x, jz - tower101.z) : 1e9;
-      const highChance = kinmen ? 0 : name === '台北盆地' ? (near101 < 2500 ? 0.12 : 0.05 * (1 - c.dc)) : 0.02 * (1 - c.dc);
-      if (kinmen && rand() < 0.35 + c.dc * 0.4) {
-        // 金門傳統合院：一層紅磚牆＋紅瓦雙坡屋頂；不換近景套件（套件為台灣本島公寓）
-        const w = 11 + rand() * 6;
-        const d = 9 + rand() * 4;
-        const h = 3.8 + rand() * 0.8;
-        lows.push({ x: jx, y, z: jz, w, h, d, rot, color: pick(BRICK_COLORS) });
-        roofs.push({ x: jx, y: y + h, z: jz, w: w + 0.8, h: 2.2 + rand() * 0.6, d: d + 0.8, rot: rot + Math.PI / 2, color: pick(TILE_COLORS) });
+      // 台北信義一帶（101 周邊 3 km）與市中心較多高樓
+      return { near101, chance: kinmen ? 0 : name === '台北盆地' ? (near101 < 2500 ? 0.12 : 0.05 * (1 - dc)) : 0.02 * (1 - dc) };
+    };
+    let count = 0;
+    if (roads && roads.length && !kinmen) {
+      // V5 沿街配置：沿道路兩側臨街擺放、正面朝路；沒有道路的空地不蓋
+      const placer = new FrontagePlacer(roads, { minX: city.x - r, maxX: city.x + r, minZ: city.z - r, maxZ: city.z + r }, city);
+      for (const q of reserved) placer.reserve(q.x, q.z, q.r);
+      if (tower101) placer.reserve(tower101.x, tower101.z, 120);
+      // 錨點依距市中心排序；道路密的大城市錨點數遠多於上限，先依比例抽樣，讓建築分布到整個市區而不是只擠在市中心
+      // （約 1/3 的錨點會因地表分類、坡度、重疊被拒絕，故乘 3）
+      const inside = placer.anchors.reduce((n, a) => n + (a.dist <= r ? 1 : 0), 0);
+      const keep = Math.min(1, (cap * 3) / Math.max(1, inside));
+      for (const a of placer.anchors) {
+        if (count >= cap) break;
+        const dc = a.dist / r;
+        if (dc > 1) continue;
+        const { near101, chance } = highChanceAt(a.x, a.z, dc);
+        // 信義計畫區一帶（101 周邊 2.5 km）建築較密
+        if (rand() > keep * (near101 < 2500 ? 1.8 : 1)) continue;
+        // 外圍較稀疏
+        if (rand() < 0.1 + dc * 0.45) continue;
+        // 高樓只臨主要道路、縣道與鄉道（巷道不蓋高樓，比例提高以維持與網格版相近的高樓數）
+        const tower = a.kind <= 5 && rand() < chance * 3;
+        const w = tower ? 22 + rand() * 18 : 9 + rand() * 13;
+        const d = tower ? w * (0.8 + rand() * 0.4) : 12 + rand() * 12;
+        const off = 2.5 + d * 0.5;
+        const px = a.x + a.nx * off;
+        const pz = a.z + a.nz * off;
+        if (!siteOk(px, pz, 0.18)) continue;
+        const p = placer.tryPlace(a, w, d);
+        if (!p) continue;
+        const y = sampleTerrainHeight(p.x, p.z) - 0.5;
+        if (tower) addTower(p.x, p.z, y, w, d, 40 + rand() * (near101 < 2500 ? 110 : 50), p.rot);
+        else addLow(p.x, p.z, y, w, d, Math.max(2, Math.round(4 + rand() * 4 - dc * 2)), p.rot);
         count++;
-        continue;
       }
-      if (rand() < highChance) {
-        const h = 40 + rand() * (near101 < 2500 ? 110 : 50);
-        const w = 22 + rand() * 18;
-        const d = w * (0.8 + rand() * 0.4);
-        towers.push({ x: jx, y, z: jz, w, h, d, rot, color: pick(TOWER_COLORS) });
-        refs.push({ kind: 'tower', x: jx, y, z: jz, w, d, h, floors: Math.round(h / 3.3), rot, style, boxes: [], _i: towers.length - 1, _shed: -1, _tank: -1 });
-      } else {
-        // 公寓、透天厝：4–8 層；外圍較矮
-        // 金門城鎮以 2–4 層街屋為主（一般印象，需驗證）
-        const floors = kinmen ? Math.max(2, Math.round(2 + rand() * 2.4 - c.dc)) : Math.max(2, Math.round(4 + rand() * 4 - c.dc * 2));
-        const h = floors * 3.2;
-        const w = 14 + rand() * 16;
-        const d = 12 + rand() * 18;
-        lows.push({ x: jx, y, z: jz, w, h, d, rot, color: pick(WALL_COLORS) });
-        const ref = { kind: 'low' as const, x: jx, y, z: jz, w, d, h, floors, rot, style, boxes: [], _i: lows.length - 1, _shed: -1, _tank: -1 };
-        refs.push(ref);
-        // 頂樓鐵皮加蓋
-        if (rand() < (kinmen ? 0.22 : 0.62)) {
-          sheds.push({
-            x: jx + (rand() - 0.5) * w * 0.2,
-            y: y + h,
-            z: jz + (rand() - 0.5) * d * 0.2,
-            w: w * (0.6 + rand() * 0.3),
-            h: 2.6 + rand() * 0.8,
-            d: d * (0.6 + rand() * 0.3),
-            rot,
-            color: pick(SHED_COLORS),
-          });
-          ref._shed = sheds.length - 1;
+    } else {
+      // 沒有道路資料（舊版世界資料、離島）：沿用網格散布，由市中心往外越外圍越稀疏
+      cells.sort((a, b) => a.dc - b.dc);
+      for (const c of cells) {
+        if (count >= cap) break;
+        const jx = c.x + (rand() - 0.5) * (kinmen ? 6 : 22);
+        const jz = c.z + (rand() - 0.5) * (kinmen ? 6 : 22);
+        if (rand() < 0.25 + c.dc * 0.35) continue; // 街道與空地
+        if (!siteOk(jx, jz, 0.18)) continue;
+        const y = sampleTerrainHeight(jx, jz) - 0.5;
+        const rot = (Math.floor(rand() * 4) * Math.PI) / 2 + (rand() - 0.5) * 0.08;
+        const { near101, chance } = highChanceAt(jx, jz, c.dc);
+        if (kinmen && rand() < 0.35 + c.dc * 0.4) {
+          // 金門傳統合院：一層紅磚牆＋紅瓦雙坡屋頂；不換近景套件（套件為台灣本島公寓）
+          const w = 11 + rand() * 6;
+          const d = 9 + rand() * 4;
+          const h = 3.8 + rand() * 0.8;
+          lows.push({ x: jx, y, z: jz, w, h, d, rot, color: pick(BRICK_COLORS) });
+          roofs.push({ x: jx, y: y + h, z: jz, w: w + 0.8, h: 2.2 + rand() * 0.6, d: d + 0.8, rot: rot + Math.PI / 2, color: pick(TILE_COLORS) });
+          count++;
+          continue;
         }
-        // 水塔
-        if (rand() < 0.55) {
-          const s = 2.2 + rand() * 1.2;
-          tanks.push({
-            x: jx + (rand() - 0.5) * w * 0.5,
-            y: y + h + (rand() < 0.5 ? 3.2 : 0),
-            z: jz + (rand() - 0.5) * d * 0.5,
-            w: s,
-            h: s * 1.1,
-            d: s,
-            rot,
-            color: pick(TANK_COLORS),
-          });
-          ref._tank = tanks.length - 1;
+        if (rand() < chance) {
+          const w = 22 + rand() * 18;
+          addTower(jx, jz, y, w, w * (0.8 + rand() * 0.4), 40 + rand() * (near101 < 2500 ? 110 : 50), rot);
+        } else {
+          // 公寓、透天厝：4–8 層；外圍較矮。金門城鎮以 2–4 層街屋為主（一般印象，需驗證）
+          const floors = kinmen ? Math.max(2, Math.round(2 + rand() * 2.4 - c.dc)) : Math.max(2, Math.round(4 + rand() * 4 - c.dc * 2));
+          addLow(jx, jz, y, 14 + rand() * 16, 12 + rand() * 18, floors, rot);
         }
+        count++;
       }
-      count++;
     }
     const cg = new THREE.Group();
     cg.name = `City_${city.id}`;
@@ -316,11 +365,15 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
   // 啟動時建立：離島區域（地形已整區載入）與分塊已預載的城市（主機場、松山、花蓮周邊）；
   // 其餘城市（宜蘭、中南部等）等相機接近、所在分塊載入後才建立，避免以 500 m 總覽網格取樣造成建築浮空或陷入地面
   const pending: CityZone[] = [];
+  const roadReady: CityZone[] = [];
   for (const city of cities) {
-    if (city.region || tilesReadyAround(city.x, city.z, city.radius_m * 1.4)) {
+    if (city.region) {
+      // 離島區域：v01 道路資料不含離島（投影不同），沿用網格散布
       const res = buildCity(city);
       allRefs.push(...res.refs);
       specials.push(...res.specials);
+    } else if (tilesReadyAround(city.x, city.z, city.radius_m * 1.4)) {
+      roadReady.push(city);
     } else {
       pending.push(city);
     }
@@ -329,6 +382,19 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
   const detail = createCityDetail(allRefs, specials);
   group.add(detail.group);
   disposables.push(detail);
+  /** 讀取城市範圍的道路後沿街建立；沒有道路資料時退回網格散布 */
+  const buildWithRoads = (city: CityZone) => {
+    const r = city.radius_m * 1.4 + 200;
+    void loadRoadsInRect(city.x - r, city.z - r, city.x + r, city.z + r)
+      .catch(() => [])
+      .then((tiles) => {
+        if (disposed) return;
+        const lines = tiles.flatMap((t) => t.lines);
+        const res = buildCity(city, lines);
+        detail.addBuildings(res.refs, res.specials);
+      });
+  };
+  for (const city of roadReady) buildWithRoads(city);
   const started = new Set<string>();
   const updatePending = (cam: THREE.Vector3) => {
     for (const city of pending) {
@@ -337,8 +403,7 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
       started.add(city.id);
       void loadTilesAround(city.x, city.z, city.radius_m * 1.4 + 200).then(() => {
         if (disposed) return;
-        const res = buildCity(city);
-        detail.addBuildings(res.refs, res.specials);
+        buildWithRoads(city);
       });
     }
   };

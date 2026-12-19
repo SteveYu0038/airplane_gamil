@@ -578,6 +578,17 @@ try {
     else fail(`海岸場未建立：${await page.evaluate(() => document.body.dataset.coastfield)}`);
   }
 
+  // 13i. V5 道路：主機場周邊（桃園）應載入道路分塊並建立網格
+  {
+    const roadState = await page.evaluate(() => document.body.dataset.roads);
+    const meshes = await page
+      .waitForFunction(() => Number(document.body.dataset.roadmeshes ?? 0) > 0, null, { timeout: 60_000, polling: 500 })
+      .then(() => page.evaluate(() => Number(document.body.dataset.roadmeshes)))
+      .catch(() => 0);
+    if (roadState === 'on' && meshes > 0) pass(`道路：已啟用，網格 ${meshes} 個`);
+    else fail(`道路異常：狀態 ${roadState}、網格 ${meshes}`);
+  }
+
   // 14. 全程無執行期錯誤
   if (pageErrors.length === 0) pass('全程無頁面例外、主控台錯誤或失敗請求');
   else pageErrors.forEach((e) => fail(e));

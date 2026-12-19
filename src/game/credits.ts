@@ -34,7 +34,7 @@ export const CREDITS: readonly CreditEntry[] = [
     author: 'OpenStreetMap contributors',
     license: 'ODbL 1.0',
     url: 'https://www.openstreetmap.org/copyright',
-    note: '城市、道路與機場細節參考 OpenStreetMap 資料製作',
+    note: '城市、道路與機場細節參考 OpenStreetMap 資料製作。V5 起台灣本島道路、鐵路、河川與水面取自 Overture Maps（Overture Maps Foundation）release 2026-12-16.0 所發布的 OpenStreetMap 衍生資料（transportation、base/water，逐筆授權 ODbL-1.0），經投影、裁切、簡化與三角化，屬衍生資料庫，依 ODbL 以相同授權提供（public/world/roads/v01/）。',
   },
   // Copernicus DEM 授權（COP-DEM-GLO-90-F）第 6 條：經修改的資料須使用「produced using Copernicus WorldDEM-90 …」署名
   {

@@ -23,6 +23,7 @@ import { createTerrainStreamer } from './terrainStreamer';
 import type { ProceduralTexturePack } from './proceduralTextures';
 import type { SatelliteRange } from './terrainSatellite';
 import { buildUrbanMetropolis } from './urbanCity';
+import { RoadSystem, type RoadSettings, type RoadStats } from './roads/roadSystem';
 import { CoastField } from './water/coastField';
 import { createOceanMaterial, OCEAN_DAY_COLOR, OCEAN_DUSK_COLOR } from './water/oceanMaterial';
 import { seaLookFromWind } from './water/seaState';
@@ -38,6 +39,9 @@ export interface IslandWorldBundle {
   setVegetation: (settings: VegetationSettings) => void;
   prepareVegetation: (renderer: THREE.WebGLRenderer) => void;
   getVegetationStats: () => VegetationStats;
+  /** V5 道路、鐵路、河川：畫質設定與統計 */
+  setRoads: (settings: RoadSettings) => void;
+  getRoadStats: () => RoadStats;
   /** V6 海況：地面平均風速（kt）與來向（度）→ 湧浪、白浪、碎浪 */
   setSeaWind: (windSpeedKt: number, windFromDeg: number) => void;
   /** V6 海岸場是否已建好（煙霧測試用） */
@@ -565,6 +569,10 @@ export function buildIslandWorld(
   const vegetation = new VegetationSystem(terrain);
   group.add(vegetation.group);
 
+  // V5 道路、鐵路、河川（OpenStreetMap 向量分塊，靠近才載入）
+  const roads = new RoadSystem(terrain);
+  group.add(roads.group);
+
   // Update loop for ocean ripples, airport radar, windsock, and tower beacon
   const update = (elapsedTime: number, dt: number) => {
     oceanUniforms.uTime.value = elapsedTime;
@@ -583,6 +591,7 @@ export function buildIslandWorld(
     }
     seaScenery.update(seaCam, elapsedTime, dt);
     vegetation.update(seaCam, dt);
+    roads.update(seaCam, dt);
     // 海岸場建置分散在多幀：近場每幀 1.5 ms、遠場 0.5 ms；幀很慢時（軟體繪製）改用幀時間的 4%／1.5%，
     // 否則每秒只有幾幀時要數分鐘才建好。尚未就緒時沒有東西可顯示，近場預算加倍。
     const frameMs = dt * 1000;
@@ -623,10 +632,13 @@ export function buildIslandWorld(
     setVegetation: (settings) => vegetation.apply(settings),
     prepareVegetation: (renderer) => vegetation.prepare(renderer),
     getVegetationStats: () => vegetation.getStats(),
+    setRoads: (settings) => roads.apply(settings),
+    getRoadStats: () => roads.getStats(),
     setSeaWind: (kt, fromDeg) => Object.assign(seaTarget, seaLookFromWind(kt, fromDeg)),
     getWaterStats: () => ({ coastReady: coastNear.ready, coastBuilds: coastNear.buildCount }),
     dispose: () => {
       vegetation.dispose();
+      roads.dispose();
       metropolis.dispose();
       secondaryAirports.dispose();
       kinmenScenery.dispose();
