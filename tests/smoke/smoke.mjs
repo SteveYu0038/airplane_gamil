@@ -418,7 +418,9 @@ try {
     const states = [];
     for (let i = 0; i < 3; i++) {
       const cam = await page.evaluate(() => document.body.dataset.camera);
-      await sleep(400);
+      // 軟體繪製幀率很低：等 HUD 在新視角至少更新一幀（依預期狀態等待，逾時則記錄實際值）
+      const want = cam === 'cockpit' ? 'combiner' : 'full';
+      await page.waitForFunction((w) => document.body.dataset.hudClip === w, want, { timeout: 10_000, polling: 200 }).catch(() => {});
       states.push(`${cam}:${await page.evaluate(() => document.body.dataset.hudClip)}`);
       await page.keyboard.press('KeyC');
       await page.waitForFunction((c) => document.body.dataset.camera !== c, cam, { timeout: 5_000 }).catch(() => {});
