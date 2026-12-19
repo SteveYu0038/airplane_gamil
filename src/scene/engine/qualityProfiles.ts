@@ -2,6 +2,8 @@
 // 「極致」為世界地圖計畫 D14 新增的分級：給效能足夠的電腦，不犧牲真實感與細膩度。
 // 數值依據與實機驗證方式見 docs/perf-budget.md。
 
+import type { PostFxSettings } from './postFx';
+
 export type QualityPreset = 'ultra' | 'high' | 'medium' | 'low';
 
 export const QUALITY_PRESETS: readonly QualityPreset[] = ['ultra', 'high', 'medium', 'low'];
@@ -21,15 +23,21 @@ export interface QualityProfile {
   /** V3 地表近景細節：強度 0～1 與完全淡出距離（公尺） */
   terrainDetail: number;
   terrainDetailFarM: number;
+  /** V7 後處理：多重取樣（0＝SMAA）、環境光遮蔽、泛光強度；低畫質不建立合成器 */
+  postFx: PostFxSettings;
 }
 
 export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> = Object.freeze({
   // 極致：陰影 4096²（約 9.5 cm／像素）、超取樣 1.25 倍、各向異性 16×
-  ultra: { label: '極致', shadows: true, shadowMapSize: 4096, pixelRatioScale: 1.25, pixelRatioCap: 3, anisotropy: 16, terrainDetail: 1, terrainDetailFarM: 3500 },
+  ultra: { label: '極致', shadows: true, shadowMapSize: 4096, pixelRatioScale: 1.25, pixelRatioCap: 3, anisotropy: 16, terrainDetail: 1, terrainDetailFarM: 3500,
+    postFx: { enabled: true, multisampling: 4, ao: 'full', bloom: 0.7 } },
   // 高：陰影 2048²（v1 為 1024²）、原生解析度（上限 2）、各向異性 8×
-  high: { label: '高', shadows: true, shadowMapSize: 2048, pixelRatioScale: 1, pixelRatioCap: 2, anisotropy: 8, terrainDetail: 1, terrainDetailFarM: 2500 },
-  medium: { label: '中', shadows: true, shadowMapSize: 1024, pixelRatioScale: 1, pixelRatioCap: 1.5, anisotropy: 4, terrainDetail: 0.85, terrainDetailFarM: 1600 },
-  low: { label: '低', shadows: false, shadowMapSize: 1024, pixelRatioScale: 1, pixelRatioCap: 1, anisotropy: 2, terrainDetail: 0, terrainDetailFarM: 1000 },
+  high: { label: '高', shadows: true, shadowMapSize: 2048, pixelRatioScale: 1, pixelRatioCap: 2, anisotropy: 8, terrainDetail: 1, terrainDetailFarM: 2500,
+    postFx: { enabled: true, multisampling: 4, ao: 'half', bloom: 0.6 } },
+  medium: { label: '中', shadows: true, shadowMapSize: 1024, pixelRatioScale: 1, pixelRatioCap: 1.5, anisotropy: 4, terrainDetail: 0.85, terrainDetailFarM: 1600,
+    postFx: { enabled: true, multisampling: 0, ao: 'off', bloom: 0.5 } },
+  low: { label: '低', shadows: false, shadowMapSize: 1024, pixelRatioScale: 1, pixelRatioCap: 1, anisotropy: 2, terrainDetail: 0, terrainDetailFarM: 1000,
+    postFx: { enabled: false, multisampling: 0, ao: 'off', bloom: 0 } },
 });
 
 /** 依畫質與螢幕像素比計算繪製像素比；軟體繪製固定 1 */

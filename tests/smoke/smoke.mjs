@@ -533,6 +533,30 @@ try {
     else fail(`新手教學或難度異常：教學 ${steps.join(',')}（首項 ${firstItem}）、難度 ${diffSeq.join('、')}`);
   }
 
+  // 13f. V7 後處理：軟體繪製預設關閉；網址加 ?postfx=1 強制開啟，確認合成器（N8AO、泛光、色調映射）可編譯並有畫面
+  {
+    const fxPage = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    const fxErrors = [];
+    fxPage.on('pageerror', (err) => fxErrors.push(err.message));
+    fxPage.on('console', (msg) => {
+      if (msg.type() === 'error') fxErrors.push(msg.text());
+    });
+    const offState = await page.evaluate(() => document.body.dataset.postfx);
+    await fxPage.goto(`${BASE_URL}?postfx=1`, { waitUntil: 'load' });
+    const fxOn = await fxPage
+      .waitForFunction(() => document.body.dataset.postfx === 'on' && document.body.dataset.airspeed !== undefined, null, { timeout: 90_000, polling: 250 })
+      .then(() => true)
+      .catch(() => false);
+    await fxPage.waitForTimeout(4000);
+    const shot = await fxPage.screenshot();
+    await fxPage.close();
+    if (offState === 'off' && fxOn && shot.length > 40_000 && fxErrors.length === 0) {
+      pass(`後處理：軟體繪製預設關閉；強制開啟後合成器正常繪製（截圖 ${Math.round(shot.length / 1024)} KiB）`);
+    } else {
+      fail(`後處理異常：預設 ${offState}、強制開啟 ${fxOn}、截圖 ${shot.length} B、錯誤 ${fxErrors.slice(0, 2).join(' | ')}`);
+    }
+  }
+
   // 14. 全程無執行期錯誤
   if (pageErrors.length === 0) pass('全程無頁面例外、主控台錯誤或失敗請求');
   else pageErrors.forEach((e) => fail(e));
