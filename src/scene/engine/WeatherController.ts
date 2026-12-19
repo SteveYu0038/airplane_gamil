@@ -1,6 +1,7 @@
 // 天候接線（第二輪 B1：由 FlightEngine 抽出）。
 // 負責天候型態演變、閃電、天空與霧、層雲與降雨、世界燈光模式，以及把風場套用到物理。
 
+import { nightFactorFor, setNightFactor } from '../night/nightLights';
 import type * as THREE from 'three';
 import { setWeather, type AircraftPhysicsState } from '../../sim/flightPhysics';
 import { CALM_WEATHER, type WeatherSettings } from '../../sim/wind';
@@ -91,6 +92,8 @@ export class WeatherController {
   setTimeOfDay(mode: TimeOfDay): void {
     this.timeOfDay = mode;
     this.deps.envRig.setTimeOfDay(mode);
+    // V9 夜景：地表城市燈光、路燈、窗光強度
+    setNightFactor(nightFactorFor(mode));
     this.refreshLighting(true);
   }
 

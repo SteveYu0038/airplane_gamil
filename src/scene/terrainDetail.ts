@@ -1,3 +1,4 @@
+import { nightUniforms } from './night/nightLights';
 import * as THREE from 'three';
 
 /**
@@ -48,6 +49,7 @@ vTDNormal = normalize(mat3(modelMatrix) * objectNormal);
 `;
 
 export const TERRAIN_DETAIL_FRAGMENT_PARS = /* glsl */ `
+uniform float uNight;
 uniform float uTDStrength;
 uniform float uTDFar;
 varying vec3 vTDWorld;
@@ -76,6 +78,7 @@ float tdLod(float scale, float fw) {
  * 產生：diffuseColor 乘上細節、tdH（細節高度，給法線擾動）、tdRough（粗糙度偏移）。
  */
 export const TERRAIN_DETAIL_ALBEDO = /* glsl */ `
+vec3 tdSat0 = diffuseColor.rgb; // 細節調整前的衛星色（V9 夜間城市燈光判斷用）
 float tdH = 0.0;
 float tdRough = 0.0;
 float tdDist = length(vTDWorld - cameraPosition);
@@ -173,6 +176,41 @@ if (tdFadeMid > 0.001) {
 #endif
 `;
 
+/**
+ * V9 夜間城市燈光（放在 #include <emissivemap_fragment> 之後）。
+ * 依衛星色判斷建成區（低飽和、中等亮度、平地、海拔約 600 m 以下），以 14 m 格子隨機散布的光點表示路燈與窗光；
+ * 光點小於約 2 個像素時改用其平均亮度（遠看成為連續的暖色光毯，不閃爍），另加一層微弱的地面散射光。
+ * 顏色以暖色（鈉燈、暖白）為主，夾雜白色 LED（比例為遊戲設定）。
+ */
+export const TERRAIN_NIGHT_EMISSIVE = /* glsl */ `
+if (uNight > 0.001) {
+  vec3 a0 = tdSat0;
+  float l0 = dot(a0, vec3(0.2126, 0.7152, 0.0722));
+  float m0 = max(a0.r, max(a0.g, a0.b));
+  float s0 = (m0 - min(a0.r, min(a0.g, a0.b))) / (m0 + 1e-4);
+  float veg0 = smoothstep(0.004, 0.03, a0.g - max(a0.r, a0.b * 1.05)) * smoothstep(0.26, 0.46, s0);
+  float slope0 = 1.0 - clamp(vTDNormal.y, 0.0, 1.0);
+  float urb = (1.0 - veg0) * (1.0 - smoothstep(0.22, 0.40, s0)) * smoothstep(0.07, 0.16, l0) * (1.0 - smoothstep(0.32, 0.5, l0))
+    * (1.0 - smoothstep(0.12, 0.3, slope0)) * step(1.0, vTDWorld.y) * (1.0 - smoothstep(250.0, 600.0, vTDWorld.y));
+  if (urb > 0.01) {
+    vec2 xz = vTDWorld.xz;
+    float fwN = max(length(fwidth(xz)), 1e-3);
+    vec2 g = xz / 14.0;
+    vec2 cell = floor(g);
+    vec2 f = fract(g) - 0.5;
+    float h = tdHash(cell);
+    float on = step(1.0 - urb * 0.6, h);
+    vec2 off = vec2(tdHash(cell + 7.1), tdHash(cell + 3.3)) - 0.5;
+    float d = length(f - off * 0.6) * 14.0;
+    float spot = exp(-d * d / 0.9) * on;
+    float avg = urb * 0.6 * 0.0144;
+    float lights = mix(spot, avg, smoothstep(0.8, 3.0, fwN));
+    vec3 lc = mix(vec3(1.0, 0.6, 0.3), vec3(0.95, 0.9, 0.82), step(0.7, tdHash(cell + 1.7)));
+    totalEmissiveRadiance += (lc * lights * 4.2 + vec3(1.0, 0.62, 0.35) * urb * 0.012) * uNight;
+  }
+}
+`;
+
 /** 放在 #include <roughnessmap_fragment> 之後 */
 export const TERRAIN_DETAIL_ROUGHNESS = /* glsl */ `
 roughnessFactor = clamp(roughnessFactor + tdRough, 0.04, 1.0);
@@ -181,6 +219,7 @@ roughnessFactor = clamp(roughnessFactor + tdRough, 0.04, 1.0);
 /** 把細節著色器接到 onBeforeCompile 取得的 shader 上 */
 export function applyTerrainDetail(shader: THREE.WebGLProgramParametersWithUniforms): void {
   shader.uniforms.uTDStrength = terrainDetailUniforms.uTDStrength;
+  shader.uniforms.uNight = nightUniforms.uNight;
   shader.uniforms.uTDFar = terrainDetailUniforms.uTDFar;
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', `#include <common>\n${TERRAIN_DETAIL_VERTEX_PARS}`)
@@ -189,5 +228,6 @@ export function applyTerrainDetail(shader: THREE.WebGLProgramParametersWithUnifo
     .replace('#include <common>', `#include <common>\n${TERRAIN_DETAIL_FRAGMENT_PARS}`)
     .replace('#include <color_fragment>', `#include <color_fragment>\n${TERRAIN_DETAIL_ALBEDO}`)
     .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${TERRAIN_DETAIL_ROUGHNESS}`)
+    .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${TERRAIN_NIGHT_EMISSIVE}`)
     .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${TERRAIN_DETAIL_NORMAL}`);
 }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { applyWindowLights } from './night/windowLights';
 import { createGltfLoader } from './loaders/gltf';
 import { FrontagePlacer } from './roads/frontage';
 import { loadRoadsInRect } from './roads/roadData';
@@ -104,6 +105,9 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
   const shedMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55, metalness: 0.35 });
   const tankMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4, metalness: 0.6 });
   disposables.push(bldgMat, towerMat, shedMat, tankMat);
+  // V9 窗光：方塊建築夜間依格子畫出亮暗不一的窗戶（辦公塔樓點燈比例較高）
+  applyWindowLights(bldgMat, { frame: true, litRatio: 0.5 });
+  applyWindowLights(towerMat, { frame: true, litRatio: 0.62 });
 
   const dummy = new THREE.Object3D();
   // 雙坡屋頂（單位三角柱：寬 1、高 1、長 1，屋脊沿本地 Z）
@@ -507,8 +511,8 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
       detail.setTimeOfDay(mode);
       applyEmissive();
       lm101Mat.emissiveIntensity = mode === 'day' ? 0.0 : 0.45;
-      towerMat.emissive.setHex(mode === 'day' ? 0x000000 : 0x2a2112);
-      bldgMat.emissive.setHex(mode === 'day' ? 0x000000 : 0x1a140c);
+      towerMat.emissive.setHex(mode === 'day' ? 0x000000 : 0x9a8466);
+      bldgMat.emissive.setHex(mode === 'day' ? 0x000000 : 0x7a6247);
     },
     dispose: () => {
       disposed = true;

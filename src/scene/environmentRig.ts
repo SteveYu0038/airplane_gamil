@@ -2,6 +2,7 @@ import { QUALITY_PROFILES, resolvePixelRatio, type QualityPreset } from './engin
 import * as THREE from 'three';
 import { installAerialFog, setAerialFog } from './atmosphere/aerialFog';
 import { CloudField, type CloudFrame, type CloudSettings, type CloudStats } from './clouds/cloudField';
+import { nightUniforms } from './night/nightLights';
 
 /** 雲的日光與天空光增益【視覺調校值】：雲反照率高，直接用日光強度會在色調映射後過曝並觸發泛光 */
 const CLOUD_SUN_GAIN = 0.55;
@@ -540,6 +541,11 @@ export function createEnvironmentRig(
     cf.groundColor.copy(hemiLight.groundColor).multiplyScalar(hemiLight.intensity);
     // 雲的反照色套用時段調色盤：黃昏只取部分暖色（日光本身已偏橘，全套會整朵發橘），夜間取偏暗的藍灰
     cf.albedo.setRGB(1, 1, 1).lerp(palette.cloudColor, CLOUD_ALBEDO_MIX[timeOfDay]);
+    // V9 夜間：雲底由地面城市燈光的暖色反照（光害）微微提亮；強度為遊戲設定，非實測值
+    {
+      const night = nightUniforms.uNight.value;
+      if (night > 0) cf.groundColor.lerp(_tmpColor.setRGB(0.15, 0.095, 0.06), 0.85 * night);
+    }
     clouds.update(cf);
   };
 
