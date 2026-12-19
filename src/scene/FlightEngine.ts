@@ -40,6 +40,7 @@ import { createRenderer, detectSoftwareWebGL, FrameScheduler } from './engine/re
 import { disposeGltfLoaders, setTextureAnisotropy, trackTexture } from './loaders/gltf';
 import { QUALITY_PROFILES, type QualityPreset } from './engine/qualityProfiles';
 import { setTerrainDetail } from './terrainDetail';
+import { FarShadow, FAR_SHADOW_OFF } from './engine/farShadow';
 import { AO_RADIUS_COCKPIT_M, AO_RADIUS_EXTERIOR_M, PostFx, POSTFX_OFF } from './engine/postFx';
 import { PoseInterpolator } from './engine/PoseInterpolator';
 import { FlightSession } from './engine/FlightSession';
@@ -110,6 +111,9 @@ export class FlightEngine {
   /** V7 後處理；軟體繪製預設關閉（網址加 ?postfx=1 可強制開啟，供截圖比對） */
   private readonly postFx: PostFx;
   private readonly postFxOnSoftwareGl: boolean;
+  /** V7b 遠距陰影（地形上的山與建築陰影） */
+  private readonly farShadow: FarShadow;
+  private readonly _sunDir = new THREE.Vector3();
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
@@ -244,6 +248,7 @@ export class FlightEngine {
     for (const t of Object.values(this.textures)) if (t instanceof THREE.Texture) trackTexture(t);
     this.envRig = createEnvironmentRig(this.scene, this.renderer, this.isSoftwareGl);
     this.world = buildIslandWorld(this.textures, this.isSoftwareGl);
+    this.farShadow = new FarShadow(this.renderer, this.scene, this.world.group);
     this.scene.add(this.world.group);
 
     this.aircraft = createAircraftRig(this.textures);
@@ -309,6 +314,7 @@ export class FlightEngine {
         this.envRig.rebuildEnvironmentMap();
         this.renderer.shadowMap.needsUpdate = true;
         this.postFx.rebuild();
+        this.farShadow.invalidate();
         this.callbacks.onWebglContextRestored?.();
       },
     });
@@ -348,6 +354,7 @@ export class FlightEngine {
     setTerrainDetail({ strength: p.terrainDetail, farM: p.terrainDetailFarM });
     this.postFx.apply(this.isSoftwareGl && !this.postFxOnSoftwareGl ? POSTFX_OFF : p.postFx);
     this.postFx.refreshSize();
+    this.farShadow.apply(this.isSoftwareGl && !this.postFxOnSoftwareGl ? FAR_SHADOW_OFF : p.farShadow);
     // 煙霧測試用：後處理合成器是否啟用
     document.body.dataset.postfx = this.postFx.active ? 'on' : 'off';
   }
@@ -875,6 +882,9 @@ export class FlightEngine {
     this.flightAssistVisuals.update(assistCue, telemetry, this.renderPos, this.elapsedSec);
 
     // 3. Render 3D scene，之後在螢幕層繪製 HUD（相機矩陣以本幀為準）
+    const sun = this.envRig.sunLight;
+    this._sunDir.subVectors(sun.position, sun.target.position).normalize();
+    this.farShadow.update(rawDt, this.camera.position, this._sunDir);
     this.postFx.setAoRadius(this.cameraMode === 'cockpit' ? AO_RADIUS_COCKPIT_M : AO_RADIUS_EXTERIOR_M);
     this.postFx.render(rawDt);
     this.updateHud(telemetry);
@@ -992,6 +1002,7 @@ export class FlightEngine {
     this.aircraft.dispose();
     this.world.dispose();
     this.postFx.dispose();
+    this.farShadow.dispose();
     this.envRig.dispose();
     this.textures.dispose();
     this.renderer.dispose();

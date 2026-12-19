@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { applyTerrainDetail } from './terrainDetail';
+import { applyFarShadow } from './engine/farShadow';
 import { getSatelliteInfo, getTerrainTilesInfo, type SatelliteDomain } from '../sim/terrainData';
 import { trackTexture } from './loaders/gltf';
 
@@ -40,6 +41,8 @@ export function patchTerrainMaterial(mat: THREE.MeshStandardMaterial): void {
   mat.onBeforeCompile = (shader) => {
     // V3 近景細節須先接（它保留 color_fragment 的 include 文字，下面才換掉）
     applyTerrainDetail(shader);
+    // V7b 遠距陰影（用到細節模組的 vTDWorld／vTDNormal）
+    applyFarShadow(shader);
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <map_fragment>',
@@ -61,7 +64,7 @@ export function patchTerrainMaterial(mat: THREE.MeshStandardMaterial): void {
         #endif`
       );
   };
-  mat.customProgramCacheKey = () => 'terrain-sat-v2-detail';
+  mat.customProgramCacheKey = () => 'terrain-sat-v3-farshadow';
 }
 
 function prepTexture(tex: THREE.Texture): THREE.Texture {

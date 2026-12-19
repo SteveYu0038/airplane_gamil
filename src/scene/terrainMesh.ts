@@ -162,6 +162,8 @@ export function buildIslandWorld(
   const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
   oceanMesh.position.y = WORLD_CONFIG.waterLevel;
   oceanMesh.receiveShadow = true;
+  // 海面平鋪在海平面，不投遠距陰影（V7b）
+  oceanMesh.userData.noFarShadow = true;
   oceanMesh.frustumCulled = false;
   // 每幀由海面的繪製前回呼取得相機位置：海面跟隨相機（以 2 km 為單位對齊），並驅動地形串流
   oceanMesh.onBeforeRender = (_r, _s, camera) => {
