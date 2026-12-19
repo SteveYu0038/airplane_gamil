@@ -484,6 +484,11 @@ export function getSatelliteInfo(): (WorldSatelliteInfo & { baseUrl: string }) |
   return { ...sat, baseUrl: (worldData?.baseUrl ?? '') + sat.path };
 }
 
+/** 世界資料根網址（V5 道路分塊等延後載入的資源用）；未載入或測試注入時為 null */
+export function getWorldBaseUrl(): string | null {
+  return worldData?.baseUrl ?? null;
+}
+
 export function getWorldLayout(): WorldLayout | null {
   return worldData ? worldData.layout : null;
 }

@@ -14,6 +14,7 @@ test('畫質分級由高到低單調：陰影解析度、各向異性、像素�
     assert.ok(hi.vegetation.nearM >= lo.vegetation.nearM, `${QUALITY_PRESETS[i - 1]} 近景樹距離`);
     assert.ok(hi.vegetation.farM >= lo.vegetation.farM, `${QUALITY_PRESETS[i - 1]} 遠景樹距離`);
     assert.ok(hi.vegetation.density >= lo.vegetation.density, `${QUALITY_PRESETS[i - 1]} 樹木密度`);
+    assert.ok(hi.roads.nearM >= lo.roads.nearM && hi.roads.farM >= lo.roads.farM, `${QUALITY_PRESETS[i - 1]} 道路距離`);
   }
 });
 
