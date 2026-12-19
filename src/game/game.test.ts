@@ -117,3 +117,9 @@ test('效能統計：百分位數與平均幀率', () => {
   mon.reset();
   assert.equal(mon.stats().samples, 0);
 });
+
+test('設定：畫質「極致」（ultra）可保存與讀回，舊存檔的三種畫質照常可讀', () => {
+  assert.equal(parseSettings({ quality: 'ultra' }).quality, 'ultra');
+  for (const q of ['high', 'medium', 'low'] as const) assert.equal(parseSettings({ quality: q }).quality, q);
+  assert.equal(parseSettings({ quality: 'extreme' }).quality, DEFAULT_SETTINGS.quality);
+});

@@ -1,3 +1,4 @@
+import { trackTexture } from './loaders/gltf';
 import * as THREE from 'three';
 import { RUNWAY_CONFIG } from '../sim/terrainData';
 
@@ -177,6 +178,8 @@ export function createRunwayColorMap(
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = Math.min(Math.max(1, maxAnisotropy), 8);
   tex.needsUpdate = true;
+  // 各機場跑道貼圖隨畫質調整各向異性過濾（預算 v2）
+  trackTexture(tex);
   return tex;
 }
 

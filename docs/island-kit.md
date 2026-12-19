@@ -63,7 +63,7 @@ node tools/assets/optimize/optimize.mjs island_kit_raw.glb public/models/island_
 | 項目 | 檢核方式 |
 | --- | --- |
 | 套件 ≤ 10 MiB、8 種主題各 ≥ 3 件、單一材質、單件 ≤ 8,000 面、風車葉片樞軸 | `src/sim/islandKit.test.ts` |
-| 每個主題全部元件 ≤ 60,000 面（B 級）、單件 ≤ 8,000 面、貼圖 ≤ 4096 px | `tools/perf/budget.json` → `npm run perf:budget` |
+| 每個主題全部元件 ≤ 120,000 面（B 級，預算 v2）、單件 ≤ 16,000 面、貼圖 ≤ 4096 px | `tools/perf/budget.json` → `npm run perf:budget` |
 
 ## 6. 已知限制與後續
 

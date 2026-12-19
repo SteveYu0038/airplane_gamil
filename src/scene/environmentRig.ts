@@ -1,3 +1,4 @@
+import { QUALITY_PROFILES, resolvePixelRatio, type QualityPreset } from './engine/qualityProfiles';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
@@ -47,7 +48,7 @@ export interface EnvironmentRig {
   setTimeOfDay: (mode: TimeOfDay) => void;
   /** 套用天候外觀（每幀呼叫亦可，成本為數個顏色運算） */
   setWeatherLook: (look: WeatherLook) => void;
-  setShadowQuality: (quality: 'high' | 'medium' | 'low', isSoftwareGl: boolean) => void;
+  setShadowQuality: (quality: QualityPreset, isSoftwareGl: boolean) => void;
   update: (dt: number, focusPos: THREE.Vector3) => void;
   /** WebGL 內容恢復後重建環境反射貼圖（PMREM 為 GPU 繪製，遺失後無法自動重新上傳） */
   rebuildEnvironmentMap: () => void;
@@ -406,24 +407,27 @@ export function createEnvironmentRig(
     applyLook();
   };
 
-  const setShadowQuality = (quality: 'high' | 'medium' | 'low', swGl: boolean) => {
+  const setShadowQuality = (quality: QualityPreset, swGl: boolean) => {
+    renderer.setPixelRatio(resolvePixelRatio(quality, window.devicePixelRatio, swGl));
     if (swGl) {
       sunLight.castShadow = false;
-      renderer.setPixelRatio(1);
       return;
     }
-    if (quality === 'high') {
-      sunLight.castShadow = true;
-      renderer.shadowMap.enabled = true;
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    } else if (quality === 'medium') {
-      sunLight.castShadow = true;
-      renderer.shadowMap.enabled = true;
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
-    } else {
-      sunLight.castShadow = false;
-      renderer.shadowMap.enabled = false;
-      renderer.setPixelRatio(1);
+    const p = QUALITY_PROFILES[quality];
+    sunLight.castShadow = p.shadows;
+    renderer.shadowMap.enabled = p.shadows;
+    const releaseShadowMap = () => {
+      sunLight.shadow.map?.dispose();
+      sunLight.shadow.map = null;
+    };
+    if (!p.shadows) {
+      // 關閉陰影時釋放陰影貼圖（極致 4096² 約 64 MiB 顯示記憶體），再開啟時依尺寸重建
+      releaseShadowMap();
+    } else if (sunLight.shadow.mapSize.x !== p.shadowMapSize) {
+      // 改解析度須釋放舊陰影貼圖，下一幀依新尺寸重建
+      sunLight.shadow.mapSize.set(p.shadowMapSize, p.shadowMapSize);
+      releaseShadowMap();
+      renderer.shadowMap.needsUpdate = true;
     }
   };
 

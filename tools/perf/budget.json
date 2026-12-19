@@ -1,18 +1,19 @@
 {
-  "$comment": "效能預算（第二輪 C3）。數值依世界地圖計畫 D14 品質預算與現況量測訂定；P3 載入管線完成後已收緊 firstLoad 與 js 上限。修改預算須在 PR 說明理由。",
+  "$comment": "效能預算 v2（2026-12-19 資源預算重新評估）：以「提高資產精細度、不犧牲真實感」為前提放寬內容上限；每幀負擔改由畫質分級與 LOD 控管（見 docs/perf-budget.md）。修改預算須在 PR 說明理由並更新該文件。v1（2026-12-13）數值記在 docs/perf-budget.md 對照表。",
+  "warnAtPct": 85,
   "deployFileMaxBytes": 26214400,
   "js": {
-    "$comment": "P3 分包後：入口只含 React 與載入畫面；bootChunks 為啟動時一定會下載的分包（遊戲主程式、KTX2 轉碼器 JS／WASM）。",
-    "entryMaxBytes": 307200,
+    "$comment": "v2：入口 300→400 KiB、啟動必載 2.10→3.00 MiB、全部 JS 1.56→3.00 MiB（HUD、任務、主題島、天候等系統持續增加；入口只含 React 與載入畫面的原則不變）。",
+    "entryMaxBytes": 409600,
     "bootChunks": [
       "^assets/App-[\\w-]+\\.js$",
       "^assets/basis_transcoder-[\\w-]+\\.(js|wasm)$"
     ],
-    "bootMaxBytes": 2202010,
-    "totalMaxBytes": 1638400
+    "bootMaxBytes": 3145728,
+    "totalMaxBytes": 3145728
   },
   "firstLoad": {
-    "$comment": "預設機型 A320neo 進入遊戲時必載的資源：模型、世界版面（W4 起 v05）與總覽網格、全部附加區域（金門、澎湖、兩座主題島；啟動時一併載入），以及各機場（非附加區域）周邊 worldTilesAroundAirportsM 內的地形分塊（與 terrainData.AIRPORT_PRELOAD_RADIUS_M 一致）。P4 改為分塊後由 14.5 MiB 收緊為 12 MiB。",
+    "$comment": "預設機型 A320neo 進入遊戲時必載的資源：模型、世界版面與總覽網格、全部附加區域（金門、澎湖、主題島；目前啟動時一併載入），以及距原點 preloadAirportsWithinM 內各機場（非附加區域）周邊 worldTilesAroundAirportsM 的地形分塊（與 terrainData 的 AIRPORT_PRELOAD_RADIUS_M、PRELOAD_AIRPORTS_WITHIN_M 一致）。v2 由 12 MiB 提高為 24 MiB，容納 A 級客機 4096² 全套 PBR、其餘 6 座主題島區域與機場精細化；附加區域改依距離延後載入列為下一步（docs/perf-budget.md §5）。",
     "files": [
       "models/airbus_a320neo.glb",
       "models/airport_kit.glb",
@@ -41,10 +42,16 @@
       "world/region_isl_dune_height_v01.bin",
       "world/region_isl_dune_landcover_v01.bin"
     ],
-    "maxBytes": 12582912,
-    "worldTilesAroundAirportsM": 8000
+    "maxBytes": 25165824,
+    "worldTilesAroundAirportsM": 8000,
+    "preloadAirportsWithinM": 80000
   },
   "textureMaxPx": 4096,
+  "gpuTexture": {
+    "$comment": "貼圖顯示記憶體估算（GPU 解壓後）：KTX2 以 8 bpp、其餘以 32 bpp 計，含 mipmap。目標：整體在 8 GB 統一記憶體的 Mac 上仍留足空間給地形、陰影與繪製目標。",
+    "perModelMaxBytes": 201326592,
+    "totalMaxBytes": 536870912
+  },
   "models": [
     {
       "file": "airbus_a320neo.glb",
@@ -53,14 +60,15 @@
         {
           "name": "座艙",
           "match": "_Cockpit_",
-          "maxTriangles": 120000
+          "maxTriangles": 200000
         },
         {
           "name": "外觀",
           "exclude": "_Cockpit_",
-          "maxTriangles": 200000
+          "maxTriangles": 300000
         }
-      ]
+      ],
+      "maxFileBytes": 16777216
     },
     {
       "file": "airbus_a350_1000.glb",
@@ -69,21 +77,23 @@
         {
           "name": "座艙",
           "match": "_Cockpit_",
-          "maxTriangles": 120000
+          "maxTriangles": 200000
         },
         {
           "name": "外觀",
           "exclude": "_Cockpit_",
-          "maxTriangles": 200000
+          "maxTriangles": 300000
         }
-      ]
+      ],
+      "maxFileBytes": 16777216
     },
     {
       "file": "airport_kit.glb",
       "tier": "B",
       "groupBy": "^(?:Collider_)?APT_([a-z]+)_",
       "groupByFallback": "共用套件",
-      "maxTrianglesPerGroup": 60000
+      "maxTrianglesPerGroup": 120000,
+      "maxFileBytes": 8388608
     },
     {
       "file": "landmark_taipei_101.glb",
@@ -92,22 +102,25 @@
         {
           "name": "LOD0＋碰撞",
           "exclude": "_LOD[1-9]$",
-          "maxTriangles": 60000
+          "maxTriangles": 120000
         }
-      ]
+      ],
+      "maxFileBytes": 8388608
     },
     {
       "file": "city_kit.glb",
       "tier": "C",
-      "maxTrianglesPerNode": 4000
+      "maxTrianglesPerNode": 8000,
+      "maxFileBytes": 4194304
     },
     {
       "file": "island_kit.glb",
       "tier": "B",
       "groupBy": "^ISL_([A-Za-z]+)_",
       "groupByFallback": "共用",
-      "maxTrianglesPerGroup": 60000,
-      "maxTrianglesPerNode": 8000
+      "maxTrianglesPerGroup": 120000,
+      "maxTrianglesPerNode": 16000,
+      "maxFileBytes": 8388608
     }
   ]
 }
