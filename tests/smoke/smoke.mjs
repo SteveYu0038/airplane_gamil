@@ -557,6 +557,17 @@ try {
     }
   }
 
+  // 13g. V4 植被：軟體繪製下以縮小範圍啟用，主機場周邊應產生樹木實例
+  {
+    const vegState = await page.evaluate(() => document.body.dataset.vegetation);
+    const trees = await page
+      .waitForFunction(() => Number(document.body.dataset.vegtrees ?? 0) > 0, null, { timeout: 30_000, polling: 500 })
+      .then(() => page.evaluate(() => Number(document.body.dataset.vegtrees)))
+      .catch(() => 0);
+    if (vegState === 'on' && trees > 0) pass(`植被：已啟用，樹木實例 ${trees} 個`);
+    else fail(`植被異常：狀態 ${vegState}、樹木實例 ${trees}`);
+  }
+
   // 14. 全程無執行期錯誤
   if (pageErrors.length === 0) pass('全程無頁面例外、主控台錯誤或失敗請求');
   else pageErrors.forEach((e) => fail(e));

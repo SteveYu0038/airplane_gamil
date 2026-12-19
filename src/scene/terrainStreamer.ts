@@ -14,7 +14,13 @@ import {
   sampleTerrainHeight,
   type WorldRect,
 } from '../sim/terrainData';
-import { DEFAULT_SATELLITE_RANGE, createTerrainSatellite, type SatelliteFrame, type SatelliteRange } from './terrainSatellite';
+import {
+  DEFAULT_SATELLITE_RANGE,
+  createTerrainSatellite,
+  type SatelliteFrame,
+  type SatelliteImageListener,
+  type SatelliteRange,
+} from './terrainSatellite';
 
 /**
  * 地形分塊串流（階段 1）：
@@ -80,6 +86,15 @@ export interface TerrainStreamer {
   getStats: () => { chunks: number; triangles: number; pending: number };
   /** 衛星分塊影像的載入／釋放距離與開關（畫質分級用；未指定的欄位維持原值） */
   setSatelliteRange: (range: Partial<SatelliteRange>) => void;
+  /**
+   * 畫面上地形網格在 (x, z) 的高度（依該區塊目前的細節層級，以同一組三角形內插）；
+   * 沒有網格涵蓋時回傳 null。V4 植被用來讓樹根貼齊實際繪製的地面。
+   */
+  surfaceHeight: (x: number, z: number) => number | null;
+  /** 某範圍的網格改變（換細節層級、近景取代遠景）時通知 */
+  onSurfaceChanged: (cb: (rect: WorldRect) => void) => void;
+  /** 衛星影像解碼完成時通知（見 TerrainSatellite.onImage） */
+  onSatelliteImage: (cb: SatelliteImageListener) => void;
   dispose: () => void;
 }
 
@@ -285,6 +300,52 @@ export function createTerrainStreamer(material: THREE.MeshStandardMaterial): Ter
     }
   }
 
+  const surfaceCbs: Array<(rect: WorldRect) => void> = [];
+  const notifySurface = (rect: WorldRect) => {
+    for (const cb of surfaceCbs) cb(rect);
+  };
+
+  /** 區塊網格在 (x, z) 的高度：與 buildChunkGeometry 相同的格點與對角線（b–c）切分 */
+  const chunkHeight = (c: Chunk, x: number, z: number): number | null => {
+    if (!c.mesh || c.lod < 0) return null;
+    const lx = x - c.x0;
+    const lz = z - c.z0;
+    if (lx < 0 || lz < 0 || lx > c.size || lz > c.size) return null;
+    const step = c.cells === FAR_CELLS ? 1 : LOD_STEPS[c.lod];
+    const n = c.cells / step;
+    const sp = c.size / n;
+    const side = n + 1;
+    const fx = lx / sp;
+    const fz = lz / sp;
+    const ix = Math.min(Math.floor(fx), n - 1);
+    const iz = Math.min(Math.floor(fz), n - 1);
+    const tx = fx - ix;
+    const tz = fz - iz;
+    const p = (c.mesh.geometry.getAttribute('position') as THREE.BufferAttribute).array;
+    const a = iz * side + ix;
+    const ha = p[a * 3 + 1];
+    const hb = p[(a + 1) * 3 + 1];
+    const hc = p[(a + side) * 3 + 1];
+    const hd = p[(a + side + 1) * 3 + 1];
+    // 三角形 (a, c, b) 與 (b, c, d)
+    if (tx + tz <= 1) return ha + (hb - ha) * tx + (hc - ha) * tz;
+    return hd + (hc - hd) * (1 - tx) + (hb - hd) * (1 - tz);
+  };
+
+  const unitByKey = new Map(units.map((u) => [u.key, u]));
+  // 附加區域區塊的空間索引（2 km 格）：surfaceHeight 每秒可能呼叫數萬次，不逐一比對全部區塊
+  const chunkIndex = new Map<string, Chunk[]>();
+  for (const c of chunks) {
+    for (let gz = Math.floor(c.z0 / CHUNK_SIZE); gz <= Math.floor((c.z0 + c.size) / CHUNK_SIZE); gz++) {
+      for (let gx = Math.floor(c.x0 / CHUNK_SIZE); gx <= Math.floor((c.x0 + c.size) / CHUNK_SIZE); gx++) {
+        const k = `${gx}_${gz}`;
+        const list = chunkIndex.get(k);
+        if (list) list.push(c);
+        else chunkIndex.set(k, [c]);
+      }
+    }
+  }
+
   const distToRect = (r: WorldRect, cam: THREE.Vector3): number => {
     const dx = Math.max(0, r.minX - cam.x, cam.x - r.maxX);
     const dz = Math.max(0, r.minZ - cam.z, cam.z - r.maxZ);
@@ -327,6 +388,7 @@ export function createTerrainStreamer(material: THREE.MeshStandardMaterial): Ter
       group.add(c.mesh);
     }
     c.lod = lod;
+    notifySurface({ minX: c.x0, maxX: c.x0 + c.size, minZ: c.z0, maxZ: c.z0 + c.size });
   };
 
   const disposeChunk = (c: Chunk) => {
@@ -414,11 +476,17 @@ export function createTerrainStreamer(material: THREE.MeshStandardMaterial): Ter
           }
         }
         // 近景全部建好才隱藏遠景，避免露出破洞
-        if (u.far.mesh) u.far.mesh.visible = !ready;
+        if (u.far.mesh && u.far.mesh.visible !== !ready) {
+          u.far.mesh.visible = !ready;
+          notifySurface(u.rect);
+        }
         if (!u.far.mesh) todo.push({ c: u.far, lod: 0, pri: 1 });
       } else {
         if (u.far.lod !== 0) todo.push({ c: u.far, lod: 0, pri: u.far.mesh ? 12 : 6 });
-        if (u.far.mesh) u.far.mesh.visible = true;
+        if (u.far.mesh && !u.far.mesh.visible) {
+          u.far.mesh.visible = true;
+          notifySurface(u.rect);
+        }
       }
     }
   };
@@ -449,7 +517,12 @@ export function createTerrainStreamer(material: THREE.MeshStandardMaterial): Ter
       collect(p, todo);
       for (const t of todo) setLod(t.c, t.lod);
     }
-    for (const u of units) if (u.near && u.far.mesh) u.far.mesh.visible = false;
+    for (const u of units) {
+      if (u.near && u.far.mesh && u.far.mesh.visible) {
+        u.far.mesh.visible = false;
+        notifySurface(u.rect);
+      }
+    }
     pending = 0;
   };
 
@@ -471,6 +544,35 @@ export function createTerrainStreamer(material: THREE.MeshStandardMaterial): Ter
     update,
     primeAt,
     getStats,
+    surfaceHeight: (x, z) => {
+      const near = chunkIndex.get(`${Math.floor(x / CHUNK_SIZE)}_${Math.floor(z / CHUNK_SIZE)}`);
+      if (near) {
+        for (const c of near) {
+          const h = chunkHeight(c, x, z);
+          if (h !== null) return h;
+        }
+      }
+      if (tiles) {
+        const ix = Math.floor((x - tiles.origin_x) / tiles.tile_size_m);
+        const iz = Math.floor((z - tiles.origin_z) / tiles.tile_size_m);
+        const u = unitByKey.get(`${ix}_${iz}`);
+        if (u) {
+          // 近景區塊已建好就以近景為準（遠景隱藏前兩者短暫重疊，取較細者）
+          if (u.near) {
+            for (const c of u.near) {
+              const h = chunkHeight(c, x, z);
+              if (h !== null) return h;
+            }
+          }
+          if (u.far.mesh?.visible) return chunkHeight(u.far, x, z);
+        }
+      }
+      return null;
+    },
+    onSurfaceChanged: (cb) => {
+      surfaceCbs.push(cb);
+    },
+    onSatelliteImage: (cb) => sat.onImage(cb),
     setSatelliteRange: (range) => {
       Object.assign(satRange, range);
       // 釋放距離不得小於載入距離，避免同一分塊每幀來回載入

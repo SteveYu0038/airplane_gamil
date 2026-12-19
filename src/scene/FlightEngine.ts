@@ -48,6 +48,7 @@ import { createAircraftRig, type AircraftRig, type CustomGlbOptions } from './ai
 import { VIEW_CONFIG, createEnvironmentRig, type EnvironmentRig, type TimeOfDay } from './environmentRig';
 import { createProceduralTextures, type ProceduralTexturePack } from './proceduralTextures';
 import { buildIslandWorld, type IslandWorldBundle } from './terrainMesh';
+import { VEGETATION_SOFTWARE_GL } from './vegetation/vegetationSystem';
 import { GameAudio } from '../audio/GameAudio';
 import type { AudioStatus } from '../audio/AudioMixer';
 import { HudSystem } from './hud/HudSystem';
@@ -115,6 +116,7 @@ export class FlightEngine {
   private readonly farShadow: FarShadow;
   private readonly _sunDir = new THREE.Vector3();
   private readonly renderer: THREE.WebGLRenderer;
+  private vegStatAge = 0;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly textures: ProceduralTexturePack;
@@ -248,6 +250,7 @@ export class FlightEngine {
     for (const t of Object.values(this.textures)) if (t instanceof THREE.Texture) trackTexture(t);
     this.envRig = createEnvironmentRig(this.scene, this.renderer, this.isSoftwareGl);
     this.world = buildIslandWorld(this.textures, this.isSoftwareGl);
+    this.world.prepareVegetation(this.renderer);
     this.farShadow = new FarShadow(this.renderer, this.scene, this.world.group);
     this.scene.add(this.world.group);
 
@@ -315,6 +318,7 @@ export class FlightEngine {
         this.renderer.shadowMap.needsUpdate = true;
         this.postFx.rebuild();
         this.farShadow.invalidate();
+        this.world.prepareVegetation(this.renderer);
         this.callbacks.onWebglContextRestored?.();
       },
     });
@@ -355,8 +359,12 @@ export class FlightEngine {
     this.postFx.apply(this.isSoftwareGl && !this.postFxOnSoftwareGl ? POSTFX_OFF : p.postFx);
     this.postFx.refreshSize();
     this.farShadow.apply(this.isSoftwareGl && !this.postFxOnSoftwareGl ? FAR_SHADOW_OFF : p.farShadow);
-    // 煙霧測試用：後處理合成器是否啟用
+    // V4 植被：軟體繪製（CI）縮小範圍與密度，?postfx=1 時同樣用完整設定
+    const veg = this.isSoftwareGl && !this.postFxOnSoftwareGl ? VEGETATION_SOFTWARE_GL : p.vegetation;
+    this.world.setVegetation(veg);
+    // 煙霧測試用：後處理合成器、植被是否啟用
     document.body.dataset.postfx = this.postFx.active ? 'on' : 'off';
+    document.body.dataset.vegetation = veg.enabled ? 'on' : 'off';
   }
 
   private get cameraMode(): CameraMode {
@@ -582,7 +590,13 @@ export class FlightEngine {
       geometries: info.memory.geometries,
       textures: info.memory.textures,
       softwareGl: this.isSoftwareGl,
+      vegetation: this.vegetationPerf(),
     };
+  }
+
+  private vegetationPerf(): { nearTrees: number; farTrees: number } {
+    const v = this.world.getVegetationStats();
+    return { nearTrees: v.nearInstances, farTrees: v.midInstances };
   }
 
   /** 全景地圖與小地圖用：飛機目前位置、航向、航跡方向與地速（畫面內插後的位置） */
@@ -885,6 +899,13 @@ export class FlightEngine {
     const sun = this.envRig.sunLight;
     this._sunDir.subVectors(sun.position, sun.target.position).normalize();
     this.farShadow.update(rawDt, this.camera.position, this._sunDir);
+    // 煙霧測試用：每秒更新一次植被實例數
+    this.vegStatAge += rawDt;
+    if (this.vegStatAge > 1) {
+      this.vegStatAge = 0;
+      const v = this.vegetationPerf();
+      document.body.dataset.vegtrees = String(v.nearTrees + v.farTrees);
+    }
     this.postFx.setAoRadius(this.cameraMode === 'cockpit' ? AO_RADIUS_COCKPIT_M : AO_RADIUS_EXTERIOR_M);
     this.postFx.render(rawDt);
     this.updateHud(telemetry);

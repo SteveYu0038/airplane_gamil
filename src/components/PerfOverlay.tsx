@@ -20,6 +20,9 @@ export const PerfOverlay: React.FC<PerfOverlayProps> = ({ stats }) => {
     ['繪製呼叫', fmtInt(stats.drawCalls)],
     ['三角面', fmtInt(stats.triangles)],
     ['幾何／貼圖', `${fmtInt(stats.geometries)}／${fmtInt(stats.textures)}`],
+    ...(stats.vegetation
+      ? ([['樹木 近景／遠景', `${fmtInt(stats.vegetation.nearTrees)}／${fmtInt(stats.vegetation.farTrees)}`]] as Array<[string, string]>)
+      : []),
     ['WebGL', stats.softwareGl ? '軟體繪製' : '硬體加速'],
   ];
   return (
