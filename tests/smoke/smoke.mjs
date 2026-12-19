@@ -568,6 +568,16 @@ try {
     else fail(`植被異常：狀態 ${vegState}、樹木實例 ${trees}`);
   }
 
+  // 13h. V6 海岸場：主機場臨海，近場水深貼圖應在數秒內建好
+  {
+    const ok = await page
+      .waitForFunction(() => document.body.dataset.coastfield === 'ready', null, { timeout: 30_000, polling: 500 })
+      .then(() => true)
+      .catch(() => false);
+    if (ok) pass('海岸場：近場水深與離岸距離貼圖已建立');
+    else fail(`海岸場未建立：${await page.evaluate(() => document.body.dataset.coastfield)}`);
+  }
+
   // 14. 全程無執行期錯誤
   if (pageErrors.length === 0) pass('全程無頁面例外、主控台錯誤或失敗請求');
   else pageErrors.forEach((e) => fail(e));

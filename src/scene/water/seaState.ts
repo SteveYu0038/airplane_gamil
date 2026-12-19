@@ -1,0 +1,43 @@
+/**
+ * V6 海況：由地面風換算海面參數（純函式，可單元測試）。
+ *
+ * 依據 WMO 蒲福風級（Beaufort scale）的海面描述：
+ * - 3 級（7–10 kt）開始出現零星白浪（scattered white horses）；
+ * - 4 級（11–16 kt）白浪頗多；5 級（17–21 kt）白浪甚多並有浪花；
+ * - 6 級（22–27 kt）以上大浪、白沫範圍擴大。
+ * 換算為遊戲內 0..1 參數只是視覺近似，不代表實際浪高。
+ */
+
+export interface SeaLook {
+  /** 海況 0..1：湧浪振幅、岸邊碎浪寬度 */
+  seaState: number;
+  /** 外海白浪覆蓋 0..1（0 = 無白浪） */
+  whitecap: number;
+  /** 風浪前進方向（世界 XZ 單位向量；+X 東、+Z 南） */
+  dirX: number;
+  dirZ: number;
+}
+
+/** 無風時仍保留的湧浪（遠方天氣系統傳來的長浪） */
+export const SWELL_FLOOR = 0.25;
+/** 白浪起始風速（kt，蒲福 3 級下緣附近） */
+export const WHITECAP_START_KT = 6.5;
+/** 白浪接近飽和的風速（kt，蒲福 6–7 級） */
+export const WHITECAP_FULL_KT = 30;
+
+const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+
+/**
+ * windSpeedKt：地面平均風速（kt）；windFromDeg：風的來向（氣象慣例，0 = 北風）。
+ * 浪往下風處前進，因此方向是「來向 + 180°」。
+ */
+export function seaLookFromWind(windSpeedKt: number, windFromDeg: number): SeaLook {
+  const kt = Number.isFinite(windSpeedKt) ? Math.max(0, windSpeedKt) : 0;
+  const seaState = clamp01(SWELL_FLOOR + (kt / 32) * (1 - SWELL_FLOOR));
+  const w = clamp01((kt - WHITECAP_START_KT) / (WHITECAP_FULL_KT - WHITECAP_START_KT));
+  // 白浪覆蓋隨風速非線性增加（低風速時只有零星白浪）
+  const whitecap = Math.pow(w, 1.1);
+  // 去向（度）：0 = 往北（−Z）、90 = 往東（+X）
+  const toRad = (((Number.isFinite(windFromDeg) ? windFromDeg : 0) + 180) * Math.PI) / 180;
+  return { seaState, whitecap, dirX: Math.sin(toRad), dirZ: -Math.cos(toRad) };
+}

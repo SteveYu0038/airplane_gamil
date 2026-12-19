@@ -78,6 +78,12 @@ export class WeatherController {
     return this.director.condition;
   }
 
+  /** 地面平均風（玩家設定＋天候附加風；V6 海況用，不含陣風與亂流） */
+  get surfaceWind(): { windSpeedKt: number; windFromDeg: number } {
+    const d = this.director;
+    return effectiveWind(this.player, d.condition, d.veerDeg, d.runwayWetness);
+  }
+
   get rain(): number {
     return this.rainAtAircraft;
   }
