@@ -109,8 +109,7 @@ class InstancePool {
     if (need === 0) return [];
     if (need > this.free.length) return null;
     const out: number[] = [];
-    // 優先使用編號小的區塊，讓 instanceCount 盡量小
-    this.free.sort((a, b) => b - a);
+    // free 維持由大到小排序，pop() 取到編號最小的區塊，讓 instanceCount 盡量小
     for (let i = 0; i < need; i++) {
       const b = this.free.pop()!;
       this.used[b] = 1;
@@ -123,12 +122,25 @@ class InstancePool {
   release(blocks: number[]): void {
     for (const b of blocks) {
       this.used[b] = 0;
-      this.free.push(b);
+      this.insertFree(b);
       const off = b * BLOCK * 4;
       this.aPos.array.fill(0, off, off + BLOCK * 4);
       this.mark(b);
     }
     while (this.high > 0 && !this.used[this.high - 1]) this.high--;
+  }
+
+  /** 以二分搜尋插入 free（由大到小），不必每次配置都排序整個串列 */
+  private insertFree(b: number): void {
+    const f = this.free;
+    let lo = 0;
+    let hi = f.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (f[mid] > b) lo = mid + 1;
+      else hi = mid;
+    }
+    f.splice(lo, 0, b);
   }
 
   /** 寫入第 i 個實例（i 為該格子區塊串列中的序號） */
