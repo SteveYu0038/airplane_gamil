@@ -416,11 +416,17 @@ export function createEnvironmentRig(
     const p = QUALITY_PROFILES[quality];
     sunLight.castShadow = p.shadows;
     renderer.shadowMap.enabled = p.shadows;
-    if (p.shadows && sunLight.shadow.mapSize.x !== p.shadowMapSize) {
-      // 改解析度須釋放舊陰影貼圖，下一幀依新尺寸重建
-      sunLight.shadow.mapSize.set(p.shadowMapSize, p.shadowMapSize);
+    const releaseShadowMap = () => {
       sunLight.shadow.map?.dispose();
       sunLight.shadow.map = null;
+    };
+    if (!p.shadows) {
+      // 關閉陰影時釋放陰影貼圖（極致 4096² 約 64 MiB 顯示記憶體），再開啟時依尺寸重建
+      releaseShadowMap();
+    } else if (sunLight.shadow.mapSize.x !== p.shadowMapSize) {
+      // 改解析度須釋放舊陰影貼圖，下一幀依新尺寸重建
+      sunLight.shadow.mapSize.set(p.shadowMapSize, p.shadowMapSize);
+      releaseShadowMap();
       renderer.shadowMap.needsUpdate = true;
     }
   };
