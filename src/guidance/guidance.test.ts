@@ -386,3 +386,10 @@ test('整合：重飛後取消原落地跑道並改為爬升，1,500 呎以上�
   assert.notEqual(g.getPhase(), 'climb', '1,500 呎以上恢復進場判定');
   g.dispose();
 });
+
+test('報高的 HUD 顯示文字：高度轉數字、收油門顯示 RETARD', async () => {
+  const { calloutHudText } = await import('./callouts');
+  assert.equal(calloutHudText('五百'), '500');
+  assert.equal(calloutHudText('十'), '10');
+  assert.equal(calloutHudText('收油門'), 'RETARD');
+});

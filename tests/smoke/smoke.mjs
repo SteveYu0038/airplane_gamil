@@ -412,6 +412,26 @@ try {
   if (hudCanvas && hudSeq.join(',') === 'compact,full,off,compact') pass(`AR 飛行指引：畫布已建立，Y 鍵切換 ${hudSeq.join('→')}`);
   else fail(`AR 飛行指引異常：畫布 ${hudCanvas}、模式序列 ${hudSeq.join('→')}`);
 
+  // 13b. HUD 投影鏡（H3）：駕駛艙視角裁切在投影鏡範圍，其他視角為全畫面
+  {
+    const startCam = await page.evaluate(() => document.body.dataset.camera);
+    const states = [];
+    for (let i = 0; i < 3; i++) {
+      const cam = await page.evaluate(() => document.body.dataset.camera);
+      await sleep(400);
+      states.push(`${cam}:${await page.evaluate(() => document.body.dataset.hudClip)}`);
+      await page.keyboard.press('KeyC');
+      await page.waitForFunction((c) => document.body.dataset.camera !== c, cam, { timeout: 5_000 }).catch(() => {});
+    }
+    while ((await page.evaluate(() => document.body.dataset.camera)) !== startCam) {
+      await page.keyboard.press('KeyC');
+      await sleep(200);
+    }
+    const ok = states.includes('cockpit:combiner') && states.filter((x) => !x.startsWith('cockpit')).every((x) => x.endsWith(':full'));
+    if (ok) pass(`HUD 投影鏡裁切：${states.join('、')}`);
+    else fail(`HUD 投影鏡裁切異常：${states.join('、')}`);
+  }
+
   // 13c. 時間加速（W5）：地面與低空（巡航情境離地不足 3,000 呎）按 = 皆不加速，並記錄限制原因。
   //      倍率切換與 4× 物理見 src/sim/timeWarp.test.ts；高空 4× 實測見 docs/time-warp.md。
   const warpTry = async (scenario) => {

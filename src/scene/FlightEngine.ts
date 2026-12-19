@@ -48,7 +48,7 @@ import { buildIslandWorld, type IslandWorldBundle } from './terrainMesh';
 import { GameAudio } from '../audio/GameAudio';
 import type { AudioStatus } from '../audio/AudioMixer';
 import { HudSystem } from './hud/HudSystem';
-import { nextHudMode, type HudColor, type HudMode, type HudWaypointInput } from './hud/hudMath';
+import { hudWeatherLook, nextHudMode, type HudColor, type HudMode, type HudWaypointInput } from './hud/hudMath';
 import { DEFAULT_AUDIO_VOLUMES, type AudioVolumes, type SoundZone } from '../audio/audioMath';
 import { buildSoundZones } from '../audio/soundZones';
 import { CAMERA_MODES, CameraRig, type CameraMode, type CameraTargetPose } from './cameraRig';
@@ -134,6 +134,9 @@ export class FlightEngine {
   private readonly hud: HudSystem;
   private readonly hudVelocity = new THREE.Vector3();
   private readonly hudLanding = { x: 0, z: 0, elevationM: 0 };
+  private readonly hudLook = { brightness: 1, halo: 0.85 };
+  private readonly hudAlerts = { stallWarning: false, overspeed: false };
+  private readonly hudCockpit = { boresight: new THREE.Vector3() };
   private readonly hudWaypoint: HudWaypointInput = { label: '', x: 0, y: 0, z: 0, minFt: null, maxFt: null };
   /** 自動駕駛與手動飛行輔助 */
   private readonly pilot: PilotController;
@@ -215,6 +218,8 @@ export class FlightEngine {
     this.isSoftwareGl = detectSoftwareWebGL();
 
     this.renderer = createRenderer(container, this.isSoftwareGl);
+    // HUD 駕駛艙投影鏡裁切（只有設定 clippingPlanes 的 HUD 線條材質受影響）
+    this.renderer.localClippingEnabled = true;
     this.frames = new FrameScheduler(this.renderer, this.isSoftwareGl);
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
@@ -914,6 +919,12 @@ export class FlightEngine {
       landing.z = end.thresholdZ;
       landing.elevationM = end.elevationM;
     }
+    const cond = this.weather.condition;
+    hudWeatherLook(tod, cond.visibilityM, cond.precipitation, this.hudLook);
+    this.hudAlerts.stallWarning = telemetry.stallWarning;
+    this.hudAlerts.overspeed = telemetry.overspeed;
+    const cockpit = this.cameraMode === 'cockpit';
+    if (cockpit) this.hudCockpit.boresight.set(0, 0, -1).applyQuaternion(this.renderQuat);
     this.hud.update({
       phase: this.guidance.getPhase(),
       altitudeM: this.renderPos.y,
@@ -929,8 +940,12 @@ export class FlightEngine {
       groundSpeedKt: Math.hypot(v.x, v.z) / (1852 / 3600),
       onGround: telemetry.onGround,
       waypoint,
-      // 計畫書：白天 100%、黃昏 80%、夜間 55%（需試玩調整）
-      brightness: tod === 'night' ? 0.55 : tod === 'dusk' ? 0.8 : 1,
+      // 時段與天候：白天 100%、黃昏 80%、夜間 55%（夜間低能見度 45%）；霧雨加深描邊（需試玩調整）
+      brightness: this.hudLook.brightness,
+      halo: this.hudLook.halo,
+      cockpit: cockpit ? this.hudCockpit : null,
+      alerts: this.hudAlerts,
+      callout: this.guidance.getHudCallout(),
     });
   }
 

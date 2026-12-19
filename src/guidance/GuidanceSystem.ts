@@ -4,7 +4,7 @@ import type { AircraftGuideSpeeds } from '../sim/aircraftCatalog';
 import type { PilotMode } from '../sim/autopilot';
 import type { FlightTelemetry } from '../sim/flightPhysics';
 import { getAirports, type WorldAirport } from '../sim/terrainData';
-import { CalloutTracker } from './callouts';
+import { CalloutTracker, calloutHudText } from './callouts';
 import { adviseFlight, GUIDE_SPEEDS } from './flightAdvisor';
 import { FLIGHT_PHASE_LABELS, nextFlightPhase, type FlightPhase } from './flightPhase';
 import { GuidanceCenter, type SpeechSink } from './GuidanceCenter';
@@ -81,6 +81,8 @@ export class GuidanceSystem {
   private readonly speechOut: SpeechOutput | null;
   private readonly speechIn: SpeechInput | null;
   private readonly callouts = new CalloutTracker();
+  /** 最近一次報高（HUD 語音同步用，H3） */
+  private readonly hudCallout = { text: '', ageSec: Infinity };
   private readonly unsubscribe: () => void;
   private readonly getAirportList: () => readonly WorldAirport[];
 
@@ -207,6 +209,11 @@ export class GuidanceSystem {
   /** 天候系統的天氣描述（塔台天氣報告使用） */
   public setWeatherReporter(reporter: (() => string | null) | null): void {
     this.weatherReporter = reporter;
+  }
+
+  /** 最近一次報高的 HUD 文字與經過秒數（尚未報過時 ageSec 為 Infinity） */
+  public getHudCallout(): { readonly text: string; readonly ageSec: number } {
+    return this.hudCallout;
   }
 
   public getPhase(): FlightPhase {
@@ -390,9 +397,12 @@ export class GuidanceSystem {
     }
 
     // 自動報高（每幀檢查，避免漏掉門檻）
+    this.hudCallout.ageSec += f.dt;
     if (this.settings.callouts) {
       for (const text of this.callouts.update(t.aglFeet, t.verticalSpeedFpm, t.gearDeployed, t.onGround, t.throttlePct)) {
         this.center.post({ text, channel: 'callout', priority: 'caution', durationSec: 2.5 });
+        this.hudCallout.text = calloutHudText(text);
+        this.hudCallout.ageSec = 0;
       }
     }
 

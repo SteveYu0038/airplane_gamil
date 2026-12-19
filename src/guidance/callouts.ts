@@ -21,6 +21,13 @@ export const ALTITUDE_CALLOUTS: readonly CalloutDef[] = [
   { feet: 10, text: '十' },
 ];
 
+/** 報高在 HUD 上的顯示文字（H3 語音同步）：高度報數字，收油門顯示 RETARD */
+export function calloutHudText(text: string): string {
+  if (text === '收油門') return 'RETARD';
+  const c = ALTITUDE_CALLOUTS.find((d) => d.text === text);
+  return c ? String(c.feet) : text;
+}
+
 /** 收油門提醒高度（呎） */
 export const RETARD_FEET = 20;
 
