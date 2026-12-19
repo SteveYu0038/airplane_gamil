@@ -13,7 +13,7 @@ import {
 } from './terrainData';
 import { loadWorldFixture } from './worldFixture';
 
-// W4 虛構主題島（風車島、藍灣島）：世界資料 v05 的島嶼、機場與建物配置檢查
+// W4 虛構主題島（v05：風車島、藍灣島有跑道；v06：其餘 6 座無跑道）：島嶼、機場與建物配置檢查
 
 const fx = loadWorldFixture();
 const withWorld = (fn: () => void) => {
@@ -25,6 +25,9 @@ const withWorld = (fn: () => void) => {
   }
 };
 
+/** 原點放在岸線上、結構往海面延伸的元件 */
+const SHORE_ANCHORED = new Set(['ISL_Common_Pier', 'ISL_GR_Harbor', 'ISL_NO_Boathouse', 'ISL_SEA_StiltHouse_Row']);
+
 /** 讀取 island_kit.glb 的節點名稱（GLB JSON 區塊） */
 function kitNodeNames(): Set<string> {
   const b = readFileSync(new URL('../../public/models/island_kit.glb', import.meta.url));
@@ -33,15 +36,22 @@ function kitNodeNames(): Set<string> {
   return new Set(json.nodes.map((n) => n.name ?? ''));
 }
 
-test('主題島：兩座虛構島都有區域與機場，並標示為虛構', () => {
+test('主題島：8 座虛構島都有地形區域並標示為虛構；風車島、藍灣島有機場', () => {
   withWorld(() => {
     const islands = getIslands();
-    assert.deepEqual(islands.map((i) => i.id).sort(), ['isl_bluebay', 'isl_windmill']);
+    assert.deepEqual(
+      islands.map((i) => i.id).sort(),
+      ['isl_atoll', 'isl_bluebay', 'isl_castle', 'isl_dune', 'isl_fjord', 'isl_sakura', 'isl_spire', 'isl_windmill'],
+    );
+    assert.deepEqual(islands.filter((i) => i.airport).map((i) => i.airport).sort(), ['bluebay', 'windmill']);
+    assert.equal(new Set(islands.map((i) => i.theme)).size, 8, '每座島一種主題');
     const regions = getWorldRegions();
     for (const isl of islands) {
       assert.equal(isl.fictional, true, `${isl.id} 須標示 fictional`);
       const region = regions.find((r) => r.id === isl.region);
       assert.ok(region, `${isl.id} 的地形區域 ${isl.region} 不存在`);
+      assert.ok(isl.placements.some((p) => p.part.startsWith(`ISL_${isl.theme}_`)), `${isl.id} 沒有自己主題的建物`);
+      if (!isl.airport) continue;
       const apt = getAirports().find((a) => a.id === isl.airport);
       assert.ok(apt, `${isl.id} 的機場 ${isl.airport} 不存在`);
       assert.equal(apt!.fictional, true);
@@ -51,7 +61,7 @@ test('主題島：兩座虛構島都有區域與機場，並標示為虛構', ()
   });
 });
 
-test('主題島：與金門、澎湖、其他機場保持 20 km 以上，兩島互不重疊', () => {
+test('主題島：與其他機場保持 20 km 以上，島與島之間有 5 km 以上海面，區域不與其他區域重疊', () => {
   withWorld(() => {
     const islands = getIslands();
     for (const isl of islands) {
@@ -61,8 +71,28 @@ test('主題島：與金門、澎湖、其他機場保持 20 km 以上，兩島�
         assert.ok(d > 20000, `${isl.id} 距 ${a.id} 只有 ${Math.round(d)} m`);
       }
     }
-    const [a, b] = islands;
-    assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > a.radius_m + b.radius_m + 5000, '兩島之間須有海面');
+    for (let i = 0; i < islands.length; i++) {
+      for (let j = i + 1; j < islands.length; j++) {
+        const a = islands[i];
+        const b = islands[j];
+        assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > a.radius_m + b.radius_m + 5000, `${a.id} 與 ${b.id} 之間須有海面`);
+      }
+    }
+    const rects = getWorldRegions().map((r) => ({
+      id: r.id,
+      minX: r.originX,
+      minZ: r.originZ,
+      maxX: r.originX + (r.cols - 1) * r.spacing,
+      maxZ: r.originZ + (r.rows - 1) * r.spacing,
+    }));
+    for (let i = 0; i < rects.length; i++) {
+      for (let j = i + 1; j < rects.length; j++) {
+        const a = rects[i];
+        const b = rects[j];
+        const overlap = a.minX < b.maxX && b.minX < a.maxX && a.minZ < b.maxZ && b.minZ < a.maxZ;
+        assert.equal(overlap, false, `${a.id} 與 ${b.id} 的區域重疊`);
+      }
+    }
   });
 });
 
@@ -77,7 +107,7 @@ test('主題島：建物配置——元件存在於套件、陸上建物不在�
         const h = sampleTerrainHeight(p.x, p.z);
         if (p.on === 'sea') {
           // 棧橋與港口的原點在岸線上（結構往海面延伸），容許岸邊低地
-          const shoreAnchored = p.part === 'ISL_Common_Pier' || p.part === 'ISL_GR_Harbor';
+          const shoreAnchored = SHORE_ANCHORED.has(p.part);
           assert.ok(h < (shoreAnchored ? 3 : 0.5), `${isl.id}: 海上元件 ${p.part} 位於陸地（${h.toFixed(1)} m）`);
         } else {
           assert.ok(h > 0.3, `${isl.id}: ${p.part} 位於海面（${h.toFixed(1)} m）`);
@@ -92,6 +122,7 @@ test('主題島：建物配置——元件存在於套件、陸上建物不在�
 test('主題島：跑道兩端延伸 3 km、左右 250 m 的進場走廊內沒有陸上建物', () => {
   withWorld(() => {
     for (const isl of getIslands()) {
+      if (!isl.airport) continue;
       const apt = getAirports().find((a) => a.id === isl.airport)!;
       const t = (apt.heading_deg * Math.PI) / 180;
       const fx_ = Math.sin(t);

@@ -25,7 +25,7 @@
 | `airport_kinmen` | 金門尚義機場：推估配置的場站 `APT_Site_kinmen`（跑道北側航廈與附屬棟、空側出口雨遮、30 m 塔台、消防站、民航與空軍停機坪、7 個遠端機位與登機梯、5 座空軍機堡、1 座棚廠、照明桿、地勤車輛）；配置非 OSM 實測，需驗證 | 機場 | v04（機場套件） | 已整合 | 場站合計 12,834（航廈 2,268、塔台 832、消防站 106、棚廠與機堡 4,896、標線 316、地勤 3,888、照明 528） | 共用 `airport_kit.glb` 1.70 MiB（P3 壓縮後） | 同上（未新增貼圖） | `AirportKit_v04.blend`（腳本 `tools/blender/build_airport_kit.py`；配置資料 `tools/blender/data/airport_layout_kinmen_est.json`，推估值） | `src/scene/secondaryAirports.ts` 載入 `APT_Site_kinmen`；平行滑行道依 `taxiway_side`／`taxiway_offset_m` 畫在跑道北側 | 2026-12-13（PR #22） |
 | `world_region_kinmen` | 金門區域地形（大金門、烈嶼與周邊海域，1:1 比例）與金門大橋、防風林、閩南聚落 | 世界 | region_kinmen_v02（v01 平移至台灣正西方並裁切東側海域） | 已整合 | 串流（區域 448 塊，遠離時被視距裁切） | 1.6 MB（未壓縮：高度 1.09 MiB＋分類 0.54 MiB） | — | `tools/world/build_region_kinmen_v01.py`（來源：Copernicus DEM GLO-30 N24 E118 圖塊；跑道：OurAirports） | `public/world/region_kinmen_*_v01.bin`；`world_layout_v02.json` 的 `regions`／`bridges`；`src/scene/kinmenScenery.ts` | 2026-12-13（PR #22） |
 | `world_region_penghu` | 澎湖區域地形（澎湖本島、白沙、西嶼與周邊海域，1:1 比例）與澎湖跨海大橋、馬公等 4 個鄉鎮聚落 | 世界 | region_penghu_v01 | 已整合 | 串流（遠離時被視距裁切） | 1.2 MB（高度 0.81 MB＋分類 0.41 MB） | — | `tools/world/build_world_v04.py`（來源：Copernicus DEM GLO-30 N23 E119 圖塊；跑道：OurAirports） | `public/world/region_penghu_*_v01.bin`；`world_layout_v04.json` 的 `regions`／`bridges` | 2026-12-18（P5 PR） |
-| `world_region_isl` | 虛構主題島地形區域：風車島（`region_isl_windmill_v01`，221 × 221）、藍灣島（`region_isl_bluebay_v01`，201 × 201），程序化產生，非真實地理；建物配置在 `world_layout_v05.json` 的 `islands` | 世界 | region_isl_*_v01 | 已整合 | 串流（遠離時被視距裁切） | 0.26 MB（4 檔合計） | — | `tools/world/build_world_v05.py`（程序化，無外部資料） | `public/world/region_isl_*_v01.bin`；`world_layout_v05.json` 的 `regions`／`islands` | 2026-12-18（P6-W4 PR） |
+| `world_region_isl` | 虛構主題島地形區域 8 座：風車島、藍灣島（v05，有跑道）與古堡島、櫻嶼、峽灣島、椰影環礁、金塔島、沙丘島（v06，無跑道），程序化產生，非真實地理；建物配置在世界版面的 `islands` | 世界 | region_isl_*_v01 | 已整合 | 串流（遠離時被視距裁切） | 0.53 MB（16 檔合計） | — | `tools/world/build_world_v05.py`、`build_world_v06.py`（程序化，無外部資料） | `public/world/region_isl_*_v01.bin`；`world_layout_v06.json` 的 `regions`／`islands` | 2026-12-19（P6-W4 續 PR） |
 
 ### 1.1 預算對照
 
@@ -36,7 +36,7 @@
 | `landmark_taipei_101` | LOD0 20,652 ／ 40,000（建議，依精修目標 2–4 萬面調整） | 1.27 ／ 5 MiB | 符合 |
 | `airport_kit`（松山、花蓮、金門共用） | 松山場站 30,851（約 79 次繪製呼叫）；花蓮場站 8,192（約 51 次）；金門場站 12,834（約 34 次）；v02 通用元件保留作後備 ／ 60,000 | 3.96 ／ 10 MiB | GLB 符合；整檔 60,417 三角面（含 v02 通用元件後備），略超 60,000 建議值約 0.7%；繪製呼叫偏多，需 MacBook 實機確認 |
 | `city_kit` | 每棟 ≤ 1,804 ／ 每棟 2,000 | 0.38 ／ 15 MiB | 符合 |
-| `island_kit` | 單件 ≤ 1,924 ／ 8,000；單一主題全部元件 ≤ 2,574 ／ 每座島 60,000（W4 試作島依配置實算：風車島約 20,600、藍灣島約 11,200） | 0.49 ／ 10 MiB | 符合 |
+| `island_kit` | 單件 ≤ 1,924 ／ 8,000；單一主題全部元件 ≤ 2,574 ／ 每座島 60,000（依配置實算：每座島約 5,700～20,600，最大為風車島） | 0.49 ／ 10 MiB | 符合 |
 
 > 上限為初始建議值，需於 MacBook Pro 實機驗證（見規範第 5.2 節）。
 
@@ -113,3 +113,4 @@
 | 2026-12-18 | A320neo v11（Q1）：座艙寫實化（儀表板螢幕框、遮光罩控制面板、中央台、頂板、主警告／主注意燈）、前窗開口回寫模型並移除遊戲端 `cockpitWindowWarp.ts`、儀表板前移升高（眼睛到 PFD 約 1.46 → 0.89 m）；三角面 54,482 → 57,318、GLB 4.31 → 4.60 MiB | P5-Q1 PR |
 | 2026-12-18 | 新增主題島建築套件 `island_kit` v01（Q5）：8 種主題 40 個元件、共用 2048² 圖集、單一材質；風車葉片為獨立節點（樞軸＝輪轂）；說明見 `docs/island-kit.md` | P6-Q5 PR |
 | 2026-12-18 | 世界資料 world_v05（W4）：新增虛構主題島風車島、藍灣島（地形區域 `region_isl_*_v01`、跑道機場、建物配置）；`island_kit` 改為已整合；說明見 `docs/world-v05.md` | P6-W4 PR |
+| 2026-12-19 | 世界資料 world_v06（W4 續）：新增其餘 6 座虛構主題島（古堡島、櫻嶼、峽灣島、椰影環礁、金塔島、沙丘島，無跑道）與地形區域 `region_isl_*_v01`；說明見 `docs/world-v06.md` | P6-W4 續 PR |
