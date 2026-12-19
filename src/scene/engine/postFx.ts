@@ -151,6 +151,8 @@ export class PostFx {
   }
 
   private disposeComposer(): void {
+    // EffectComposer 建立時會把 renderer.autoClear 設為 false；回到直接繪製前須還原，否則畫面不清除而殘影累積
+    if (this.composer) this.renderer.autoClear = true;
     this.composer?.dispose();
     this.composer = null;
     this.aoPass = null;
