@@ -28,8 +28,8 @@ const withWorld = (fn: () => void) => {
 test('金門區域：已載入並位於主機場正西方約 38 km（world_v03 重排）', () => {
   withWorld(() => {
     const regions = getWorldRegions();
-    // v04 起另有澎湖區域；金門維持第一個
-    assert.deepEqual(regions.map((r) => r.id), ['kinmen', 'penghu']);
+    // v04 起另有澎湖區域、v05 起另有兩座虛構主題島；金門維持第一個
+    assert.deepEqual(regions.map((r) => r.id), ['kinmen', 'penghu', 'isl_windmill', 'isl_bluebay']);
     const k = getAirports().find((a) => a.id === 'kinmen')!;
     assert.ok(k.x < -36000 && k.x > -40000, `金門機場 x = ${k.x}`);
     assert.ok(k.z > -5000 && k.z < -1000, `金門機場 z = ${k.z}`);
@@ -42,7 +42,7 @@ test('金門區域：可飛行範圍涵蓋台灣全島與金門，中間為海',
   withWorld(() => {
     const b = getWorldBounds();
     const rects = getTerrainRects();
-    assert.equal(rects.length, 3);
+    assert.equal(rects.length, 5);
     assert.equal(b.maxX, rects[0].maxX);
     assert.ok(b.minX <= rects[1].minX && b.minX < -60000);
     assert.ok(b.maxZ > 170000, '涵蓋到屏東南端');

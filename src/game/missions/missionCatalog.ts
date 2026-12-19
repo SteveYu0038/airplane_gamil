@@ -455,6 +455,77 @@ export function buildMissionCatalog({ airports, landmarks }: CatalogInput): Miss
     });
   }
 
+  // 12. 風車島 08 跑道進場（初級，虛構主題島）：從西南西海面直線進場，右側是運河小鎮與風車列
+  const windmill = ap('windmill');
+  if (windmill) {
+    const rwy = runwayEnd(windmill, false); // 08 跑道（航向 075°），進場側在西南西海面
+    const dist = 9000;
+    const p = pointOnCenterline(rwy, dist);
+    const alt = Math.round(glideAltitudeFt(rwy, dist) / 100) * 100;
+    missions.push({
+      id: 'approach-windmill',
+      title: `風車島 ${rwy.designator} 跑道進場（虛構島）`,
+      summary: `虛構主題島：從風車島西南西 ${dist / 1000} 公里、${fmt(alt)} 呎開始，對正 ${rwy.designator} 跑道進場落地。`,
+      briefing: [
+        `起點已在 ${rwy.designator} 跑道延長線上（航向約 ${String(Math.round(rwy.headingDeg)).padStart(3, '0')}°），起落架放下、襟翼 2。`,
+        '風車島是虛構的低地風格小島：島面平坦、海堤環繞，跑道標高只有約 3 m。',
+        '進場時左前方是海堤上的一排風車，右前方是運河小鎮與港口。',
+        '按 F 放到襟翼 FULL，保持約 140 kt；接地後按 Q 反推、B 煞車。',
+      ],
+      difficulty: 'easy',
+      estMinutes: 3,
+      start: {
+        kind: 'air',
+        x: p.x,
+        z: p.z,
+        altitudeFt: alt,
+        headingDeg: rwy.headingDeg,
+        speedKt: 155,
+        flaps: 2,
+        gearDown: true,
+        throttle: 0.42,
+        label: `風車島西南西海面 ${rwy.designator} 跑道五邊`,
+      },
+      objectives: [landObjective(windmill)],
+    });
+  }
+
+  // 13. 藍灣島—風車島跳島航線（中級，虛構主題島）：藍灣島 11 跑道起飛，向東北飛越海面，在風車島 26 跑道落地
+  const bluebay = ap('bluebay');
+  if (bluebay && windmill) {
+    const dep = runwayEnd(bluebay, false); // 11 跑道（航向 110°）
+    const arr = runwayEnd(windmill, true); // 26 跑道（航向 255°），自東北東方進場
+    const finalDist = 9000;
+    const finalFix = pointOnCenterline(arr, finalDist);
+    const finalAlt = Math.round(glideAltitudeFt(arr, finalDist) / 100) * 100;
+    const mid = { x: (bluebay.x + finalFix.x) / 2 + 2500, z: (bluebay.z + finalFix.z) / 2 };
+    missions.push({
+      id: 'route-bluebay-windmill',
+      title: '藍灣島—風車島跳島航線（虛構島）',
+      summary: '虛構主題島之間的短程航線：藍灣島起飛，向東北飛越海面，繞到風車島東側進場落地。',
+      briefing: [
+        `由藍灣島 ${dep.designator} 跑道起飛，跑道標高約 22 m，北側有兩座山丘，起飛後保持跑道航向爬升到 3,000 呎以上再轉向。`,
+        '轉向東北，經過兩島間的海上航點後轉向東南，繞到風車島東側；兩島相距約 28 公里（遊戲世界距離）。',
+        `在風車島 ${arr.designator} 跑道東北東方 ${finalDist / 1000} 公里的五邊進場點（約 ${fmt(finalAlt)} 呎）對正跑道。`,
+        '風車島地勢低平，進場時以 PAPI 判斷下滑角，避免太早下降。',
+      ],
+      difficulty: 'medium',
+      estMinutes: 7,
+      parTimeSec: 600,
+      start: { kind: 'runway', airportId: 'bluebay', reverse: false, label: `藍灣島 ${dep.designator} 跑道` },
+      objectives: [
+        { kind: 'takeoff', text: '起飛離地' },
+        waypoint('兩島間海面', mid.x, mid.z, { radiusM: 2500, minFt: 2500 }),
+        waypoint(`風車島 ${arr.designator} 五邊進場點`, finalFix.x, finalFix.z, {
+          radiusM: 1000,
+          minFt: finalAlt - 300,
+          maxFt: finalAlt + 1500,
+        }),
+        landObjective(windmill),
+      ],
+    });
+  }
+
   return missions;
 }
 

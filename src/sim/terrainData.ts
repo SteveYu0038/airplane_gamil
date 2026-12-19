@@ -58,6 +58,8 @@ export interface WorldAirport {
    * （v04 起，分塊資料未壓平的機場例如高雄小港改用此欄位，不重寫分塊）。
    */
   site?: { cross: [number, number]; along: [number, number]; flatten: boolean };
+  /** 虛構機場（W4 主題島）：地圖與面板標示「虛構」 */
+  fictional?: boolean;
 }
 /**
  * 附加區域（例如金門）：獨立的高度與地表分類網格，位置沿用北台灣投影，內部比例見 projection。
@@ -72,6 +74,36 @@ export interface WorldRegionInfo {
   landcover_file: string;
   projection: { horizontal_scale: number; vertical_scale: number; anchor_game_x: number; anchor_game_z: number; note?: string };
   source?: { dem: string; attribution: string };
+  /** 虛構島嶼區域（W4）：地形為程序化產生 */
+  fictional?: boolean;
+  theme?: string;
+}
+/** 主題島建物配置（W4）：引用 island_kit.glb 的元件 */
+export interface WorldIslandPlacement {
+  /** 元件名稱，例如 ISL_NL_Windmill */
+  part: string;
+  x: number;
+  z: number;
+  /** 繞 Y 軸旋轉（度）；0 時元件正面朝 +Z */
+  rot_deg: number;
+  /** ground＝依地形高度；sea＝海平面；canal＝地面下沉 0.55 m（運河水面與岸頂齊平） */
+  on: 'ground' | 'sea' | 'canal';
+}
+/** 虛構主題島（W4） */
+export interface WorldIsland {
+  id: string;
+  name: string;
+  theme: string;
+  fictional: true;
+  region: string;
+  airport?: string;
+  x: number;
+  z: number;
+  /** 島嶼概略半徑（地圖標示與載入距離用） */
+  radius_m: number;
+  kit: string;
+  description?: string;
+  placements: WorldIslandPlacement[];
 }
 /** 跨海大橋（端點為地面座標；需驗證的數據見 note） */
 export interface WorldBridge {
@@ -149,6 +181,8 @@ export interface WorldLayout {
   source: { dem: string; attribution: string };
   regions?: WorldRegionInfo[];
   bridges?: WorldBridge[];
+  /** v05 起：虛構主題島 */
+  islands?: WorldIsland[];
 }
 
 /** 地表分類（world_landcover_v02.bin） */
@@ -195,7 +229,7 @@ interface WorldData {
 let worldData: WorldData | null = null;
 
 const WORLD_BASE_URL = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
-const WORLD_LAYOUT_FILE = 'world_layout_v04.json';
+const WORLD_LAYOUT_FILE = 'world_layout_v05.json';
 
 /** 啟動時預先載入各機場周邊多少公尺內的分塊（出發機場可任選，降落與起飛都要精確地形） */
 const AIRPORT_PRELOAD_RADIUS_M = 8000;
@@ -427,6 +461,11 @@ export function getWorldLayout(): WorldLayout | null {
 export function getAirports(): WorldAirport[] {
   if (worldData) return worldData.layout.airports;
   return [{ id: 'main', x: 0, z: 1380, heading_deg: 360, length_m: 3000, width_m: 45, elevation_m: 8 }];
+}
+
+/** 虛構主題島（world_layout v05 起提供；未載入時為空陣列） */
+export function getIslands(): WorldIsland[] {
+  return worldData?.layout.islands ?? [];
 }
 
 /** 所有 PAPI（world_layout v02 起提供；未載入時為空陣列） */

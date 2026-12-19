@@ -61,6 +61,8 @@ export interface NavPoi {
   x: number;
   z: number;
   runway?: NavRunway;
+  /** 虛構地點（主題島與其機場），地圖以虛線與「虛構」字樣區隔 */
+  fictional?: boolean;
 }
 
 const CARDINAL_8 = ['北', '東北', '東', '東南', '南', '西南', '西', '西北'] as const;
@@ -128,12 +130,16 @@ export function buildPois(layout: WorldLayout | null, airports: readonly WorldAi
         widthM: a.width_m,
         designators: airportDesignators(a),
       },
+      ...(a.fictional ? { fictional: true } : {}),
     });
   }
   if (layout) {
     for (const l of layout.landmarks) {
       // 名稱中的括號補充說明不放進短名稱
       pois.push({ id: `lm_${l.id}`, kind: 'landmark', name: l.name, shortName: l.name.replace(/（.*）/, ''), x: l.x, z: l.z });
+    }
+    for (const isl of layout.islands ?? []) {
+      pois.push({ id: `isl_${isl.id}`, kind: 'landmark', name: `${isl.name}（虛構主題島）`, shortName: isl.name, x: isl.x, z: isl.z, fictional: true });
     }
     for (const zone of layout.sound_zones) {
       if (zone.type !== 'city' || !zone.name) continue;
