@@ -515,9 +515,13 @@ try {
       const shown = await page.getAttribute('[data-testid="difficulty-settings"]', 'data-difficulty');
       diffSeq.push(`${shown}:${await page.evaluate(() => document.body.dataset.hudMode)}`);
     }
+    // 聲音選單（強化內建語音）：有中文聲音時顯示選單與試聽，無聲音時顯示安裝說明
+    const voiceSelect = (await page.locator('[data-testid="voice-select"]').count()) === 1;
+    const voiceRows = await page.locator('[data-voice-select]').count();
+    diffSeq.push(`聲音選單 ${voiceSelect ? (voiceRows > 0 ? `${voiceRows} 列` : '無中文聲音說明') : '缺少'}`);
     if (opened) await page.getByRole('button', { name: '環境與畫質設定' }).click();
     const tutorialOk = steps.join(',') === '1,2,3,4' && firstItem === 'mission-item-takeoff-climb';
-    const diffOk = diffSeq.join(',') === 'beginner:full,realistic:off,standard:compact';
+    const diffOk = diffSeq.slice(0, 3).join(',') === 'beginner:full,realistic:off,standard:compact' && voiceSelect;
     if (tutorialOk && diffOk) pass(`新手教學：選單教學 ${steps.join('→')} 排最前；難度 ${diffSeq.join('、')}`);
     else fail(`新手教學或難度異常：教學 ${steps.join(',')}（首項 ${firstItem}）、難度 ${diffSeq.join('、')}`);
   }

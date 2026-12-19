@@ -527,6 +527,10 @@ export default function App() {
     setGuidanceSettings((prev) => ({ ...prev, ...patch }));
   }, []);
 
+  // 聲音選單與試聽（引擎尚未建立時回傳空清單）
+  const getVoiceOptions = useCallback(() => engineRef.current?.getVoiceOptions() ?? [], []);
+  const handlePreviewVoice = useCallback((channel: 'guide' | 'tower') => engineRef.current?.previewVoice(channel), []);
+
   // 難度預設：一次套用飛行輔助、HUD 模式與指引提示（各項仍可個別調整）
   const handleDifficultyChange = useCallback((level: DifficultyLevel) => {
     const p = difficultyPreset(level);
@@ -747,6 +751,8 @@ export default function App() {
         onRestoreDefaultModel={handleRestoreDefaultModel}
         guidance={guidanceSettings}
         onGuidanceChange={handleGuidanceChange}
+        getVoiceOptions={getVoiceOptions}
+        onPreviewVoice={handlePreviewVoice}
       />
 
       {showWorldMap && (

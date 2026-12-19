@@ -406,6 +406,15 @@ export class FlightEngine {
     this.guidance.setSettings(settings);
   }
 
+  /** 可選用的中文聲音（名稱、語系、是否本機） */
+  public getVoiceOptions(): { name: string; lang: string; localService: boolean }[] {
+    return this.guidance.getVoiceOptions();
+  }
+
+  public previewVoice(channel: 'guide' | 'tower'): void {
+    this.guidance.previewVoice(channel);
+  }
+
   private applySpeechVolume(): void {
     const v = this.speechMuted ? 0 : this.speechVolumes.master * this.speechVolumes.radio;
     this.guidance.setSpeechVolume(v);

@@ -310,6 +310,15 @@ const MissionTracker: React.FC<{ hud: MissionHudState; onAbort: () => void; onRe
         </div>
       )}
 
+      {/* 保持目標（hold）沒有航點導引，進度條獨立顯示 */}
+      {!g && hud.progress !== null && (
+        <div className="px-2.5 py-1.5 border-t border-fuchsia-400/30" data-testid="mission-hold-progress">
+          <div className="h-1.5 bg-fuchsia-950/80 border border-fuchsia-400/30" aria-label="保持進度">
+            <div className="h-full bg-fuchsia-400" style={{ width: `${Math.round(hud.progress * 100)}%` }} />
+          </div>
+        </div>
+      )}
+
       {prompt && (
         <div
           className={`px-2.5 py-1 border-t text-[11px] leading-snug line-clamp-2 ${
