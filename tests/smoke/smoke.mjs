@@ -181,13 +181,20 @@ try {
   await page.locator('[data-testid="credits-panel"]').getByText('© OpenStreetMap contributors').waitFor({ timeout: 5_000 });
   await page.locator('[data-testid="credits-panel"]').getByText('produced using Copernicus WorldDEM-90', { exact: false }).waitFor({ timeout: 5_000 });
   await page.locator('[data-testid="credits-panel"]').getByText('Contains modified Copernicus Sentinel data (2021)', { exact: false }).waitFor({ timeout: 5_000 });
+  // 第三方授權聲明：致謝頁要有連結，且建置產物中的 THIRD_PARTY_NOTICES.txt 必須存在並收錄 three
+  const noticesHref = await page.locator('[data-testid="third-party-notices-link"]').getAttribute('href', { timeout: 5_000 });
+  const noticesRes = await page.request.get(new URL(noticesHref ?? '', page.url()).toString());
+  const noticesText = noticesRes.ok() ? await noticesRes.text() : '';
+  if (!noticesText.includes('THIRD_PARTY_NOTICES') || !/^three@/m.test(noticesText)) {
+    throw new Error(`第三方授權聲明檔缺漏或內容不完整（HTTP ${noticesRes.status()}）`);
+  }
   await page.keyboard.press('Escape');
   await page.locator('[data-testid="credits-panel"]').waitFor({ state: 'detached', timeout: 5_000 });
   await page.reload({ waitUntil: 'load' });
   await page.waitForFunction(() => document.body.dataset.airspeed !== undefined, null, { timeout: 20_000 });
   await page.getByRole('button', { name: '環境與畫質設定' }).click();
   const engineVolume = await page.locator('input[data-bus="engine"]').inputValue();
-  if (engineVolume === '40') pass('音量滑桿可調整並在重新整理後保留；素材致謝頁可開啟與關閉');
+  if (engineVolume === '40') pass('音量滑桿可調整並在重新整理後保留；素材致謝頁可開啟與關閉，第三方授權聲明可下載');
   else fail(`重新整理後引擎音量為 ${engineVolume}，音量設定沒有保存`);
 
   // 8. 天氣：設定 090° / 15 kt 正側風後 HUD 顯示風向風速，並保存到設定；K 鍵切換自動煞車

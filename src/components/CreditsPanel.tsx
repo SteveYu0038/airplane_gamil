@@ -1,6 +1,6 @@
 import React from 'react';
 import { X } from 'lucide-react';
-import { CREDITS, IN_HOUSE_NOTES } from '../game/credits';
+import { CREDITS, IN_HOUSE_NOTES, THIRD_PARTY_NOTICES_URL } from '../game/credits';
 
 interface CreditsPanelProps {
   onClose: () => void;
@@ -64,6 +64,23 @@ export const CreditsPanel: React.FC<CreditsPanelProps> = ({ onClose }) => {
             </ul>
           </section>
         ))}
+
+        <section className="space-y-1.5">
+          <h3 className="text-[11px] font-medium text-emerald-300/90">第三方授權聲明</h3>
+          <p className="text-emerald-100/85 leading-relaxed">
+            打包進遊戲的開源程式庫授權全文，見{' '}
+            <a
+              href={THIRD_PARTY_NOTICES_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="text-cyan-300 hover:underline"
+              data-testid="third-party-notices-link"
+            >
+              第三方授權聲明（THIRD_PARTY_NOTICES）
+            </a>
+            。
+          </p>
+        </section>
       </div>
     </div>
   );

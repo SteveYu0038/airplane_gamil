@@ -14,6 +14,12 @@ export interface CreditEntry {
   notice?: string;
 }
 
+/**
+ * 第三方授權聲明檔：建置時由 rollup-plugin-license 自動產生（設定見 vite.config.ts），
+ * 收錄所有打包進遊戲的 npm 套件授權全文。
+ */
+export const THIRD_PARTY_NOTICES_URL = `${import.meta.env?.BASE_URL ?? '/'}THIRD_PARTY_NOTICES.txt`;
+
 /** 本遊戲自製或程式生成、不需外部署名的內容說明 */
 export const IN_HOUSE_NOTES: readonly string[] = [
   '引擎聲、機體與地面音效、座艙警示音、環境音與背景音樂，全部以瀏覽器 Web Audio API 即時合成，未使用外部音檔。',
