@@ -163,9 +163,30 @@ export interface WorldTilesInfo {
   /** 有資料的分塊（"ix_iz"）；不在清單內的分塊為海，取總覽網格 */
   available: string[];
 }
+/** 衛星影像涵蓋範圍（像素面積對齊外框；影像列 0 = 北） */
+export interface SatelliteDomain {
+  file: string;
+  min_x: number;
+  min_z: number;
+  max_x: number;
+  max_z: number;
+}
+/** world_v07 起：Q4 地表色彩（ESA WorldCover 2021 Sentinel-2 合成影像） */
+export interface WorldSatelliteInfo {
+  path: string;
+  /** 台灣本島分塊網格全範圍總覽 */
+  overview: SatelliteDomain;
+  /** 每個 10 km 分塊的影像邊長（像素）；檔名 t_<ix>_<iz>.webp */
+  tile_px: number;
+  tiles: string[];
+  /** 附加區域（id 對應 regions[].id） */
+  regions: Array<SatelliteDomain & { id: string }>;
+  attribution: string;
+}
 export interface WorldTerrainInfo {
   tiles: WorldTilesInfo;
   overview: { file: string; origin_x: number; origin_z: number; spacing_m: number; cols: number; rows: number };
+  satellite?: WorldSatelliteInfo;
 }
 export interface WorldLayout {
   version: string;
@@ -219,6 +240,8 @@ interface TileSet {
 }
 interface WorldData {
   layout: WorldLayout;
+  /** 世界資料根網址（衛星影像等延後載入的資源用）；測試注入時為空字串 */
+  baseUrl?: string;
   /** v02 單一主網格（測試注入用；遊戲執行時為 null） */
   main: GridData | null;
   /** v03 500 m 總覽網格：分塊載入前與純海區域的備援，也是地圖底圖 */
@@ -229,7 +252,7 @@ interface WorldData {
 let worldData: WorldData | null = null;
 
 const WORLD_BASE_URL = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
-const WORLD_LAYOUT_FILE = 'world_layout_v06.json';
+const WORLD_LAYOUT_FILE = 'world_layout_v07.json';
 
 /** 啟動時預先載入各機場周邊多少公尺內的分塊（出發機場可任選，降落與起飛都要精確地形） */
 const AIRPORT_PRELOAD_RADIUS_M = 8000;
@@ -260,6 +283,7 @@ export async function loadWorldData(baseUrl = `${WORLD_BASE_URL}world/`): Promis
     const t = layout.terrain.tiles;
     worldData = {
       layout,
+      baseUrl,
       main: null,
       overview,
       tiles: { info: t, available: new Set(t.available), loaded: new Map(), pending: new Map(), baseUrl: baseUrl + t.path },
@@ -451,6 +475,13 @@ export function setWorldDataForTesting(data: {
 
 export function isWorldDataLoaded(): boolean {
   return worldData !== null;
+}
+
+/** Q4 衛星地表色彩資訊與影像根網址；資料版本不含衛星影像時為 null */
+export function getSatelliteInfo(): (WorldSatelliteInfo & { baseUrl: string }) | null {
+  const sat = worldData?.layout.terrain?.satellite;
+  if (!sat) return null;
+  return { ...sat, baseUrl: (worldData?.baseUrl ?? '') + sat.path };
 }
 
 export function getWorldLayout(): WorldLayout | null {

@@ -65,6 +65,12 @@ try {
     if (msg.type() === 'error') pageErrors.push(`主控台錯誤：${msg.text()}`);
   });
   page.on('requestfailed', (req) => pageErrors.push(`請求失敗：${req.url()}（${req.failure()?.errorText}）`));
+  // Q4 衛星地表色彩：記錄成功載入的影像（總覽、分塊）
+  const satLoaded = new Set();
+  page.on('response', (res) => {
+    const m = res.url().match(/\/world\/sat\/v\d+\/([^/?]+\.webp)/);
+    if (m && res.ok()) satLoaded.add(m[1]);
+  });
 
   await page.goto(BASE_URL, { waitUntil: 'load' });
 
@@ -171,9 +177,10 @@ try {
   );
   await page.getByRole('button', { name: '素材致謝' }).click();
   await page.locator('[data-testid="credits-panel"]').waitFor({ timeout: 5_000 });
-  // OpenStreetMap（ODbL）與 Copernicus DEM 署名必須出現在致謝頁
+  // OpenStreetMap（ODbL）、Copernicus DEM 與 ESA WorldCover（Q4 地表色彩，CC BY 4.0）署名必須出現在致謝頁
   await page.locator('[data-testid="credits-panel"]').getByText('© OpenStreetMap contributors').waitFor({ timeout: 5_000 });
   await page.locator('[data-testid="credits-panel"]').getByText('produced using Copernicus WorldDEM-90', { exact: false }).waitFor({ timeout: 5_000 });
+  await page.locator('[data-testid="credits-panel"]').getByText('Contains modified Copernicus Sentinel data (2021)', { exact: false }).waitFor({ timeout: 5_000 });
   await page.keyboard.press('Escape');
   await page.locator('[data-testid="credits-panel"]').waitFor({ state: 'detached', timeout: 5_000 });
   await page.reload({ waitUntil: 'load' });
@@ -458,6 +465,11 @@ try {
     if (lostShown && restored && drawn) pass(`WebGL 內容遺失後自動恢復並重新繪製（截圖 ${Math.round(shot.length / 1024)} KiB）`);
     else fail(`WebGL 恢復異常：提示 ${lostShown}、恢復 ${restored}、重新繪製 ${drawn}（${shot.length} bytes）`);
   }
+
+  // 13d. Q4 衛星地表色彩：總覽影像與出發機場附近的分塊影像已載入
+  const satTiles = [...satLoaded].filter((f) => f.startsWith('t_')).length;
+  if (satLoaded.has('overview.webp') && satTiles > 0) pass(`衛星地表色彩：總覽影像與 ${satTiles} 張分塊影像已載入`);
+  else fail(`衛星地表色彩未載入：${[...satLoaded].join('、') || '無'}`);
 
   // 14. 全程無執行期錯誤
   if (pageErrors.length === 0) pass('全程無頁面例外、主控台錯誤或失敗請求');

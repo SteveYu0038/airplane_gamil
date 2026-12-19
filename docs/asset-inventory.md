@@ -26,6 +26,7 @@
 | `world_region_kinmen` | 金門區域地形（大金門、烈嶼與周邊海域，1:1 比例）與金門大橋、防風林、閩南聚落 | 世界 | region_kinmen_v02（v01 平移至台灣正西方並裁切東側海域） | 已整合 | 串流（區域 448 塊，遠離時被視距裁切） | 1.6 MB（未壓縮：高度 1.09 MiB＋分類 0.54 MiB） | — | `tools/world/build_region_kinmen_v01.py`（來源：Copernicus DEM GLO-30 N24 E118 圖塊；跑道：OurAirports） | `public/world/region_kinmen_*_v01.bin`；`world_layout_v02.json` 的 `regions`／`bridges`；`src/scene/kinmenScenery.ts` | 2026-12-13（PR #22） |
 | `world_region_penghu` | 澎湖區域地形（澎湖本島、白沙、西嶼與周邊海域，1:1 比例）與澎湖跨海大橋、馬公等 4 個鄉鎮聚落 | 世界 | region_penghu_v01 | 已整合 | 串流（遠離時被視距裁切） | 1.2 MB（高度 0.81 MB＋分類 0.41 MB） | — | `tools/world/build_world_v04.py`（來源：Copernicus DEM GLO-30 N23 E119 圖塊；跑道：OurAirports） | `public/world/region_penghu_*_v01.bin`；`world_layout_v04.json` 的 `regions`／`bridges` | 2026-12-18（P5 PR） |
 | `world_region_isl` | 虛構主題島地形區域 8 座：風車島、藍灣島（v05，有跑道）與古堡島、櫻嶼、峽灣島、椰影環礁、金塔島、沙丘島（v06，無跑道），程序化產生，非真實地理；建物配置在世界版面的 `islands` | 世界 | region_isl_*_v01 | 已整合 | 串流（遠離時被視距裁切） | 0.53 MB（16 檔合計） | — | `tools/world/build_world_v05.py`、`build_world_v06.py`（程序化，無外部資料） | `public/world/region_isl_*_v01.bin`；`world_layout_v06.json` 的 `regions`／`islands` | 2026-12-19（P6-W4 續 PR） |
+| `world_satellite` | 地表寫實色彩（Q4）：台灣本島總覽影像、126 張 10 km 分塊影像（1024²，約 9.8 m／像素）、金門與澎湖區域影像（25 m／像素） | 世界 | sat_v01 | 已整合 | — | 分塊合計約 17.4 MiB（每張約 145 KB，相機 12 km 內才載入）＋總覽 0.27 MiB＋金門 0.27 MiB＋澎湖 0.11 MiB | WebP（sRGB）；顯示記憶體每張分塊約 5.6 MB（含 mipmap） | `tools/world/build_satellite_v01.py`（來源：ESA WorldCover 2021 Sentinel-2 合成影像，CC BY 4.0，需驗證） | `public/world/sat/v01/`；`world_layout_v07.json` 的 `terrain.satellite`；`src/scene/terrainSatellite.ts` | 2026-12-19（P7-Q4 PR） |
 
 ### 1.1 預算對照
 
@@ -114,3 +115,4 @@
 | 2026-12-18 | 新增主題島建築套件 `island_kit` v01（Q5）：8 種主題 40 個元件、共用 2048² 圖集、單一材質；風車葉片為獨立節點（樞軸＝輪轂）；說明見 `docs/island-kit.md` | P6-Q5 PR |
 | 2026-12-18 | 世界資料 world_v05（W4）：新增虛構主題島風車島、藍灣島（地形區域 `region_isl_*_v01`、跑道機場、建物配置）；`island_kit` 改為已整合；說明見 `docs/world-v05.md` | P6-W4 PR |
 | 2026-12-19 | 世界資料 world_v06（W4 續）：新增其餘 6 座虛構主題島（古堡島、櫻嶼、峽灣島、椰影環礁、金塔島、沙丘島，無跑道）與地形區域 `region_isl_*_v01`；說明見 `docs/world-v06.md` | P6-W4 續 PR |
+| 2026-12-19 | 世界資料 world_v07（Q4）：新增地表寫實色彩 `world_satellite`（ESA WorldCover 2021 Sentinel-2 合成影像），版面僅加 `terrain.satellite`，地形資料沿用；說明見 `docs/terrain-satellite.md` | P7-Q4 PR |
