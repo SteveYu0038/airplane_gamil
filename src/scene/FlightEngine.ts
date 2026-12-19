@@ -22,7 +22,16 @@ import type { AutopilotController, AutopilotStatus, PilotMode } from '../sim/aut
 import type { FlightAssistCue } from '../guidance/flightAssist';
 import { FlightAssistVisuals } from './flightAssistVisuals';
 import { FlightInputController, type FlightAction, type GamepadSnapshot } from './flightInput';
-import { sampleTerrainHeight, WORLD_CONFIG, getAirports, getWorldLayout } from '../sim/terrainData';
+import { sampleTerrainHeight, WORLD_CONFIG, getAirports, getWorldLayout, tilesReadyAround } from '../sim/terrainData';
+import {
+  TIME_WARP_BLOCK_TEXT,
+  TIME_WARP_LIMITS,
+  TimeWarpController,
+  timeWarpBlock,
+  warpedFrameSeconds,
+  type TimeWarpContext,
+  type TimeWarpLevel,
+} from '../sim/timeWarp';
 import type { DepartureChoice, StartScenario } from '../sim/scenarioSpawn';
 import { WeatherController } from './engine/WeatherController';
 import { PilotController, type NavTarget } from './engine/PilotController';
@@ -78,6 +87,8 @@ export interface EngineCallbacks {
   onWebglContextRestored?: () => void;
   /** HUD 模式改變（Y 鍵循環切換時，供設定保存） */
   onHudModeChange?: (mode: HudMode) => void;
+  /** 時間加速實際倍率改變（1／2／4） */
+  onTimeWarpChange?: (level: TimeWarpLevel) => void;
   /** 音訊狀態改變（idle 尚未啟用、running 播放中、suspended 暫停、unavailable 不支援） */
   onAudioStatusChange?: (status: AudioStatus) => void;
   /** 天候狀態（約每 0.5 秒或型態改變時通知） */
@@ -154,6 +165,8 @@ export class FlightEngine {
   private speechVolumes: AudioVolumes = { ...DEFAULT_AUDIO_VOLUMES };
   /** 固定步長累加器（120 Hz） */
   private readonly stepper = new FixedStepAccumulator(FIXED_TIME_STEP, 40);
+  private readonly timeWarp = new TimeWarpController();
+  private lastTimeWarpLevel: TimeWarpLevel = 1;
   /** 物理步之間的畫面內插姿態 */
   private readonly interp = new PoseInterpolator();
   private readonly renderPos = this.interp.position;
@@ -511,6 +524,7 @@ export class FlightEngine {
   private respawn(state: AircraftPhysicsState): void {
     this.physics = state;
     this.pilot.reset();
+    this.timeWarp.reset();
     this.weather.applyToPhysics(true);
     this.resetInterpolation();
     this.syncAircraftTransform();
@@ -618,6 +632,10 @@ export class FlightEngine {
         this.setHudMode(nextHudMode(this.hud.getMode()));
         this.callbacks.onHudModeChange?.(this.hud.getMode());
         break;
+      case 'timeWarpUp':
+      case 'timeWarpDown':
+        this.stepTimeWarp(action === 'timeWarpUp' ? 1 : -1);
+        break;
     }
   }
 
@@ -629,6 +647,47 @@ export class FlightEngine {
     } catch {
       return [];
     }
+  }
+
+  /** 時間加速調一級；目前條件不允許加速時說明原因 */
+  public stepTimeWarp(direction: 1 | -1): TimeWarpLevel {
+    const level = this.timeWarp.step(direction);
+    if (level > 1) {
+      const block = timeWarpBlock(this.timeWarpContext(computeFlightTelemetry(this.physics)));
+      if (block && block !== 'terrain') {
+        document.body.dataset.timeWarpBlock = block;
+        this.timeWarp.reset();
+        this.guidance.announce(TIME_WARP_BLOCK_TEXT[block]);
+        return 1;
+      }
+    }
+    this.guidance.announce(`時間加速 ${level}×`, level === 1 ? '時間加速關閉' : `時間加速 ${level} 倍`, 'info');
+    return level;
+  }
+
+  public getTimeWarpLevel(): TimeWarpLevel {
+    return this.timeWarp.level;
+  }
+
+  /** 時間加速判斷所需的狀態：目的地取地圖／面板選定機場，其次為導航目標 */
+  private timeWarpContext(telemetry: FlightTelemetry): TimeWarpContext {
+    const { x, z } = this.physics.position;
+    let destinationDistM: number | null = null;
+    const destId = this.guidance.getDestination();
+    const dest = destId ? getAirports().find((a) => a.id === destId) : undefined;
+    const target = dest ?? this.pilot.target;
+    if (target) destinationDistM = Math.hypot(target.x - x, target.z - z);
+    return {
+      onGround: telemetry.onGround,
+      aglFt: telemetry.aglFeet,
+      destinationDistM,
+      stallWarning: telemetry.stallWarning,
+      terrainReady: tilesReadyAround(x, z, TIME_WARP_LIMITS.terrainCheckRadiusM),
+      autoland: (() => {
+        const st = this.pilot.getStatus();
+        return st.enabled && st.mode === 'autoland';
+      })(),
+    };
   }
 
   private resetInterpolation(): void {
@@ -656,6 +715,19 @@ export class FlightEngine {
     const simSpan = Math.min(rawDt, 0.25);
     this.elapsedSec += simSpan;
 
+    // 時間加速：以上一幀遙測判斷倍率；物理與任務計時用模擬時間，畫面效果與相機仍用實際時間
+    const warp = this.timeWarp.update(this.timeWarpContext(this.prevTelemetry ?? computeFlightTelemetry(this.physics)));
+    if (warp.newBlock) {
+      document.body.dataset.timeWarpBlock = warp.newBlock;
+      this.guidance.announce(TIME_WARP_BLOCK_TEXT[warp.newBlock]);
+    }
+    if (warp.level !== this.lastTimeWarpLevel) {
+      this.lastTimeWarpLevel = warp.level;
+      document.body.dataset.timeWarp = String(warp.level);
+      this.callbacks.onTimeWarpChange?.(warp.level);
+    }
+    const simDt = warpedFrameSeconds(simSpan, warp.level);
+
     // 1. 輸入取樣（含遊戲手把）與單次動作
     const { input, actions } = this.input.sample(simSpan, this.readGamepads());
     for (const action of actions) this.performAction(action);
@@ -673,7 +745,7 @@ export class FlightEngine {
     let pilotEvent: 'autolandComplete' | 'takeoffComplete' | null = null;
     this.pilot.beginFrame();
 
-    const steps = this.stepper.run(simSpan, () => {
+    const steps = this.stepper.run(simDt, () => {
       this.interp.capture(this.physics);
       const r = this.pilot.step(input);
       if (r.overridden) overridden = true;
@@ -698,7 +770,7 @@ export class FlightEngine {
     for (const event of pendingEvents) this.events.emit(event);
     this.pilot.endFrame(telemetry, overridden, pilotEvent);
 
-    this.missions.update({ dt: simSpan, x: this.physics.position.x, z: this.physics.position.z, telemetry, touchdown });
+    this.missions.update({ dt: simDt, x: this.physics.position.x, z: this.physics.position.z, telemetry, touchdown });
     this.interp.interpolate(this.physics, this.stepper.alpha);
 
     // 3. 同步機體、可動件、城市、光照與相機

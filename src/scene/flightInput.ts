@@ -67,7 +67,9 @@ export type FlightAction =
   | 'togglePilotMode'
   | 'toggleAutoland'
   | 'toggleFlightAssist'
-  | 'cycleHudMode';
+  | 'cycleHudMode'
+  | 'timeWarpUp'
+  | 'timeWarpDown';
 
 export type InputDevice = 'keyboard' | 'mouse' | 'gamepad' | 'joystick';
 
@@ -289,4 +291,6 @@ export const KEYBOARD_ACTIONS: Record<string, FlightAction> = {
   KeyO: 'toggleAutoland',
   KeyI: 'toggleFlightAssist',
   KeyY: 'cycleHudMode',
+  Equal: 'timeWarpUp',
+  Minus: 'timeWarpDown',
 };

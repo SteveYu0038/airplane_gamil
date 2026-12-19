@@ -9,6 +9,7 @@ import { MissionLayer } from './components/MissionLayer';
 import { PerfOverlay } from './components/PerfOverlay';
 import { SettingsPanel } from './components/SettingsPanel';
 import { WeatherBadge } from './components/WeatherBadge';
+import type { TimeWarpLevel } from './sim/timeWarp';
 import { MiniMap } from './components/map/MiniMap';
 import type { MapDataSource } from './components/map/mapDraw';
 import type { GuidanceSettings, GuidanceSnapshot } from './guidance/guidanceTypes';
@@ -163,8 +164,8 @@ const LiveGuidanceOverlay = memo(function LiveGuidanceOverlay({ live }: { live: 
   return <GuidanceOverlay snapshot={useLive(live.guidance)} />;
 });
 
-const LiveWeatherBadge = memo(function LiveWeatherBadge({ live }: { live: LiveState }) {
-  return <WeatherBadge status={useLive(live.weather)} />;
+const LiveWeatherBadge = memo(function LiveWeatherBadge({ live, timeWarp }: { live: LiveState; timeWarp: TimeWarpLevel }) {
+  return <WeatherBadge status={useLive(live.weather)} timeWarp={timeWarp} />;
 });
 
 const LiveFlightAssistCoach = memo(function LiveFlightAssistCoach({ live, hidden }: { live: LiveState; hidden: boolean }) {
@@ -214,6 +215,7 @@ export default function App() {
   const [weatherMode, setWeatherMode] = useState<WeatherMode>(initialSettings.weatherMode);
   const [cameraShake, setCameraShake] = useState(initialSettings.cameraShake);
   const [hudMode, setHudMode] = useState<HudMode>(initialSettings.hudMode);
+  const [timeWarp, setTimeWarp] = useState<TimeWarpLevel>(1);
   const [hudColor, setHudColor] = useState<HudColor>(initialSettings.hudColor);
   const [guidanceSettings, setGuidanceSettings] = useState<GuidanceSettings>(initialSettings.guidance);
   const [showCredits, setShowCredits] = useState(false);
@@ -277,6 +279,7 @@ export default function App() {
           document.body.dataset.webgl = 'lost';
         },
         onHudModeChange: (mode) => setHudMode(mode),
+        onTimeWarpChange: (level) => setTimeWarp(level),
         onWebglContextRestored: () => {
           setWebglLost(false);
           document.body.dataset.webgl = 'restored';
@@ -659,7 +662,7 @@ export default function App() {
       {/* 飛行指引：字幕、下一步、進場偏差、塔台無線電選單 */}
       <LiveGuidanceOverlay live={live} />
       {/* 天候狀態小標（左上角） */}
-      <LiveWeatherBadge live={live} />
+      <LiveWeatherBadge live={live} timeWarp={timeWarp} />
 
       {/* 手動飛行輔助操作指引與檢查表 */}
       <LiveFlightAssistCoach live={live} hidden={launchSetupOpen} />

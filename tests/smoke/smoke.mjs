@@ -405,6 +405,28 @@ try {
   if (hudCanvas && hudSeq.join(',') === 'compact,full,off,compact') pass(`AR 飛行指引：畫布已建立，Y 鍵切換 ${hudSeq.join('→')}`);
   else fail(`AR 飛行指引異常：畫布 ${hudCanvas}、模式序列 ${hudSeq.join('→')}`);
 
+  // 13c. 時間加速（W5）：地面與低空（巡航情境離地不足 3,000 呎）按 = 皆不加速，並記錄限制原因。
+  //      倍率切換與 4× 物理見 src/sim/timeWarp.test.ts；高空 4× 實測見 docs/time-warp.md。
+  const warpTry = async (scenario) => {
+    if ((await page.locator('[data-testid="launch-setup-panel"]').count()) === 0) await page.keyboard.press('KeyU');
+    await page.locator(`[data-scenario="${scenario}"]`).click();
+    await page.locator('[data-testid="launch-start-btn"]').click();
+    const air = scenario !== 'runway';
+    await page.waitForFunction((a) => document.body.dataset.onground === String(!a), air, { timeout: 15_000, polling: 250 });
+    await page.evaluate(() => delete document.body.dataset.timeWarpBlock);
+    await page.keyboard.press('Equal');
+    await sleep(600);
+    return page.evaluate(() => `${document.body.dataset.timeWarp ?? '1'}:${document.body.dataset.timeWarpBlock ?? '無'}`);
+  };
+  const warpGround = await warpTry('runway');
+  const warpLow = await warpTry('cruise');
+  const warpBadge = await page.locator('[data-testid="time-warp-badge"]').count();
+  if (warpGround === '1:ground' && warpLow === '1:lowAltitude' && warpBadge === 0) {
+    pass('時間加速：地面與離地 3,000 呎以下按 = 皆維持 1× 並提示原因');
+  } else {
+    fail(`時間加速異常：地面 ${warpGround}、低空 ${warpLow}、倍率標示 ${warpBadge}`);
+  }
+
   // 13b. WebGL 內容遺失與恢復（D2）：以 WEBGL_lose_context 模擬，確認提示出現、恢復後自動消失且畫面重新繪製
   const hasLoseExt = await page.evaluate(() => {
     const c = document.querySelector('canvas');
