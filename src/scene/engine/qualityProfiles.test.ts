@@ -1,0 +1,28 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { QUALITY_PRESETS, QUALITY_PROFILES, resolvePixelRatio } from './qualityProfiles';
+
+test('畫質分級由高到低單調：陰影解析度、各向異性、像素比上限不會反轉', () => {
+  for (let i = 1; i < QUALITY_PRESETS.length; i++) {
+    const hi = QUALITY_PROFILES[QUALITY_PRESETS[i - 1]];
+    const lo = QUALITY_PROFILES[QUALITY_PRESETS[i]];
+    assert.ok(hi.shadowMapSize >= lo.shadowMapSize, `${QUALITY_PRESETS[i - 1]} 陰影`);
+    assert.ok(hi.anisotropy >= lo.anisotropy, `${QUALITY_PRESETS[i - 1]} 各向異性`);
+    assert.ok(hi.pixelRatioCap >= lo.pixelRatioCap, `${QUALITY_PRESETS[i - 1]} 像素比`);
+  }
+});
+
+test('極致：Retina（dpr 2）超取樣到 2.5；高維持原生 2', () => {
+  assert.equal(resolvePixelRatio('ultra', 2, false), 2.5);
+  assert.equal(resolvePixelRatio('high', 2, false), 2);
+  assert.equal(resolvePixelRatio('high', 3, false), 2);
+  assert.equal(resolvePixelRatio('ultra', 3, false), 3);
+  assert.equal(resolvePixelRatio('medium', 2, false), 1.5);
+  assert.equal(resolvePixelRatio('low', 2, false), 1);
+});
+
+test('軟體繪製與異常像素比一律安全處理', () => {
+  assert.equal(resolvePixelRatio('ultra', 2, true), 1);
+  assert.equal(resolvePixelRatio('high', Number.NaN, false), 1);
+  assert.equal(resolvePixelRatio('ultra', 0, false), 1.25);
+});

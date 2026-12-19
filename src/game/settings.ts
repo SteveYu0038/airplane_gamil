@@ -10,7 +10,7 @@ import { CALM_WEATHER, parseWeather, type WeatherSettings } from '../sim/wind';
 
 export type SettingsCameraMode = 'chase' | 'cockpit' | 'orbit';
 export type SettingsTimeOfDay = 'day' | 'dusk' | 'night';
-export type SettingsQuality = 'high' | 'medium' | 'low';
+export type SettingsQuality = 'ultra' | 'high' | 'medium' | 'low';
 
 export interface GameSettings {
   cameraMode: SettingsCameraMode;
@@ -83,7 +83,7 @@ export function parseSettings(raw: unknown): GameSettings {
   return {
     cameraMode: pickEnum(src.cameraMode, ['chase', 'cockpit', 'orbit'] as const, d.cameraMode),
     timeOfDay: pickEnum(src.timeOfDay, ['day', 'dusk', 'night'] as const, d.timeOfDay),
-    quality: pickEnum(src.quality, ['high', 'medium', 'low'] as const, d.quality),
+    quality: pickEnum(src.quality, ['ultra', 'high', 'medium', 'low'] as const, d.quality),
     mouseFlight: pickBool(src.mouseFlight, d.mouseFlight),
     audioMuted: pickBool(src.audioMuted, d.audioMuted),
     showPerf: pickBool(src.showPerf, d.showPerf),
