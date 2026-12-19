@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createGltfLoader } from './loaders/gltf';
-import { createCityDetail, type CityBuildingRef, type CitySpecialSite } from './cityDetail';
+import { createCityDetail, type CityBuildingRef, type CitySpecialSite, type CityStyle } from './cityDetail';
 import {
   LANDCOVER,
   getAirportBlendFactor,
@@ -178,6 +178,8 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
     const roofs: Box[] = [];
     // 離島（金門、澎湖）：區域內為 1:1 比例，閩南合院與 2–4 層街屋
     const kinmen = !!city.region;
+    // 近景套件地區風格：離島、嘉義以南（遊戲 z > 80 km，約北緯 23.6° 以南）、其餘北中部
+    const style: CityStyle = kinmen ? 'island' : city.z > 80000 ? 'south' : 'north';
     const cells: Array<{ x: number; z: number; dc: number }> = [];
     // 離島聚落為緊密的合院與街屋，格距縮小（區域內為 1:1 比例）
     const step = kinmen ? 26 : SPACING;
@@ -247,7 +249,7 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
         const w = 22 + rand() * 18;
         const d = w * (0.8 + rand() * 0.4);
         towers.push({ x: jx, y, z: jz, w, h, d, rot, color: pick(TOWER_COLORS) });
-        refs.push({ kind: 'tower', x: jx, y, z: jz, w, d, h, floors: Math.round(h / 3.3), rot, boxes: [], _i: towers.length - 1, _shed: -1, _tank: -1 });
+        refs.push({ kind: 'tower', x: jx, y, z: jz, w, d, h, floors: Math.round(h / 3.3), rot, style, boxes: [], _i: towers.length - 1, _shed: -1, _tank: -1 });
       } else {
         // 公寓、透天厝：4–8 層；外圍較矮
         // 金門城鎮以 2–4 層街屋為主（一般印象，需驗證）
@@ -256,7 +258,7 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
         const w = 14 + rand() * 16;
         const d = 12 + rand() * 18;
         lows.push({ x: jx, y, z: jz, w, h, d, rot, color: pick(WALL_COLORS) });
-        const ref = { kind: 'low' as const, x: jx, y, z: jz, w, d, h, floors, rot, boxes: [], _i: lows.length - 1, _shed: -1, _tank: -1 };
+        const ref = { kind: 'low' as const, x: jx, y, z: jz, w, d, h, floors, rot, style, boxes: [], _i: lows.length - 1, _shed: -1, _tank: -1 };
         refs.push(ref);
         // 頂樓鐵皮加蓋
         if (rand() < (kinmen ? 0.22 : 0.62)) {

@@ -1,0 +1,71 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { pickKitName, type CityStyle } from './cityDetail';
+
+// Q3 city_kit v02：套件節點名稱與近景選型
+const glb = readFileSync(new URL('../../public/models/city_kit.glb', import.meta.url));
+const jsonLen = glb.readUInt32LE(12);
+const gltf = JSON.parse(glb.toString('utf8', 20, 20 + jsonLen)) as { nodes: Array<{ name?: string }> };
+const names = new Set(gltf.nodes.map((n) => n.name ?? ''));
+const has = (n: string) => names.has(n);
+
+const V01 = ['TW_Apartment_5F_A', 'TW_Apartment_6F_B', 'TW_Apartment_4F_C', 'TW_Townhouse_Row', 'TW_Arcade_Row', 'TW_Residential_20F', 'TW_Office_28F', 'TW_Temple', 'TW_School'];
+const V02 = ['TW_Apartment_8F_D', 'TW_Huasha_12F', 'TW_South_Townhouse_Row', 'TW_South_Arcade_Row', 'TW_Baroque_Row', 'TW_Factory_Metal', 'TW_Sanheyuan'];
+
+test('套件含 v01 全部元件（名稱不變）與 v02 新元件', () => {
+  for (const n of [...V01, ...V02]) assert.ok(has(n), `缺少 ${n}`);
+});
+
+function sample(style: CityStyle, n = 4000) {
+  const count = new Map<string, number>();
+  for (let i = 0; i < n; i++) {
+    const x = (i % 97) * 31.7 - 1500;
+    const z = Math.floor(i / 97) * 29.3 + (style === 'south' ? 100000 : 0);
+    const floors = 2 + (i % 7);
+    const name = pickKitName({ kind: 'low', x, z, w: 14 + (i % 17), d: 12 + (i % 19), h: floors * 3.2, floors, style }, has);
+    assert.ok(has(name), `選到不存在的元件 ${name}`);
+    count.set(name, (count.get(name) ?? 0) + 1);
+  }
+  return count;
+}
+
+test('選型只回傳套件內元件，且各地區風格不同', () => {
+  const north = sample('north');
+  const south = sample('south');
+  const island = sample('island');
+  assert.ok((south.get('TW_South_Townhouse_Row') ?? 0) > 200, '南部應以南部透天為主');
+  assert.ok((north.get('TW_South_Townhouse_Row') ?? 0) === 0, '北部不用南部透天');
+  assert.ok((north.get('TW_Apartment_8F_D') ?? 0) > 0, '7–8 層用華廈 8F');
+  assert.ok((island.get('TW_Baroque_Row') ?? 0) > 0);
+  assert.equal(north.get('TW_Sanheyuan') ?? 0, 0, '北部都市不放三合院');
+  assert.ok((south.get('TW_Sanheyuan') ?? 0) + (south.get('TW_Factory_Metal') ?? 0) > 0);
+});
+
+test('高樓：100 m 以上辦公大樓、55 m 以下華廈、其餘住宅大樓', () => {
+  const t = (h: number) => pickKitName({ kind: 'tower', x: 10, z: 20, w: 30, d: 30, h, floors: Math.round(h / 3.3) }, has);
+  assert.equal(t(120), 'TW_Office_28F');
+  assert.equal(t(70), 'TW_Residential_20F');
+  assert.equal(t(45), 'TW_Huasha_12F');
+});
+
+test('套件缺 v02 元件時退回 v01 元件（相容舊套件）', () => {
+  const v01 = (n: string) => V01.includes(n);
+  for (const style of ['north', 'south', 'island'] as const) {
+    for (let i = 0; i < 500; i++) {
+      const floors = 2 + (i % 7);
+      const n = pickKitName({ kind: i % 9 === 0 ? 'tower' : 'low', x: i * 13.1, z: i * 7.7, w: 25, d: 24, h: i % 9 === 0 ? 45 + (i % 80) : floors * 3.2, floors, style }, v01);
+      assert.ok(v01(n), `${style} 退回失敗：${n}`);
+    }
+  }
+});
+
+test('量化頂點屬性（int8 法線、uint16 UV）會還原成浮點', async () => {
+  const THREE = await import('three');
+  const { attrToFloat } = await import('./cityDetail');
+  const uv = new THREE.BufferAttribute(new Uint16Array([0, 65535, 32768, 16384]), 2, true);
+  const f = attrToFloat(uv);
+  assert.ok(Math.abs(f[1] - 1) < 1e-6 && Math.abs(f[2] - 0.5) < 1e-3, `UV 未還原：${Array.from(f)}`);
+  const nor = new THREE.BufferAttribute(new Int8Array([127, 0, -127]), 3, true);
+  assert.deepEqual(Array.from(attrToFloat(nor)).map((v) => Math.round(v)), [1, 0, -1]);
+});

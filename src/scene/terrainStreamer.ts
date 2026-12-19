@@ -4,7 +4,7 @@ import {
   WORLD_CONFIG,
   getTerrainRects,
   getTerrainTilesInfo,
-  getWorldLayout,
+  getWorldRegions,
   isWorldDataLoaded,
   onTerrainTileLoaded,
   requestTilesAround,
@@ -87,8 +87,9 @@ export interface TerrainStreamer {
 function boundsList(): Array<{ prefix: string; regionId: string | null; minX: number; maxX: number; minZ: number; maxZ: number }> {
   if (isWorldDataLoaded()) {
     const rects = getTerrainRects();
-    const regions = getWorldLayout()?.regions ?? [];
-    const regionBounds = rects.slice(1).map((r, i) => ({ prefix: `${regions[i]?.id ?? `region${i}`}_`, regionId: regions[i]?.id ?? null, ...r }));
+    // 區域矩形與「已載入」的區域一一對應；載入失敗的區域已被濾掉，不能用版面 regions 的索引配對
+    const loaded = getWorldRegions();
+    const regionBounds = rects.slice(1).map((r, i) => ({ prefix: `${loaded[i]?.id ?? `region${i}`}_`, regionId: loaded[i]?.id ?? null, ...r }));
     // v03：台灣本島改由 TileUnit 管理，這裡只列附加區域
     if (getTerrainTilesInfo()) return regionBounds;
     return [{ prefix: '', regionId: null, ...rects[0] }, ...regionBounds];

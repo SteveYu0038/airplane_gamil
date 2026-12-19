@@ -8,6 +8,8 @@ import { createGltfLoader } from './loaders/gltf';
  * - 每幀最多建 1 格，避免卡頓。
  * - 廟宇、校園數量少，直接用 InstancedMesh 常駐。
  */
+export type CityStyle = 'north' | 'south' | 'island';
+
 export interface CityBuildingRef {
   kind: 'low' | 'tower';
   x: number;
@@ -18,6 +20,8 @@ export interface CityBuildingRef {
   h: number;
   floors: number;
   rot: number;
+  /** 地區風格（近景套件選型用）：north＝北部與中部、south＝嘉義以南、island＝金門、澎湖等離島；未給時視為 north */
+  style?: CityStyle;
   /** 遠景方塊所在的實例化網格與索引（隱藏用） */
   boxes: Array<{ mesh: THREE.InstancedMesh; index: number; matrix: THREE.Matrix4 }>;
 }
@@ -105,9 +109,9 @@ export function createCityDetail(buildings: CityBuildingRef[], specials: CitySpe
         g.boundingBox!.getSize(size);
         const idx = g.index ? Uint32Array.from(g.index.array as ArrayLike<number>) : Uint32Array.from({ length: g.attributes.position.count }, (_, i) => i);
         out[m.name] = {
-          pos: Float32Array.from(g.attributes.position.array as ArrayLike<number>),
-          nor: Float32Array.from(g.attributes.normal.array as ArrayLike<number>),
-          uv: Float32Array.from(g.attributes.uv.array as ArrayLike<number>),
+          pos: attrToFloat(g.attributes.position),
+          nor: attrToFloat(g.attributes.normal),
+          uv: attrToFloat(g.attributes.uv),
           index: idx,
           size,
         };
@@ -121,14 +125,8 @@ export function createCityDetail(buildings: CityBuildingRef[], specials: CitySpe
     })
     .catch((err) => console.warn('[cityDetail] 城市套件載入失敗，維持方塊建築：', err));
 
-  // 依建築規格選套件
-  const choose = (b: CityBuildingRef, k: Record<string, KitGeo>): KitGeo => {
-    const hash = Math.abs(Math.floor(b.x * 7.31 + b.z * 3.17)) % 3;
-    if (b.kind === 'tower') return b.h >= 95 ? k.TW_Office_28F : k.TW_Residential_20F;
-    if (b.floors <= 4) return [k.TW_Apartment_4F_C, k.TW_Townhouse_Row, k.TW_Arcade_Row][hash];
-    if (b.floors === 5) return k.TW_Apartment_5F_A;
-    return k.TW_Apartment_6F_B;
-  };
+  // 依建築規格與地區風格選套件（city_kit v02；缺少的元件退回 v01 既有元件）
+  const choose = (b: CityBuildingRef, k: Record<string, KitGeo>): KitGeo => k[pickKitName(b, (n) => !!k[n])] ?? k.TW_Apartment_4F_C;
 
   const _m = new THREE.Matrix4();
   const _n = new THREE.Matrix3();
@@ -280,4 +278,57 @@ export function createCityDetail(buildings: CityBuildingRef[], specials: CitySpe
       disposables.forEach((d) => d.dispose());
     },
   };
+}
+
+/**
+ * 把（可能經 KHR_mesh_quantization 量化的）頂點屬性轉成浮點陣列。
+ * 壓縮管線會把法線存成 int8、UV 存成 uint16 正規化整數，直接複製 .array 會拿到未還原的整數
+ * （UV 變成 0～65535，近景建築貼圖錯亂成黑白三角格），因此一律經 getComponent 還原。
+ */
+export function attrToFloat(a: THREE.BufferAttribute | THREE.InterleavedBufferAttribute): Float32Array {
+  const n = a.count;
+  const size = a.itemSize;
+  const out = new Float32Array(n * size);
+  for (let i = 0; i < n; i++) for (let c = 0; c < size; c++) out[i * size + c] = a.getComponent(i, c);
+  return out;
+}
+
+const hash01 = (x: number, z: number, salt: number) => {
+  // 以位置產生 0..1 的穩定雜湊（同一棟建築每次選到同一個元件）
+  let h = Math.imul(Math.floor(x * 7.31) | 0, 73856093) ^ Math.imul(Math.floor(z * 3.17) | 0, 19349663) ^ Math.imul(salt, 83492791);
+  h = Math.imul(h ^ (h >>> 13), 0x5bd1e995);
+  return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
+};
+
+/**
+ * 近景套件選型（純函式，供測試）。回傳元件名稱；has 用於判斷套件是否含某元件，
+ * 套件缺少 v02 新元件時退回 v01 既有元件。
+ */
+export function pickKitName(b: Pick<CityBuildingRef, 'kind' | 'x' | 'z' | 'w' | 'd' | 'h' | 'floors' | 'style'>, has: (name: string) => boolean): string {
+  const style = b.style ?? 'north';
+  const r = hash01(b.x, b.z, 1);
+  const first = (...names: string[]) => names.find(has) ?? names[names.length - 1];
+  if (b.kind === 'tower') {
+    if (b.h >= 95) return 'TW_Office_28F';
+    if (b.h < 55) return first('TW_Huasha_12F', 'TW_Residential_20F');
+    return 'TW_Residential_20F';
+  }
+  // 大基地的低矮建築：城郊鐵皮工廠、南部與離島的三合院
+  const big = b.w >= 22 && b.d >= 20;
+  if (big && b.floors <= 3 && r < 0.18) {
+    if (style === 'north') return first('TW_Factory_Metal', 'TW_Apartment_4F_C');
+    return r < 0.09 ? first('TW_Sanheyuan', 'TW_Apartment_4F_C') : first('TW_Factory_Metal', 'TW_Apartment_4F_C');
+  }
+  if (b.floors >= 7) return first('TW_Apartment_8F_D', 'TW_Apartment_6F_B');
+  if (b.floors === 6) return 'TW_Apartment_6F_B';
+  if (b.floors === 5) return style === 'north' || r < 0.5 ? 'TW_Apartment_5F_A' : first('TW_South_Townhouse_Row', 'TW_Apartment_5F_A');
+  const r2 = hash01(b.x, b.z, 2);
+  const lists: Record<CityStyle, string[]> = {
+    north: ['TW_Apartment_4F_C', 'TW_Townhouse_Row', 'TW_Arcade_Row', 'TW_Townhouse_Row', 'TW_Apartment_4F_C', 'TW_Arcade_Row', 'TW_Baroque_Row'],
+    south: ['TW_South_Townhouse_Row', 'TW_South_Arcade_Row', 'TW_South_Townhouse_Row', 'TW_Baroque_Row', 'TW_Apartment_4F_C', 'TW_South_Arcade_Row', 'TW_Townhouse_Row'],
+    island: ['TW_South_Townhouse_Row', 'TW_Baroque_Row', 'TW_South_Arcade_Row', 'TW_South_Townhouse_Row', 'TW_Apartment_4F_C', 'TW_Baroque_Row', 'TW_Arcade_Row'],
+  };
+  const list = lists[style];
+  const name = list[Math.min(list.length - 1, Math.floor(r2 * list.length))];
+  return first(name, ['TW_Apartment_4F_C', 'TW_Townhouse_Row', 'TW_Arcade_Row'][Math.floor(r2 * 3) % 3]);
 }

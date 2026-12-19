@@ -16,7 +16,7 @@
 | `airbus_a350_1000` | 星宇航空 Airbus A350-1000（高精度外觀、碳纖維塗裝、22 葉片 Trent XWB-97、6 輪主起落架） | 載具 | v01 | 已整合 | 123,694 | 2.67 MiB（P3 壓縮後；原 6.71） | 6 張 KTX2（ETC1S）（機身 2048×1024 BaseColor／ORM、碳纖維尾翼與翼梢 512² BaseColor／ORM） | `Airbus_A350_1000_v01.blend` | `public/models/airbus_a350_1000.glb` | 2026-12-06（PR #21） |
 | `airport_runway` | 機場跑道 3,000 × 45 m（由 `airport_kit` 取代，代碼保留不用） | 機場 | — | 封存 | — | — | — | — | 現由程式生成（`src/scene/terrainMesh.ts`） | — |
 | `airport_terminal` | 機場航廈（含空橋、塔台；由 `airport_kit` 取代，代碼保留不用） | 機場 | — | 封存 | — | — | — | — | 現由程式生成（`src/scene/terrainMesh.ts`） | — |
-| `city_kit` | 台灣城市建築套件（公寓 4/5/6F、透天厝、騎樓街屋、住宅大樓、辦公大樓、廟宇、校園） | 城市 | v01 | 已整合 | 每棟 130～1,804（公寓約 150～240） | 0.16 MiB（P3 壓縮後；原 0.38） | 1 張 1024² 圖集（底色＋夜間窗光）KTX2（ETC1S） | `CityKit_v01.blend`（腳本 `tools/blender/build_city_kit.py`） | `public/models/city_kit.glb`；`src/scene/cityDetail.ts` 近景 1 km 分格合併、遠景方塊 | 2026-12-03（PR #11） |
+| `city_kit` | 台灣城市建築套件（北部公寓 4/5/6F、華廈 8F／12F、透天厝、騎樓街屋、南部透天與騎樓、巴洛克立面街屋、鐵皮工廠、三合院、住宅大樓、辦公大樓、廟宇、校園；立面有冷氣機、外凸鐵窗、陽台、雨遮、直立招牌、女兒牆、頂樓鐵皮與水塔） | 城市 | v02 | 已整合 | 每棟 78～5,380（公寓約 520～2,354） | 0.99 MiB（壓縮後；原 1.58） | 1 張 2048² 圖集（底色＋夜間窗光）KTX2（ETC1S） | `CityKit_v02.blend`（腳本 `tools/blender/build_city_kit_v02.py`；v01 腳本保留） | `public/models/city_kit.glb`；`src/scene/cityDetail.ts` 近景 1 km 分格合併（依北部／南部／離島風格選型）、遠景方塊 | 2026-12-19（P7-Q3 PR） |
 | `island_kit` | 虛構主題島建築套件：8 種主題（荷蘭風、地中海風、英倫歐陸風、東南亞風、中東風、南太平洋風、北歐風、日式風）共 40 個元件（含風車葉片可動件、樹木、碼頭、小船、燈塔、運河），以建築風格呈現，不複製特定建築 | 世界 | v01 | 已整合（W4：風車島、藍灣島） | 每件 6～1,924；全套 10,917 | 0.49 MiB（壓縮後；原 0.86） | 1 張 2048² 圖集（底色＋夜間窗光）KTX2（ETC1S） | `IslandKit_v01.blend`（腳本 `tools/blender/build_island_kit.py`） | `public/models/island_kit.glb`（相機距主題島 45 km 內延遲載入） | 2026-12-18（P6-Q5 PR） |
 | `world_north_taiwan` | 台灣世界地形（v03 起為全島：10 km 分塊高度與地表分類、500 m 總覽網格、配置、PAPI；代碼沿用） | 世界 | world_v04（分塊沿用 v03） | 已整合 | 串流（約 30 萬～75 萬，依視點） | 分塊合計約 15 MB（126 塊、每塊約 121 KB，依位置延遲載入）＋總覽 0.28 MB | — | 腳本 `tools/world/build_world_v03.py`（v03）、`build_world_v02.py`、`add_papi_v02.py`；v02 = v01 + 松山 28 進場走廊壓低；來源資料 Copernicus DEM GLO-90；`world_layout_v02.json` 於 PR #22 原地加入金門（規範 v1.1 起不再原地修改，下次變更升為 v03） | `public/world/world_*_v02.*` | 2026-12-03（PR #6、#12） |
 | `landmark_taipei_101` | 台北101（基座、8 節外傾塔身與每層窗台帶、雙階梯轉角、古錢幣、轉角如意、91 樓觀景平台、頂部收分與尖塔、航空障礙燈、弧頂裙樓） | 地標 | v02 | 已整合 | LOD0 20,652／LOD1 1,386 | 0.60 MiB（P3 壓縮後；原 1.27） | 4 張 1024² KTX2（帷幕玻璃 BaseColor／ORM／Normal／夜間窗光）＋2 張 512² KTX2（裙樓），ETC1S | `Taipei101_v02.blend`（貼圖 `textures/v02/`；腳本 `tools/blender/build_landmark_taipei_101.py`；v01 保留） | `public/models/landmark_taipei_101.glb` | 2026-12-03（PR #8 v01、PR #13 v02） |
@@ -36,7 +36,7 @@
 | `airbus_a350_1000` | 123,694 ／ 100,000 | 6.71 ／ 10 MiB | GLB 符合；三角面略超初始建議（高精度 3D 貼合文字＋22 葉片＋12 輪主起落架，於 PR 說明） |
 | `landmark_taipei_101` | LOD0 20,652 ／ 40,000（建議，依精修目標 2–4 萬面調整） | 1.27 ／ 5 MiB | 符合 |
 | `airport_kit`（松山、花蓮、金門共用） | 松山場站 30,851（約 79 次繪製呼叫）；花蓮場站 8,192（約 51 次）；金門場站 12,834（約 34 次）；v02 通用元件保留作後備 ／ 60,000 | 3.96 ／ 10 MiB | GLB 符合；整檔 60,417 三角面（含 v02 通用元件後備），略超 60,000 建議值約 0.7%；繪製呼叫偏多，需 MacBook 實機確認 |
-| `city_kit` | 每棟 ≤ 1,804 ／ 每棟 2,000 | 0.38 ／ 15 MiB | 符合 |
+| `city_kit` | 每棟 ≤ 5,380 ／ 每棟 8,000 | 0.99 ／ 4 MiB | 符合 |
 | `island_kit` | 單件 ≤ 1,924 ／ 8,000；單一主題全部元件 ≤ 2,574 ／ 每座島 60,000（依配置實算：每座島約 5,700～20,600，最大為風車島） | 0.49 ／ 10 MiB | 符合 |
 
 > 上限為初始建議值，需於 MacBook Pro 實機驗證（見規範第 5.2 節）。
@@ -116,3 +116,4 @@
 | 2026-12-18 | 世界資料 world_v05（W4）：新增虛構主題島風車島、藍灣島（地形區域 `region_isl_*_v01`、跑道機場、建物配置）；`island_kit` 改為已整合；說明見 `docs/world-v05.md` | P6-W4 PR |
 | 2026-12-19 | 世界資料 world_v06（W4 續）：新增其餘 6 座虛構主題島（古堡島、櫻嶼、峽灣島、椰影環礁、金塔島、沙丘島，無跑道）與地形區域 `region_isl_*_v01`；說明見 `docs/world-v06.md` | P6-W4 續 PR |
 | 2026-12-19 | 世界資料 world_v07（Q4）：新增地表寫實色彩 `world_satellite`（ESA WorldCover 2021 Sentinel-2 合成影像），版面僅加 `terrain.satellite`，地形資料沿用；說明見 `docs/terrain-satellite.md` | P7-Q4 PR |
+| 2026-12-19 | 城市建築套件 `city_kit` v02（Q3）：圖集 1024² → 2048²、立面實體細節、新增 7 個元件（華廈 8F／12F、南部透天、南部騎樓、巴洛克立面街屋、鐵皮工廠、三合院）、v01 元件名稱不變；近景選型依地區風格；修正壓縮後量化 UV／法線未還原造成近景建築貼圖錯亂（P3 起）；說明見 `docs/city-kit-v02.md` | P7-Q3 PR |
