@@ -3,7 +3,9 @@
 
 import * as THREE from 'three';
 import {
+  BlendFunction,
   BloomEffect,
+  Effect,
   EffectComposer,
   EffectPass,
   RenderPass,
@@ -17,6 +19,27 @@ import type { PostFxSettings } from './postFx';
 
 // 泛光只取 HDR 亮度 > 1 的部分，太陽圓盤（約 ×24）與燈光才會發光，地表與雲不會糊掉
 const BLOOM_THRESHOLD = 1.0;
+
+// G5 Mac 實測：主機場跑道上「極致／高」畫質約 1～2 秒後整片變黑，只關泛光即恢復。
+// 推測是某些像素的 HDR 值超過半精度浮點上限（65504）變成 Inf，或材質算出 NaN，經泛光的模糊擴散到全畫面。
+// 在泛光之前加一道清理：NaN／Inf 改為 0，其餘夾在 0～HDR_MAX。判斷用位元比對（指數位全為 1），
+// 不依賴 isnan()，避免被著色器編譯器的快速數學最佳化移除。
+const HDR_MAX = 64.0;
+const SANITIZE_FRAG = /* glsl */ `
+bool hdrBad(float x) { return (floatBitsToUint(x) & 0x7f800000u) == 0x7f800000u; }
+void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
+  vec3 c = inputColor.rgb;
+  float a = inputColor.a;
+  if (hdrBad(c.r) || hdrBad(c.g) || hdrBad(c.b)) c = vec3(0.0);
+  if (hdrBad(a)) a = 1.0;
+  outputColor = vec4(clamp(c, vec3(0.0), vec3(${HDR_MAX.toFixed(1)})), a);
+}`;
+
+export class HdrSanitizeEffect extends Effect {
+  constructor() {
+    super('HdrSanitizeEffect', SANITIZE_FRAG, { blendFunction: BlendFunction.SRC });
+  }
+}
 
 export interface ComposerHandle {
   render(dt: number): void;
@@ -63,6 +86,8 @@ export function buildComposer(
   let bloom: BloomEffect | null = null;
   const effects = [];
   if (s.bloom > 0) {
+    // 泛光直接讀取本道的輸入影像，清理必須放在前一道（同一道內的效果不會影響泛光的取樣）
+    composer.addPass(new EffectPass(camera, new HdrSanitizeEffect()));
     bloom = new BloomEffect({
       mipmapBlur: true,
       luminanceThreshold: BLOOM_THRESHOLD,

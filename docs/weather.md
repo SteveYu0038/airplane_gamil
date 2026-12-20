@@ -11,6 +11,7 @@
 | 天空 | `src/scene/environmentRig.ts` | 白天／黃昏／夜間調色盤、陰天變灰、霧密度、星空、閃電閃光、積雲雲量 |
 | 特效 | `src/scene/weatherEffects.ts` | 層雲雲層（1 次繪製呼叫）、降雨雨絲（1 次繪製呼叫）；無天候時不繪製 |
 | 雲（V2） | `src/scene/clouds/` | 積雲雲團公告板與卷雲（各 1 次繪製呼叫），跟隨相機在全世界產生；說明見 `docs/clouds-v2.md` |
+| 夜景（V9） | `src/scene/night/` | 地表城市燈光、道路路燈、建築逐窗亮暗與色溫，強度隨時段（`uNight`）；說明見 `docs/night-v9.md` |
 | 音效 | `src/audio/WeatherSounds.ts` | 雨聲（隨雨量與空速）、雷聲（依距離以聲速延遲） |
 | 介面 | `src/components/WeatherBadge.tsx`、`SettingsPanel.tsx` | 左上角天候小標；設定面板天候型態與夜間按鈕 |
 

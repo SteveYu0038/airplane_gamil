@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { applyWindowLights } from './night/windowLights';
 import { createGltfLoader } from './loaders/gltf';
 
 /**
@@ -119,7 +120,11 @@ export function createCityDetail(buildings: CityBuildingRef[], specials: CitySpe
         g.dispose();
       });
       kit = out;
-      if (material) disposables.push(material);
+      if (material) {
+        disposables.push(material);
+        // V9 窗光：套件立面已有窗戶發光貼圖，只加上逐窗亮暗與色溫變化
+        applyWindowLights(material, { frame: false, litRatio: 0.58 });
+      }
       applyEmissive();
       buildSpecials(specials);
     })

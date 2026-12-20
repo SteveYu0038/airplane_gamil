@@ -1,3 +1,4 @@
+import { nightUniforms } from '../night/nightLights';
 import * as THREE from 'three';
 import {
   getAirportBlendFactor,
@@ -136,6 +137,7 @@ function createRoadMaterial(uniforms: RoadUniforms): THREE.MeshStandardMaterial 
     shader.uniforms.uNearM = uniforms.uNearM;
     shader.uniforms.uMidM = uniforms.uMidM;
     shader.uniforms.uFarM = uniforms.uFarM;
+    shader.uniforms.uNight = nightUniforms.uNight;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>${v.head}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>${v.body}`);
@@ -146,6 +148,7 @@ function createRoadMaterial(uniforms: RoadUniforms): THREE.MeshStandardMaterial 
         uniform float uNearM;
         uniform float uMidM;
         uniform float uFarM;
+        uniform float uNight;
         varying vec2 vRoadUv;
         varying vec2 vKindW;
         varying float vCamDist;
@@ -209,6 +212,26 @@ function createRoadMaterial(uniforms: RoadUniforms): THREE.MeshStandardMaterial 
           float limit = (kind > 5.5 && kind < 7.5) ? uNearM : (kind > 3.5 && kind < 5.5) ? uMidM : uFarM;
           float fade = 1.0 - smoothstep(limit * 0.75, limit, vCamDist);
           diffuseColor.a = edge * fade * 0.95;
+        }`
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        // V9 路燈：沿路每 30 m（國道、快速道路 40 m）一盞，照亮路面成一團團光暈；
+        // 解析不到單盞時改為平均亮度（遠看成為連續的光帶）。國道偏白光，其餘道路偏暖色（比例為遊戲設定）
+        if (uNight > 0.001) {
+          float kindN = floor(vKindW.x + 0.5);
+          if (kindN < 7.5) {
+            float period = kindN < 2.5 ? 40.0 : 30.0;
+            float ph = vRoadUv.y / period;
+            float dl = abs(fract(ph) - 0.5) * period;
+            float pool = exp(-dl * dl / 130.0);
+            float lod = smoothstep(0.08, 0.5, fwidth(ph));
+            float lit = mix(pool, 0.42, lod);
+            vec3 lampCol = kindN < 2.5 ? vec3(1.0, 0.86, 0.68) : vec3(1.0, 0.66, 0.36);
+            float bright = kindN < 2.5 ? 0.55 : kindN < 5.5 ? 0.45 : 0.3;
+            totalEmissiveRadiance += lampCol * bright * lit * uNight;
+          }
         }`
       );
   };
