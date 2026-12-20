@@ -629,6 +629,41 @@ try {
     }
   }
 
+  // 13k. S5 拆解量測：?bench=ablate-fast&postfx=1 在台北進場「高」畫質逐項關閉（postfx=1 讓軟體繪製也套用覆寫），共 11 段
+  {
+    const abPage = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    const abErrors = [];
+    abPage.on('pageerror', (err) => abErrors.push(err.message));
+    abPage.on('console', (msg) => {
+      if (msg.type() === 'error') abErrors.push(msg.text());
+    });
+    await abPage.goto(`${BASE_URL}?bench=ablate-fast&postfx=1`, { waitUntil: 'load' });
+    const state = await abPage
+      .waitForFunction(() => ['done', 'error', 'cancelled'].includes(document.body.dataset.bench ?? ''), null, { timeout: 300_000, polling: 1000 })
+      .then(() => abPage.evaluate(() => document.body.dataset.bench))
+      .catch(() => 'timeout');
+    const summary = await abPage.evaluate(() => {
+      const r = window.__benchReport;
+      const res = r?.results ?? [];
+      const byId = Object.fromEntries(res.map((x) => [x.variant, x]));
+      return {
+        mode: r?.env.mode,
+        segments: res.length,
+        variants: new Set(res.map((x) => x.variant)).size,
+        // 覆寫確實生效：關後處理的繪製目標記憶體較小（軟體繪製像素比固定 1，解析度變體無法在 CI 驗證）
+        postfxOff: (byId['no-postfx']?.gpuMemory.renderTargets ?? 1e12) < (byId['base']?.gpuMemory.renderTargets ?? 0),
+        rows: document.querySelectorAll('[data-testid=bench-table] tbody tr').length,
+        postfxAfter: document.body.dataset.postfx,
+      };
+    });
+    await abPage.close();
+    if (state === 'done' && summary.mode === 'ablate' && summary.segments === 11 && summary.variants === 11 && summary.postfxOff && summary.rows === 11 && abErrors.length === 0) {
+      pass('拆解量測：11 個變體完成，後處理覆寫生效');
+    } else {
+      fail(`拆解量測異常：狀態 ${state}、${JSON.stringify(summary)}、錯誤 ${abErrors.slice(0, 2).join(' | ')}`);
+    }
+  }
+
   // 14. 全程無執行期錯誤
   if (pageErrors.length === 0) pass('全程無頁面例外、主控台錯誤或失敗請求');
   else pageErrors.forEach((e) => fail(e));

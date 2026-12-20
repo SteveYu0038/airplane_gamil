@@ -46,8 +46,9 @@ export interface QualityProfile {
 }
 
 export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> = Object.freeze({
-  // 極致：陰影 4096²（約 9.5 cm／像素）、超取樣 1.25 倍、各向異性 16×
-  ultra: { label: '極致', shadows: true, shadowMapSize: 4096, pixelRatioScale: 1.25, pixelRatioCap: 3, dynamicScaleMin: 1, dynamicTargetP95Ms: 25, anisotropy: 16, terrainDetail: 1, terrainDetailFarM: 3500,
+  // 極致：陰影 4096²（約 9.5 cm／像素）、原生解析度（上限 2）、各向異性 16×
+  // S5（2026-12-20 Mac M4 實測）：原 1.25 倍超取樣在 Retina 為 2.5 倍像素比，座艙 12 fps；已有 4×MSAA，改原生解析度
+  ultra: { label: '極致', shadows: true, shadowMapSize: 4096, pixelRatioScale: 1, pixelRatioCap: 2, dynamicScaleMin: 0.75, dynamicTargetP95Ms: 25, anisotropy: 16, terrainDetail: 1, terrainDetailFarM: 3500,
     postFx: { enabled: true, multisampling: 4, ao: 'full', bloom: 0.7 },
     farShadow: { enabled: true, extentM: 8000, mapSize: 4096 },
     vegetation: { enabled: true, nearM: 650, farM: 4500, density: 1 },
@@ -55,7 +56,7 @@ export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> =
     clouds: { enabled: true, radiusM: 42000, maxPuffs: 9000 },
     satellite: { loadM: 16000, releaseM: 20000, tiles: true } },
   // 高：陰影 2048²（v1 為 1024²）、原生解析度（上限 2）、各向異性 8×
-  high: { label: '高', shadows: true, shadowMapSize: 2048, pixelRatioScale: 1, pixelRatioCap: 2, dynamicScaleMin: 0.85, dynamicTargetP95Ms: 20, anisotropy: 8, terrainDetail: 1, terrainDetailFarM: 2500,
+  high: { label: '高', shadows: true, shadowMapSize: 2048, pixelRatioScale: 1, pixelRatioCap: 2, dynamicScaleMin: 0.75, dynamicTargetP95Ms: 20, anisotropy: 8, terrainDetail: 1, terrainDetailFarM: 2500,
     postFx: { enabled: true, multisampling: 4, ao: 'half', bloom: 0.6 },
     farShadow: { enabled: true, extentM: 6000, mapSize: 2048 },
     vegetation: { enabled: true, nearM: 450, farM: 3200, density: 1 },

@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import {
   BENCH_QUALITY_ORDER,
   BENCH_TIMING_FULL,
+  detectRefreshCap,
   estimateGpuMemory,
   formatReportMarkdown,
   meetsTarget,
+  segmentQualityLabel,
   summarizeCounter,
   summarizeFrames,
   textureBytes,
@@ -132,4 +134,19 @@ test('效能基準：Markdown 報告每段一列', () => {
   const md = formatReportMarkdown(report);
   assert.equal(md.split('\n').filter((l) => l.startsWith('| 座艙跑道靜止')).length, 4);
   assert.match(md, /Apple M4/);
+});
+
+test('效能基準：偵測 30 Hz 畫面更新限制（2026-12-20 Mac 實測：中低畫質全部 33.3 ms）', () => {
+  // 鎖死：平均 33.33、P95 33.4
+  const locked = [seg('medium', 30, 33.4), seg('low', 30, 34.0)];
+  assert.equal(detectRefreshCap(locked), 30);
+  // 只有一段不算；負載重的段落（P95 遠高於平均）不算
+  assert.equal(detectRefreshCap([seg('medium', 30, 33.4)]), null);
+  assert.equal(detectRefreshCap([seg('high', 28, 40.8), seg('ultra', 12, 84.2)]), null);
+  assert.equal(detectRefreshCap([seg('low', 60, 17), seg('medium', 60, 17.2)]), null);
+});
+
+test('效能基準：拆解量測的畫質欄加上變體名稱', () => {
+  assert.equal(segmentQualityLabel(seg('high', 30, 34)), 'high');
+  assert.equal(segmentQualityLabel({ ...seg('high', 30, 34), variant: 'no-ao', variantLabel: '關環境光遮蔽' }), 'high｜關環境光遮蔽');
 });

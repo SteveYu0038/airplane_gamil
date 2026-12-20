@@ -3,6 +3,7 @@
 // 天候固定白天晴朗，結束後由呼叫端還原使用者設定。說明見 docs/perf-benchmark.md。
 
 import type { QualityPreset } from '../../scene/engine/qualityProfiles';
+import type { PostFxSettings } from '../../scene/engine/postFx';
 import type { CameraMode } from '../../scene/cameraRig';
 import type { SpawnSpec } from '../../sim/spawn';
 import type { AircraftGuideSpeeds } from '../../sim/aircraftCatalog';
@@ -20,8 +21,44 @@ import {
   type GpuMemoryInputs,
 } from './benchmarkMath';
 
+/** 拆解量測用的畫質覆寫：在畫質設定之上關掉或降低單一項目，找出每幀時間花在哪裡 */
+export interface BenchOverride {
+  /** 相對於畫質原生像素比的倍率（0.75＝像素比 2 降為 1.5） */
+  renderScale?: number;
+  postFx?: Partial<PostFxSettings>;
+  sunShadows?: boolean;
+  farShadow?: boolean;
+  clouds?: boolean;
+  vegetation?: boolean;
+}
+
+export interface BenchVariant {
+  id: string;
+  label: string;
+  override: BenchOverride | null;
+}
+
+/** ?bench=ablate：台北低空進場（實測最重）在「高」畫質逐項關閉，每項與基準的差即該項成本 */
+export const ABLATION_QUALITY: QualityPreset = 'high';
+export const ABLATION_SCENE_ID = 'taipei-approach';
+export const ABLATION_VARIANTS: readonly BenchVariant[] = [
+  { id: 'base', label: '基準', override: null },
+  { id: 'no-ao', label: '關環境光遮蔽', override: { postFx: { ao: 'off' } } },
+  { id: 'smaa', label: 'MSAA 改 SMAA', override: { postFx: { multisampling: 0 } } },
+  { id: 'no-bloom', label: '關泛光', override: { postFx: { bloom: 0 } } },
+  { id: 'no-postfx', label: '關後處理', override: { postFx: { enabled: false } } },
+  { id: 'scale-075', label: '解析度 0.75', override: { renderScale: 0.75 } },
+  { id: 'no-sun-shadow', label: '關太陽陰影', override: { sunShadows: false } },
+  { id: 'no-far-shadow', label: '關遠距陰影', override: { farShadow: false } },
+  { id: 'no-clouds', label: '關雲', override: { clouds: false } },
+  { id: 'no-vegetation', label: '關植被', override: { vegetation: false } },
+  { id: 'minimal', label: '全部最低', override: { renderScale: 0.5, postFx: { enabled: false }, sunShadows: false, farShadow: false, clouds: false, vegetation: false } },
+];
+
 /** FlightEngine 提供給效能基準的介面（方便測試替身） */
 export interface BenchHost {
+  /** 拆解量測：下一次 setQuality 起套用的覆寫（null＝取消） */
+  setBenchOverride(o: BenchOverride | null): void;
   benchmarkSpawn(spec: SpawnSpec, camera: CameraMode, opts?: { clearanceM?: number }): Promise<void>;
   setQuality(q: QualityPreset): void;
   setTimeOfDay(mode: 'day'): void;
@@ -128,11 +165,29 @@ function recordFrames(host: BenchHost, durationMs: number, isCancelled: () => bo
   });
 }
 
+export type BenchMode = 'standard' | 'ablate';
+
+interface PlannedSegment {
+  scene: BenchScene;
+  quality: QualityPreset;
+  variant?: BenchVariant;
+}
+
+/** 標準：3 場景 × 4 畫質；拆解：台北低空進場「高」畫質 × 各覆寫變體 */
+export function buildPlan(mode: BenchMode): PlannedSegment[] {
+  if (mode === 'ablate') {
+    const scene = BENCH_SCENES.find((s) => s.id === ABLATION_SCENE_ID) ?? BENCH_SCENES[0];
+    return ABLATION_VARIANTS.map((variant) => ({ scene, quality: ABLATION_QUALITY, variant }));
+  }
+  return BENCH_SCENES.flatMap((scene) => BENCH_QUALITY_ORDER.map((quality) => ({ scene, quality })));
+}
+
 export async function runBenchmark(
   host: BenchHost,
   timing: BenchTiming,
   onProgress: (p: BenchProgress) => void,
   isCancelled: () => boolean = () => false,
+  mode: BenchMode = 'standard',
 ): Promise<BenchReport | null> {
   const env = {
     userAgent: navigator.userAgent,
@@ -144,19 +199,23 @@ export async function runBenchmark(
     build: String(import.meta.env.VITE_BUILD_ID ?? 'dev'),
     startedAt: new Date().toISOString(),
     timing: { ...timing },
+    mode,
   };
   host.setTimeOfDay('day');
   host.setWeatherMode('clear', true);
 
+  const plan = buildPlan(mode);
   const results: BenchSegmentResult[] = [];
-  const total = BENCH_SCENES.length * BENCH_QUALITY_ORDER.length;
   let index = 0;
-  for (const scene of BENCH_SCENES) {
-    for (const quality of BENCH_QUALITY_ORDER) {
+  try {
+    for (const seg of plan) {
       if (isCancelled()) return null;
       index++;
-      const progress = (phase: BenchProgress['phase']) => onProgress({ index, total, sceneLabel: scene.label, quality, phase });
+      const { scene, quality, variant } = seg;
+      const progress = (phase: BenchProgress['phase']) =>
+        onProgress({ index, total: plan.length, sceneLabel: variant ? `${scene.label}｜${variant.label}` : scene.label, quality, phase });
       progress('settle');
+      host.setBenchOverride(variant?.override ?? null);
       host.setQuality(quality);
       await host.benchmarkSpawn(scene.spawn(host.getCurrentAircraft().guideSpeeds), scene.camera, { clearanceM: scene.clearanceM });
       const t0 = performance.now();
@@ -178,6 +237,7 @@ export async function runBenchmark(
         scene: scene.id,
         sceneLabel: scene.label,
         quality,
+        ...(variant ? { variant: variant.id, variantLabel: variant.label } : {}),
         frame: summarizeFrames(rec.frames),
         drawCalls: summarizeCounter(rec.calls),
         triangles: summarizeCounter(rec.tris),
@@ -191,6 +251,8 @@ export async function runBenchmark(
         settled,
       });
     }
+  } finally {
+    host.setBenchOverride(null);
   }
   return { version: 1, env, results };
 }
