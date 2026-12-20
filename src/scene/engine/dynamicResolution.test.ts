@@ -64,4 +64,8 @@ test('動態解析度：畫質設定範圍（極致 1.0–1.25、高 0.85–1.0�
   assert.equal(resolvePixelRatio('ultra', 2, false, 1), 2);
   assert.equal(resolvePixelRatio('high', 2, false, 0.85), 1.7);
   assert.equal(resolvePixelRatio('high', 2, true, 0.85), 1, '軟體繪製固定 1');
+  // 像素比 3 的螢幕：上限夾在 2，動態倍率仍要能降（Codex #54 P2）
+  assert.equal(resolvePixelRatio('high', 3, false), 2);
+  assert.ok(Math.abs(resolvePixelRatio('high', 3, false, 0.85) - 1.7) < 1e-9);
+  assert.ok(Math.abs(resolvePixelRatio('ultra', 3, false, 1) - 2.4) < 1e-9);
 });

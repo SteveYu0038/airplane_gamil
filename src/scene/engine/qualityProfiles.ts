@@ -80,11 +80,13 @@ export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> =
 
 /**
  * 依畫質與螢幕像素比計算繪製像素比；軟體繪製固定 1。
- * scale 為 S3 動態解析度目前的倍率（省略＝畫質上限 pixelRatioScale）。
+ * scale 為 S3 動態解析度目前的倍率（省略＝畫質上限 pixelRatioScale），以上限後的最大像素比等比例縮放。
  */
 export function resolvePixelRatio(quality: QualityPreset, devicePixelRatio: number, isSoftwareGl: boolean, scale?: number): number {
   if (isSoftwareGl) return 1;
   const p = QUALITY_PROFILES[quality];
   const dpr = Number.isFinite(devicePixelRatio) && devicePixelRatio > 0 ? devicePixelRatio : 1;
-  return Math.min(dpr * (scale ?? p.pixelRatioScale), p.pixelRatioCap);
+  const max = Math.min(dpr * p.pixelRatioScale, p.pixelRatioCap);
+  // 動態倍率相對於「已套上限」的最大值縮放，高像素比螢幕（例如 3 倍）被上限夾住時仍能降低（Codex #54 P2）
+  return scale === undefined ? max : max * (scale / p.pixelRatioScale);
 }
