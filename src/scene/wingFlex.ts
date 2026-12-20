@@ -225,9 +225,17 @@ export function createWingFlexRig(
   const tmpM = new THREE.Matrix4();
   const tmpM3 = new THREE.Matrix3();
   const rigid: RigidNode[] = [];
+  const rigidNodes = new Set(
+    rigidNames.map((n) => root.getObjectByName(n)).filter((n): n is THREE.Object3D => n !== undefined)
+  );
+  /** 祖先已在清單內的節點（例如掛點下的燈光精靈）跟著父節點移動即可，不能再平移一次 */
+  const hasRigidAncestor = (node: THREE.Object3D): boolean => {
+    for (let p = node.parent; p && p !== root; p = p.parent) if (rigidNodes.has(p)) return true;
+    return false;
+  };
   for (const name of rigidNames) {
     const node = root.getObjectByName(name);
-    if (!node?.parent) continue;
+    if (!node?.parent || hasRigidAncestor(node)) continue;
     const rootPos = node.getWorldPosition(new THREE.Vector3()).applyMatrix4(rootInv);
     const shape = wingFlexShape(Math.abs(rootPos.x), opts) * wingFlexMask(rootPos.z, opts);
     if (shape <= 0) continue;

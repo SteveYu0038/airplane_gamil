@@ -79,6 +79,9 @@ test('機翼彎曲綁定：共用材質複製、著色器替換、發動機剛�
   const tipLight = new THREE.Object3D();
   tipLight.name = 'FX_SLX_Nav_R';
   tipLight.position.set(30.7, 6.6, 11.3);
+  const glow = new THREE.Object3D();
+  glow.name = 'FX_SLX_Nav_R_Glow_nav';
+  tipLight.add(glow);
   const tailLight = new THREE.Object3D();
   tailLight.name = 'FX_SLX_Logo_R';
   tailLight.position.set(5, 8, 32);
@@ -87,7 +90,7 @@ test('機翼彎曲綁定：共用材質複製、著色器替換、發動機剛�
   const rig = createWingFlexRig(
     root,
     (n) => n === 'SLX_A350_Wing_R',
-    ['SLX_Engine_R_Pivot', 'FX_SLX_Nav_R', 'FX_SLX_Logo_R'],
+    ['SLX_Engine_R_Pivot', 'FX_SLX_Nav_R', 'FX_SLX_Nav_R_Glow_nav', 'FX_SLX_Logo_R'],
     ['SLX_Engine_R_Pivot'],
     o
   );
@@ -118,6 +121,7 @@ test('機翼彎曲綁定：共用材質複製、著色器替換、發動機剛�
   const ob = outboard.getWorldPosition(new THREE.Vector3());
   assert.ok(ob.y > engine.position.y, '右發動機外側隨翼面斜率上抬');
   assert.ok(Math.abs(tipLight.position.y - 6.6 - tip * wingFlexShape(30.7, o)) < 1e-6, '翼尖燈隨翼尖上移');
+  assert.equal(glow.position.y, 0, '掛點下的燈光精靈不重複平移');
   assert.equal(tailLight.position.y, 8, '尾翼燈不動');
   // 回到地面（升力 0）
   for (let i = 0; i < 900; i++) rig.update(0, 1 / 60);
