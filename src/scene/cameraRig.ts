@@ -37,9 +37,11 @@ export const COCKPIT_VIEW = {
   vFovMaxDeg: 75,
   /** 預設視線下俯角（度）：前窗在畫面上半、下緣可見 PFD／ND 上半部 */
   lookDownDeg: 14,
-  /** 自由視角範圍（度） */
+  /** 自由視角範圍（度）。往上可越過頭頂（視線仰角最大 150° − 14° = 136°，相當於頭後仰加眼球上轉），
+   *  看得到在眼位正上方偏後的頂板（A350 頂板面中心約在仰角 139°）；越過頭頂後畫面上方朝機尾，
+   *  與抬頭看頂板時相同（頂板字頂朝機尾，見 A350 v08）。角度為遊戲設計值，非人體量測（需驗證） */
   yawLimitDeg: 135,
-  pitchUpLimitDeg: 40,
+  pitchUpLimitDeg: 150,
   pitchDownLimitDeg: 55,
 } as const;
 
@@ -197,8 +199,10 @@ export class CameraRig {
     this.lastPointerY = y;
     // 靈敏度隨視野縮放，放大時轉動較慢
     const k = 0.0042 * (this.cockpitHFov / COCKPIT_VIEW.hFovDeg);
+    // 視線越過頭頂（仰角 > 90°，面向機尾）時，同樣的偏航會讓畫面往反方向轉；左右拖曳反向，維持「往右拖＝往右看」
+    const pastVertical = Math.cos(this.headPitchTarget - COCKPIT_VIEW.lookDownDeg * DEG2RAD) < 0;
     this.headYawTarget = THREE.MathUtils.clamp(
-      this.headYawTarget - dx * k,
+      this.headYawTarget - (pastVertical ? -dx : dx) * k,
       -COCKPIT_VIEW.yawLimitDeg * DEG2RAD,
       COCKPIT_VIEW.yawLimitDeg * DEG2RAD,
     );
