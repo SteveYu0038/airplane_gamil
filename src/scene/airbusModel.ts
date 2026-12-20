@@ -289,8 +289,8 @@ export function bindAirbusModel(scene: THREE.Group, config: AircraftConfig = A32
 }
 
 /** A350-1000（晨星航空塗裝）資產綁定（起落架、風扇、FX_SLX_* 機外燈與座艙遮蔽切換）。節點前綴 SLX_／STARLUX_ 為 v01 起固定的資產代碼，不隨塗裝更名 */
-/** 夜間座艙泛光強度（乘在材質底色上；F7 依截圖調整，需 Mac 確認） */
-const A350_COCKPIT_FLOOD = 0.35;
+/** 夜間座艙泛光強度（乘在材質底色上；F7 0.35，F10 擴及全座艙並限制底色範圍後為 0.3，需 Mac 確認） */
+const A350_COCKPIT_FLOOD = 0.3;
 
 /** A350 機翼網格（含操縱面、翼尖小翼與翼尖燈罩），機翼彎曲用 */
 const A350_WING_MESH =
@@ -448,8 +448,37 @@ function bindStarluxA350Model(scene: THREE.Group, config: AircraftConfig): Airbu
     if (mat && !Array.isArray(mat) && mat.emissiveMap) panelMats.add(mat);
   });
   for (const m of panelMats) m.emissiveIntensity = 0;
-  // 座艙泛光燈（F7）：夜間面板、中央台與桿件依底色微亮，保留輪廓
-  const cockpitFlood = applyCockpitFlood(panelMats);
+  // 座艙泛光燈（F7；F10 擴及座艙內所有材質）：夜間面板、中央台、座椅與桿件依底色微亮，保留輪廓。
+  // 與座艙外共用的材質先複製，避免機身外觀在夜間跟著變亮
+  const outsideMats = new Set<THREE.Material>();
+  scene.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    let inCockpit = false;
+    for (let p: THREE.Object3D | null = mesh; p; p = p.parent) if (p === cockpitRoot) inCockpit = true;
+    if (!inCockpit) for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) outsideMats.add(m);
+  });
+  const floodMats = new Set<THREE.MeshStandardMaterial>();
+  const floodClones = new Map<THREE.Material, THREE.MeshStandardMaterial>();
+  cockpitRoot?.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh || Array.isArray(mesh.material)) return;
+    const mat = mesh.material as THREE.MeshStandardMaterial;
+    if (!mat.isMeshStandardMaterial) return;
+    if (outsideMats.has(mat)) {
+      let c = floodClones.get(mat);
+      if (!c) {
+        c = mat.clone();
+        floodClones.set(mat, c);
+        ownedMaterials.push(c);
+      }
+      mesh.material = c;
+      floodMats.add(c);
+    } else {
+      floodMats.add(mat);
+    }
+  });
+  const cockpitFlood = applyCockpitFlood(floodMats);
   let lastNight = -1;
   let lastCabin = -1;
 

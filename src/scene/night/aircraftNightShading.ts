@@ -17,11 +17,17 @@ export interface FloodUniform {
 /** 泛光色（暖白，約 3,500 K 的近似值，需驗證） */
 export const COCKPIT_FLOOD_COLOR: readonly [number, number, number] = [1.0, 0.9, 0.78];
 
+/** 泛光的底色下限與上限（線性色彩空間） */
+export const COCKPIT_FLOOD_FLOOR = 0.1;
+export const COCKPIT_FLOOD_CEIL = 0.3;
+
 export function cockpitFloodChunk(): string {
   return `
   {
     float floodFacing = 0.55 + 0.45 * abs(normal.z);
-    totalEmissiveRadiance += diffuseColor.rgb * uCockpitFlood * floodFacing * vec3(${COCKPIT_FLOOD_COLOR.map((v) => v.toFixed(2)).join(', ')});
+    // 底色上下限：深色儀表板與座椅也保有可辨識的明暗，淺色天花板不會比儀表板亮太多（Mac 檢核 3）
+    vec3 floodBase = clamp(diffuseColor.rgb, vec3(${COCKPIT_FLOOD_FLOOR.toFixed(2)}), vec3(${COCKPIT_FLOOD_CEIL.toFixed(2)}));
+    totalEmissiveRadiance += floodBase * uCockpitFlood * floodFacing * vec3(${COCKPIT_FLOOD_COLOR.map((v) => v.toFixed(2)).join(', ')});
   }`;
 }
 

@@ -235,6 +235,10 @@ def draw_ovhd(c):
 PED_HW, PED_REAR_Y, PED_FRONT_Y = 0.29, 31.30, 32.55
 
 
+# 減速板標字：(x, y, 文字列)。v07 起移離中央台側緣並分兩行（Mac 檢核 3：被側邊構件遮住）
+SPEEDBRAKE_LABEL = ((-0.22, 32.06, 'SPEED BRAKE'),)
+
+
 def ped_xy(x, y):
     """模型座標（x 向右、y 向機頭）→ 中央台畫布公尺座標（左上原點、y 往後）。"""
     return x + PED_HW, PED_FRONT_Y - y
@@ -267,7 +271,8 @@ def draw_ped(c):
     a, b = ped_xy(0.214, 32.00), ped_xy(0.226, 31.84)
     c.rect(a[0], a[1], b[0], b[1], fill=(14, 15, 17))
     # 減速板刻度
-    c.text(*ped_xy(-0.22, 32.06), 'SPEED BRAKE', 0.0085, fill=LABEL)
+    for lx, ly, lab in SPEEDBRAKE_LABEL:
+        c.text(*ped_xy(lx, ly), lab, 0.0085, fill=LABEL)
     for lab, ang in (('RET', 0), ('1/2', 20), ('FULL', 40)):
         y = 31.96 - 0.10 * math.sin(math.radians(ang)) - 0.03
         x, cy = ped_xy(-0.204, y)
@@ -368,7 +373,7 @@ def _font_path(font_dir):
     return None
 
 
-def build(font_dir, out_dir):
+def build(font_dir, out_dir, tag='v05'):
     base = Image.new('RGB', (SIZE, SIZE), SWATCHES['panel'][0])
     orm = Image.new('RGB', (SIZE, SIZE), (255, int(0.6 * 255), 0))
     d = ImageDraw.Draw(base)
@@ -386,8 +391,8 @@ def build(font_dir, out_dir):
         c.finish(base)
 
     os.makedirs(out_dir, exist_ok=True)
-    pb = os.path.join(out_dir, 'T_SLX_Cockpit_v05_BaseColor.png')
-    po = os.path.join(out_dir, 'T_SLX_Cockpit_v05_ORM.png')
+    pb = os.path.join(out_dir, f'T_SLX_Cockpit_{tag}_BaseColor.png')
+    po = os.path.join(out_dir, f'T_SLX_Cockpit_{tag}_ORM.png')
     base.save(pb)
     orm.save(po)
     # 夜間背光：標字與指示燈保留原色，其餘為原色 7%（判定同 v03 修正版：亮度 > 185 或高飽和指示色）
@@ -401,7 +406,7 @@ def build(font_dir, out_dir):
     lum.paste(0, (0, SW_Y0, SIZE, SIZE))
     flood = base.point(lambda v: int(v * 0.07))
     emissive = Image.composite(base, flood, lum)
-    pe = os.path.join(out_dir, 'T_SLX_Cockpit_v05_Emissive.png')
+    pe = os.path.join(out_dir, f'T_SLX_Cockpit_{tag}_Emissive.png')
     emissive.save(pe)
     return pb, po, pe
 

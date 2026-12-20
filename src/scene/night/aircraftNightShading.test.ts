@@ -24,6 +24,7 @@ test('座艙泛光：所有材質共用同一強度 uniform，注入在發光貼
   assert.match(sa.fragmentShader, /uniform float uCockpitFlood;/);
   const at = sa.fragmentShader.indexOf('uCockpitFlood * floodFacing');
   assert.ok(at > sa.fragmentShader.indexOf('#include <emissivemap_fragment>'), '泛光須在發光貼圖之後');
+  assert.match(sa.fragmentShader, /clamp\(diffuseColor\.rgb, vec3\(0\.10\), vec3\(0\.30\)\)/, '底色有上下限');
   assert.equal(flood.value, 0, '預設關閉');
   assert.match(a.customProgramCacheKey(), /flood/);
 });
