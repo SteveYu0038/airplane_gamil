@@ -6,6 +6,7 @@ import type { PostFxSettings } from './postFx';
 import type { FarShadowSettings } from './farShadow';
 import type { VegetationSettings } from '../vegetation/vegetationSystem';
 import type { RoadSettings } from '../roads/roadSystem';
+import type { SatelliteRange } from '../terrainSatellite';
 import type { CloudSettings } from '../clouds/cloudField';
 
 export type QualityPreset = 'ultra' | 'high' | 'medium' | 'low';
@@ -38,6 +39,8 @@ export interface QualityProfile {
   vegetation: VegetationSettings;
   /** V5 道路、鐵路、河川：巷道與小溪距離、主要道路與河川距離 */
   roads: RoadSettings;
+  /** 衛星分塊影像載入／釋放距離（公尺）與開關（資源預算 R6；低畫質只用總覽影像） */
+  satellite: SatelliteRange;
   /** V2 積雲：產生半徑與雲團數上限 */
   clouds: CloudSettings;
 }
@@ -49,26 +52,30 @@ export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> =
     farShadow: { enabled: true, extentM: 8000, mapSize: 4096 },
     vegetation: { enabled: true, nearM: 650, farM: 4500, density: 1 },
     roads: { enabled: true, nearM: 5000, farM: 14000 },
-    clouds: { enabled: true, radiusM: 42000, maxPuffs: 9000 } },
+    clouds: { enabled: true, radiusM: 42000, maxPuffs: 9000 },
+    satellite: { loadM: 16000, releaseM: 20000, tiles: true } },
   // 高：陰影 2048²（v1 為 1024²）、原生解析度（上限 2）、各向異性 8×
   high: { label: '高', shadows: true, shadowMapSize: 2048, pixelRatioScale: 1, pixelRatioCap: 2, dynamicScaleMin: 0.85, dynamicTargetP95Ms: 20, anisotropy: 8, terrainDetail: 1, terrainDetailFarM: 2500,
     postFx: { enabled: true, multisampling: 4, ao: 'half', bloom: 0.6 },
     farShadow: { enabled: true, extentM: 6000, mapSize: 2048 },
     vegetation: { enabled: true, nearM: 450, farM: 3200, density: 1 },
     roads: { enabled: true, nearM: 3500, farM: 11000 },
-    clouds: { enabled: true, radiusM: 34000, maxPuffs: 7000 } },
+    clouds: { enabled: true, radiusM: 34000, maxPuffs: 7000 },
+    satellite: { loadM: 12000, releaseM: 16000, tiles: true } },
   medium: { label: '中', shadows: true, shadowMapSize: 1024, pixelRatioScale: 1, pixelRatioCap: 1.5, dynamicScaleMin: 1, dynamicTargetP95Ms: 18, anisotropy: 4, terrainDetail: 0.85, terrainDetailFarM: 1600,
     postFx: { enabled: true, multisampling: 0, ao: 'off', bloom: 0.5 },
     farShadow: { enabled: true, extentM: 4000, mapSize: 1024 },
     vegetation: { enabled: true, nearM: 280, farM: 2200, density: 0.75 },
     roads: { enabled: true, nearM: 2000, farM: 8000 },
-    clouds: { enabled: true, radiusM: 24000, maxPuffs: 4500 } },
+    clouds: { enabled: true, radiusM: 24000, maxPuffs: 4500 },
+    satellite: { loadM: 8000, releaseM: 11000, tiles: true } },
   low: { label: '低', shadows: false, shadowMapSize: 1024, pixelRatioScale: 1, pixelRatioCap: 1, dynamicScaleMin: 1, dynamicTargetP95Ms: 18, anisotropy: 2, terrainDetail: 0, terrainDetailFarM: 1000,
     postFx: { enabled: false, multisampling: 0, ao: 'off', bloom: 0 },
     farShadow: { enabled: false, extentM: 4000, mapSize: 1024 },
     vegetation: { enabled: true, nearM: 0, farM: 1400, density: 0.5 },
     roads: { enabled: true, nearM: 0, farM: 5000 },
-    clouds: { enabled: true, radiusM: 16000, maxPuffs: 2500 } },
+    clouds: { enabled: true, radiusM: 16000, maxPuffs: 2500 },
+    satellite: { loadM: 8000, releaseM: 11000, tiles: false } },
 });
 
 /**

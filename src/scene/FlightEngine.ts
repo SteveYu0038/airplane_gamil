@@ -388,6 +388,8 @@ export class FlightEngine {
     // 煙霧測試用：後處理合成器、植被是否啟用
     document.body.dataset.postfx ??= 'off';
     document.body.dataset.vegetation = veg.enabled ? 'on' : 'off';
+    // R6 衛星分塊距離依畫質；軟體繪製（CI）維持預設（高）
+    if (!this.isSoftwareGl || this.postFxOnSoftwareGl) this.world.setSatelliteRange(p.satellite);
     const roads = this.isSoftwareGl && !this.postFxOnSoftwareGl ? ROADS_SOFTWARE_GL : p.roads;
     this.world.setRoads(roads);
     this.envRig.setCloudSettings(this.isSoftwareGl && !this.postFxOnSoftwareGl ? CLOUDS_SOFTWARE_GL : p.clouds);

@@ -3,14 +3,14 @@
   "warnAtPct": 85,
   "deployFileMaxBytes": 26214400,
   "js": {
-    "$comment": "v2：入口 300→400 KiB、啟動必載 2.10→3.00 MiB、全部 JS 1.56→3.00 MiB（HUD、任務、主題島、天候等系統持續增加；入口只含 React 與載入畫面的原則不變）。",
+    "$comment": "v2：入口 300→400 KiB、啟動必載 2.10→3.00 MiB、全部 JS 1.56→3.00 MiB。v2.1（2026-12-20）：啟動必載上限不變，後處理合成器改動態載入（S2）；全部 JS 3→4 MiB（分割不減總量，預留 V8／V9 與後續功能）。",
     "entryMaxBytes": 409600,
     "bootChunks": [
       "^assets/App-[\\w-]+\\.js$",
       "^assets/basis_transcoder-[\\w-]+\\.(js|wasm)$"
     ],
     "bootMaxBytes": 3145728,
-    "totalMaxBytes": 3145728
+    "totalMaxBytes": 4194304
   },
   "firstLoad": {
     "$comment": "預設機型 A320neo 進入遊戲時必載的資源：模型、世界版面與總覽網格、全部附加區域（金門、澎湖、主題島；目前啟動時一併載入），以及距原點 preloadAirportsWithinM 內各機場（非附加區域）周邊 worldTilesAroundAirportsM 的地形分塊（與 terrainData 的 AIRPORT_PRELOAD_RADIUS_M、PRELOAD_AIRPORTS_WITHIN_M 一致）。v2 由 12 MiB 提高為 24 MiB，容納 A 級客機 4096² 全套 PBR、其餘 6 座主題島區域與機場精細化；附加區域改依距離延後載入列為下一步（docs/perf-budget.md §5）。",
@@ -46,6 +46,20 @@
     "maxBytes": 25165824,
     "worldTilesAroundAirportsM": 8000,
     "preloadAirportsWithinM": 80000
+  },
+  "streaming": {
+    "$comment": "v2.1 新增串流預算：同一個 10 km 分塊的延後載入資源（地形高度＋衛星影像＋道路向量）合計上限。巡航約 7.5 km／分，上限預留之後提高衛星解析度與加入建築分塊。",
+    "tileMaxBytes": 1572864,
+    "sources": [
+      { "name": "地形", "dir": "world/v03/tiles", "pattern": "^t_(\\d+_\\d+)\\.bin$" },
+      { "name": "衛星", "dir": "world/sat/v01", "pattern": "^t_(\\d+_\\d+)\\.webp$" },
+      { "name": "道路", "dir": "world/roads/v01", "pattern": "^r_(\\d+_\\d+)\\.bin$" }
+    ]
+  },
+  "lod": {
+    "$comment": "v2.1 新增 LOD 規範（R4）：名稱以 _LOD1、_LOD2 結尾的節點，三角面不得超過同名 LOD0（或無尾碼節點）的比例。",
+    "lod1MaxRatio": 0.5,
+    "lod2MaxRatio": 0.15
   },
   "textureMaxPx": 4096,
   "gpuTexture": {

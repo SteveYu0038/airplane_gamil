@@ -167,6 +167,32 @@ for (const s of stats) {
   if (maxPx > 0) check(`${path.basename(s.file)} 最大貼圖邊長`, maxPx, limitPx, (v) => `${v} px`, { warnable: false });
 }
 
+// 4b. LOD 規範（v2.1，R4）：_LOD1／_LOD2 節點對 LOD0 的三角面比例
+if (budget.lod) {
+  for (const s of stats) {
+    const nodes = s.nodeTriangles ?? [];
+    const base = new Map();
+    for (const n of nodes) {
+      const m = n.name.match(/^(.*?)(?:_LOD(\d+))?$/);
+      const key = m[1];
+      const level = m[2] === undefined ? 0 : Number(m[2]);
+      if (!base.has(key)) base.set(key, new Map());
+      base.get(key).set(level, (base.get(key).get(level) ?? 0) + n.triangles);
+    }
+    for (const [level, limit] of [[1, budget.lod.lod1MaxRatio], [2, budget.lod.lod2MaxRatio]]) {
+      let worst = null;
+      for (const [key, levels] of base) {
+        const lod0 = levels.get(0);
+        const tris = levels.get(level);
+        if (!lod0 || tris === undefined) continue;
+        const ratio = tris / lod0;
+        if (!worst || ratio > worst.ratio) worst = { key, ratio };
+      }
+      if (worst) check(`${path.basename(s.file)} LOD${level}／LOD0（${worst.key}）`, worst.ratio, limit, (v) => `${(v * 100).toFixed(1)}%`, { warnable: false });
+    }
+  }
+}
+
 // 5. 貼圖顯示記憶體估算（GPU 端解壓後的大小，與下載大小無關）
 //    KTX2 以最壞情況 8 bpp（BC7／ASTC 4×4，UASTC 或 ETC1S 轉 BC7）計；PNG／JPEG／WebP 以 RGBA8 32 bpp 計；含 mipmap ×4/3。
 const gpu = budget.gpuTexture;
@@ -183,6 +209,27 @@ if (gpu) {
     if (gpu.perModelMaxBytes && b > 0) check(`${path.basename(s.file)} 貼圖顯示記憶體（估算）`, b, gpu.perModelMaxBytes);
   }
   if (gpu.totalMaxBytes) check(`全部模型貼圖顯示記憶體（估算，${stats.length} 檔同時載入）`, total, gpu.totalMaxBytes);
+}
+
+// 6. 串流預算（v2.1）：同一個 10 km 分塊的延後載入資源合計
+if (budget.streaming) {
+  const perTile = new Map();
+  let total = 0;
+  for (const src of budget.streaming.sources) {
+    const dir = path.join(DIST, src.dir);
+    if (!fs.existsSync(dir)) continue;
+    const re = new RegExp(src.pattern);
+    for (const f of fs.readdirSync(dir)) {
+      const m = f.match(re);
+      if (!m) continue;
+      const size = fs.statSync(path.join(dir, f)).size;
+      total += size;
+      perTile.set(m[1], (perTile.get(m[1]) ?? 0) + size);
+    }
+  }
+  const worst = [...perTile].reduce((a, t) => (t[1] > a[1] ? t : a), ['-', 0]);
+  note(`延後載入分塊資源合計（${perTile.size} 塊，${budget.streaming.sources.map((x) => x.name).join('＋')}）`, fmt(total));
+  check(`串流：單一 10 km 分塊最大（${worst[0]}）`, worst[1], budget.streaming.tileMaxBytes);
 }
 
 // 輸出
