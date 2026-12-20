@@ -183,7 +183,14 @@ def render_text_rgba(text, font_obj, color, spacing=0.0, pad=8):
 # 機身圖集
 # ---------------------------------------------------------------------------
 
-def make_fuselage(fus, v01_tex, fonts, out_dir, log=print):
+# 機身文字位置 (y 前緣, y 後緣, z 下緣, z 上緣)；v07 起可由呼叫端覆寫（例如移開「1000」與客艙窗重疊）
+FUSELAGE_TEXT_LAYOUT = {
+    'num': (-18.40, -14.40, 4.70, 6.15),
+}
+
+
+def make_fuselage(fus, v01_tex, fonts, out_dir, log=print, layout=None, tag='v02'):
+    lay = dict(FUSELAGE_TEXT_LAYOUT, **(layout or {}))
     log('機身參數網格…')
     G = FuselageGrid(fus)
     size = G.size
@@ -370,14 +377,14 @@ def make_fuselage(fus, v01_tex, fonts, out_dir, log=print):
         zh = render_text_rgba(WORDMARK_ZH, fonts['zh700'], EARTH_GOLD + (255,), spacing=fonts['zh700'].size * 0.12)
         place(zh, 26.55, 29.10, 6.30, 6.90, side, True)
         num = render_text_rgba('1000', fonts['latin700'], BRIGHT_GOLD + (255,), spacing=fonts['latin700'].size * 0.05)
-        place(num, -18.40, -14.40, 4.70, 6.15, side, True)
+        place(num, *lay['num'], side, True)
         reg = render_text_rgba(REGISTRATION, fonts['serif_latin'], BRIGHT_GOLD + (255,), spacing=fonts['serif_latin'].size * 0.06)
         place(reg, -25.75, -23.80, 6.20, 6.56, side, True)
         model = render_text_rgba('A350-1000', fonts['latin600'], SEAM_GREY + (255,), spacing=fonts['latin600'].size * 0.10)
         place(model, 21.70, 23.95, 4.94, 5.13, side, True)
 
     base_img = canvas.convert('RGB')
-    base_img.save(os.path.join(out_dir, 'T_SLX_Fuselage_v02_BaseColor.png'))
+    base_img.save(os.path.join(out_dir, f'T_SLX_Fuselage_{tag}_BaseColor.png'))
 
     # 5. ORM
     log('ORM…')
@@ -393,12 +400,12 @@ def make_fuselage(fus, v01_tex, fonts, out_dir, log=print):
     ao = 1.0 - groove * 0.35
     orm = np.dstack([ao, rough, metal])
     Image.fromarray((np.clip(orm, 0, 1) * 255).astype(np.uint8), 'RGB').save(
-        os.path.join(out_dir, 'T_SLX_Fuselage_v02_ORM.png'))
+        os.path.join(out_dir, f'T_SLX_Fuselage_{tag}_ORM.png'))
 
     # 6. 法線
     log('法線…')
     nrm = height_to_normal(H, strength=1.4)
-    Image.fromarray(nrm, 'RGB').save(os.path.join(out_dir, 'T_SLX_Fuselage_v02_Normal.png'))
+    Image.fromarray(nrm, 'RGB').save(os.path.join(out_dir, f'T_SLX_Fuselage_{tag}_Normal.png'))
     return G
 
 
