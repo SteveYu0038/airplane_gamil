@@ -121,8 +121,6 @@ def _resample_ring(pts, w, zb, zt):
 class Fuselage:
     def __init__(self, rings_json=None):
         path = rings_json or os.path.join(_HERE, 'data', 'a350_v01_fuselage_rings.json')
-        if not os.path.exists(path):
-            path = os.path.join(_HERE, '..', 'data_v01_rings.json')
         rings = json.load(open(path))
         rings = [r for r in rings if r['w'] > 0.05]
         self.ys = [r['y'] for r in rings]
