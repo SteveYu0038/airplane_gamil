@@ -17,7 +17,7 @@ import * as THREE from 'three';
 import { createGltfLoader } from './loaders/gltf';
 import { A320_CONFIG, type AircraftConfig } from '../sim/aircraftConfig';
 import { type AircraftPhysicsState, type FlightControlInput, type FlightTelemetry } from '../sim/flightPhysics';
-import { CockpitDisplays } from './cockpitDisplays';
+import { A350_DISPLAY_LAYOUT, CockpitDisplays } from './cockpitDisplays';
 import { beaconFlash, ExteriorLights, strobeFlash, type ExteriorLightState } from './exteriorLights';
 import { isOnRunway } from '../sim/terrainData';
 import type { TimeOfDay } from './environmentRig';
@@ -382,6 +382,8 @@ function bindStarluxA350Model(scene: THREE.Group, _config: AircraftConfig): Airb
 
   // 座艙桿件（v03 起）
   const cockpitControls = cockpitRoot ? createCockpitControls(scene, 'SLX_A350_Cockpit_', missing) : null;
+  // 6 面 15 吋螢幕（4:3 寬版畫面）
+  const displays = cockpitRoot ? new CockpitDisplays(scene, A350_DISPLAY_LAYOUT) : null;
 
   // 座艙視角隱藏機身群組（機身／面罩／暗色風擋玻璃），保留座艙與機翼／引擎；外觀視角隱藏 v03 座艙以省繪製呼叫
   const fuselageGroup = scene.getObjectByName('SLX_Fuselage_Group');
@@ -413,7 +415,10 @@ function bindStarluxA350Model(scene: THREE.Group, _config: AircraftConfig): Airb
         cockpitInterior.visible = true;
       }
     }
-    if (frame.isCockpitView) cockpitControls?.update(physics, frame.pilotInput, dt);
+    if (frame.isCockpitView) {
+      cockpitControls?.update(physics, frame.pilotInput, dt);
+      if (displays && frame.telemetry) displays.update(dt, frame.telemetry, physics);
+    }
 
     surfaces.update(physics.controls, physics.flaps, dt);
 
@@ -453,6 +458,7 @@ function bindStarluxA350Model(scene: THREE.Group, _config: AircraftConfig): Airb
   };
 
   const dispose = () => {
+    displays?.dispose();
     exteriorLights.dispose();
     ownedMaterials.forEach((m) => m.dispose());
     scene.traverse((obj) => {

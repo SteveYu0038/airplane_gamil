@@ -1,19 +1,65 @@
 /**
- * 座艙即時顯示器：以 Canvas 繪製簡化版 PFD、ND、ECAM，貼到 Blender 模型的螢幕平面。
+ * 座艙即時顯示器：以 Canvas 繪製簡化版主飛行、導航、發動機與系統畫面，貼到 Blender 模型的螢幕平面。
  *
- * 螢幕物件：Airbus_Cockpit_PFD_L/R、ND_L/R、ECAM_Upper、ECAM_Lower（0.2 × 0.2 m）。
+ * 依機型使用不同版面（DisplayLayout）：
+ * - A320neo：Airbus_Cockpit_PFD_L/R、ND_L/R、ECAM_Upper、ECAM_Lower（0.2 × 0.2 m），畫布 256²。
+ * - A350-1000 v03：SLX_A350_Cockpit_PFD_L/R、ND_L/R、EWD、SD（15 吋 4:3），畫布 512 × 384（見 cockpitDisplaysWide.ts）。
+ *
  * 模型註記：UV 0–1，U 向右、V 向上（駕駛視角）。glTF 匯出時 V 已翻轉為「上方 = 0」，
  * 因此 CanvasTexture 設 flipY = false，Canvas 第一列即為螢幕上緣。
+ * 同類型的左右螢幕共用一張畫布。主飛行畫面每秒更新 12 次，其餘較低（見 REFRESH_SEC）。
  *
  * 畫面為遊戲用簡化示意，非 Airbus 實機顯示格式。
  */
 import * as THREE from 'three';
 import { getFlapLabel, type AircraftPhysicsState, type FlightTelemetry } from '../sim/flightPhysics';
+import { AMBER, CYAN, GREEN, RED, SCREEN_BG, WHITE, text } from './displayDraw';
+import { WIDE_H, WIDE_W, drawEwd, drawNdWide, drawPfdWide, drawSd } from './cockpitDisplaysWide';
 
-const SIZE = 256;
-const REFRESH_SEC = 1 / 12;
+export type ScreenKind = 'pfd' | 'nd' | 'ecamUpper' | 'ecamLower' | 'ewd' | 'sd';
 
-type ScreenKind = 'pfd' | 'nd' | 'ecamUpper' | 'ecamLower';
+export interface DisplayLayout {
+  width: number;
+  height: number;
+  /** [螢幕網格名稱, 畫面類型] */
+  screens: ReadonlyArray<readonly [string, ScreenKind]>;
+}
+
+export const A320_DISPLAY_LAYOUT: DisplayLayout = {
+  width: 256,
+  height: 256,
+  screens: [
+    ['Airbus_Cockpit_PFD_L', 'pfd'],
+    ['Airbus_Cockpit_PFD_R', 'pfd'],
+    ['Airbus_Cockpit_ND_L', 'nd'],
+    ['Airbus_Cockpit_ND_R', 'nd'],
+    ['Airbus_Cockpit_ECAM_Upper', 'ecamUpper'],
+    ['Airbus_Cockpit_ECAM_Lower', 'ecamLower'],
+  ],
+};
+
+export const A350_DISPLAY_LAYOUT: DisplayLayout = {
+  width: WIDE_W,
+  height: WIDE_H,
+  screens: [
+    ['SLX_A350_Cockpit_PFD_L', 'pfd'],
+    ['SLX_A350_Cockpit_PFD_R', 'pfd'],
+    ['SLX_A350_Cockpit_ND_L', 'nd'],
+    ['SLX_A350_Cockpit_ND_R', 'nd'],
+    ['SLX_A350_Cockpit_EWD', 'ewd'],
+    ['SLX_A350_Cockpit_SD', 'sd'],
+  ],
+};
+
+/** 各畫面更新間隔（秒）：主飛行最頻繁，系統頁最慢，以減少畫布上傳量 */
+export const REFRESH_SEC: Record<ScreenKind, number> = {
+  pfd: 1 / 12,
+  nd: 1 / 6,
+  ecamUpper: 1 / 6,
+  ewd: 1 / 6,
+  ecamLower: 1 / 4,
+  sd: 1 / 4,
+};
 
 interface Screen {
   kind: ScreenKind;
@@ -21,34 +67,25 @@ interface Screen {
   ctx: CanvasRenderingContext2D;
   texture: THREE.CanvasTexture;
   material: THREE.MeshBasicMaterial;
+  sinceRefresh: number;
 }
-
-const SCREEN_NODES: Array<[string, ScreenKind]> = [
-  ['Airbus_Cockpit_PFD_L', 'pfd'],
-  ['Airbus_Cockpit_PFD_R', 'pfd'],
-  ['Airbus_Cockpit_ND_L', 'nd'],
-  ['Airbus_Cockpit_ND_R', 'nd'],
-  ['Airbus_Cockpit_ECAM_Upper', 'ecamUpper'],
-  ['Airbus_Cockpit_ECAM_Lower', 'ecamLower'],
-];
-
-const GREEN = '#3cf06a';
-const CYAN = '#3fd7ff';
-const AMBER = '#ffb020';
-const WHITE = '#f2f5f7';
-const RED = '#ff3b30';
 
 export class CockpitDisplays {
   private readonly screens = new Map<ScreenKind, Screen>();
-  private sinceRefresh = REFRESH_SEC;
+  /** 找到並接上畫面的螢幕網格名稱 */
+  readonly boundScreens: string[] = [];
 
-  constructor(scene: THREE.Object3D) {
+  constructor(
+    scene: THREE.Object3D,
+    private readonly layout: DisplayLayout = A320_DISPLAY_LAYOUT
+  ) {
     if (typeof document === 'undefined') return;
-    for (const [name, kind] of SCREEN_NODES) {
+    for (const [name, kind] of layout.screens) {
       const node = scene.getObjectByName(name);
       if (!node) continue;
       const screen = this.screens.get(kind) ?? this.createScreen(kind);
       this.screens.set(kind, screen);
+      this.boundScreens.push(name);
       node.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
         if (mesh.isMesh) {
@@ -61,40 +98,28 @@ export class CockpitDisplays {
 
   private createScreen(kind: ScreenKind): Screen {
     const canvas = document.createElement('canvas');
-    canvas.width = SIZE;
-    canvas.height = SIZE;
+    canvas.width = this.layout.width;
+    canvas.height = this.layout.height;
     const ctx = canvas.getContext('2d')!;
     const texture = new THREE.CanvasTexture(canvas);
     texture.flipY = false;
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.anisotropy = 4;
     const material = new THREE.MeshBasicMaterial({ map: texture, toneMapped: false, side: THREE.DoubleSide });
-    return { kind, canvas, ctx, texture, material };
+    return { kind, canvas, ctx, texture, material, sinceRefresh: Infinity };
   }
 
   update(dt: number, t: FlightTelemetry, physics: AircraftPhysicsState): void {
-    this.sinceRefresh += dt;
-    if (this.sinceRefresh < REFRESH_SEC) return;
-    this.sinceRefresh = 0;
+    const wide = this.layout.width !== this.layout.height;
     for (const screen of this.screens.values()) {
+      screen.sinceRefresh += dt;
+      if (screen.sinceRefresh < REFRESH_SEC[screen.kind]) continue;
+      screen.sinceRefresh = 0;
       const { ctx } = screen;
       ctx.save();
-      ctx.fillStyle = '#05080b';
-      ctx.fillRect(0, 0, SIZE, SIZE);
-      switch (screen.kind) {
-        case 'pfd':
-          drawPfd(ctx, t);
-          break;
-        case 'nd':
-          drawNd(ctx, t, physics);
-          break;
-        case 'ecamUpper':
-          drawEcamUpper(ctx, t, physics);
-          break;
-        case 'ecamLower':
-          drawEcamLower(ctx, t, physics);
-          break;
-      }
+      ctx.fillStyle = SCREEN_BG;
+      ctx.fillRect(0, 0, this.layout.width, this.layout.height);
+      drawScreen(ctx, screen.kind, wide, t, physics);
       ctx.restore();
       screen.texture.needsUpdate = true;
     }
@@ -109,12 +134,29 @@ export class CockpitDisplays {
   }
 }
 
-function text(ctx: CanvasRenderingContext2D, s: string, x: number, y: number, color: string, size = 16, align: CanvasTextAlign = 'center') {
-  ctx.fillStyle = color;
-  ctx.font = `bold ${size}px "Menlo", "Consolas", monospace`;
-  ctx.textAlign = align;
-  ctx.textBaseline = 'middle';
-  ctx.fillText(s, x, y);
+function drawScreen(ctx: CanvasRenderingContext2D, kind: ScreenKind, wide: boolean, t: FlightTelemetry, physics: AircraftPhysicsState) {
+  switch (kind) {
+    case 'pfd':
+      if (wide) drawPfdWide(ctx, t, physics);
+      else drawPfd(ctx, t);
+      return;
+    case 'nd':
+      if (wide) drawNdWide(ctx, t, physics);
+      else drawNd(ctx, t, physics);
+      return;
+    case 'ecamUpper':
+      drawEcamUpper(ctx, t, physics);
+      return;
+    case 'ecamLower':
+      drawEcamLower(ctx, t, physics);
+      return;
+    case 'ewd':
+      drawEwd(ctx, t, physics);
+      return;
+    case 'sd':
+      drawSd(ctx, t, physics);
+      return;
+  }
 }
 
 /** 主飛行顯示器：姿態儀、空速帶、高度帶、垂直速度與航向 */
@@ -129,7 +171,7 @@ function drawPfd(ctx: CanvasRenderingContext2D, t: FlightTelemetry) {
   ctx.rect(52, 30, 152, 164);
   ctx.clip();
   ctx.translate(cx, cy);
-  ctx.rotate((t.rollDeg * Math.PI) / 180);
+  ctx.rotate((-t.rollDeg * Math.PI) / 180); // 右坡度（正）時地平線逆時針轉
   ctx.translate(0, t.pitchDeg * pxPerDeg);
   ctx.fillStyle = '#2a7fd4';
   ctx.fillRect(-300, -600, 600, 600);
