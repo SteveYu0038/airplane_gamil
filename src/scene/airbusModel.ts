@@ -22,6 +22,7 @@ import { beaconFlash, ExteriorLights, strobeFlash, type ExteriorLightState } fro
 import { isOnRunway } from '../sim/terrainData';
 import type { TimeOfDay } from './environmentRig';
 import { AXIS_X, AXIS_Y, AXIS_Z, DEG, HingePart, extraNumber, findNode, moveToward } from './hingeParts';
+import { createCockpitControls } from './cockpitControls';
 import { createControlSurfaceRig, type ControlSurfaceNames } from './controlSurfaceRig';
 
 const BASE_URL = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
@@ -188,26 +189,7 @@ export function bindAirbusModel(scene: THREE.Group, config: AircraftConfig = A32
   setAnnunciator(cautMats, false);
 
   // ---- 座艙 ----
-  /** 座艙桿件：行程取自鉸鏈 extras（travel_min_deg／travel_max_deg） */
-  const lever = (name: string) => {
-    const node = findNode(scene, name, missing);
-    const hinge = findNode(scene, `${name}_Hinge`, missing);
-    return node ? new HingePart(node, AXIS_X, extraNumber(hinge, 'travel_min_deg', -60), extraNumber(hinge, 'travel_max_deg', 60)) : null;
-  };
-  const thrustLevers = [lever('Airbus_Cockpit_ThrustLever_L'), lever('Airbus_Cockpit_ThrustLever_R')];
-  const flapLever = lever('Airbus_Cockpit_FlapLever');
-  const speedbrakeLever = lever('Airbus_Cockpit_SpeedbrakeLever');
-  const gearLever = lever('Airbus_Cockpit_GearLever');
-  const sticks = (['L', 'R'] as const).map((side) => {
-    const pitchNode = findNode(scene, `Airbus_Cockpit_Sidestick_${side}_Hinge_Pitch`, missing);
-    const rollNode = findNode(scene, `Airbus_Cockpit_Sidestick_${side}_Hinge_Roll`, missing);
-    if (!pitchNode || !rollNode) return null;
-    return {
-      pitch: new HingePart(pitchNode, AXIS_X, extraNumber(pitchNode, 'travel_min_deg', -16), extraNumber(pitchNode, 'travel_max_deg', 16)),
-      roll: new HingePart(rollNode, AXIS_X, extraNumber(rollNode, 'travel_min_deg', -20), extraNumber(rollNode, 'travel_max_deg', 20)),
-    };
-  });
-
+  const cockpitControls = createCockpitControls(scene, 'Airbus_Cockpit_', missing);
   const displays = cockpitRoot ? new CockpitDisplays(scene) : null;
 
   // 外觀物件（座艙視角時隱藏，避免機身外殼遮住視線）
@@ -218,12 +200,9 @@ export function bindAirbusModel(scene: THREE.Group, config: AircraftConfig = A32
   }
 
   // ---- 動畫狀態 ----
-  let gearLeverDeg = 0;
-  let flapLeverDeg = 10;
   let wasCockpit: boolean | null = null;
   const _fwd = new THREE.Vector3();
 
-  const FLAP_LEVER_DETENTS = [0, 10, 20, 40]; // 0 / 1 / 2 / FULL（模型共 5 檔，對應 0/10/20/30/40°）
   const MAIN_GEAR_RETRACT_DEG = 88; // 向機身內側收起【需驗證】
   const NOSE_GEAR_RETRACT_DEG = 95; // 向前收起【需驗證】
 
@@ -303,19 +282,7 @@ export function bindAirbusModel(scene: THREE.Group, config: AircraftConfig = A32
 
     // 7. 座艙桿件連動（僅座艙視角需要逐幀更新）
     if (!frame.isCockpitView) return;
-    for (const tl of thrustLevers) tl?.setAngle(-45 * physics.throttle); // 0 = 慢車、−45° ≈ 起飛推力
-    flapLeverDeg = moveToward(flapLeverDeg, FLAP_LEVER_DETENTS[physics.flaps] ?? 0, 120 * dt);
-    flapLever?.setAngle(flapLeverDeg);
-    const sbHandle = Math.max(pilotInput?.speedbrake ?? 0, c.spoiler);
-    speedbrakeLever?.setAngle(40 * sbHandle);
-    gearLeverDeg = moveToward(gearLeverDeg, physics.gearDeployed ? 0 : -60, 200 * dt); // 0 = 放下、−60° = 收起
-    gearLever?.setAngle(gearLeverDeg);
-    const pitchIn = pilotInput?.pitch ?? 0;
-    const rollIn = pilotInput?.roll ?? 0;
-    for (const st of sticks) {
-      st?.pitch.setAngle(16 * pitchIn); // 拉桿 = 桿頭往後 = 正角
-      st?.roll.setAngle(20 * rollIn); // 右壓 = 正角
-    }
+    cockpitControls.update(physics, pilotInput, dt);
     if (displays && frame.telemetry) displays.update(frame.dt, frame.telemetry, physics);
   };
 
@@ -344,7 +311,9 @@ export function bindAirbusModel(scene: THREE.Group, config: AircraftConfig = A32
 /** A350-1000（晨星航空塗裝）資產綁定（起落架、風扇、FX_SLX_* 機外燈與座艙遮蔽切換）。節點前綴 SLX_／STARLUX_ 為 v01 起固定的資產代碼，不隨塗裝更名 */
 function bindStarluxA350Model(scene: THREE.Group, _config: AircraftConfig): AirbusModel {
   const missing: string[] = [];
-  const cockpitInterior = scene.getObjectByName('SLX_A350_Cockpit_Interior') ?? null;
+  // v03 起座艙在 SLX_A350_Cockpit_Root 下；v01／v02 只有 36 面的 SLX_A350_Cockpit_Interior
+  const cockpitRoot = scene.getObjectByName('SLX_A350_Cockpit_Root') ?? null;
+  const cockpitInterior = cockpitRoot ?? scene.getObjectByName('SLX_A350_Cockpit_Interior') ?? null;
 
   let triangleCount = 0;
   const ownedMaterials: THREE.Material[] = [];
@@ -411,7 +380,10 @@ function bindStarluxA350Model(scene: THREE.Group, _config: AircraftConfig): Airb
 
   const exteriorLights = new ExteriorLights(scene);
 
-  // 座艙視角僅隱藏會遮擋前方視線的機身／面罩／暗色玻璃外殼，保留 SLX_A350_Cockpit_Interior 與機翼／引擎
+  // 座艙桿件（v03 起）
+  const cockpitControls = cockpitRoot ? createCockpitControls(scene, 'SLX_A350_Cockpit_', missing) : null;
+
+  // 座艙視角隱藏機身群組（機身／面罩／暗色風擋玻璃），保留座艙與機翼／引擎；外觀視角隱藏 v03 座艙以省繪製呼叫
   const fuselageGroup = scene.getObjectByName('SLX_Fuselage_Group');
   const cockpitObstructors: THREE.Object3D[] = fuselageGroup
     ? fuselageGroup.children.filter((c) => c !== cockpitInterior)
@@ -435,10 +407,13 @@ function bindStarluxA350Model(scene: THREE.Group, _config: AircraftConfig): Airb
       for (const node of cockpitObstructors) {
         node.visible = !frame.isCockpitView;
       }
-      if (cockpitInterior) {
+      if (cockpitRoot) {
+        cockpitRoot.visible = frame.isCockpitView;
+      } else if (cockpitInterior) {
         cockpitInterior.visible = true;
       }
     }
+    if (frame.isCockpitView) cockpitControls?.update(physics, frame.pilotInput, dt);
 
     surfaces.update(physics.controls, physics.flaps, dt);
 
