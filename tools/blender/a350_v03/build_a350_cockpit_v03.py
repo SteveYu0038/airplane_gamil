@@ -72,7 +72,7 @@ SCREEN_S = s_at(SCREEN_Z)
 # ---------------------------------------------------------------------------
 # 材質與貼圖
 # ---------------------------------------------------------------------------
-tex_base, tex_orm = CT.build(FONT_DIR, TEX_DIR)
+tex_base, tex_orm, tex_emis = CT.build(FONT_DIR, TEX_DIR)
 
 
 def image(path, non_color):
@@ -100,6 +100,11 @@ def panel_material():
     nt.links.new(to.outputs['Color'], sep.inputs['Color'])
     nt.links.new(sep.outputs['Green'], bsdf.inputs['Roughness'])
     nt.links.new(sep.outputs['Blue'], bsdf.inputs['Metallic'])
+    # 夜間背光（F5）：發光貼圖匯出為 emissiveTexture，遊戲端依時段調整強度（白天為 0）
+    te = nt.nodes.new('ShaderNodeTexImage')
+    te.image = image(tex_emis, False)
+    nt.links.new(te.outputs['Color'], bsdf.inputs['Emission Color'])
+    bsdf.inputs['Emission Strength'].default_value = 1.0
     return m
 
 
@@ -651,7 +656,54 @@ for sgn in (-1, 1):
 ped_mb.obj('SLX_A350_Cockpit_RudderPedals', COCKPIT)
 
 # ---------------------------------------------------------------------------
-# 7. 統計、存檔、匯出
+# 7. 夜間燈光掛點（F5）：尾翼標誌燈、機翼檢查燈、翼根著陸燈（位置依公開照片推估，需驗證）
+# ---------------------------------------------------------------------------
+print('[v03] 燈光掛點…')
+for n in [o.name for o in OBJ if o.name.startswith(('FX_SLX_Logo_', 'FX_SLX_WingInsp_', 'FX_SLX_Landing_'))]:
+    bpy.data.objects.remove(OBJ[n], do_unlink=True)
+
+
+def fx(name, loc):
+    e = bpy.data.objects.new(name, None)
+    e.empty_display_type = 'SPHERE'
+    e.empty_display_size = 0.15
+    col.objects.link(e)
+    e.parent = ROOT
+    e.matrix_parent_inverse = Matrix.Identity(4)
+    e.location = Vector(loc)
+    return e
+
+
+def mesh_extreme(obj_name, keep, score):
+    o = OBJ[obj_name]
+    best = None
+    for v in o.data.vertices:
+        p = o.matrix_world @ v.co
+        if keep(p) and (best is None or score(p) > score(best)):
+            best = p
+    return best
+
+
+# 尾翼標誌燈：水平尾翼上表面、翼根外側約 0.6 m，朝上照向垂直尾翼
+for side, sgn in (('L', -1), ('R', 1)):
+    tail = 'SLX_A350_Horizontal_Tail_' + side
+    p = mesh_extreme(tail, lambda q: 2.2 < abs(q.x) < 3.2, lambda q: q.z)
+    fx(f'FX_SLX_Logo_{side}', (p.x, p.y, p.z + 0.05))
+# 機翼檢查燈：機身側面、機翼前緣翼根上方，朝外照向前緣與發動機
+for side, sgn in (('L', -1), ('R', 1)):
+    y = 10.6
+    t = fus.t_at(y, 4.55, sgn, 720)
+    q = Vector(fus.point(y, t))
+    fx(f'FX_SLX_WingInsp_{side}', (q.x + sgn * 0.03, q.y, q.z))
+# 翼根著陸燈：翼根前緣下方整流罩
+for side, sgn in (('L', -1), ('R', 1)):
+    fx(f'FX_SLX_Landing_{side}', (sgn * 3.1, 8.3, 2.95))
+for o in OBJ:
+    if o.name.startswith(('FX_SLX_Logo_', 'FX_SLX_WingInsp_', 'FX_SLX_Landing_')):
+        print('   ', o.name, tuple(round(v, 2) for v in o.location))
+
+# ---------------------------------------------------------------------------
+# 8. 統計、存檔、匯出
 # ---------------------------------------------------------------------------
 tot = 0
 for o in OBJ:

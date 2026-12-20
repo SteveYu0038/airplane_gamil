@@ -125,6 +125,11 @@ export class CockpitDisplays {
     }
   }
 
+  /** 螢幕亮度（夜間調暗，0..1） */
+  setBrightness(b: number): void {
+    for (const s of this.screens.values()) s.material.color.setScalar(Math.max(0, Math.min(1, b)));
+  }
+
   dispose(): void {
     for (const s of this.screens.values()) {
       s.texture.dispose();

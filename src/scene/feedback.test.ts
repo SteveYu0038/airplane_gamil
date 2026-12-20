@@ -164,7 +164,7 @@ const phase = (over: Partial<LightPhaseInput>): LightPhaseInput => ({
 
 test('機外燈光：停機只開導航與防撞燈；滑行開滑行燈；起飛滾行開頻閃與著陸燈', () => {
   const parked = exteriorLightState(phase({}));
-  assert.deepEqual(parked, { nav: true, beacon: true, strobe: false, landing: false, taxi: false });
+  assert.deepEqual(parked, { nav: true, beacon: true, strobe: false, landing: false, taxi: false, logo: false, wing: false });
   const taxi = exteriorLightState(phase({ groundSpeedKnots: 15, onRunway: false }));
   assert.equal(taxi.taxi, true);
   assert.equal(taxi.strobe, false);
