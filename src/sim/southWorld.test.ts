@@ -32,15 +32,16 @@ test('高雄小港：跑道 09/27、3,150 m，場站內壓平且地表為機場�
     assert.ok(Math.abs(k.heading_deg - 92) < 1.5, `航向 ${k.heading_deg}`);
     assert.ok(k.site?.flatten);
     const t = (k.heading_deg * Math.PI) / 180;
-    // 跑道北側（左側）400 m 的航廈區：在場站內，高度等於機場標高、地表為機場
-    const nx = k.x + Math.cos(t) * -400;
-    const nz = k.z + Math.sin(t) * -400;
+    // V8（world_layout_v08）：依 OSM，航廈區在跑道南側（航向右側）；右側 600 m 在場站內，高度等於機場標高、地表為機場
+    assert.equal(k.taxiway_side, 1);
+    const nx = k.x + Math.cos(t) * 600;
+    const nz = k.z + Math.sin(t) * 600;
     assert.ok(isInAirportSite(nx, nz, 0));
     assert.ok(Math.abs(sampleTerrainHeight(nx, nz) - k.elevation_m) < 0.01);
     assert.equal(sampleLandcover(nx, nz), LANDCOVER.airport);
-    // 場站外 2 km（北側市區）不受影響
-    const fx2 = k.x + Math.cos(t) * -2600;
-    const fz2 = k.z + Math.sin(t) * -2600;
+    // 場站外（跑道北側 400 m，舊推估的航廈區，現為市區）不受影響
+    const fx2 = k.x + Math.cos(t) * -400;
+    const fz2 = k.z + Math.sin(t) * -400;
     assert.ok(!isInAirportSite(fx2, fz2, 0));
     assert.notEqual(sampleLandcover(fx2, fz2), LANDCOVER.airport);
   });
@@ -62,6 +63,13 @@ test('澎湖區域：位於高雄西北方約 55～75 km，跑道 02/20 全段�
       assert.ok(Math.abs(sampleTerrainHeight(x, z) - p.elevation_m) < 0.6, `澎湖跑道 ${f}`);
       assert.equal(sampleLandcover(x, z), LANDCOVER.airport);
     }
+    // V8：航廈與停機坪在跑道東側（航向右側），場站壓平到機場標高（region_penghu_v01 只壓平舊推估的左側）
+    assert.equal(p.taxiway_side, 1);
+    assert.ok(p.site?.flatten);
+    const ex = p.x + Math.cos(t) * 500 - Math.sin(t) * 400;
+    const ez = p.z + Math.sin(t) * 500 + Math.cos(t) * 400;
+    assert.ok(isInAirportSite(ex, ez, 0));
+    assert.ok(Math.abs(sampleTerrainHeight(ex, ez) - p.elevation_m) < 0.01);
     // 澎湖與台灣之間為海
     const mid = { x: (p.x + k.x) / 2, z: (p.z + k.z) / 2 };
     assert.equal(sampleLandcover(mid.x, mid.z), LANDCOVER.sea);
