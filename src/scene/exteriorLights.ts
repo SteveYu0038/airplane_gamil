@@ -125,7 +125,7 @@ export class ExteriorLights {
 
     attachAny(['FX_Airbus_Nav_L', 'FX_SLX_Nav_L'], 'nav', RED, 0.018);
     attachAny(['FX_Airbus_Nav_R', 'FX_SLX_Nav_R'], 'nav', GREEN, 0.018);
-    // 星宇 A350 具獨立 FX_SLX_Strobe_L/R 掛點；A320neo 則裝在翼尖導航燈稍後方
+    // A350-1000 具獨立 FX_SLX_Strobe_L/R 掛點；A320neo 則裝在翼尖導航燈稍後方
     if (!attachAny(['FX_SLX_Strobe_L'], 'strobe', WHITE, 0.032)) {
       attachAny(['FX_Airbus_Nav_L'], 'strobe', WHITE, 0.032, new THREE.Vector3(0, 0, 0.4));
     }
