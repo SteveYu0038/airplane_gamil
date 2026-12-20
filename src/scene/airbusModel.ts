@@ -25,6 +25,7 @@ import { AXIS_X, AXIS_Y, AXIS_Z, DEG, HingePart, extraNumber, findNode, moveTowa
 import { createCockpitControls } from './cockpitControls';
 import { nightFactorFor } from './night/nightLights';
 import { createControlSurfaceRig, type ControlSurfaceNames } from './controlSurfaceRig';
+import { createWheelSet, gearSequence } from './gearRig';
 
 const BASE_URL = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
 export const AIRBUS_MODEL_URL = `${BASE_URL}models/airbus_a320neo.glb`;
@@ -145,28 +146,19 @@ export function bindAirbusModel(scene: THREE.Group, config: AircraftConfig = A32
   const noseSteer = pivot('Airbus_NoseGear_Steer_Pivot', AXIS_Y);
   const noseSteerMax = extraNumber(noseSteer?.node ?? null, 'steer_max_deg', 70);
 
-  const contactIndex = (id: string) => config.contacts.findIndex((c) => c.id === id);
-  const wheel = (wheelName: string, contactId: string) => {
-    const axle = findNode(scene, `${wheelName}_Axle`, missing);
-    const mesh = findNode(scene, wheelName, missing);
-    if (!axle || !mesh) return null;
-    return {
-      axle: new HingePart(axle, AXIS_X, -180, 180),
-      spin: new HingePart(mesh, AXIS_X, -1e9, 1e9),
-      radius: extraNumber(axle, 'radius_m', 0.5),
-      contact: contactIndex(contactId),
-      angleDeg: 0,
-      omegaDeg: 0,
-    };
-  };
-  const wheels = [
-    wheel('Airbus_NoseWheel_L', 'gear_nose'),
-    wheel('Airbus_NoseWheel_R', 'gear_nose'),
-    wheel('Airbus_MainWheel_In_L', 'gear_main_L'),
-    wheel('Airbus_MainWheel_Out_L', 'gear_main_L'),
-    wheel('Airbus_MainWheel_In_R', 'gear_main_R'),
-    wheel('Airbus_MainWheel_Out_R', 'gear_main_R'),
-  ].filter((w): w is NonNullable<typeof w> => w !== null);
+  const wheels = createWheelSet(
+    scene,
+    [
+      ['Airbus_NoseWheel_L', 'gear_nose'],
+      ['Airbus_NoseWheel_R', 'gear_nose'],
+      ['Airbus_MainWheel_In_L', 'gear_main_L'],
+      ['Airbus_MainWheel_Out_L', 'gear_main_L'],
+      ['Airbus_MainWheel_In_R', 'gear_main_R'],
+      ['Airbus_MainWheel_Out_R', 'gear_main_R'],
+    ],
+    config.contacts,
+    missing
+  );
 
   // ---- 引擎風扇（繞引擎軸＝本地 Z） ----
   const fans = ['Airbus_EngineFan_L', 'Airbus_EngineFan_R']
@@ -202,7 +194,6 @@ export function bindAirbusModel(scene: THREE.Group, config: AircraftConfig = A32
 
   // ---- 動畫狀態 ----
   let wasCockpit: boolean | null = null;
-  const _fwd = new THREE.Vector3();
 
   const MAIN_GEAR_RETRACT_DEG = 88; // 向機身內側收起【需驗證】
   const NOSE_GEAR_RETRACT_DEG = 95; // 向前收起【需驗證】
@@ -240,21 +231,7 @@ export function bindAirbusModel(scene: THREE.Group, config: AircraftConfig = A32
     noseSteer?.setAngle(THREE.MathUtils.clamp(-c.noseSteerDeg, -noseSteerMax, noseSteerMax));
 
     // 4. 機輪：避震壓縮與轉動
-    _fwd.set(0, 0, -1).applyQuaternion(physics.quaternion);
-    const groundSpeed = physics.velocity.dot(_fwd);
-    for (const w of wheels) {
-      const compression = w.contact >= 0 ? physics.contactCompression[w.contact] ?? 0 : 0;
-      w.axle.setOffset(0, compression, 0);
-      if (compression > 0.001) {
-        w.omegaDeg = (-groundSpeed / w.radius) / DEG; // 向前滾動 = 繞本地 X 負轉
-      } else if (physics.gearProgress < 0.98) {
-        w.omegaDeg = moveToward(w.omegaDeg, 0, 2000 * dt); // 收輪時煞停機輪
-      } else {
-        w.omegaDeg *= Math.exp(-0.35 * dt);
-      }
-      w.angleDeg = (w.angleDeg + w.omegaDeg * dt) % 360;
-      w.spin.setAngle(w.angleDeg);
-    }
+    wheels.update(physics, dt);
 
     // 5. 引擎風扇（風格化轉速，避免取樣頻閃）
     const fanRadPerSec = 8 + physics.actualThrust * 48;
@@ -310,7 +287,7 @@ export function bindAirbusModel(scene: THREE.Group, config: AircraftConfig = A32
 }
 
 /** A350-1000（晨星航空塗裝）資產綁定（起落架、風扇、FX_SLX_* 機外燈與座艙遮蔽切換）。節點前綴 SLX_／STARLUX_ 為 v01 起固定的資產代碼，不隨塗裝更名 */
-function bindStarluxA350Model(scene: THREE.Group, _config: AircraftConfig): AirbusModel {
+function bindStarluxA350Model(scene: THREE.Group, config: AircraftConfig): AirbusModel {
   const missing: string[] = [];
   // v03 起座艙在 SLX_A350_Cockpit_Root 下；v01／v02 只有 36 面的 SLX_A350_Cockpit_Interior
   const cockpitRoot = scene.getObjectByName('SLX_A350_Cockpit_Root') ?? null;
@@ -360,6 +337,45 @@ function bindStarluxA350Model(scene: THREE.Group, _config: AircraftConfig): Airb
   const noseGearPivot = pivot('SLX_Gear_Nose_Pivot', AXIS_X);
   const mainGearPivotL = pivot('SLX_Gear_Main_L_Pivot', AXIS_Z);
   const mainGearPivotR = pivot('SLX_Gear_Main_R_Pivot', AXIS_Z);
+
+  // ---- 起落架 v04（F6）：前輪轉向、六輪轉向架傾角、機輪轉動、機腹艙門；v03 以前沒有這些節點，找不到時只略過 ----
+  const gearMissing: string[] = [];
+  const hasGearV04 = scene.getObjectByName('SLX_A350_NoseGear_Steer_Pivot') !== undefined;
+  const optional = (name: string, axis: THREE.Vector3, min = -180, max = 180) => {
+    const node = findNode(scene, name, gearMissing);
+    return node ? new HingePart(node, axis, min, max) : null;
+  };
+  // Blender 本地 Z（轉向軸）→ glTF 本地 Y
+  const noseSteer = optional('SLX_A350_NoseGear_Steer_Pivot', AXIS_Y);
+  const noseSteerMax = extraNumber(noseSteer?.node ?? null, 'steer_max_deg', 70);
+  const wheelSpecs: [string, string][] = [
+    ['SLX_A350_NoseWheel_L', 'gear_nose'],
+    ['SLX_A350_NoseWheel_R', 'gear_nose'],
+  ];
+  for (const side of ['L', 'R'] as const) {
+    for (const axle of ['F', 'M', 'A']) {
+      for (const pos of ['In', 'Out']) wheelSpecs.push([`SLX_A350_MainWheel_${axle}_${pos}_${side}`, `gear_main_${side}`]);
+    }
+  }
+  const wheels = createWheelSet(scene, wheelSpecs, config.contacts, gearMissing);
+  const contactIdx = (id: string) => config.contacts.findIndex((c) => c.id === id);
+  const bogies = (['L', 'R'] as const)
+    .map((side) => {
+      const part = optional(`SLX_A350_MainGear_Bogie_${side}_Hinge`, AXIS_X);
+      return part
+        ? { part, airDeg: extraNumber(part.node, 'tilt_air_deg', 10), contact: contactIdx(`gear_main_${side}`), deg: 0 }
+        : null;
+    })
+    .filter((b): b is NonNullable<typeof b> => b !== null);
+  const doors = ['SLX_A350_NoseDoor_L', 'SLX_A350_NoseDoor_R', 'SLX_A350_MainDoor_L', 'SLX_A350_MainDoor_R']
+    .map((n) => optional(`${n}_Hinge`, AXIS_X))
+    .filter((d): d is HingePart => d !== null)
+    .map((part) => ({ part, openDeg: extraNumber(part.node, 'open_deg', 80) }));
+  const wells = ['SLX_A350_NoseWell', 'SLX_A350_MainWell_L', 'SLX_A350_MainWell_R']
+    .map((n) => scene.getObjectByName(n))
+    .filter((n): n is THREE.Object3D => n !== undefined);
+  for (const w of wells) w.castShadow = false;
+  if (hasGearV04) missing.push(...gearMissing);
 
   // 操縱面（v02 起；v01 模型沒有這些節點，找不到時只略過不警告）
   const surfaceMissing: string[] = [];
@@ -449,13 +465,30 @@ function bindStarluxA350Model(scene: THREE.Group, _config: AircraftConfig): Airb
 
     surfaces.update(physics.controls, physics.flaps, dt);
 
-    const retract = 1 - physics.gearProgress;
+    // 收放順序：v04 有艙門時先開門再動起落架；v03 以前起落架直接隨 gearProgress 動
+    const seq = hasGearV04 ? gearSequence(physics.gearProgress) : { gear: physics.gearProgress, door: 0 };
+    const retract = 1 - seq.gear;
     noseGearPivot?.setAngle(NOSE_GEAR_RETRACT_DEG * retract);
     mainGearPivotL?.setAngle(MAIN_GEAR_RETRACT_DEG * retract);
     mainGearPivotR?.setAngle(-MAIN_GEAR_RETRACT_DEG * retract);
-    const gearVisible = physics.gearProgress > 0.02;
+    const gearVisible = seq.gear > 0.02;
     for (const p of [noseGearPivot, mainGearPivotL, mainGearPivotR]) {
       if (p) p.node.visible = gearVisible;
+    }
+    // 艙門與艙口暗面：完全收起時隱藏（機身外表完整，避免接縫與多餘繪製）
+    const bayOpen = physics.gearProgress > 0.001;
+    for (const d of doors) {
+      d.part.setAngle(d.openDeg * seq.door);
+      d.part.node.visible = bayOpen;
+    }
+    for (const w of wells) w.visible = bayOpen;
+    noseSteer?.setAngle(THREE.MathUtils.clamp(-physics.controls.noseSteerDeg, -noseSteerMax, noseSteerMax));
+    wheels.update(physics, dt);
+    // 轉向架：離地時傾斜（tilt_air_deg），主輪接地後隨避震壓縮回平（需驗證）
+    for (const b of bogies) {
+      const loaded = b.contact >= 0 && (physics.contactCompression[b.contact] ?? 0) > 0.001;
+      b.deg = moveToward(b.deg, loaded ? 0 : b.airDeg, 25 * dt);
+      b.part.setAngle(b.deg);
     }
 
     const fanRadPerSec = 8 + physics.actualThrust * 48;
