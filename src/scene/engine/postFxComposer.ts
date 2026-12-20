@@ -16,28 +16,29 @@ import {
 } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
 import type { PostFxSettings } from './postFx';
+import { SANITIZE_GLSL, patchLuminanceShader } from './postFxSanitize';
 
 // 泛光只取 HDR 亮度 > 1 的部分，太陽圓盤（約 ×24）與燈光才會發光，地表與雲不會糊掉
 const BLOOM_THRESHOLD = 1.0;
 
 // G5 Mac 實測：主機場跑道上「極致／高」畫質約 1～2 秒後整片變黑，只關泛光即恢復。
 // 推測是某些像素的 HDR 值超過半精度浮點上限（65504）變成 Inf，或材質算出 NaN，經泛光的模糊擴散到全畫面。
-// 在泛光之前加一道清理：NaN／Inf 改為 0，其餘夾在 0～HDR_MAX。判斷用位元比對（指數位全為 1），
-// 不依賴 isnan()，避免被著色器編譯器的快速數學最佳化移除。
-const HDR_MAX = 64.0;
-const SANITIZE_FRAG = /* glsl */ `
-bool hdrBad(float x) { return (floatBitsToUint(x) & 0x7f800000u) == 0x7f800000u; }
-void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
-  vec3 c = inputColor.rgb;
-  float a = inputColor.a;
-  if (hdrBad(c.r) || hdrBad(c.g) || hdrBad(c.b)) c = vec3(0.0);
-  if (hdrBad(a)) a = 1.0;
-  outputColor = vec4(clamp(c, vec3(0.0), vec3(${HDR_MAX.toFixed(1)})), a);
-}`;
+// 處理：在泛光的亮度擷取步驟（LuminanceMaterial，模糊之前唯一讀原始影像的地方）先清理取樣值，
+// NaN／Inf 改為 0，其餘夾在 0～HDR_MAX。判斷用位元比對（指數位全為 1），不依賴 isnan()，
+// 避免被著色器編譯器的快速數學最佳化移除。單一壞像素本身仍只占一個像素，不會再擴散。
+// 原本是泛光前獨立一道全畫面處理（PR #57），G5 重測黑屏已消失，但每幀多約 1.2 ms，故併入既有步驟。
 
+/** 後備：獨立一道全畫面清理（只在套件著色器結構改變、無法插入時使用）。 */
 export class HdrSanitizeEffect extends Effect {
   constructor() {
-    super('HdrSanitizeEffect', SANITIZE_FRAG, { blendFunction: BlendFunction.SRC });
+    super(
+      'HdrSanitizeEffect',
+      `${SANITIZE_GLSL}
+void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
+  outputColor = hdrSanitize(inputColor);
+}`,
+      { blendFunction: BlendFunction.SRC },
+    );
   }
 }
 
@@ -86,8 +87,6 @@ export function buildComposer(
   let bloom: BloomEffect | null = null;
   const effects = [];
   if (s.bloom > 0) {
-    // 泛光直接讀取本道的輸入影像，清理必須放在前一道（同一道內的效果不會影響泛光的取樣）
-    composer.addPass(new EffectPass(camera, new HdrSanitizeEffect()));
     bloom = new BloomEffect({
       mipmapBlur: true,
       luminanceThreshold: BLOOM_THRESHOLD,
@@ -95,6 +94,15 @@ export function buildComposer(
       intensity: s.bloom,
       radius: 0.72,
     });
+    const lumMat = bloom.luminancePass.fullscreenMaterial as THREE.ShaderMaterial;
+    const patched = bloom.luminancePass.enabled ? patchLuminanceShader(lumMat.fragmentShader) : null;
+    if (patched) {
+      lumMat.fragmentShader = patched;
+      lumMat.needsUpdate = true;
+    } else {
+      // 泛光直接讀取本道的輸入影像，後備清理必須放在前一道
+      composer.addPass(new EffectPass(camera, new HdrSanitizeEffect()));
+    }
     effects.push(bloom);
   }
   if (s.multisampling === 0) effects.push(new SMAAEffect({ preset: SMAAPreset.HIGH }));
