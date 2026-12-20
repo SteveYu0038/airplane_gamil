@@ -43,6 +43,6 @@ test('A350-1000 v03 含 F5 燈光掛點，座艙面板材質有夜間發光貼�
     assert.ok(names.has(n), `缺少 ${n}`);
   }
   for (const n of ['SLX_A350_TailLogo_L', 'SLX_A350_Cabin_Windows', 'SLX_A350_Vertical_Tail']) assert.ok(names.has(n), `缺少 ${n}`);
-  const panel = json.materials.find((m) => m.name === 'M_SLX_Cockpit_v03');
+  const panel = json.materials.find((m) => m.name === 'M_SLX_Cockpit_v05');
   assert.ok(panel?.emissiveTexture, '座艙面板材質缺 emissiveTexture');
 });
