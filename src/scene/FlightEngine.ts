@@ -40,7 +40,8 @@ import { PilotController, type NavTarget } from './engine/PilotController';
 import { InputBindings } from './engine/InputBindings';
 import { createRenderer, detectSoftwareWebGL, FrameScheduler } from './engine/renderSetup';
 import { disposeGltfLoaders, setTextureAnisotropy, trackTexture } from './loaders/gltf';
-import { QUALITY_PROFILES, type QualityPreset } from './engine/qualityProfiles';
+import { QUALITY_PROFILES, resolvePixelRatio, type QualityPreset } from './engine/qualityProfiles';
+import { DynamicResolution, type DynamicResolutionConfig } from './engine/dynamicResolution';
 import { setTerrainDetail } from './terrainDetail';
 import { FarShadow, FAR_SHADOW_OFF } from './engine/farShadow';
 import { AO_RADIUS_COCKPIT_M, AO_RADIUS_EXTERIOR_M, PostFx, POSTFX_OFF } from './engine/postFx';
@@ -109,6 +110,12 @@ export interface EngineCallbacks {
   onAircraftChange?: (entry: AircraftCatalogEntry) => void;
 }
 
+/** 畫質對應的動態解析度範圍與目標 */
+function dynResConfig(quality: QualityPreset): DynamicResolutionConfig {
+  const p = QUALITY_PROFILES[quality];
+  return { minScale: p.dynamicScaleMin, maxScale: p.pixelRatioScale, targetP95Ms: p.dynamicTargetP95Ms };
+}
+
 export class FlightEngine {
   private readonly container: HTMLElement;
   private readonly callbacks: EngineCallbacks;
@@ -118,6 +125,8 @@ export class FlightEngine {
   private readonly postFxOnSoftwareGl: boolean;
   /** 目前畫質（效能基準的顯示記憶體估算用） */
   private quality: QualityPreset = 'high';
+  /** S3 動態解析度 */
+  private readonly dynRes = new DynamicResolution(dynResConfig('high'));
   /** V7b 遠距陰影（地形上的山與建築陰影） */
   private readonly farShadow: FarShadow;
   private readonly _sunDir = new THREE.Vector3();
@@ -364,6 +373,8 @@ export class FlightEngine {
 
   public setQuality(quality: QualityPreset): void {
     this.quality = quality;
+    this.dynRes.configure(dynResConfig(quality));
+    document.body.dataset.renderScale = String(this.dynRes.currentScale);
     this.envRig.setShadowQuality(quality, this.isSoftwareGl);
     const p = QUALITY_PROFILES[quality];
     setTextureAnisotropy(p.anisotropy);
@@ -607,6 +618,8 @@ export class FlightEngine {
       textures: info.memory.textures,
       softwareGl: this.isSoftwareGl,
       vegetation: this.vegetationPerf(),
+      pixelRatio: this.renderer.getPixelRatio(),
+      renderScale: this.dynRes.currentScale,
     };
   }
 
@@ -614,6 +627,17 @@ export class FlightEngine {
   public getRenderCounters(): { calls: number; triangles: number } {
     const r = this.renderer.info.render;
     return { calls: r.calls, triangles: r.triangles };
+  }
+
+  /** S3 動態解析度開關（設定面板）；關閉時回到畫質上限 */
+  public setDynamicResolutionEnabled(enabled: boolean): void {
+    if (this.dynRes.setEnabled(enabled)) this.applyRenderScale(this.dynRes.currentScale);
+  }
+
+  private applyRenderScale(scale: number): void {
+    this.renderer.setPixelRatio(resolvePixelRatio(this.quality, window.devicePixelRatio, this.isSoftwareGl, scale));
+    this.postFx.refreshSize();
+    document.body.dataset.renderScale = String(scale);
   }
 
   /** 效能基準：GPU 名稱（瀏覽器未提供時為「未提供」） */
@@ -1029,6 +1053,11 @@ export class FlightEngine {
       this.pilot.emit(telemetry, assistCue);
     }
     this.perf.record(rawDt * 1000, physicsMs, steps);
+    // S3 動態解析度：軟體繪製（CI）像素比固定 1，不調整
+    if (!this.isSoftwareGl) {
+      const scale = this.dynRes.record(rawDt * 1000);
+      if (scale !== null) this.applyRenderScale(scale);
+    }
 
     // 5. Schedule next frame
     this.frames.next(this.tick);
