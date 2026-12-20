@@ -147,6 +147,9 @@ export interface BenchSegmentResult {
   sceneLabel: string;
   quality: QualityPreset;
   frame: FrameSummary;
+  /** 拆解量測（?bench=ablate）：關掉某項效果的變體代號與名稱；一般量測省略 */
+  variant?: string;
+  variantLabel?: string;
   drawCalls: CounterSummary;
   triangles: CounterSummary;
   /** 段落結束時的 renderer.info.memory */
@@ -172,6 +175,8 @@ export interface BenchEnvironment {
   build: string;
   startedAt: string;
   timing: BenchTiming;
+  /** 量測模式（舊報告沒有此欄＝standard） */
+  mode?: 'standard' | 'ablate';
 }
 
 export interface BenchReport {
@@ -196,11 +201,26 @@ export function meetsTarget(r: BenchSegmentResult): boolean {
   }
 }
 
+/**
+ * 偵測畫面更新是否被瀏覽器或系統限制在 30 Hz（例如 Chrome 節能模式、電池供電；需驗證）：
+ * 至少兩段的平均幀時間落在 33.3 ms ±0.6 且 P95 與平均相差 <1.5 ms（幀時間被鎖死而非負載波動）。
+ */
+export function detectRefreshCap(results: readonly BenchSegmentResult[]): number | null {
+  const capMs = 1000 / 30;
+  const locked = results.filter((r) => Math.abs(r.frame.frameMsAvg - capMs) < 0.6 && r.frame.frameMsP95 - r.frame.frameMsAvg < 1.5);
+  return locked.length >= 2 ? 30 : null;
+}
+
+/** 表格「畫質」欄：拆解量測加上變體名稱 */
+export function segmentQualityLabel(r: BenchSegmentResult): string {
+  return r.variantLabel ? `${r.quality}｜${r.variantLabel}` : r.quality;
+}
+
 /** 產生 Markdown 表格（貼回對話或文件用） */
 export function formatReportMarkdown(report: BenchReport): string {
   const e = report.env;
   const lines = [
-    `效能基準 ${e.startedAt}｜${e.build}`,
+    `效能基準${e.mode === 'ablate' ? '（拆解）' : ''} ${e.startedAt}｜${e.build}`,
     `GPU：${e.gpu}｜螢幕像素比 ${e.devicePixelRatio}｜螢幕 ${e.screen}｜視窗 ${e.viewport}${e.softwareGl ? '｜軟體繪製' : ''}`,
     '',
     '| 場景 | 畫質 | fps | 平均 ms | P95 ms | P99 ms | 卡頓幀 | 繪製呼叫（平均／最高） | 三角面（最高） | 顯示記憶體估算 MiB | 達標 |',
@@ -208,8 +228,11 @@ export function formatReportMarkdown(report: BenchReport): string {
   ];
   for (const r of report.results) {
     lines.push(
-      `| ${r.sceneLabel} | ${r.quality} | ${f1(r.frame.fps)} | ${f1(r.frame.frameMsAvg)} | ${f1(r.frame.frameMsP95)} | ${f1(r.frame.frameMsP99)} | ${r.frame.jankFrames} | ${int(r.drawCalls.avg)}／${int(r.drawCalls.max)} | ${int(r.triangles.max)} | ${int(r.gpuMemory.total / MIB)} | ${meetsTarget(r) ? '是' : '否'}${r.settled ? '' : '（串流未完成）'} |`,
+      `| ${r.sceneLabel} | ${segmentQualityLabel(r)} | ${f1(r.frame.fps)} | ${f1(r.frame.frameMsAvg)} | ${f1(r.frame.frameMsP95)} | ${f1(r.frame.frameMsP99)} | ${r.frame.jankFrames} | ${int(r.drawCalls.avg)}／${int(r.drawCalls.max)} | ${int(r.triangles.max)} | ${int(r.gpuMemory.total / MIB)} | ${meetsTarget(r) ? '是' : '否'}${r.settled ? '' : '（串流未完成）'} |`,
     );
+  }
+  if (detectRefreshCap(report.results)) {
+    lines.push('', '⚠ 多段幀時間鎖在 33.3 ms：畫面更新疑似被限制在 30 Hz（Chrome 節能模式、電池供電或系統低耗電模式，需驗證），未達 30 fps 的段落仍有效，其餘段落的實際上限未知。');
   }
   return lines.join('\n');
 }

@@ -55,17 +55,17 @@ test('動態解析度：關閉時回到上限；範圍為零（中、低）時�
   assert.deepEqual(run(fixed, 50, 20000), []);
 });
 
-test('動態解析度：畫質設定範圍（極致 1.0–1.25、高 0.85–1.0）與像素比計算', () => {
-  assert.equal(QUALITY_PROFILES.ultra.dynamicScaleMin, 1);
-  assert.equal(QUALITY_PROFILES.ultra.pixelRatioScale, 1.25);
-  assert.equal(QUALITY_PROFILES.high.dynamicScaleMin, 0.85);
+test('動態解析度：畫質設定範圍（極致、高 0.75–1.0；S5 Mac 實測後放寬）與像素比計算', () => {
+  assert.equal(QUALITY_PROFILES.ultra.dynamicScaleMin, 0.75);
+  assert.equal(QUALITY_PROFILES.ultra.pixelRatioScale, 1);
+  assert.equal(QUALITY_PROFILES.high.dynamicScaleMin, 0.75);
   assert.equal(QUALITY_PROFILES.medium.dynamicScaleMin, QUALITY_PROFILES.medium.pixelRatioScale);
-  assert.equal(resolvePixelRatio('ultra', 2, false), 2.5);
-  assert.equal(resolvePixelRatio('ultra', 2, false, 1), 2);
+  assert.equal(resolvePixelRatio('ultra', 2, false), 2);
+  assert.equal(resolvePixelRatio('ultra', 2, false, 0.75), 1.5);
   assert.equal(resolvePixelRatio('high', 2, false, 0.85), 1.7);
   assert.equal(resolvePixelRatio('high', 2, true, 0.85), 1, '軟體繪製固定 1');
   // 像素比 3 的螢幕：上限夾在 2，動態倍率仍要能降（Codex #54 P2）
   assert.equal(resolvePixelRatio('high', 3, false), 2);
   assert.ok(Math.abs(resolvePixelRatio('high', 3, false, 0.85) - 1.7) < 1e-9);
-  assert.ok(Math.abs(resolvePixelRatio('ultra', 3, false, 1) - 2.4) < 1e-9);
+  assert.ok(Math.abs(resolvePixelRatio('ultra', 3, false, 0.75) - 1.5) < 1e-9);
 });

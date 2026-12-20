@@ -35,6 +35,7 @@ import {
 import type { DepartureChoice, StartScenario } from '../sim/scenarioSpawn';
 import type { SpawnSpec } from '../sim/spawn';
 import { textureBytes, type GpuMemoryInputs } from '../game/benchmark/benchmarkMath';
+import type { BenchOverride } from '../game/benchmark/benchmarkRunner';
 import { WeatherController } from './engine/WeatherController';
 import { PilotController, type NavTarget } from './engine/PilotController';
 import { InputBindings } from './engine/InputBindings';
@@ -44,14 +45,14 @@ import { QUALITY_PROFILES, resolvePixelRatio, type QualityPreset } from './engin
 import { DynamicResolution, type DynamicResolutionConfig } from './engine/dynamicResolution';
 import { setTerrainDetail } from './terrainDetail';
 import { FarShadow, FAR_SHADOW_OFF } from './engine/farShadow';
-import { AO_RADIUS_COCKPIT_M, AO_RADIUS_EXTERIOR_M, PostFx, POSTFX_OFF } from './engine/postFx';
+import { AO_RADIUS_COCKPIT_M, AO_RADIUS_EXTERIOR_M, PostFx, POSTFX_OFF, type PostFxSettings } from './engine/postFx';
 import { PoseInterpolator } from './engine/PoseInterpolator';
 import { FlightSession } from './engine/FlightSession';
 import { createAircraftRig, type AircraftRig, type CustomGlbOptions } from './aircraftBuilder';
 import { VIEW_CONFIG, createEnvironmentRig, type EnvironmentRig, type TimeOfDay } from './environmentRig';
 import { createProceduralTextures, type ProceduralTexturePack } from './proceduralTextures';
 import { buildIslandWorld, type IslandWorldBundle } from './terrainMesh';
-import { VEGETATION_SOFTWARE_GL } from './vegetation/vegetationSystem';
+import { VEGETATION_SOFTWARE_GL, type VegetationSettings } from './vegetation/vegetationSystem';
 import { ROADS_SOFTWARE_GL } from './roads/roadSystem';
 import { CLOUDS_SOFTWARE_GL } from './clouds/cloudField';
 import { GameAudio } from '../audio/GameAudio';
@@ -371,6 +372,19 @@ export class FlightEngine {
     return this.weather.getReport();
   }
 
+  /** 效能基準拆解量測的覆寫（一般遊玩為 null） */
+  private benchOverride: BenchOverride | null = null;
+
+  public setBenchOverride(o: BenchOverride | null): void {
+    this.benchOverride = o;
+  }
+
+  /** 目前實際使用的後處理設定（含效能基準覆寫） */
+  private effectivePostFx(): PostFxSettings {
+    const p = QUALITY_PROFILES[this.quality];
+    return this.benchOverride?.postFx ? { ...p.postFx, ...this.benchOverride.postFx } : p.postFx;
+  }
+
   public setQuality(quality: QualityPreset): void {
     this.quality = quality;
     this.dynRes.configure(dynResConfig(quality));
@@ -394,6 +408,22 @@ export class FlightEngine {
     this.world.setRoads(roads);
     this.envRig.setCloudSettings(this.isSoftwareGl && !this.postFxOnSoftwareGl ? CLOUDS_SOFTWARE_GL : p.clouds);
     document.body.dataset.roads = roads.enabled ? 'on' : 'off';
+    this.applyBenchOverride(veg);
+  }
+
+  /** 拆解量測：在畫質設定之上逐項關閉（只在 ?bench=ablate 使用），最後重設像素比 */
+  private applyBenchOverride(veg: VegetationSettings): void {
+    const o = this.benchOverride;
+    if (!o || (this.isSoftwareGl && !this.postFxOnSoftwareGl)) return;
+    const p = QUALITY_PROFILES[this.quality];
+    // 低畫質的陰影設定＝關閉太陽陰影並釋放陰影圖（會重設像素比，下方再套）
+    if (o.sunShadows === false) this.envRig.setShadowQuality('low', this.isSoftwareGl);
+    if (o.postFx) this.postFx.apply(this.effectivePostFx());
+    if (o.farShadow === false) this.farShadow.apply(FAR_SHADOW_OFF);
+    if (o.clouds === false) this.envRig.setCloudSettings({ ...p.clouds, enabled: false });
+    if (o.vegetation === false) this.world.setVegetation({ ...veg, enabled: false });
+    this.renderer.setPixelRatio(resolvePixelRatio(this.quality, window.devicePixelRatio, this.isSoftwareGl, (o.renderScale ?? 1) * p.pixelRatioScale));
+    this.postFx.refreshSize();
   }
 
   private get cameraMode(): CameraMode {
@@ -668,7 +698,7 @@ export class FlightEngine {
     const p = QUALITY_PROFILES[this.quality];
     const reduced = this.isSoftwareGl && !this.postFxOnSoftwareGl;
     const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
-    const fx = reduced ? null : p.postFx;
+    const fx = reduced ? null : this.effectivePostFx();
     return {
       pixelRatio: this.renderer.getPixelRatio(),
       bufferWidth: size.x,
@@ -678,8 +708,8 @@ export class FlightEngine {
       ao: fx?.ao ?? 'off',
       bloom: (fx?.bloom ?? 0) > 0,
       canvasAntialias: !this.isSoftwareGl,
-      shadowMapSize: this.renderer.shadowMap.enabled && p.shadows ? p.shadowMapSize : 0,
-      farShadowMapSize: !reduced && p.farShadow.enabled ? p.farShadow.mapSize : 0,
+      shadowMapSize: this.renderer.shadowMap.enabled && p.shadows && this.benchOverride?.sunShadows !== false ? p.shadowMapSize : 0,
+      farShadowMapSize: !reduced && p.farShadow.enabled && this.benchOverride?.farShadow !== false ? p.farShadow.mapSize : 0,
       satelliteTiles: this.world.getTerrainStats().satelliteTiles,
       satelliteTilePx: 1024,
       textureBytes: this.estimateSceneTextureBytes(),

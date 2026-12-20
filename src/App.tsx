@@ -49,11 +49,11 @@ const WorldMapPanel = lazy(() => import('./components/map/WorldMapPanel').then((
 const CreditsPanel = lazy(() => import('./components/CreditsPanel').then((m) => ({ default: m.CreditsPanel })));
 const BenchmarkPanel = lazy(() => import('./components/BenchmarkPanel').then((m) => ({ default: m.BenchmarkPanel })));
 
-/** 一鍵效能基準（S1）：網址加 ?bench=1；?bench=fast 為煙霧測試短版 */
+/** 一鍵效能基準（S1）：網址加 ?bench=1；?bench=ablate 為拆解量測（S5）；-fast／fast 為煙霧測試短版 */
 const BENCH_MODE = (() => {
   if (typeof window === 'undefined') return null;
   const v = new URLSearchParams(window.location.search).get('bench');
-  return v === '1' ? 'full' : v === 'fast' ? 'fast' : null;
+  return v === '1' ? 'full' : v === 'fast' ? 'fast' : v === 'ablate' ? 'ablate' : v === 'ablate-fast' ? 'ablate-fast' : null;
 })();
 
 /** 小地圖方向偏好（北方朝上／航向朝上）只存在本機瀏覽器 */
@@ -799,7 +799,8 @@ export default function App() {
 
       {BENCH_MODE && (
         <Suspense fallback={null}>
-          <BenchmarkPanel getEngine={() => engineRef.current} fast={BENCH_MODE === 'fast'} onRestore={restoreAfterBenchmark} />
+          <BenchmarkPanel getEngine={() => engineRef.current} fast={BENCH_MODE === 'fast' || BENCH_MODE === 'ablate-fast'}
+            mode={BENCH_MODE === 'ablate' || BENCH_MODE === 'ablate-fast' ? 'ablate' : 'standard'} onRestore={restoreAfterBenchmark} />
         </Suspense>
       )}
 
