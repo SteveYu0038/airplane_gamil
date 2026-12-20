@@ -20,10 +20,14 @@ export function detectSoftwareWebGL(): boolean {
   }
 }
 
-/** 建立 WebGL 繪製器並放進容器（軟體繪製時關閉抗鋸齒與陰影、像素比固定 1） */
-export function createRenderer(container: HTMLElement, isSoftwareGl: boolean): THREE.WebGLRenderer {
+/**
+ * 建立 WebGL 繪製器並放進容器（軟體繪製時關閉抗鋸齒與陰影、像素比固定 1）。
+ * antialias：畫布本身的多重取樣；後處理合成器自帶 MSAA／SMAA 時應關閉，否則畫布多一份
+ * 4× 繪製緩衝且每幀解析一次卻沒有用途（S5 Mac 實測後調整）。
+ */
+export function createRenderer(container: HTMLElement, isSoftwareGl: boolean, antialias = !isSoftwareGl): THREE.WebGLRenderer {
   const renderer = new THREE.WebGLRenderer({
-    antialias: !isSoftwareGl,
+    antialias: antialias && !isSoftwareGl,
     powerPreference: 'high-performance',
     // 北台灣大世界：對數深度緩衝避免 90 km 視距下遠處地形閃爍
     logarithmicDepthBuffer: VIEW_CONFIG.logarithmicDepth,

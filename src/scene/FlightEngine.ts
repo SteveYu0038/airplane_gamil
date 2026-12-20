@@ -90,6 +90,9 @@ export interface EngineInitialOptions {
   hudColor?: HudColor;
 }
 
+/** 畫布無多重取樣時，「低」畫質改用只有 SMAA＋色調映射的輕量合成器，避免鋸齒 */
+const POSTFX_LOW_NO_CANVAS_AA: PostFxSettings = { enabled: true, multisampling: 0, ao: 'off', bloom: 0 };
+
 export interface EngineCallbacks {
   onTelemetry: (telemetry: FlightTelemetry) => void;
   onCameraModeChange: (mode: CameraMode) => void;
@@ -121,6 +124,8 @@ export class FlightEngine {
   private readonly container: HTMLElement;
   private readonly callbacks: EngineCallbacks;
   private readonly isSoftwareGl: boolean;
+  /** 畫布是否開多重取樣（建立後不可改） */
+  private readonly canvasAntialias: boolean;
   /** V7 後處理；軟體繪製預設關閉（網址加 ?postfx=1 可強制開啟，供截圖比對） */
   private readonly postFx: PostFx;
   private readonly postFxOnSoftwareGl: boolean;
@@ -244,7 +249,10 @@ export class FlightEngine {
     this.audio.setSoundZones(buildSoundZones(getWorldLayout(), getAirports()));
     this.isSoftwareGl = detectSoftwareWebGL();
 
-    this.renderer = createRenderer(container, this.isSoftwareGl);
+    // 畫布一律不開多重取樣（建立後無法切換；省一份 4× 繪製緩衝與每幀解析）。抗鋸齒由合成器負責，
+    // 「低」畫質改用只有 SMAA＋色調映射的輕量合成器（Codex #56：啟動於低畫質再切高時畫布 MSAA 會殘留）
+    this.canvasAntialias = false;
+    this.renderer = createRenderer(container, this.isSoftwareGl, this.canvasAntialias);
     // 後處理合成器每個 pass 都會呼叫 renderer.render；自動歸零會讓統計只剩最後一個 pass，
     // 改為每幀開頭手動歸零（見 tick），繪製呼叫與三角面才包含陰影、遠距陰影與主場景
     this.renderer.info.autoReset = false;
@@ -382,7 +390,8 @@ export class FlightEngine {
   /** 目前實際使用的後處理設定（含效能基準覆寫） */
   private effectivePostFx(): PostFxSettings {
     const p = QUALITY_PROFILES[this.quality];
-    return this.benchOverride?.postFx ? { ...p.postFx, ...this.benchOverride.postFx } : p.postFx;
+    const base = !p.postFx.enabled && !this.canvasAntialias && !this.isSoftwareGl ? POSTFX_LOW_NO_CANVAS_AA : p.postFx;
+    return this.benchOverride?.postFx ? { ...base, ...this.benchOverride.postFx } : base;
   }
 
   public setQuality(quality: QualityPreset): void {
@@ -393,7 +402,7 @@ export class FlightEngine {
     const p = QUALITY_PROFILES[quality];
     setTextureAnisotropy(p.anisotropy);
     setTerrainDetail({ strength: p.terrainDetail, farM: p.terrainDetailFarM });
-    this.postFx.apply(this.isSoftwareGl && !this.postFxOnSoftwareGl ? POSTFX_OFF : p.postFx);
+    this.postFx.apply(this.isSoftwareGl && !this.postFxOnSoftwareGl ? POSTFX_OFF : this.effectivePostFx());
     this.postFx.refreshSize();
     this.farShadow.apply(this.isSoftwareGl && !this.postFxOnSoftwareGl ? FAR_SHADOW_OFF : p.farShadow);
     // V4 植被：軟體繪製（CI）縮小範圍與密度，?postfx=1 時同樣用完整設定
@@ -422,6 +431,7 @@ export class FlightEngine {
     if (o.farShadow === false) this.farShadow.apply(FAR_SHADOW_OFF);
     if (o.clouds === false) this.envRig.setCloudSettings({ ...p.clouds, enabled: false });
     if (o.vegetation === false) this.world.setVegetation({ ...veg, enabled: false });
+    else if (o.vegetationNear === false) this.world.setVegetation({ ...veg, nearM: 0 });
     this.renderer.setPixelRatio(resolvePixelRatio(this.quality, window.devicePixelRatio, this.isSoftwareGl, (o.renderScale ?? 1) * p.pixelRatioScale));
     this.postFx.refreshSize();
   }
@@ -707,7 +717,7 @@ export class FlightEngine {
       multisampling: fx?.multisampling ?? 0,
       ao: fx?.ao ?? 'off',
       bloom: (fx?.bloom ?? 0) > 0,
-      canvasAntialias: !this.isSoftwareGl,
+      canvasAntialias: this.canvasAntialias,
       shadowMapSize: this.renderer.shadowMap.enabled && p.shadows && this.benchOverride?.sunShadows !== false ? p.shadowMapSize : 0,
       farShadowMapSize: !reduced && p.farShadow.enabled && this.benchOverride?.farShadow !== false ? p.farShadow.mapSize : 0,
       satelliteTiles: this.world.getTerrainStats().satelliteTiles,

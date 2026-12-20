@@ -45,6 +45,8 @@ const SUB_M = 24;
 const SUB_N = CELL_M / SUB_M + 1; // 9×9 取樣
 const BLOCK = 64;
 const GEN_BUDGET_MS = 2.5;
+/** 植被在不透明物件之後繪製（透明物件 renderOrder 另行排序，不受影響） */
+export const VEGETATION_RENDER_ORDER = 1;
 const REBASE_M = 12000;
 /** 遠景疏化：保留比例 = clamp((參考距離 / 距離)^指數, 下限, 1)；參考距離 = max(nearM, 250) × 1.6 */
 const KEEP_EXP = 1.45;
@@ -465,6 +467,9 @@ export class VegetationSystem {
       const mesh = new THREE.Mesh(this.nearPools[s].geo, mat);
       mesh.name = `Vegetation_Near_${s}`;
       mesh.frustumCulled = false;
+      // S5：樹葉片段著色器有 discard，Apple 等分塊式 GPU 無法提前剔除；排在地形與建築之後畫，
+      // 被遮住的像素先由深度測試擋掉（實測台北進場關植被 P95 65→44 ms）
+      mesh.renderOrder = VEGETATION_RENDER_ORDER;
       mesh.receiveShadow = true;
       mesh.castShadow = false;
       mesh.userData.noFarShadow = true;
@@ -484,6 +489,7 @@ export class VegetationSystem {
     this.midMesh = new THREE.Mesh(this.midPool.geo, midMat);
     this.midMesh.name = 'Vegetation_Far';
     this.midMesh.frustumCulled = false;
+    this.midMesh.renderOrder = VEGETATION_RENDER_ORDER;
     this.midMesh.userData.noFarShadow = true;
     this.midMesh.visible = false;
     this.group.add(this.midMesh);

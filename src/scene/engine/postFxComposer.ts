@@ -50,6 +50,11 @@ export function buildComposer(
     ao.configuration.depthAwareUpsampling = true;
     // N8AO 預設會自行做 gamma 校正；這裡輸出接後續效果，須保持線性
     ao.configuration.gammaCorrection = false;
+    // S5（Mac 實測）：場景有透明材質（海面、雲、道路標線）時 N8AO 會自動開啟 transparencyAware，
+    // 每幀多畫兩次整個場景（實測多約 110 次繪製呼叫、140 萬三角面），且每幀走訪場景三次。
+    // 關閉偵測：透明物件改以背後的深度計算遮蔽，雲與海面的差異極小。
+    ao.autoDetectTransparency = false;
+    ao.configuration.transparencyAware = false;
     ao.setQualityMode(s.ao === 'full' ? 'High' : 'Medium');
     composer.addPass(ao);
     aoPass = ao;

@@ -30,6 +30,8 @@ export interface BenchOverride {
   farShadow?: boolean;
   clouds?: boolean;
   vegetation?: boolean;
+  /** false＝只保留遠景面片樹，不畫 3D 近景樹 */
+  vegetationNear?: boolean;
 }
 
 export interface BenchVariant {
@@ -51,6 +53,7 @@ export const ABLATION_VARIANTS: readonly BenchVariant[] = [
   { id: 'no-sun-shadow', label: '關太陽陰影', override: { sunShadows: false } },
   { id: 'no-far-shadow', label: '關遠距陰影', override: { farShadow: false } },
   { id: 'no-clouds', label: '關雲', override: { clouds: false } },
+  { id: 'no-near-trees', label: '關近景樹', override: { vegetationNear: false } },
   { id: 'no-vegetation', label: '關植被', override: { vegetation: false } },
   { id: 'minimal', label: '全部最低', override: { renderScale: 0.5, postFx: { enabled: false }, sunShadows: false, farShadow: false, clouds: false, vegetation: false } },
 ];
