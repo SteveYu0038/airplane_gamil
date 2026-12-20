@@ -55,3 +55,30 @@ test('駕駛艙環視：拖曳轉頭、放開後回正，切換視角重置', ()
   rig.resetCockpitView();
   assert.equal(rig.cockpitFovDeg, COCKPIT_VIEW.hFovDeg);
 });
+
+test('駕駛艙環視：往上可越過頭頂看到 A350 頂板，畫面上方朝機尾', async () => {
+  const { A350_1000_CONFIG } = await import('../sim/aircraftConfig');
+  const camera = new THREE.PerspectiveCamera(cockpitVerticalFov(COCKPIT_VIEW.hFovDeg, 16 / 9), 16 / 9, 0.05, 1000);
+  const rig = new CameraRig(camera);
+  rig.mode = 'cockpit';
+  rig.setAircraftView(A350_1000_CONFIG.pilotEye, { chaseDist: 60, chaseHeight: 12, chaseLookAhead: 20, orbitMin: 30, orbitMax: 200, orbitRadius: 80 });
+  const pose: CameraTargetPose = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), rootPosition: new THREE.Vector3() };
+  rig.beginCockpitLook(640, 360);
+  rig.dragCockpitLook(640, 360 - 4000); // 往上拖到底 → 抬頭到上限
+  for (let i = 0; i < 90; i++) rig.update(1 / 30, pose, 0);
+  camera.updateMatrixWorld();
+  const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+  const elevation = Math.atan2(forward.y, -forward.z) / DEG;
+  assert.ok(Math.abs(elevation - (COCKPIT_VIEW.pitchUpLimitDeg - COCKPIT_VIEW.lookDownDeg)) < 1, `仰角 ${elevation}`);
+  assert.ok(up.z > 0.5, `畫面上方應朝機尾（+Z），實際 ${up.toArray()}`);
+  // 頂板面中心（v08 模型：Blender (0, 31.25, 6.45) → 根物件 (0, 6.45, −31.25)）要落在畫面內
+  const center = new THREE.Vector3(0, 6.45, -31.25).project(camera);
+  assert.ok(Math.abs(center.x) < 0.9 && Math.abs(center.y) < 0.9 && center.z < 1, `頂板中心投影 ${center.toArray()}`);
+  // 越過頭頂後往右拖仍是往右看：頂板（在機長右側）往畫面中央移動
+  rig.dragCockpitLook(640 + 150, 360 - 4000);
+  for (let i = 0; i < 90; i++) rig.update(1 / 30, pose, 0);
+  camera.updateMatrixWorld();
+  const after = new THREE.Vector3(0, 6.45, -31.25).project(camera);
+  assert.ok(Math.abs(after.x) < Math.abs(center.x), `往右拖後頂板應往中央移動：${center.x} → ${after.x}`);
+});
