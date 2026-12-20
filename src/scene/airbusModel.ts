@@ -21,15 +21,40 @@ import { CockpitDisplays } from './cockpitDisplays';
 import { beaconFlash, ExteriorLights, strobeFlash, type ExteriorLightState } from './exteriorLights';
 import { isOnRunway } from '../sim/terrainData';
 import type { TimeOfDay } from './environmentRig';
+import { AXIS_X, AXIS_Y, AXIS_Z, DEG, HingePart, extraNumber, findNode, moveToward } from './hingeParts';
+import { createControlSurfaceRig, type ControlSurfaceNames } from './controlSurfaceRig';
 
 const BASE_URL = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
 export const AIRBUS_MODEL_URL = `${BASE_URL}models/airbus_a320neo.glb`;
 export const STARLUX_A350_MODEL_URL = `${BASE_URL}models/airbus_a350_1000.glb`;
 
-const DEG = Math.PI / 180;
-const AXIS_X = new THREE.Vector3(1, 0, 0);
-const AXIS_Y = new THREE.Vector3(0, 1, 0);
-const AXIS_Z = new THREE.Vector3(0, 0, 1);
+/** A320neo 操縱面節點（v09 起） */
+export const A320_CONTROL_SURFACES: ControlSurfaceNames = {
+  aileronsL: ['Airbus_Aileron_L'],
+  aileronsR: ['Airbus_Aileron_R'],
+  elevators: ['Airbus_Elevator_L', 'Airbus_Elevator_R'],
+  rudders: ['Airbus_Rudder'],
+  spoilersL: ['1', '2', '3'].map((i) => `Airbus_Spoiler_${i}_L`),
+  spoilersR: ['1', '2', '3'].map((i) => `Airbus_Spoiler_${i}_R`),
+  flaps: ['1', '2'].flatMap((i) => [`Airbus_Flap_${i}_L`, `Airbus_Flap_${i}_R`]),
+  slats: ['Airbus_Slat_1_L', 'Airbus_Slat_1_R'],
+};
+
+const a350Pair = (base: string) => [`SLX_A350_${base}_L`, `SLX_A350_${base}_R`];
+
+/** A350-1000 操縱面節點（v02 起） */
+export const A350_CONTROL_SURFACES: ControlSurfaceNames = {
+  aileronsL: ['SLX_A350_Aileron_L'],
+  aileronsR: ['SLX_A350_Aileron_R'],
+  elevators: a350Pair('Elevator'),
+  rudders: ['SLX_A350_Rudder'],
+  spoilersL: [1, 2, 3, 4, 5, 6, 7].map((i) => `SLX_A350_Spoiler_${i}_L`),
+  spoilersR: [1, 2, 3, 4, 5, 6, 7].map((i) => `SLX_A350_Spoiler_${i}_R`),
+  flaps: [...a350Pair('Flap_In'), ...a350Pair('Flap_Out')],
+  slats: [...a350Pair('DroopNose'), ...[1, 2, 3, 4, 5, 6].flatMap((i) => a350Pair(`Slat_${i}`))],
+  // 外側 5 片（3～7）協助滾轉；增益與上限為推估（需驗證）
+  rollSpoilers: { names: [3, 4, 5, 6, 7].flatMap((i) => a350Pair(`Spoiler_${i}`)), gainDegPerDeg: 1.2, maxDeg: 35 },
+};
 
 export interface AirbusVisualFrame {
   dt: number;
@@ -51,57 +76,6 @@ export interface AirbusModel {
   /** 目前機外燈光開關狀態（HUD 與測試用） */
   lights: () => ExteriorLightState;
   dispose: () => void;
-}
-
-/** 繞固定本地軸旋轉的可動件：quaternion = rest × R(axis, angle) */
-class HingePart {
-  readonly restQuat: THREE.Quaternion;
-  readonly restPos: THREE.Vector3;
-  private readonly q = new THREE.Quaternion();
-
-  constructor(
-    readonly node: THREE.Object3D,
-    readonly axis: THREE.Vector3,
-    readonly minDeg: number,
-    readonly maxDeg: number
-  ) {
-    this.restQuat = node.quaternion.clone();
-    this.restPos = node.position.clone();
-  }
-
-  setAngle(deg: number): void {
-    const clamped = THREE.MathUtils.clamp(deg, this.minDeg, this.maxDeg);
-    this.q.setFromAxisAngle(this.axis, clamped * DEG);
-    this.node.quaternion.copy(this.restQuat).multiply(this.q);
-  }
-
-  /** 沿本地座標平移（相對靜止位置） */
-  setOffset(x: number, y: number, z: number): void {
-    this.node.position.set(this.restPos.x + x, this.restPos.y + y, this.restPos.z + z);
-  }
-}
-
-/** 以名稱取得節點；找不到時回傳 null 並記錄一次警告 */
-function findNode(root: THREE.Object3D, name: string, missing: string[]): THREE.Object3D | null {
-  const node = root.getObjectByName(name) ?? null;
-  if (!node) missing.push(name);
-  return node;
-}
-
-function extraNumber(node: THREE.Object3D | null, key: string, fallback: number): number {
-  const v = node?.userData?.[key];
-  return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
-}
-
-/** Blender 本地向量 [x, y, z] → glTF 本地向量 (x, z, −y) */
-function blenderLocalToGltf(v: unknown, fallback: [number, number, number]): THREE.Vector3 {
-  const arr = Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === 'number') ? (v as number[]) : fallback;
-  return new THREE.Vector3(arr[0], arr[2], -arr[1]);
-}
-
-function moveToward(current: number, target: number, maxDelta: number): number {
-  if (Math.abs(target - current) <= maxDelta) return target;
-  return current + Math.sign(target - current) * maxDelta;
 }
 
 /** 以 GLTFLoader 下載並綁定預設 Airbus 模型 */
@@ -154,33 +128,8 @@ export function bindAirbusModel(scene: THREE.Group, config: AircraftConfig = A32
     return out;
   };
 
-  // ---- 操縱面 ----
-  const surface = (name: string): HingePart | null => {
-    const node = findNode(scene, name, missing);
-    if (!node) return null;
-    return new HingePart(node, AXIS_X, extraNumber(node, 'deflect_min_deg', -30), extraNumber(node, 'deflect_max_deg', 30));
-  };
-  const aileronL = surface('Airbus_Aileron_L');
-  const aileronR = surface('Airbus_Aileron_R');
-  const elevatorL = surface('Airbus_Elevator_L');
-  const elevatorR = surface('Airbus_Elevator_R');
-  const rudder = surface('Airbus_Rudder');
-  const spoilers = ['1', '2', '3'].flatMap((i) => [surface(`Airbus_Spoiler_${i}_L`), surface(`Airbus_Spoiler_${i}_R`)]);
-  const flaps = ['1', '2'].flatMap((i) =>
-    (['L', 'R'] as const).map((side) => {
-      const part = surface(`Airbus_Flap_${i}_${side}`);
-      return part ? { part, slideAft: extraNumber(part.node, 'slide_aft_m', 0.4) } : null;
-    })
-  );
-  const slats = (['L', 'R'] as const).map((side) => {
-    const node = findNode(scene, `Airbus_Slat_1_${side}`, missing);
-    if (!node) return null;
-    return {
-      part: new HingePart(node, AXIS_X, -40, 40),
-      rotDeg: extraNumber(node, 'deploy_rot_deg', -22),
-      offset: blenderLocalToGltf(node.userData?.deploy_translate_local_m, [0, 0.22, -0.1]),
-    };
-  });
+  // ---- 操縱面（共用綁定，見 controlSurfaceRig.ts） ----
+  const surfaces = createControlSurfaceRig(scene, A320_CONTROL_SURFACES, missing);
 
   // ---- 起落架 ----
   const pivot = (name: string, axis: THREE.Vector3) => {
@@ -269,7 +218,6 @@ export function bindAirbusModel(scene: THREE.Group, config: AircraftConfig = A32
   }
 
   // ---- 動畫狀態 ----
-  let slatFrac = 0;
   let gearLeverDeg = 0;
   let flapLeverDeg = 10;
   let wasCockpit: boolean | null = null;
@@ -297,27 +245,8 @@ export function bindAirbusModel(scene: THREE.Group, config: AircraftConfig = A32
       setAnnunciator(cautMats, physics.stallWarning && !physics.isStalling);
     }
 
-    // 1. 操縱面（正值 = 後緣向下）
-    aileronL?.setAngle(c.aileronDeg); // 右滾指令：左副翼下偏
-    aileronR?.setAngle(-c.aileronDeg); // 右副翼上偏
-    elevatorL?.setAngle(c.elevatorDeg);
-    elevatorR?.setAngle(c.elevatorDeg);
-    rudder?.setAngle(-c.rudderDeg); // 物理正值 = 尾翼受力朝 +x，即後緣朝 −x
-    for (const sp of spoilers) sp?.setAngle(-50 * c.spoiler); // 負角 = 後緣抬起
-
-    // 2. 襟翼（旋轉 + 向後滑出近似 Fowler 襟翼）與縫翼
-    const flapFrac = THREE.MathUtils.clamp(c.flapDeg / 40, 0, 1);
-    for (const f of flaps) {
-      if (!f) continue;
-      f.part.setAngle(c.flapDeg);
-      f.part.setOffset(0, 0, f.slideAft * flapFrac); // Blender 本地 −Y（向後）→ glTF 本地 +Z
-    }
-    slatFrac = moveToward(slatFrac, physics.flaps > 0 ? 1 : 0, dt / 6);
-    for (const s of slats) {
-      if (!s) continue;
-      s.part.setAngle(s.rotDeg * slatFrac);
-      s.part.setOffset(s.offset.x * slatFrac, s.offset.y * slatFrac, s.offset.z * slatFrac);
-    }
+    // 1–2. 操縱面、襟翼與縫翼
+    surfaces.update(c, physics.flaps, dt);
 
     // 3. 起落架收放
     const retract = 1 - physics.gearProgress;
@@ -462,6 +391,12 @@ function bindStarluxA350Model(scene: THREE.Group, _config: AircraftConfig): Airb
   const mainGearPivotL = pivot('SLX_Gear_Main_L_Pivot', AXIS_Z);
   const mainGearPivotR = pivot('SLX_Gear_Main_R_Pivot', AXIS_Z);
 
+  // 操縱面（v02 起；v01 模型沒有這些節點，找不到時只略過不警告）
+  const surfaceMissing: string[] = [];
+  const surfaces = createControlSurfaceRig(scene, A350_CONTROL_SURFACES, surfaceMissing);
+  const hasSurfaces = scene.getObjectByName('SLX_A350_Aileron_L_Hinge') !== undefined;
+  if (hasSurfaces) missing.push(...surfaceMissing);
+
   const fans = ['SLX_EngineFan_L_Pivot', 'SLX_EngineFan_R_Pivot']
     .map((n) => findNode(scene, n, missing))
     .filter((n): n is THREE.Object3D => n !== null)
@@ -504,6 +439,8 @@ function bindStarluxA350Model(scene: THREE.Group, _config: AircraftConfig): Airb
         cockpitInterior.visible = true;
       }
     }
+
+    surfaces.update(physics.controls, physics.flaps, dt);
 
     const retract = 1 - physics.gearProgress;
     noseGearPivot?.setAngle(NOSE_GEAR_RETRACT_DEG * retract);

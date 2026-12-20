@@ -569,10 +569,14 @@ def spoiler_at(x):
     return False
 
 
-TRAVEL = {  # 度；正值＝後緣朝本地 −Z（向下）。數值為公開資料推估（需驗證）
+TRAVEL = {  # 度；繞鉸鏈本地 X 正轉＝後緣向下（前緣裝置負轉＝前緣向下）。數值為公開資料推估（需驗證）
     'Aileron': (-25, 25), 'Flap_In': (0, 40), 'Flap_Out': (0, 40), 'Spoiler': (-50, 0),
-    'Slat': (0, 24), 'DroopNose': (0, 20), 'Elevator': (-30, 17), 'Rudder': (-30, 30),
+    'Slat': (-26, 0), 'DroopNose': (-22, 0), 'Elevator': (-30, 17), 'Rudder': (-30, 30),
 }
+# 襟翼全放時沿鉸鏈本地 −Y（向後）滑出距離（m），近似 Fowler 襟翼（需驗證）
+FLAP_SLIDE_AFT = {'Flap_In': 0.85, 'Flap_Out': 0.75}
+# 前緣裝置全放：旋轉角（度）與鉸鏈本地平移 [x, y, z]（m，Blender 軸：+Y 向前、+Z 向上）（需驗證）
+LE_DEPLOY = {'DroopNose': (-18.0, [0.0, 0.0, 0.0]), 'Slat': (-22.0, [0.0, 0.22, -0.10])}
 
 for mirror, side in ((False, 'R'), (True, 'L')):
     # 翼盒
@@ -612,9 +616,11 @@ for mirror, side in ((False, 'R'), (True, 'L')):
         h1 = wing.mid_pt(b - GAP, hf + 0.02, 0.35)
         key = nm.split('_')[0] if nm.startswith('Flap') else nm
         tr = TRAVEL['Flap_In' if nm.startswith('Flap') else nm]
+        ex = {'travel_min_deg': tr[0], 'travel_max_deg': tr[1]}
+        if nm in FLAP_SLIDE_AFT:
+            ex['slide_aft_m'] = FLAP_SLIDE_AFT[nm]
         make_part('SLX_A350_%s_%s' % (nm, side), wing, a + GAP, b - GAP, hf, 1.0, 1.0, M_WING, GROUP_WING,
-                  wing_uv_fn, hinge=(h0, h1), mirror=mirror,
-                  extras={'travel_min_deg': tr[0], 'travel_max_deg': tr[1]})
+                  wing_uv_fn, hinge=(h0, h1), mirror=mirror, extras=ex)
     # 擾流板
     for nm, (a, b) in spoilers:
         tf = S.te_frac((a + b) / 2)
@@ -628,10 +634,13 @@ for mirror, side in ((False, 'R'), (True, 'L')):
     for nm, (a, b, f) in le_parts:
         h0 = wing.mid_pt(a + GAP, f, 0.25)
         h1 = wing.mid_pt(b - GAP, f, 0.25)
-        tr = TRAVEL['DroopNose' if nm == 'DroopNose' else 'Slat']
+        kind = 'DroopNose' if nm == 'DroopNose' else 'Slat'
+        tr = TRAVEL[kind]
+        rot, mv = LE_DEPLOY[kind]
         make_part('SLX_A350_%s_%s' % (nm, side), wing, a + GAP, b - GAP, 0.0, f, f, M_WING, GROUP_WING,
                   wing_uv_fn, hinge=(h0, h1), mirror=mirror,
-                  extras={'travel_min_deg': tr[0], 'travel_max_deg': tr[1]})
+                  extras={'travel_min_deg': tr[0], 'travel_max_deg': tr[1],
+                          'deploy_rot_deg': rot, 'deploy_translate_local_m': mv})
 
 # --- 水平尾翼 ---
 ht = Surface(lambda s: S._lerp_tab(S.HT_LE, s), lambda s: S._lerp_tab(S.HT_TE, s),
