@@ -877,12 +877,12 @@ const A350_SPAN = 64.75;
 const A350_LENGTH = 73.79;
 
 /**
- * 星宇航空 Airbus A350-1000（public/models/airbus_a350_1000.glb）：
+ * 晨星航空（虛構）Airbus A350-1000（public/models/airbus_a350_1000.glb）：
  * 起落架／推力／重心／視點依 GLB Ref_* 參考點量測；aft fuselage 接觸點適度調高以確保
  * 起飛抬輪與進場平飄保有約 9.6° 安全仰角裕度。
  */
 export const A350_1000_CONFIG: AircraftConfig = {
-  name: 'Airbus A350-1000（星宇航空）',
+  name: 'Airbus A350-1000（晨星航空）',
   mass: A350_MASS,
   cg: [0, 4.9, -1.5], // Ref_CG
   // 雙發翼吊長程廣體機主要質量集中於中央翼盒與翼下引擎，俯仰迴轉半徑較一般估算略小（ry ≈ 0.31）

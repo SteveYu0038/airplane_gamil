@@ -113,9 +113,9 @@ export const AIRCRAFT_CATALOG: readonly AircraftCatalogEntry[] = [
   },
   {
     id: 'a350_1000',
-    name: '星宇航空 Airbus A350-1000',
+    name: '晨星航空 Airbus A350-1000',
     shortName: 'A350-1000',
-    subtitle: '長程雙發廣體客機 · B-58551 高精度塗裝模型',
+    subtitle: '長程雙發廣體客機 · B-35010 高精度塗裝模型（虛構航空公司）',
     category: '廣體長程客機',
     difficulty: '進階',
     summary: '搭載 Trent XWB-97 雙發大推力渦扇與 64.8 公尺寬展機翼，長程廣體慣性更沉穩、進場速度約 142 節，適合體驗旗艦重型客機起降與巡航。',
@@ -148,8 +148,8 @@ export const AIRCRAFT_CATALOG: readonly AircraftCatalogEntry[] = [
       url: `${BASE_URL}models/airbus_a350_1000.glb`,
     },
     callsign: {
-      text: '星宇 350',
-      speech: '星宇三五零',
+      text: '晨星 350',
+      speech: '晨星三五零',
     },
   },
   {

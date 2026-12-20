@@ -412,7 +412,7 @@ export function bindAirbusModel(scene: THREE.Group, config: AircraftConfig = A32
   return { scene, triangleCount, update, dispose, lights: () => exteriorLights.state };
 }
 
-/** 星宇航空 Airbus A350-1000 資產綁定（起落架、風扇、FX_SLX_* 機外燈與座艙遮蔽切換） */
+/** A350-1000（晨星航空塗裝）資產綁定（起落架、風扇、FX_SLX_* 機外燈與座艙遮蔽切換）。節點前綴 SLX_／STARLUX_ 為 v01 起固定的資產代碼，不隨塗裝更名 */
 function bindStarluxA350Model(scene: THREE.Group, _config: AircraftConfig): AirbusModel {
   const missing: string[] = [];
   const cockpitInterior = scene.getObjectByName('SLX_A350_Cockpit_Interior') ?? null;
