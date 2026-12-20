@@ -2,13 +2,15 @@
 /**
  * 遊戲 GLB 壓縮（P3 / A1＋Q0）
  *
- * 用法：node optimize.mjs <輸入.glb> <輸出.glb> [--quality 160] [--max-size 4096]
+ * 用法：node optimize.mjs <輸入.glb> <輸出.glb> [--quality 160] [--max-size 4096] [--uastc normal|data|all] [--data-quality N]
  *
  * 處理內容：
  * 1. 幾何：meshopt 重排 → 只量化 NORMAL／TANGENT／TEXCOORD／COLOR（不量化 POSITION，
  *    因為量化位置會改寫節點 TRS，程式以節點旋轉驅動的舵面、起落架樞軸會偏移）→ EXT_meshopt_compression。
  * 2. 貼圖：每張轉為 KTX2（Basis Universal ETC1S＋mipmap），色彩貼圖（BaseColor／Emission）用 sRGB，
  *    資料貼圖（ORM、Normal）用線性；Normal 另加 -normal_map。需要 basisu 執行檔（環境變數 BASISU 或 PATH）。
+ *    --uastc normal|data|all：指定類別改用 UASTC（RDO＋Zstandard 超壓縮），避免 ETC1S 在法線上的色塊與帶狀失真
+ *    （資源預算 R3，A 級外觀用）；--data-quality 另設 ETC1S 資料貼圖品質（預設同 --quality）。
  * 3. 節點名稱、extras、材質參數、動畫不變。
  *
  * 輸入必須是 Blender 匯出的未壓縮 GLB；已壓縮的檔案會被拒絕，避免重複壓縮造成品質累積損失。
@@ -25,15 +27,21 @@ import { join, basename } from 'node:path';
 
 function parseArgs(argv) {
   const pos = [];
-  const opt = { quality: 160, maxSize: 4096 };
+  const opt = { quality: 160, maxSize: 4096, uastc: 'none', dataQuality: 0 };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--quality') opt.quality = Number(argv[++i]);
     else if (a === '--max-size') opt.maxSize = Number(argv[++i]);
+    else if (a === '--uastc') opt.uastc = argv[++i];
+    else if (a === '--data-quality') opt.dataQuality = Number(argv[++i]);
     else pos.push(a);
   }
   if (pos.length !== 2) {
-    console.error('用法：node optimize.mjs <輸入.glb> <輸出.glb> [--quality 160] [--max-size 4096]');
+    console.error('用法：node optimize.mjs <輸入.glb> <輸出.glb> [--quality 160] [--max-size 4096] [--uastc normal|data|all] [--data-quality N]');
+    process.exit(2);
+  }
+  if (!['none', 'normal', 'data', 'all'].includes(opt.uastc)) {
+    console.error(`--uastc 只接受 normal、data、all（收到 ${opt.uastc}）`);
     process.exit(2);
   }
   return { input: pos[0], output: pos[1], ...opt };
@@ -72,7 +80,11 @@ async function encodeKtx2(tex, kind, opt, work) {
   if (largest > opt.maxSize) img = img.resize({ width: opt.maxSize, height: opt.maxSize, fit: 'inside' });
   await img.png().toFile(png);
 
-  const args = ['-ktx2', '-mipmap', '-q', String(opt.quality), '-output_file', ktx];
+  const uastc = kind !== 'color' && (opt.uastc === 'all' || opt.uastc === kind);
+  const q = kind === 'color' || !opt.dataQuality ? opt.quality : opt.dataQuality;
+  const args = uastc
+    ? ['-ktx2', '-mipmap', '-uastc', '-uastc_level', '2', '-uastc_rdo_l', '1.0', '-output_file', ktx]
+    : ['-ktx2', '-mipmap', '-q', String(q), '-output_file', ktx];
   if (kind === 'normal') args.push('-normal_map');
   else if (kind === 'data') args.push('-linear');
   args.push(png);
@@ -82,7 +94,7 @@ async function encodeKtx2(tex, kind, opt, work) {
   const before = tex.getImage().byteLength;
   tex.setImage(new Uint8Array(data)).setMimeType('image/ktx2');
   if (tex.getURI()) tex.setURI(tex.getURI().replace(/\.\w+$/, '.ktx2'));
-  return { name: tex.getName(), kind, size: `${meta.width}x${meta.height}`, before, after: data.byteLength };
+  return { name: tex.getName(), kind: uastc ? `${kind}／UASTC` : kind, size: `${meta.width}x${meta.height}`, before, after: data.byteLength };
 }
 
 async function main() {
