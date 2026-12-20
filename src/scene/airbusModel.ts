@@ -21,7 +21,7 @@ import { A350_DISPLAY_LAYOUT, CockpitDisplays } from './cockpitDisplays';
 import { beaconFlash, ExteriorLights, strobeFlash, type ExteriorLightState } from './exteriorLights';
 import { isOnRunway } from '../sim/terrainData';
 import type { TimeOfDay } from './environmentRig';
-import { AXIS_X, AXIS_Y, AXIS_Z, DEG, HingePart, extraNumber, findNode, moveToward } from './hingeParts';
+import { AXIS_X, AXIS_Y, AXIS_Z, DEG, HingePart, blenderLocalToGltf, extraNumber, findNode, moveToward } from './hingeParts';
 import { createCockpitControls } from './cockpitControls';
 import { nightFactorFor } from './night/nightLights';
 import { applyCockpitFlood, applyGrazingEmissiveFade } from './night/aircraftNightShading';
@@ -392,6 +392,23 @@ function bindStarluxA350Model(scene: THREE.Group, config: AircraftConfig): Airbu
     .filter((n): n is THREE.Object3D => n !== null)
     .map((n) => ({ part: new HingePart(n, AXIS_Z, -1e9, 1e9), angleDeg: 0 }));
 
+  // 反推（v06 起）：套筒沿 slide_axis 後移 travel_m，露出葉柵；v05 以前沒有這些節點，找不到時只略過不警告
+  const reverserMissing: string[] = [];
+  const reversers = (['L', 'R'] as const)
+    .map((side) => {
+      const slide = findNode(scene, `SLX_A350_Engine6_Reverser_${side}_Slide`, reverserMissing);
+      const cascade = findNode(scene, `SLX_A350_Engine6_Cascade_${side}`, reverserMissing);
+      if (!slide) return null;
+      const part = new HingePart(slide, AXIS_Y, 0, 0);
+      // slide_axis 是 Blender 本地方向 → glTF 本地 → 父節點座標（setOffset 以父節點座標平移）
+      const dir = blenderLocalToGltf(slide.userData?.slide_axis, [0, -1, 0]).normalize().applyQuaternion(slide.quaternion);
+      const travel = extraNumber(slide, 'travel_m', 0.55);
+      if (cascade) cascade.visible = false;
+      return { part, cascade, dir, travel };
+    })
+    .filter((r): r is NonNullable<typeof r> => r !== null);
+  if (reversers.length > 0) missing.push(...reverserMissing);
+
   const beaconMats = cloneMaterialOf('SLX_A350_Beacons_Red');
   const landingMats = cloneMaterialOf('SLX_A350_NoseGear_Lights');
   const strobeMats = [...cloneMaterialOf('SLX_A350_StrobeLight_L'), ...cloneMaterialOf('SLX_A350_StrobeLight_R')];
@@ -497,6 +514,13 @@ function bindStarluxA350Model(scene: THREE.Group, config: AircraftConfig): Airbu
       const loaded = b.contact >= 0 && (physics.contactCompression[b.contact] ?? 0) > 0.001;
       b.deg = moveToward(b.deg, loaded ? 0 : b.airDeg, 25 * dt);
       b.part.setAngle(b.deg);
+    }
+
+    const rev = THREE.MathUtils.clamp(physics.reverserPosition, 0, 1);
+    for (const r of reversers) {
+      const d = r.travel * rev;
+      r.part.setOffset(r.dir.x * d, r.dir.y * d, r.dir.z * d);
+      if (r.cascade) r.cascade.visible = rev > 0.01;
     }
 
     const fanRadPerSec = 8 + physics.actualThrust * 48;
