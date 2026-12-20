@@ -322,6 +322,7 @@ export default function App() {
         flightAssist: initialSettings.flightAssist,
         hudMode: initialSettings.hudMode,
         hudColor: initialSettings.hudColor,
+        quality: initialSettings.quality,
       }
     );
     engineRef.current = engine;

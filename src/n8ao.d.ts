@@ -14,11 +14,15 @@ declare module 'n8ao' {
     aoSamples: number;
     denoiseSamples: number;
     denoiseRadius: number;
+    /** 透明物件另外重畫兩次場景（預設依場景自動偵測） */
+    transparencyAware: boolean;
   }
 
   export class N8AOPostPass extends Pass {
     constructor(scene: Scene, camera: Camera, width?: number, height?: number);
     configuration: N8AOConfiguration;
+    /** true（預設）時每幀走訪場景，有透明材質就開啟 transparencyAware */
+    autoDetectTransparency: boolean;
     setQualityMode(mode: 'Performance' | 'Low' | 'Medium' | 'High' | 'Ultra'): void;
   }
 }
