@@ -1,4 +1,4 @@
-# 機場套件 v04（松山、花蓮、金門共用）：航廈大／小、空橋、塔台、棚廠（v02 通用元件）＋依實際配置的機場場站（v03）
+# 機場套件 v05（松山、花蓮、金門、高雄、澎湖共用）：航廈大／小、空橋、塔台、棚廠（v02 通用元件）＋依實際配置的機場場站（v03）
 # 用法：blender -b --factory-startup -P build_airport_kit.py -- <out_blend> <out_glb> <tex_dir>
 #       或 python3 build_airport_kit.py <out_blend> <out_glb> <tex_dir>（pip 安裝 bpy 模組）
 # 座標：Blender +Z 上；各元件原點在地面中心；航廈與空橋的「空側」（停機坪側）朝 -X；1 單位 = 1 m
@@ -14,6 +14,7 @@
 #   匯出 glTF 後即為 Airport_<id> 群組的本地座標（+X 右側、−Z 航向），遊戲端放在 (0, 0, 0)。
 #   樓高、立面、空橋數與位置、塔台位置、地勤配置為依地圖形狀推估（需驗證）。
 # v04 新增（只增不改）：APT_Site_kinmen（金門尚義），配置為推估值（tools/blender/data/airport_layout_kinmen_est.json），需驗證。
+# v05 新增（只增不改）：APT_Site_kaohsiung、APT_Site_penghu，依 OSM 實際配置（tools/blender/data/airport_layout_south_osm.json，ODbL 1.0）。
 import bpy, bmesh, math, sys, os, json
 import numpy as np
 from mathutils import Vector, Matrix
@@ -752,7 +753,132 @@ def site(apt):
             for p in o.data.polygons: p.use_smooth = False
     return root, objs
 
+
+# ===========================================================================
+# v05（第三輪 V8）：高雄小港、澎湖馬公依 OSM 實際配置的場站（APT_Site_kaohsiung／APT_Site_penghu）
+# 資料：tools/blender/data/airport_layout_south_osm.json（Overture Maps 取得之 OSM 圖徵，ODbL 1.0；
+#       由 tools/blender/data/make_airport_layout_south.py 產生）。點 = [cross, along] = Blender (x, y)。
+# 兩座機場的航廈都在跑道航向右側（+X），空側朝 −X。樓高、立面、空橋判定、塔台（高雄）位置為推估，需驗證。
+# ===========================================================================
+SOUTH = {k: v for k, v in json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'airport_layout_south_osm.json'), encoding='utf-8')).items() if not k.startswith('_')}
+# 高雄塔台：OSM 未標示，暫放在兩座航廈之間的陸側（推估，需驗證）
+SOUTH_TOWER_EST = {'kaohsiung': (860.0, -735.0)}
+
+def poly_area(P):
+    return abs(sum(P[i][0] * P[(i + 1) % len(P)][1] - P[(i + 1) % len(P)][0] * P[i][1] for i in range(len(P)))) / 2
+
+def nearest_on_poly(P, x, y):
+    """多邊形邊界上離 (x, y) 最近的點與距離"""
+    best = None
+    for i in range(len(P)):
+        (ax, ay), (bx, by) = P[i], P[(i + 1) % len(P)]
+        dx, dy = bx - ax, by - ay; L2 = dx * dx + dy * dy
+        t = 0.0 if L2 < 1e-9 else max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / L2))
+        px, py = ax + dx * t, ay + dy * t; dd = math.hypot(x - px, y - py)
+        if best is None or dd < best[2]: best = (px, py, dd)
+    return best
+
+def stand_v(mb, nx_, ny_, vx, vy, lead=60.0):
+    """任意方向的機位標線：(nx_, ny_) 機鼻停止點，(vx, vy) 機尾方向（朝滑行線）單位向量"""
+    px, py = -vy, vx
+    line(mb, [(nx_ + vx * 2, ny_ + vy * 2), (nx_ + vx * lead, ny_ + vy * lead)], 0.3, WARN)
+    line(mb, [(nx_ - px * 3.5, ny_ - py * 3.5), (nx_ + px * 3.5, ny_ + py * 3.5)], 0.5, PWHITE)
+    x0, y0 = nx_ - vx * 4, ny_ - vy * 4; x1, y1 = nx_ + vx * 44, ny_ + vy * 44
+    for s_ in (-20, 20):
+        line(mb, [(x0 + px * s_, y0 + py * s_), (x1 + px * s_, y1 + py * s_)], 0.2, PRED)
+    line(mb, [(x0 - px * 20, y0 - py * 20), (x0 + px * 20, y0 + py * 20)], 0.2, PRED)
+
+BANDS_TERM = [(0, 1.0, CONC), (1.0, 5.4, GLASS), (5.4, 6.0, ACCENT), (6.0, 7.8, CONC), (7.8, 14.2, GLASS), (14.2, 15.8, CONC)]
+
+def site_osm(apt):
+    D = SOUTH[apt]
+    root = bpy.data.objects.new(f'APT_Site_{apt}', None); col.objects.link(root)
+    root['version'] = 'v05'
+    root['source'] = '© OpenStreetMap contributors（ODbL 1.0），經 Overture Maps 2026-12-16.0 取得'
+    root['kit_note'] = '原點＝跑道中點；+X＝航向右側；+Y＝航向（glTF −Z）；遊戲端放在 Airport_<id> 群組 (0,0,0)'
+    objs = {}
+    def add(o, loc=(0, 0, 0), rot=0.0):
+        o.location = loc; o.rotation_euler = (0, 0, rot); o.parent = root; o['version'] = 'v05'; objs[o.name] = o; return o
+    mk = MB(); gse = MB(); lights = MB(); t = MB(); oth = MB(); hg = MB()
+    terms = []
+    for b in D['buildings']:
+        P = clean(b['poly'])
+        if len(P) < 3: continue
+        nm = b['name'] or ''; cls = b['class'] or ''
+        if '航廈' in nm or '航空站' in nm:
+            fl = b['floors'] or 3
+            roof = max(15.8, fl * 5.2)
+            bands = BANDS_TERM + ([(15.8, roof, GLASS)] if roof > 17 else [])
+            building(t, P, bands + [(roof, roof + 1.6, CONC)], roof + 1.6, +1)
+            terms.append(P)
+        elif cls == 'hangar' or '棚廠' in nm:
+            fitted_hangar(hg, P, -1)
+        else:
+            # 其他場站建物：依 OSM 樓層或用途推估高度（需驗證）
+            h = (b['floors'] * 3.6) if b['floors'] else {'parking': 14.0, 'fire_station': 8.0, 'commercial': 12.0, 'transportation': 12.0, 'service': 10.0}.get(cls, 8.0)
+            if '塔台' in nm: h = 9.0
+            bands = [(0, 1.0, CONC), (1.0, h - 1.2, DARK if cls == 'parking' else CONC), (h - 1.2, h, ACCENT)]
+            if h >= 8 and cls != 'parking':
+                bands = [(0, 1.0, CONC), (1.0, h * 0.45, GLASS), (h * 0.45, h * 0.55, CONC), (h * 0.55, h - 1.2, GLASS), (h - 1.2, h, CONC)]
+            building(oth, P, bands, h, +1, canopy=False, fin_step=12.0)
+            if '塔台' in nm:
+                xs = [p[0] for p in P]; ys = [p[1] for p in P]
+                add(tower(f'Collider_APT_{apt}_Tower', H=36.0), ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2, 0), math.pi)
+    if apt in SOUTH_TOWER_EST:
+        add(tower(f'Collider_APT_{apt}_Tower', H=48.0), (*SOUTH_TOWER_EST[apt], 0), math.pi)
+    add(oth.obj(f'Collider_APT_{apt}_Buildings'))
+    if hg.bm.faces: add(hg.obj(f'Collider_APT_{apt}_Hangars'))
+    # 鋪面：停機坪、直升機坪；滑行道（平行滑行道由遊戲端繪製）為 23 m 寬鋪面＋黃色中心線
+    for a in D['aprons']:
+        P = clean(a['poly'])
+        if len(P) >= 3: flat_poly(mk, P, 0.08 if a['name'] == 'helipad' else 0.10, APRON)
+    for tw in D['taxiways']:
+        if tw.get('parallel') or tw['kind'] != 'taxiway': continue
+        line(mk, tw['line'], 23.0, APRON, z=0.07)
+        line(mk, tw['line'], 0.3, WARN)
+    # 機位：離航廈邊緣 70 m 內的機門設空橋（固定連通道＋旋轉台），其餘為遠端機位（登機梯）
+    nb = 0
+    for k, (gx, gy) in enumerate(D['gates']):
+        near = min((nearest_on_poly(P, gx, gy) for P in terms), key=lambda q: q[2]) if terms else None
+        if near and near[2] < 70.0 and near[2] > 0.5:
+            vx, vy = (gx - near[0]) / near[2], (gy - near[1]) / near[2]
+            bx, by = near[0] + vx * 2.0, near[1] + vy * 2.0
+            rx, ry = near[0] + vx * 14.0, near[1] + vy * 14.0
+            fixed_link(t, (bx, by), (rx - vx * 2.8, ry - vy * 2.8))
+            nb += 1
+            add(jetbridge(f'APT_{apt}_JetBridge_{nb}'), (rx, ry, 0), math.atan2(-vy, -vx))
+            nose = (rx + vx * 26.5, ry + vy * 26.5)
+            stand_v(mk, nose[0], nose[1], vx, vy)
+            if abs(vx) > 0.7:
+                f_ = 1 if vx > 0 else -1
+                place_v(gse, 'belt', nose[0] + vx * 26, nose[1] + 4.0, -f_)
+                place_v(gse, 'cart', nose[0] + vx * 27, nose[1] + 10.5, -f_)
+        else:
+            vx, vy = -1.0, 0.0                                                 # 遠端機位：機鼻朝陸側（+X）
+            stand_v(mk, gx, gy, vx, vy)
+            place_v(gse, 'stairs', gx - 6, gy - 4.0, 1)
+            if k % 2 == 0: place_v(gse, 'cart', gx - 26, gy + 9.5, 1)
+            else: place_v(gse, 'fuel', gx - 18, gy + 13.0, 1)
+    add(t.obj(f'Collider_APT_{apt}_Terminals'))
+    # 照明桿：沿各停機坪邊緣約每 90 m 一支（推估）
+    nm_ = 0
+    for a in D['aprons']:
+        if a['name'] == 'helipad': continue
+        P = clean(a['poly']); acc = 0.0
+        for i in range(len(P)):
+            (ax, ay), (bx, by) = P[i], P[(i + 1) % len(P)]
+            L = math.hypot(bx - ax, by - ay); s_ = 90.0 - acc
+            while s_ < L and nm_ < 60:
+                flood_mast(lights, ax + (bx - ax) * s_ / L, ay + (by - ay) * s_ / L); nm_ += 1; s_ += 90.0
+            acc = (acc + L) % 90.0
+    add(mk.obj(f'APT_{apt}_ApronMarkings')); add(gse.obj(f'APT_{apt}_GSE')); add(lights.obj(f'APT_{apt}_ApronLights'))
+    for o in objs.values():
+        if o.type == 'MESH':
+            for p in o.data.polygons: p.use_smooth = False
+    return root, objs
+
 sites = {k: site(k) for k in ('songshan', 'hualien', 'kinmen')}
+sites.update({k: site_osm(k) for k in ('kaohsiung', 'penghu')})
 
 def tris(o): return sum(len(p.vertices) - 2 for p in o.data.polygons)
 rep['tris'] = {k: tris(o) for k, o in parts.items()}
@@ -761,6 +887,7 @@ for k, (root, objs) in sites.items():
     rep[f'site_{k}'] = {n: (tris(o), len(o.data.materials)) for n, o in objs.items()}
     rep[f'site_{k}_total'] = {'tris': sum(v[0] for v in rep[f'site_{k}'].values()), 'draw_calls': sum(v[1] for v in rep[f'site_{k}'].values())}
 sites['songshan'][0].location = (0, 4000, 0); sites['hualien'][0].location = (0, 8000, 0); sites['kinmen'][0].location = (0, 12000, 0)   # .blend 內分開擺放
+sites['kaohsiung'][0].location = (0, 16000, 0); sites['penghu'][0].location = (0, 20000, 0)
 bpy.ops.wm.save_as_mainfile(filepath=OUT_BLEND, compress=True)
 for o in parts.values(): o.location = (0, 0, 0)
 for root, _ in sites.values(): root.location = (0, 0, 0)
