@@ -248,7 +248,9 @@ export class FlightEngine {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(58, width / height, 0.35, VIEW_CONFIG.far);
     this.cameraRig = new CameraRig(this.camera);
-    this.postFx = new PostFx(this.renderer, this.scene, this.camera);
+    this.postFx = new PostFx(this.renderer, this.scene, this.camera, (active) => {
+      document.body.dataset.postfx = active ? 'on' : 'off';
+    });
     this.postFxOnSoftwareGl = new URLSearchParams(window.location.search).get('postfx') === '1';
 
     // Build textures, environment, coastal metropolis + airport, and Airbus commercial airliner
@@ -373,7 +375,7 @@ export class FlightEngine {
     const veg = this.isSoftwareGl && !this.postFxOnSoftwareGl ? VEGETATION_SOFTWARE_GL : p.vegetation;
     this.world.setVegetation(veg);
     // 煙霧測試用：後處理合成器、植被是否啟用
-    document.body.dataset.postfx = this.postFx.active ? 'on' : 'off';
+    document.body.dataset.postfx ??= 'off';
     document.body.dataset.vegetation = veg.enabled ? 'on' : 'off';
     const roads = this.isSoftwareGl && !this.postFxOnSoftwareGl ? ROADS_SOFTWARE_GL : p.roads;
     this.world.setRoads(roads);

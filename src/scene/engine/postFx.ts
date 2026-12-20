@@ -7,19 +7,12 @@
 //   3. ACES Filmic 色調映射與 sRGB 輸出
 // 場景繪進離屏緩衝時 three 不會套用色調映射，所以色調映射只在最後做一次，與原本直接繪製的結果一致。
 // 「低」畫質與軟體繪製（CI）不建立合成器，直接 renderer.render，行為與 V3 之前相同。
+//
+// S2 程式分割（2026-12-20）：合成器本體在 postFxComposer.ts，第一次需要時才以 import() 載入，
+// 不計入啟動必載程式；載入完成前直接繪製（進入遊戲時通常已在載入畫面期間載完）。
 
 import * as THREE from 'three';
-import {
-  BloomEffect,
-  EffectComposer,
-  EffectPass,
-  RenderPass,
-  SMAAEffect,
-  SMAAPreset,
-  ToneMappingEffect,
-  ToneMappingMode,
-} from 'postprocessing';
-import { N8AOPostPass } from 'n8ao';
+import type { ComposerHandle } from './postFxComposer';
 
 export interface PostFxSettings {
   /** false＝不建立合成器，直接繪製 */
@@ -38,38 +31,47 @@ export const POSTFX_OFF: Readonly<PostFxSettings> = { enabled: false, multisampl
 // 否則儀表板與窗框會整片變暗，窗框邊緣出現黑暈
 export const AO_RADIUS_EXTERIOR_M = 5;
 export const AO_RADIUS_COCKPIT_M = 0.6;
-// 泛光只取 HDR 亮度 > 1 的部分，太陽圓盤（約 ×24）與燈光才會發光，地表與雲不會糊掉
-const BLOOM_THRESHOLD = 1.0;
+
+type ComposerModule = typeof import('./postFxComposer');
+let modulePromise: Promise<ComposerModule> | null = null;
+/** 動態載入合成器模組（只下載一次） */
+function loadComposerModule(): Promise<ComposerModule> {
+  modulePromise ??= import('./postFxComposer');
+  return modulePromise;
+}
 
 export class PostFx {
-  private composer: EffectComposer | null = null;
-  private aoPass: N8AOPostPass | null = null;
-  private bloom: BloomEffect | null = null;
+  private handle: ComposerHandle | null = null;
   private settings: PostFxSettings = { ...POSTFX_OFF };
   private aoRadius = AO_RADIUS_EXTERIOR_M;
+  /** 每次要求重建遞增；動態載入完成時若已有更新的要求則放棄 */
+  private buildSeq = 0;
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
     private readonly scene: THREE.Scene,
     private readonly camera: THREE.PerspectiveCamera,
+    /** 合成器建立或移除時通知（煙霧測試的 body.dataset.postfx） */
+    private readonly onActiveChange: (active: boolean) => void = () => {},
   ) {}
 
   get active(): boolean {
-    return this.composer !== null;
+    return this.handle !== null;
   }
 
   apply(next: PostFxSettings): void {
     const prev = this.settings;
     this.settings = { ...next };
     if (!next.enabled) {
+      this.buildSeq++;
       this.disposeComposer();
       return;
     }
     // 結構改變（多重取樣、AO 有無）時重建；只改強度就直接調整
     const rebuild =
-      !this.composer || prev.multisampling !== next.multisampling || prev.ao !== next.ao || (prev.bloom > 0) !== (next.bloom > 0);
+      !this.handle || prev.multisampling !== next.multisampling || prev.ao !== next.ao || (prev.bloom > 0) !== (next.bloom > 0);
     if (rebuild) this.build();
-    else this.tune();
+    else this.handle?.setBloom(next.bloom);
   }
 
   /** WebGL 內容恢復後重建全部緩衝 */
@@ -81,81 +83,49 @@ export class PostFx {
   setAoRadius(meters: number): void {
     if (meters === this.aoRadius) return;
     this.aoRadius = meters;
-    if (this.aoPass) this.aoPass.configuration.aoRadius = meters;
+    this.handle?.setAoRadius(meters);
   }
 
   render(dt: number): void {
-    if (this.composer) this.composer.render(dt);
+    if (this.handle) this.handle.render(dt);
     else this.renderer.render(this.scene, this.camera);
   }
 
   setSize(width: number, height: number): void {
-    this.composer?.setSize(width, height);
+    this.handle?.setSize(width, height);
   }
 
   /** 像素比改變（畫質切換）後須重設緩衝大小 */
   refreshSize(): void {
-    if (!this.composer) return;
+    if (!this.handle) return;
     const size = this.renderer.getSize(new THREE.Vector2());
-    this.composer.setSize(size.x, size.y);
+    this.handle.setSize(size.x, size.y);
   }
 
   dispose(): void {
+    this.buildSeq++;
     this.disposeComposer();
   }
 
   private build(): void {
-    this.disposeComposer();
-    const s = this.settings;
-    const size = this.renderer.getSize(new THREE.Vector2());
-    const composer = new EffectComposer(this.renderer, {
-      frameBufferType: THREE.HalfFloatType,
-      multisampling: s.multisampling,
-    });
-    composer.addPass(new RenderPass(this.scene, this.camera));
-
-    if (s.ao !== 'off') {
-      const ao = new N8AOPostPass(this.scene, this.camera, size.x, size.y);
-      ao.configuration.aoRadius = this.aoRadius;
-      ao.configuration.distanceFalloff = 1.0;
-      ao.configuration.intensity = 2.2;
-      ao.configuration.halfRes = s.ao === 'half';
-      ao.configuration.depthAwareUpsampling = true;
-      // N8AO 預設會自行做 gamma 校正；這裡輸出接後續效果，須保持線性
-      ao.configuration.gammaCorrection = false;
-      ao.setQualityMode(s.ao === 'full' ? 'High' : 'Medium');
-      composer.addPass(ao);
-      this.aoPass = ao;
-    }
-
-    const effects = [];
-    if (s.bloom > 0) {
-      this.bloom = new BloomEffect({
-        mipmapBlur: true,
-        luminanceThreshold: BLOOM_THRESHOLD,
-        luminanceSmoothing: 0.25,
-        intensity: s.bloom,
-        radius: 0.72,
+    const seq = ++this.buildSeq;
+    loadComposerModule()
+      .then((mod) => {
+        if (seq !== this.buildSeq || !this.settings.enabled) return;
+        this.disposeComposer();
+        this.handle = mod.buildComposer(this.renderer, this.scene, this.camera, this.settings, this.aoRadius);
+        this.onActiveChange(true);
+      })
+      .catch((err) => {
+        // 下載失敗（離線等）：維持直接繪製，不影響遊戲
+        console.warn('[後處理] 合成器模組載入失敗，改為直接繪製', err);
       });
-      effects.push(this.bloom);
-    }
-    if (s.multisampling === 0) effects.push(new SMAAEffect({ preset: SMAAPreset.HIGH }));
-    effects.push(new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC }));
-    composer.addPass(new EffectPass(this.camera, ...effects));
-    composer.setSize(size.x, size.y);
-    this.composer = composer;
-  }
-
-  private tune(): void {
-    if (this.bloom) this.bloom.intensity = this.settings.bloom;
   }
 
   private disposeComposer(): void {
-    // EffectComposer 建立時會把 renderer.autoClear 設為 false；回到直接繪製前須還原，否則畫面不清除而殘影累積
-    if (this.composer) this.renderer.autoClear = true;
-    this.composer?.dispose();
-    this.composer = null;
-    this.aoPass = null;
-    this.bloom = null;
+    if (!this.handle) return;
+    this.handle.dispose();
+    this.handle = null;
+    this.onActiveChange(false);
   }
 }
