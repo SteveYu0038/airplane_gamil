@@ -599,6 +599,36 @@ try {
     else fail(`道路異常：狀態 ${roadState}、網格 ${meshes}`);
   }
 
+  // 13j. S1 一鍵效能基準：?bench=fast 跑完 3 場景 × 4 畫質，產生 12 段結果與表格，結束後還原設定
+  {
+    const benchPage = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    const benchErrors = [];
+    benchPage.on('pageerror', (err) => benchErrors.push(err.message));
+    benchPage.on('console', (msg) => {
+      if (msg.type() === 'error') benchErrors.push(msg.text());
+    });
+    await benchPage.goto(`${BASE_URL}?bench=fast`, { waitUntil: 'load' });
+    const state = await benchPage
+      .waitForFunction(() => ['done', 'error', 'cancelled'].includes(document.body.dataset.bench ?? ''), null, { timeout: 300_000, polling: 1000 })
+      .then(() => benchPage.evaluate(() => document.body.dataset.bench))
+      .catch(() => 'timeout');
+    const summary = await benchPage.evaluate(() => {
+      const r = window.__benchReport;
+      return {
+        segments: r?.results.length ?? 0,
+        scenes: [...new Set((r?.results ?? []).map((x) => x.scene))].length,
+        framesOk: (r?.results ?? []).every((x) => x.frame.frames > 0 && x.drawCalls.max > 0),
+        rows: document.querySelectorAll('[data-testid=bench-table] tbody tr').length,
+      };
+    });
+    await benchPage.close();
+    if (state === 'done' && summary.segments === 12 && summary.scenes === 3 && summary.framesOk && summary.rows === 12 && benchErrors.length === 0) {
+      pass('效能基準：3 場景 × 4 畫質共 12 段完成，表格與結果資料完整');
+    } else {
+      fail(`效能基準異常：狀態 ${state}、${JSON.stringify(summary)}、錯誤 ${benchErrors.slice(0, 2).join(' | ')}`);
+    }
+  }
+
   // 14. 全程無執行期錯誤
   if (pageErrors.length === 0) pass('全程無頁面例外、主控台錯誤或失敗請求');
   else pageErrors.forEach((e) => fail(e));

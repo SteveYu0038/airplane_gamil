@@ -83,7 +83,7 @@ export interface TerrainStreamer {
   update: (camPos: THREE.Vector3) => void;
   /** 立即把所有區塊建到目前位置應有的層級（初始化用） */
   primeAt: (pos: THREE.Vector3) => void;
-  getStats: () => { chunks: number; triangles: number; pending: number };
+  getStats: () => { chunks: number; triangles: number; pending: number; satelliteTiles: number };
   /** 衛星分塊影像的載入／釋放距離與開關（畫質分級用；未指定的欄位維持原值） */
   setSatelliteRange: (range: Partial<SatelliteRange>) => void;
   /**
@@ -536,7 +536,7 @@ export function createTerrainStreamer(material: THREE.MeshStandardMaterial): Ter
       count++;
       if (c.mesh.visible && c.mesh.geometry.index) triangles += c.mesh.geometry.index.count / 3;
     }
-    return { chunks: count, triangles, pending };
+    return { chunks: count, triangles, pending, satelliteTiles: sat.getStats().tileTextures };
   };
 
   return {

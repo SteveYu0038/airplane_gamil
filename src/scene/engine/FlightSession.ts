@@ -14,7 +14,8 @@ import {
   type StartScenario,
 } from '../../sim/scenarioSpawn';
 import type { SpawnSpec } from '../../sim/spawn';
-import { getAirports, getWorldLayout, loadTilesAround } from '../../sim/terrainData';
+import { getAirports, getWorldLayout, loadTilesAround, sampleTerrainHeight } from '../../sim/terrainData';
+import { FT_PER_M } from '../../nav/core';
 import { buildMissionCatalog, missionSpawnSpec } from '../../game/missions/missionCatalog';
 import type { MissionDefinition } from '../../game/missions/missionTypes';
 import type { MissionRunner } from '../../game/missions/missionRunner';
@@ -95,6 +96,26 @@ export class FlightSession {
 
   private isDefaultDeparture(): boolean {
     return this.departure.airportId === DEFAULT_DEPARTURE.airportId && this.departure.endIndex === DEFAULT_DEPARTURE.endIndex;
+  }
+
+  /**
+   * 效能基準用：把飛機放到任意出生點（不改變出發機場設定）。
+   * clearanceM 指定時，空中起點的高度至少為周圍 4 km 內最高地形加此值（山區場景用）。
+   */
+  async spawnAt(spec: SpawnSpec, opts: { clearanceM?: number } = {}): Promise<void> {
+    const seq = ++this.spawnSeq;
+    this.abortActiveMission();
+    await loadTilesAround(spec.x, spec.z, SPAWN_TERRAIN_RADIUS_M);
+    if (seq !== this.spawnSeq) return;
+    let s = spec;
+    if (spec.kind === 'air' && opts.clearanceM !== undefined) {
+      let top = 0;
+      for (let dx = -4000; dx <= 4000; dx += 500) {
+        for (let dz = -4000; dz <= 4000; dz += 500) top = Math.max(top, sampleTerrainHeight(spec.x + dx, spec.z + dz));
+      }
+      s = { ...spec, altitudeFt: Math.max(spec.altitudeFt, Math.round((top + opts.clearanceM) * FT_PER_M)) };
+    }
+    this.deps.respawn(createSpawnState(s, this.deps.getAircraft().config));
   }
 
   /** 任務清單（依目前載入的世界資料產生） */
