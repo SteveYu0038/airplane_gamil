@@ -29,7 +29,14 @@ export interface VegetationPerf {
   farTrees: number;
 }
 
-export type FullPerfStats = PerfStats & RenderStats & { softwareGl: boolean; vegetation?: VegetationPerf };
+export type FullPerfStats = PerfStats &
+  RenderStats & {
+    softwareGl: boolean;
+    vegetation?: VegetationPerf;
+    /** 目前繪製像素比與 S3 動態解析度倍率 */
+    pixelRatio?: number;
+    renderScale?: number;
+  };
 
 /** 第 p 百分位數（最近排名法）；空陣列回傳 0 */
 export function percentile(values: readonly number[], p: number): number {

@@ -23,6 +23,9 @@ export const PerfOverlay: React.FC<PerfOverlayProps> = ({ stats }) => {
     ...(stats.vegetation
       ? ([['樹木 近景／遠景', `${fmtInt(stats.vegetation.nearTrees)}／${fmtInt(stats.vegetation.farTrees)}`]] as Array<[string, string]>)
       : []),
+    ...(stats.pixelRatio !== undefined
+      ? ([['像素比（動態倍率）', `${fmt(stats.pixelRatio, 2)}（×${fmt(stats.renderScale ?? 1, 2)}）`]] as Array<[string, string]>)
+      : []),
     ['WebGL', stats.softwareGl ? '軟體繪製' : '硬體加速'],
   ];
   return (

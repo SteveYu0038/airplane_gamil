@@ -6,6 +6,7 @@ import type { PostFxSettings } from './postFx';
 import type { FarShadowSettings } from './farShadow';
 import type { VegetationSettings } from '../vegetation/vegetationSystem';
 import type { RoadSettings } from '../roads/roadSystem';
+import type { SatelliteRange } from '../terrainSatellite';
 import type { CloudSettings } from '../clouds/cloudField';
 
 export type QualityPreset = 'ultra' | 'high' | 'medium' | 'low';
@@ -22,6 +23,9 @@ export interface QualityProfile {
   /** 繪製解析度 = devicePixelRatio × pixelRatioScale，再以 pixelRatioCap 夾住 */
   pixelRatioScale: number;
   pixelRatioCap: number;
+  /** S3 動態解析度：倍率下限（上限為 pixelRatioScale；兩者相同＝不調整）與 P95 幀時間目標（ms） */
+  dynamicScaleMin: number;
+  dynamicTargetP95Ms: number;
   /** 貼圖各向異性過濾倍數（受 GPU 上限夾住） */
   anisotropy: number;
   /** V3 地表近景細節：強度 0～1 與完全淡出距離（公尺） */
@@ -35,43 +39,54 @@ export interface QualityProfile {
   vegetation: VegetationSettings;
   /** V5 道路、鐵路、河川：巷道與小溪距離、主要道路與河川距離 */
   roads: RoadSettings;
+  /** 衛星分塊影像載入／釋放距離（公尺）與開關（資源預算 R6；低畫質只用總覽影像） */
+  satellite: SatelliteRange;
   /** V2 積雲：產生半徑與雲團數上限 */
   clouds: CloudSettings;
 }
 
 export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> = Object.freeze({
   // 極致：陰影 4096²（約 9.5 cm／像素）、超取樣 1.25 倍、各向異性 16×
-  ultra: { label: '極致', shadows: true, shadowMapSize: 4096, pixelRatioScale: 1.25, pixelRatioCap: 3, anisotropy: 16, terrainDetail: 1, terrainDetailFarM: 3500,
+  ultra: { label: '極致', shadows: true, shadowMapSize: 4096, pixelRatioScale: 1.25, pixelRatioCap: 3, dynamicScaleMin: 1, dynamicTargetP95Ms: 25, anisotropy: 16, terrainDetail: 1, terrainDetailFarM: 3500,
     postFx: { enabled: true, multisampling: 4, ao: 'full', bloom: 0.7 },
     farShadow: { enabled: true, extentM: 8000, mapSize: 4096 },
     vegetation: { enabled: true, nearM: 650, farM: 4500, density: 1 },
     roads: { enabled: true, nearM: 5000, farM: 14000 },
-    clouds: { enabled: true, radiusM: 42000, maxPuffs: 9000 } },
+    clouds: { enabled: true, radiusM: 42000, maxPuffs: 9000 },
+    satellite: { loadM: 16000, releaseM: 20000, tiles: true } },
   // 高：陰影 2048²（v1 為 1024²）、原生解析度（上限 2）、各向異性 8×
-  high: { label: '高', shadows: true, shadowMapSize: 2048, pixelRatioScale: 1, pixelRatioCap: 2, anisotropy: 8, terrainDetail: 1, terrainDetailFarM: 2500,
+  high: { label: '高', shadows: true, shadowMapSize: 2048, pixelRatioScale: 1, pixelRatioCap: 2, dynamicScaleMin: 0.85, dynamicTargetP95Ms: 20, anisotropy: 8, terrainDetail: 1, terrainDetailFarM: 2500,
     postFx: { enabled: true, multisampling: 4, ao: 'half', bloom: 0.6 },
     farShadow: { enabled: true, extentM: 6000, mapSize: 2048 },
     vegetation: { enabled: true, nearM: 450, farM: 3200, density: 1 },
     roads: { enabled: true, nearM: 3500, farM: 11000 },
-    clouds: { enabled: true, radiusM: 34000, maxPuffs: 7000 } },
-  medium: { label: '中', shadows: true, shadowMapSize: 1024, pixelRatioScale: 1, pixelRatioCap: 1.5, anisotropy: 4, terrainDetail: 0.85, terrainDetailFarM: 1600,
+    clouds: { enabled: true, radiusM: 34000, maxPuffs: 7000 },
+    satellite: { loadM: 12000, releaseM: 16000, tiles: true } },
+  medium: { label: '中', shadows: true, shadowMapSize: 1024, pixelRatioScale: 1, pixelRatioCap: 1.5, dynamicScaleMin: 1, dynamicTargetP95Ms: 18, anisotropy: 4, terrainDetail: 0.85, terrainDetailFarM: 1600,
     postFx: { enabled: true, multisampling: 0, ao: 'off', bloom: 0.5 },
     farShadow: { enabled: true, extentM: 4000, mapSize: 1024 },
     vegetation: { enabled: true, nearM: 280, farM: 2200, density: 0.75 },
     roads: { enabled: true, nearM: 2000, farM: 8000 },
-    clouds: { enabled: true, radiusM: 24000, maxPuffs: 4500 } },
-  low: { label: '低', shadows: false, shadowMapSize: 1024, pixelRatioScale: 1, pixelRatioCap: 1, anisotropy: 2, terrainDetail: 0, terrainDetailFarM: 1000,
+    clouds: { enabled: true, radiusM: 24000, maxPuffs: 4500 },
+    satellite: { loadM: 8000, releaseM: 11000, tiles: true } },
+  low: { label: '低', shadows: false, shadowMapSize: 1024, pixelRatioScale: 1, pixelRatioCap: 1, dynamicScaleMin: 1, dynamicTargetP95Ms: 18, anisotropy: 2, terrainDetail: 0, terrainDetailFarM: 1000,
     postFx: { enabled: false, multisampling: 0, ao: 'off', bloom: 0 },
     farShadow: { enabled: false, extentM: 4000, mapSize: 1024 },
     vegetation: { enabled: true, nearM: 0, farM: 1400, density: 0.5 },
     roads: { enabled: true, nearM: 0, farM: 5000 },
-    clouds: { enabled: true, radiusM: 16000, maxPuffs: 2500 } },
+    clouds: { enabled: true, radiusM: 16000, maxPuffs: 2500 },
+    satellite: { loadM: 8000, releaseM: 11000, tiles: false } },
 });
 
-/** 依畫質與螢幕像素比計算繪製像素比；軟體繪製固定 1 */
-export function resolvePixelRatio(quality: QualityPreset, devicePixelRatio: number, isSoftwareGl: boolean): number {
+/**
+ * 依畫質與螢幕像素比計算繪製像素比；軟體繪製固定 1。
+ * scale 為 S3 動態解析度目前的倍率（省略＝畫質上限 pixelRatioScale），以上限後的最大像素比等比例縮放。
+ */
+export function resolvePixelRatio(quality: QualityPreset, devicePixelRatio: number, isSoftwareGl: boolean, scale?: number): number {
   if (isSoftwareGl) return 1;
   const p = QUALITY_PROFILES[quality];
   const dpr = Number.isFinite(devicePixelRatio) && devicePixelRatio > 0 ? devicePixelRatio : 1;
-  return Math.min(dpr * p.pixelRatioScale, p.pixelRatioCap);
+  const max = Math.min(dpr * p.pixelRatioScale, p.pixelRatioCap);
+  // 動態倍率相對於「已套上限」的最大值縮放，高像素比螢幕（例如 3 倍）被上限夾住時仍能降低（Codex #54 P2）
+  return scale === undefined ? max : max * (scale / p.pixelRatioScale);
 }

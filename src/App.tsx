@@ -223,6 +223,7 @@ export default function App() {
   const [weather, setWeather] = useState<WeatherSettings>(initialSettings.weather);
   const [weatherMode, setWeatherMode] = useState<WeatherMode>(initialSettings.weatherMode);
   const [cameraShake, setCameraShake] = useState(initialSettings.cameraShake);
+  const [dynamicResolution, setDynamicResolution] = useState(initialSettings.dynamicResolution);
   const [hudMode, setHudMode] = useState<HudMode>(initialSettings.hudMode);
   const [timeWarp, setTimeWarp] = useState<TimeWarpLevel>(1);
   const [hudColor, setHudColor] = useState<HudColor>(initialSettings.hudColor);
@@ -379,6 +380,7 @@ export default function App() {
       flightAssist,
       hudMode,
       hudColor,
+      dynamicResolution,
     });
   }, [
     cameraMode,
@@ -397,6 +399,7 @@ export default function App() {
     flightAssist,
     hudMode,
     hudColor,
+    dynamicResolution,
   ]);
 
   // F3 切換效能面板
@@ -528,6 +531,11 @@ export default function App() {
   useEffect(() => {
     engineRef.current?.setCameraShakeEnabled(cameraShake);
   }, [cameraShake]);
+
+  useEffect(() => {
+    // 效能基準量測固定解析度，期間不套用
+    engineRef.current?.setDynamicResolutionEnabled(dynamicResolution && !BENCH_MODE);
+  }, [dynamicResolution]);
 
   useEffect(() => {
     engineRef.current?.setHudMode(hudMode);
@@ -757,6 +765,8 @@ export default function App() {
         onWeatherModeChange={handleWeatherModeChange}
         cameraShake={cameraShake}
         onCameraShakeToggle={setCameraShake}
+        dynamicResolution={dynamicResolution}
+        onDynamicResolutionToggle={setDynamicResolution}
         hudMode={hudMode}
         onHudModeChange={setHudMode}
         hudColor={hudColor}

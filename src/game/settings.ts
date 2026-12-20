@@ -40,6 +40,8 @@ export interface GameSettings {
   hudMode: 'off' | 'compact' | 'full';
   /** HUD 色系（計畫 D11 預設青色） */
   hudColor: 'cyan' | 'green';
+  /** S3 動態解析度：依幀時間在畫質允許範圍內調整繪製解析度 */
+  dynamicResolution: boolean;
 }
 
 export const SETTINGS_STORAGE_KEY = 'airplane-gamil.settings';
@@ -63,6 +65,7 @@ export const DEFAULT_SETTINGS: Readonly<GameSettings> = Object.freeze({
   flightAssist: true,
   hudMode: 'compact',
   hudColor: 'cyan',
+  dynamicResolution: true,
 });
 
 type StorageReader = Pick<Storage, 'getItem'>;
@@ -97,6 +100,7 @@ export function parseSettings(raw: unknown): GameSettings {
     flightAssist: pickBool(src.flightAssist, d.flightAssist),
     hudMode: pickEnum(src.hudMode, ['off', 'compact', 'full'] as const, d.hudMode),
     hudColor: pickEnum(src.hudColor, ['cyan', 'green'] as const, d.hudColor),
+    dynamicResolution: pickBool(src.dynamicResolution, d.dynamicResolution),
   };
 }
 
