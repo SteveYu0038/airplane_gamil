@@ -1,7 +1,17 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import license from 'rollup-plugin-license';
+import { execSync } from 'node:child_process';
 import { defineConfig } from 'vite';
+
+/** 建置版本（git 短雜湊），效能基準報告用；無 git 時為 dev */
+function buildId(): string {
+  try {
+    return execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim() || 'dev';
+  } catch {
+    return 'dev';
+  }
+}
 
 /**
  * 打包進遊戲的第三方套件允許授權（SPDX）。
@@ -11,6 +21,9 @@ const ALLOWED_LICENSES =
   '(MIT OR ISC OR BSD-2-Clause OR BSD-3-Clause OR Apache-2.0 OR 0BSD OR Zlib OR CC0-1.0)';
 
 export default defineConfig({
+  define: {
+    'import.meta.env.VITE_BUILD_ID': JSON.stringify(buildId()),
+  },
   plugins: [
     react(),
     tailwindcss(),

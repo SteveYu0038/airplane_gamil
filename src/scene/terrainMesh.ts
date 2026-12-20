@@ -46,6 +46,8 @@ export interface IslandWorldBundle {
   setSeaWind: (windSpeedKt: number, windFromDeg: number) => void;
   /** V6 海岸場是否已建好（煙霧測試用） */
   getWaterStats: () => { coastReady: boolean; coastBuilds: number };
+  /** 地形串流：待建區塊數與已載入的衛星分塊數（效能基準用） */
+  getTerrainStats: () => { pending: number; satelliteTiles: number };
   dispose: () => void;
 }
 
@@ -636,6 +638,10 @@ export function buildIslandWorld(
     getRoadStats: () => roads.getStats(),
     setSeaWind: (kt, fromDeg) => Object.assign(seaTarget, seaLookFromWind(kt, fromDeg)),
     getWaterStats: () => ({ coastReady: coastNear.ready, coastBuilds: coastNear.buildCount }),
+    getTerrainStats: () => {
+      const t = terrain.getStats();
+      return { pending: t.pending, satelliteTiles: t.satelliteTiles };
+    },
     dispose: () => {
       vegetation.dispose();
       roads.dispose();

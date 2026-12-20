@@ -33,6 +33,8 @@ import {
   type TimeWarpLevel,
 } from '../sim/timeWarp';
 import type { DepartureChoice, StartScenario } from '../sim/scenarioSpawn';
+import type { SpawnSpec } from '../sim/spawn';
+import { textureBytes, type GpuMemoryInputs } from '../game/benchmark/benchmarkMath';
 import { WeatherController } from './engine/WeatherController';
 import { PilotController, type NavTarget } from './engine/PilotController';
 import { InputBindings } from './engine/InputBindings';
@@ -114,6 +116,8 @@ export class FlightEngine {
   /** V7 後處理；軟體繪製預設關閉（網址加 ?postfx=1 可強制開啟，供截圖比對） */
   private readonly postFx: PostFx;
   private readonly postFxOnSoftwareGl: boolean;
+  /** 目前畫質（效能基準的顯示記憶體估算用） */
+  private quality: QualityPreset = 'high';
   /** V7b 遠距陰影（地形上的山與建築陰影） */
   private readonly farShadow: FarShadow;
   private readonly _sunDir = new THREE.Vector3();
@@ -231,6 +235,9 @@ export class FlightEngine {
     this.isSoftwareGl = detectSoftwareWebGL();
 
     this.renderer = createRenderer(container, this.isSoftwareGl);
+    // 後處理合成器每個 pass 都會呼叫 renderer.render；自動歸零會讓統計只剩最後一個 pass，
+    // 改為每幀開頭手動歸零（見 tick），繪製呼叫與三角面才包含陰影、遠距陰影與主場景
+    this.renderer.info.autoReset = false;
     // HUD 駕駛艙投影鏡裁切（只有設定 clippingPlanes 的 HUD 線條材質受影響）
     this.renderer.localClippingEnabled = true;
     this.frames = new FrameScheduler(this.renderer, this.isSoftwareGl);
@@ -354,6 +361,7 @@ export class FlightEngine {
   }
 
   public setQuality(quality: QualityPreset): void {
+    this.quality = quality;
     this.envRig.setShadowQuality(quality, this.isSoftwareGl);
     const p = QUALITY_PROFILES[quality];
     setTextureAnisotropy(p.anisotropy);
@@ -598,6 +606,83 @@ export class FlightEngine {
       softwareGl: this.isSoftwareGl,
       vegetation: this.vegetationPerf(),
     };
+  }
+
+  /** 效能基準：本幀繪製呼叫與三角面（每幀讀取，不做排序等額外運算） */
+  public getRenderCounters(): { calls: number; triangles: number } {
+    const r = this.renderer.info.render;
+    return { calls: r.calls, triangles: r.triangles };
+  }
+
+  /** 效能基準：GPU 名稱（瀏覽器未提供時為「未提供」） */
+  public getGpuName(): string {
+    const gl = this.renderer.getContext();
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+    return typeof name === 'string' && name ? name : '未提供';
+  }
+
+  /** 效能基準：地形與衛星分塊是否已在目前位置載入完成 */
+  public isStreamingSettled(): boolean {
+    const t = this.world.getTerrainStats();
+    return t.pending === 0 && tilesReadyAround(this.camera.position.x, this.camera.position.z, 4000);
+  }
+
+  /** 效能基準：放到指定起點（空中起點啟用自動駕駛保持），相機切到指定視角 */
+  public async benchmarkSpawn(spec: SpawnSpec, camera: CameraMode, opts: { clearanceM?: number } = {}): Promise<void> {
+    this.setCameraMode(camera);
+    await this.session.spawnAt(spec, opts);
+    if (spec.kind === 'air') this.pilot.setHold();
+  }
+
+  /** 效能基準：顯示記憶體估算所需的設定與統計（依程式設定推算，非驅動程式回報） */
+  public getGpuMemoryInputs(): GpuMemoryInputs & { pixelRatio: number } {
+    const p = QUALITY_PROFILES[this.quality];
+    const reduced = this.isSoftwareGl && !this.postFxOnSoftwareGl;
+    const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+    const fx = reduced ? null : p.postFx;
+    return {
+      pixelRatio: this.renderer.getPixelRatio(),
+      bufferWidth: size.x,
+      bufferHeight: size.y,
+      postFx: this.postFx.active,
+      multisampling: fx?.multisampling ?? 0,
+      ao: fx?.ao ?? 'off',
+      bloom: (fx?.bloom ?? 0) > 0,
+      canvasAntialias: !this.isSoftwareGl,
+      shadowMapSize: this.renderer.shadowMap.enabled && p.shadows ? p.shadowMapSize : 0,
+      farShadowMapSize: !reduced && p.farShadow.enabled ? p.farShadow.mapSize : 0,
+      satelliteTiles: this.world.getTerrainStats().satelliteTiles,
+      satelliteTilePx: 1024,
+      textureBytes: this.estimateSceneTextureBytes(),
+    };
+  }
+
+  /** 走訪場景材質與 uniform 中的貼圖（不重複），估算顯示記憶體；衛星分塊另計 */
+  private estimateSceneTextureBytes(): number {
+    const seen = new Set<THREE.Texture>();
+    const visit = (v: unknown) => {
+      if (v instanceof THREE.Texture && !seen.has(v) && !v.userData.satelliteTile) seen.add(v);
+    };
+    this.scene.traverse((obj) => {
+      const m = (obj as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+      if (!m) return;
+      for (const mat of Array.isArray(m) ? m : [m]) {
+        for (const value of Object.values(mat)) visit(value);
+        const uniforms = (mat as THREE.ShaderMaterial).uniforms;
+        if (uniforms) for (const u of Object.values(uniforms)) visit(u?.value);
+      }
+    });
+    if (this.scene.environment) visit(this.scene.environment);
+    let total = 0;
+    for (const tex of seen) {
+      const img = tex.image as { width?: number; height?: number } | undefined;
+      if (!img?.width || !img?.height) continue;
+      const compressed = (tex as THREE.CompressedTexture).isCompressedTexture === true;
+      const mips = tex.generateMipmaps || (tex.mipmaps?.length ?? 0) > 1;
+      total += textureBytes(img.width, img.height, compressed, mips);
+    }
+    return total;
   }
 
   private vegetationPerf(): { nearTrees: number; farTrees: number } {
@@ -912,6 +997,7 @@ export class FlightEngine {
     // 3. Render 3D scene，之後在螢幕層繪製 HUD（相機矩陣以本幀為準）
     const sun = this.envRig.sunLight;
     this._sunDir.subVectors(sun.position, sun.target.position).normalize();
+    this.renderer.info.reset();
     this.farShadow.update(rawDt, this.camera.position, this._sunDir);
     // 煙霧測試用：每秒更新一次植被實例數
     this.vegStatAge += rawDt;

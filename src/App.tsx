@@ -47,6 +47,14 @@ import { DEFAULT_DEPARTURE } from './sim/scenarioSpawn';
 // 開啟時才需要的面板以動態載入分包，縮小首次載入的程式
 const WorldMapPanel = lazy(() => import('./components/map/WorldMapPanel').then((m) => ({ default: m.WorldMapPanel })));
 const CreditsPanel = lazy(() => import('./components/CreditsPanel').then((m) => ({ default: m.CreditsPanel })));
+const BenchmarkPanel = lazy(() => import('./components/BenchmarkPanel').then((m) => ({ default: m.BenchmarkPanel })));
+
+/** 一鍵效能基準（S1）：網址加 ?bench=1；?bench=fast 為煙霧測試短版 */
+const BENCH_MODE = (() => {
+  if (typeof window === 'undefined') return null;
+  const v = new URLSearchParams(window.location.search).get('bench');
+  return v === '1' ? 'full' : v === 'fast' ? 'fast' : null;
+})();
 
 /** 小地圖方向偏好（北方朝上／航向朝上）只存在本機瀏覽器 */
 const MINIMAP_NORTH_UP_KEY = 'airplane.minimap.northUp';
@@ -455,6 +463,17 @@ export default function App() {
     return () => window.clearInterval(id);
   }, [showPerf]);
 
+  // 效能基準結束後還原進入頁面時的設定（量測期間的視角切換會經回呼寫回設定）
+  const restoreAfterBenchmark = useCallback(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.setQuality(initialSettings.quality);
+    engine.setTimeOfDay(initialSettings.timeOfDay);
+    engine.setWeatherMode(initialSettings.weatherMode, true);
+    engine.setCameraMode(initialSettings.cameraMode);
+    engine.resetAircraft();
+  }, [initialSettings]);
+
   const handleTimeOfDayChange = useCallback((mode: TimeOfDay) => {
     setTimeOfDay(mode);
     document.body.dataset.timeofday = mode;
@@ -767,6 +786,12 @@ export default function App() {
       )}
 
       {showPerf && <PerfOverlay stats={perfStats} />}
+
+      {BENCH_MODE && (
+        <Suspense fallback={null}>
+          <BenchmarkPanel getEngine={() => engineRef.current} fast={BENCH_MODE === 'fast'} onRestore={restoreAfterBenchmark} />
+        </Suspense>
+      )}
 
       {showCredits && (
         <Suspense fallback={null}>

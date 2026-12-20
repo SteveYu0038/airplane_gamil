@@ -81,6 +81,8 @@ function prepTexture(tex: THREE.Texture): THREE.Texture {
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
   tex.needsUpdate = true;
+  // 效能基準的顯示記憶體估算另計衛星分塊（見 src/game/benchmark/benchmarkMath.ts）
+  tex.userData.satelliteTile = true;
   trackTexture(tex);
   return tex;
 }
