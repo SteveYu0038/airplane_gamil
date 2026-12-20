@@ -31,7 +31,7 @@ export interface QualityProfile {
   /** V3 地表近景細節：強度 0～1 與完全淡出距離（公尺） */
   terrainDetail: number;
   terrainDetailFarM: number;
-  /** V7 後處理：多重取樣（0＝SMAA）、環境光遮蔽、泛光強度；低畫質不建立合成器 */
+  /** V7 後處理：多重取樣（0＝SMAA）、環境光遮蔽、泛光強度；低畫質在硬體繪製時改用 SMAA 輕量合成器（見 FlightEngine.effectivePostFx） */
   postFx: PostFxSettings;
   /** V7b 遠距陰影：涵蓋範圍與陰影圖解析度（低畫質關閉） */
   farShadow: FarShadowSettings;

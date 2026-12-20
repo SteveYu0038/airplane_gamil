@@ -88,8 +88,6 @@ export interface EngineInitialOptions {
   flightAssist?: boolean;
   hudMode?: HudMode;
   hudColor?: HudColor;
-  /** 啟動時的畫質：決定畫布是否開多重取樣（有後處理的畫質由合成器抗鋸齒） */
-  quality?: QualityPreset;
 }
 
 /** 畫布無多重取樣時，「低」畫質改用只有 SMAA＋色調映射的輕量合成器，避免鋸齒 */
@@ -251,9 +249,9 @@ export class FlightEngine {
     this.audio.setSoundZones(buildSoundZones(getWorldLayout(), getAirports()));
     this.isSoftwareGl = detectSoftwareWebGL();
 
-    // 啟動畫質有後處理時畫布不開多重取樣（省一份 4× 繪製緩衝與每幀解析）；未指定畫質沿用舊行為
-    const startQuality = initialOptions.quality;
-    this.canvasAntialias = !this.isSoftwareGl && !(startQuality && QUALITY_PROFILES[startQuality].postFx.enabled);
+    // 畫布一律不開多重取樣（建立後無法切換；省一份 4× 繪製緩衝與每幀解析）。抗鋸齒由合成器負責，
+    // 「低」畫質改用只有 SMAA＋色調映射的輕量合成器（Codex #56：啟動於低畫質再切高時畫布 MSAA 會殘留）
+    this.canvasAntialias = false;
     this.renderer = createRenderer(container, this.isSoftwareGl, this.canvasAntialias);
     // 後處理合成器每個 pass 都會呼叫 renderer.render；自動歸零會讓統計只剩最後一個 pass，
     // 改為每幀開頭手動歸零（見 tick），繪製呼叫與三角面才包含陰影、遠距陰影與主場景
