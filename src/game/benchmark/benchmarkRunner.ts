@@ -93,10 +93,16 @@ export interface BenchProgress {
   phase: 'settle' | 'warmup' | 'measure';
 }
 
-const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** 分段等待，取消時提早結束 */
+async function wait(ms: number, isCancelled: () => boolean): Promise<void> {
+  const end = performance.now() + ms;
+  while (!isCancelled() && performance.now() < end) await sleep(Math.min(100, end - performance.now()));
+}
 
 /** 以 requestAnimationFrame 記錄 durationMs 內的逐幀間隔與繪製統計 */
-function recordFrames(host: BenchHost, durationMs: number): Promise<{ frames: number[]; calls: number[]; tris: number[] }> {
+function recordFrames(host: BenchHost, durationMs: number, isCancelled: () => boolean): Promise<{ frames: number[]; calls: number[]; tris: number[] }> {
   return new Promise((resolve) => {
     const frames: number[] = [];
     const calls: number[] = [];
@@ -114,7 +120,8 @@ function recordFrames(host: BenchHost, durationMs: number): Promise<{ frames: nu
         calls.push(c.calls);
         tris.push(c.triangles);
       }
-      if (t - start >= durationMs) resolve({ frames, calls, tris });
+      // 取消時立即結束（Codex #53 P2），不必等滿整段
+      if (t - start >= durationMs || isCancelled()) resolve({ frames, calls, tris });
       else requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
@@ -154,16 +161,17 @@ export async function runBenchmark(
       await host.benchmarkSpawn(scene.spawn(host.getCurrentAircraft().guideSpeeds), scene.camera, { clearanceM: scene.clearanceM });
       const t0 = performance.now();
       let settled = host.isStreamingSettled();
-      while (!settled && performance.now() - t0 < timing.settleMaxMs) {
-        await wait(100);
+      while (!settled && !isCancelled() && performance.now() - t0 < timing.settleMaxMs) {
+        await sleep(100);
         settled = host.isStreamingSettled();
       }
       const settleMs = performance.now() - t0;
       progress('warmup');
-      await wait(timing.warmupMs);
+      await wait(timing.warmupMs, isCancelled);
       if (isCancelled()) return null;
       progress('measure');
-      const rec = await recordFrames(host, timing.measureMs);
+      const rec = await recordFrames(host, timing.measureMs, isCancelled);
+      if (isCancelled()) return null;
       const mem = host.getGpuMemoryInputs();
       const stats = host.getPerfStats();
       results.push({
