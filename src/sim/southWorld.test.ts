@@ -63,6 +63,13 @@ test('澎湖區域：位於高雄西北方約 55～75 km，跑道 02/20 全段�
       assert.ok(Math.abs(sampleTerrainHeight(x, z) - p.elevation_m) < 0.6, `澎湖跑道 ${f}`);
       assert.equal(sampleLandcover(x, z), LANDCOVER.airport);
     }
+    // V8：航廈與停機坪在跑道東側（航向右側），場站壓平到機場標高（region_penghu_v01 只壓平舊推估的左側）
+    assert.equal(p.taxiway_side, 1);
+    assert.ok(p.site?.flatten);
+    const ex = p.x + Math.cos(t) * 500 - Math.sin(t) * 400;
+    const ez = p.z + Math.sin(t) * 500 + Math.cos(t) * 400;
+    assert.ok(isInAirportSite(ex, ez, 0));
+    assert.ok(Math.abs(sampleTerrainHeight(ex, ez) - p.elevation_m) < 0.01);
     // 澎湖與台灣之間為海
     const mid = { x: (p.x + k.x) / 2, z: (p.z + k.z) / 2 };
     assert.equal(sampleLandcover(mid.x, mid.z), LANDCOVER.sea);
