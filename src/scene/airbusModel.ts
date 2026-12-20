@@ -27,6 +27,7 @@ import { nightFactorFor } from './night/nightLights';
 import { applyCockpitFlood, applyGrazingEmissiveFade } from './night/aircraftNightShading';
 import { createControlSurfaceRig, type ControlSurfaceNames } from './controlSurfaceRig';
 import { createWheelSet, gearSequence } from './gearRig';
+import { A350_WING_FLEX, createWingFlexRig, wingLoadRatio } from './wingFlex';
 
 const BASE_URL = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
 export const AIRBUS_MODEL_URL = `${BASE_URL}models/airbus_a320neo.glb`;
@@ -291,6 +292,10 @@ export function bindAirbusModel(scene: THREE.Group, config: AircraftConfig = A32
 /** 夜間座艙泛光強度（乘在材質底色上；F7 依截圖調整，需 Mac 確認） */
 const A350_COCKPIT_FLOOD = 0.35;
 
+/** A350 機翼網格（含操縱面、翼尖小翼與翼尖燈罩），機翼彎曲用 */
+const A350_WING_MESH =
+  /^SLX_A350_(Wing|Winglet|Winglet_Star|Aileron|DroopNose|FlapFairings|Flap_(In|Out)|Slat_\d+|Spoiler_\d+|NavLens|NavLight|StrobeLight)_[LR]$/;
+
 function bindStarluxA350Model(scene: THREE.Group, config: AircraftConfig): AirbusModel {
   const missing: string[] = [];
   // v03 起座艙在 SLX_A350_Cockpit_Root 下；v01／v02 只有 36 面的 SLX_A350_Cockpit_Interior
@@ -448,6 +453,26 @@ function bindStarluxA350Model(scene: THREE.Group, config: AircraftConfig): Airbu
   let lastNight = -1;
   let lastCabin = -1;
 
+  // 機翼彎曲（F9，僅視覺；v02 起的機翼分件才套用）：升力越大翼尖越往上彎，發動機與翼尖燈隨之移動
+  const wingFlex = hasSurfaces
+    ? (() => {
+        const fxNames: string[] = [];
+        scene.traverse((o) => {
+          if (o.name.startsWith('FX_SLX_')) fxNames.push(o.name);
+        });
+        const engines = ['SLX_Engine_L_Pivot', 'SLX_Engine_R_Pivot'];
+        const rig = createWingFlexRig(
+          scene,
+          (name) => A350_WING_MESH.test(name),
+          [...engines, ...fxNames],
+          engines,
+          A350_WING_FLEX
+        );
+        ownedMaterials.push(...rig.clonedMaterials);
+        return rig;
+      })()
+    : null;
+
   // 座艙桿件（v03 起）
   const cockpitControls = cockpitRoot ? createCockpitControls(scene, 'SLX_A350_Cockpit_', missing) : null;
   // 6 面 15 吋螢幕（4:3 寬版畫面）
@@ -515,6 +540,11 @@ function bindStarluxA350Model(scene: THREE.Group, config: AircraftConfig): Airbu
       b.deg = moveToward(b.deg, loaded ? 0 : b.airDeg, 25 * dt);
       b.part.setAngle(b.deg);
     }
+
+    wingFlex?.update(
+      wingLoadRatio(physics.indicatedAirspeed, physics.wingLiftCoefficient, config.reference.wingArea, config.mass),
+      dt
+    );
 
     const rev = THREE.MathUtils.clamp(physics.reverserPosition, 0, 1);
     for (const r of reversers) {
