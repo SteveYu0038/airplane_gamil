@@ -8,3 +8,4 @@ coverage/
 package-lock.json
 .wrangler/
 test-results/
+__pycache__/

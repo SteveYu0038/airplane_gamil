@@ -12,7 +12,7 @@
 
 | 資產代碼 | 物件 | 類別 | 現行版本 | 狀態 | 三角面 | GLB 大小 | 貼圖 | 原始檔（版本） | 遊戲內檔案 | 最後整合 |
 | --- | --- | --- | --- | --- | ---: | ---: | --- | --- | --- | --- |
-| `airbus_a320neo` | 空中巴士 A320neo（外觀＋駕駛艙） | 載具 | v11（座艙寫實化與前窗修正；外觀同 v10） | 已整合 | 57,318 | 4.60 MiB（壓縮後） | 4 張 4096² ＋ 1 張 2048² KTX2（ETC1S） | `Airbus_A320neo_v11.blend` | `public/models/airbus_a320neo.glb` | 2026-12-18（P5-Q1 PR） |
+| `airbus_a320neo` | 空中巴士 A320neo（外觀＋駕駛艙） | 載具 | v12（外觀面板線法線、風扇葉片重建、煞車與管路、放電刷、天線；座艙同 v11） | 已整合 | 80,982 | 8.01 MiB（壓縮後） | 4 張 4096² ＋ 1 張 2048² KTX2（法線 UASTC，其餘 ETC1S） | `Airbus_A320neo_v12.blend` | `public/models/airbus_a320neo.glb` | 2026-12-20（第三輪 V8） |
 | `airbus_a350_1000` | 星宇航空 Airbus A350-1000（高精度外觀、碳纖維塗裝、22 葉片 Trent XWB-97、6 輪主起落架） | 載具 | v01 | 已整合 | 123,694 | 2.67 MiB（P3 壓縮後；原 6.71） | 6 張 KTX2（ETC1S）（機身 2048×1024 BaseColor／ORM、碳纖維尾翼與翼梢 512² BaseColor／ORM） | `Airbus_A350_1000_v01.blend` | `public/models/airbus_a350_1000.glb` | 2026-12-06（PR #21） |
 | `airport_runway` | 機場跑道 3,000 × 45 m（由 `airport_kit` 取代，代碼保留不用） | 機場 | — | 封存 | — | — | — | — | 現由程式生成（`src/scene/terrainMesh.ts`） | — |
 | `airport_terminal` | 機場航廈（含空橋、塔台；由 `airport_kit` 取代，代碼保留不用） | 機場 | — | 封存 | — | — | — | — | 現由程式生成（`src/scene/terrainMesh.ts`） | — |
@@ -35,7 +35,7 @@
 
 | 資產代碼 | 三角面（現況／上限） | GLB（現況／上限） | 判定 |
 | --- | --- | --- | --- |
-| `airbus_a320neo` | 57,318 ／ 100,000 | 4.60 ／ 10 MiB | 符合 |
+| `airbus_a320neo` | 80,982 ／ 外觀 300,000＋座艙 200,000（預算 v2） | 8.01 ／ 16 MiB | 符合 |
 | `airbus_a350_1000` | 123,694 ／ 100,000 | 6.71 ／ 10 MiB | GLB 符合；三角面略超初始建議（高精度 3D 貼合文字＋22 葉片＋12 輪主起落架，於 PR 說明） |
 | `landmark_taipei_101` | LOD0 20,652 ／ 40,000（建議，依精修目標 2–4 萬面調整） | 1.27 ／ 5 MiB | 符合 |
 | `airport_kit`（松山、花蓮、金門、高雄、澎湖共用） | 松山場站 30,851（約 79 次繪製呼叫）；花蓮 8,192（約 51 次）；金門 12,834（約 34 次）；高雄 39,422（約 191 次，遊戲端依材質合併）；澎湖 11,798（約 44 次）；v02 通用元件保留作後備 ／ 每組 120,000（預算 v2） | 7.33 ／ 8 MiB（未壓縮；壓縮後 2.82 MiB） | GLB 符合；各場站皆在 B 級每組上限內；整檔約 111,637 三角面（含後備元件） |
@@ -73,11 +73,11 @@
 
 | 項目 | 數值 |
 | --- | --- |
-| 檔案大小 | 4,823,168 bytes（4.60 MiB，Meshopt＋KTX2 壓縮後；v10 為 4.31 MiB） |
-| 三角面／頂點 | 57,318 ／ 52,836（v10：54,482 ／ 47,492） |
-| 節點 | 140（網格 86、帶 extras 80） |
-| 材質 | 17（`M_Airbus_Exterior` 外觀共用；座艙 `M_Cockpit_*` 16 種，含 v11 新增面板貼圖、遮光罩、螢幕框、按鍵、主警告／主注意燈） |
-| 貼圖 | `T_Airbus_Ext_BaseColor`、`_ORM`、`_Normal`、`_Emission`（皆 4096²）；`T_Cockpit_Panels_v11`（2048²，座艙面板，程序化繪製） |
+| 檔案大小 | 8,396,004 bytes（8.01 MiB，Meshopt＋KTX2 壓縮後；v11 為 4.60 MiB） |
+| 三角面／頂點 | 80,982 ／ 64,134（v11：57,318 ／ 52,836） |
+| 節點 | 152（網格 98、帶 extras 80） |
+| 材質 | 22（`M_Airbus_Exterior` 外觀共用；v12 新增無貼圖的 `M_Airbus_FanBlade`、`_Spinner`、`_GearMetal`、`_DarkDetail`、`_DetailPaint`；座艙 `M_Cockpit_*` 16 種，含 v11 新增面板貼圖、遮光罩、螢幕框、按鍵、主警告／主注意燈） |
+| 貼圖 | `T_Airbus_Ext_BaseColor_v12`、`_ORM_v12`、`_Normal_v12`（v12 加面板線，法線為 UASTC）、`T_Airbus_Ext_Emission`（皆 4096²）；`T_Cockpit_Panels_v11`（2048²，座艙面板，程序化繪製） |
 | 可動件 | 副翼、升降舵、方向舵、襟翼、擾流板 1–3、前緣縫翼 1（左右）、起落架、座艙桿件與側桿 |
 | 座艙（v11） | 主儀表板（6 具螢幕框、備用儀表、時鐘、膝部面板）、遮光罩（自動飛行控制面板與兩側顯示選擇面板、旋鈕）、主警告 `Airbus_Cockpit_MasterWarning_L/R`、主注意 `Airbus_Cockpit_MasterCaution_L/R`（extras `annunciator`）、中央台（雙鍵盤、按鍵立體化、旋鈕）、頂板（延長至 y 14.95、撥動開關）；面板配置為原創的泛用客機風格，非照搬實機面板 |
 | 參考點 | `Ref_CG`、`Ref_Wheel_Nose/Main_L/Main_R`、`Ref_Thrust_L/R`、`Ref_Pilot_Eye(_R)`、`Ref_Tail_Strike` |
@@ -99,14 +99,15 @@
 | B_v01–B_v08 | `Airbus_A320neo_B_v0N.blend` | 1.05–1.17 MB | 2026-11-24 | 方案 B：重建主翼後依序重跑各階段 | — |
 | B_v09 | `Airbus_A320neo_B_v09.blend` | 1.26 MB | 2026-11-24 | 方案 B 定版：4096 烘焙、單一外觀材質 | commit `759f5e3` |
 | v10 | `Airbus_A320neo_v10.blend` | 1.26 MB | 2026-11-29 | 由 B_v09 複製回歸主線，內容相同；貼圖改為相對路徑 `//../textures/` | 2026-11-29～2026-12-18 |
-| **v11** | `Airbus_A320neo_v11.blend` | 1.30 MB | 2026-12-18 | 由 v10 以 `tools/blender/build_a320_cockpit_v11.py` 產生：前窗開口回寫模型（取代遊戲端載入時重映射）、儀表板往機尾移 0.57 m 並升高 0.09 m、座艙寫實化；外觀不變 | **現行**（P5-Q1） |
+| v11 | `Airbus_A320neo_v11.blend` | 1.30 MB | 2026-12-18 | 由 v10 以 `tools/blender/build_a320_cockpit_v11.py` 產生：前窗開口回寫模型（取代遊戲端載入時重映射）、儀表板往機尾移 0.57 m 並升高 0.09 m、座艙寫實化；外觀不變 | 2026-12-18～2026-12-20 |
+| **v12** | `Airbus_A320neo_v12.blend` | 1.53 MB | 2026-12-20 | 由 v11 以 `tools/blender/build_a320_exterior_v12.py` 產生：外觀貼圖改 v12（面板線、鉚釘、檢修口，`tools/blender/a320_v12/`）、風扇葉片重建、出口導流葉片、主輪煞車與液壓管、放電刷、天線；座艙不變（見 `docs/a320-v12.md`） | **現行**（第三輪 V8） |
 
 > v01–v06 說明係依專案紀錄與同時間產生的建模腳本（`stage1_2`、`stage5a`、`stage5a_fix_hinges`、`stage5b`、`stage3_decimate`）推定，未逐檔開啟核對（需驗證）。
-> 下一版為 `Airbus_A320neo_v12.blend`；v01–v10 與 B 方案為封存版本，不再修改。
+> 下一版為 `Airbus_A320neo_v13.blend`；v01–v11 與 B 方案為封存版本，不再修改。
 
 ### 2.3 原始貼圖
 
-4 張 4096² PNG（`T_Airbus_Ext_BaseColor`、`_ORM`、`_Normal`、`_Emission`），匯出後以 `tools/assets/optimize` 轉為 KTX2（見 2.1）。v11 新增 `T_Cockpit_Panels_v11.png`（2048²），由 v11 建置腳本產生，放在同一貼圖資料夾。
+4 張 4096² PNG（`T_Airbus_Ext_BaseColor`、`_ORM`、`_Normal`、`_Emission`），匯出後以 `tools/assets/optimize` 轉為 KTX2（見 2.1）。v11 新增 `T_Cockpit_Panels_v11.png`（2048²），由 v11 建置腳本產生，放在同一貼圖資料夾。v12 新增 `T_Airbus_Ext_BaseColor_v12`、`_ORM_v12`、`_Normal_v12`（4096² PNG，由 `tools/blender/a320_v12/` 產生），`_Emission` 沿用。
 
 > v11 遊戲 GLB 在雲端容器匯出，外觀貼圖取自 v10 遊戲檔內嵌的 WebP 版本（原 PNG 未在容器中）。外觀畫質與 v10 遊戲版相同；之後若以原 PNG 重新匯出，畫質可再略為提升。
 
@@ -143,3 +144,4 @@
 | 2026-12-19 | 城市建築套件 `city_kit` v02（Q3）：圖集 1024² → 2048²、立面實體細節、新增 7 個元件（華廈 8F／12F、南部透天、南部騎樓、巴洛克立面街屋、鐵皮工廠、三合院）、v01 元件名稱不變；近景選型依地區風格；修正壓縮後量化 UV／法線未還原造成近景建築貼圖錯亂（P3 起）；說明見 `docs/city-kit-v02.md` | P7-Q3 PR |
 | 2026-12-19 | 新增 1.2「來源與授權」欄位（來源網址、授權、取得日期），未知者標待補；新增 LICENSE 與建置自動產生的 THIRD_PARTY_NOTICES | 授權聲明 PR |
 | 2026-12-19 | 新增世界道路資料 `world_roads`（roads_v01，V5）：台灣本島道路、鐵路、河川與水面 124 個 10 km 分塊；城市建築改沿街配置；說明見 `docs/roads-v5.md` | V5 PR |
+| 2026-12-20 | 空中巴士 A320neo v12（第三輪 V8）：外觀面板線／鉚釘／檢修口法線（程序化，法線改 UASTC）、風扇葉片重建、出口導流葉片、主輪煞車與液壓管、放電刷、天線；57,318 → 80,982 三角面、4.60 → 8.01 MiB；說明見 `docs/a320-v12.md` | 第三輪 V8 PR |

@@ -54,8 +54,9 @@ mods = {o.name:[m.type for m in o.modifiers] for o in bpy.data.objects if o.modi
 print('MODS', mods)
 for o in bpy.data.objects:
     o.hide_set(False); o.hide_viewport=False; o.hide_render=False
+# v12 起貼圖以原格式（PNG）內嵌：未壓縮 GLB 只作為 optimize.mjs 的輸入，避免先經有損 WebP 再轉 KTX2（法線的面板線會糊）
 bpy.ops.export_scene.gltf(
     filepath=sys.argv[-1], export_format='GLB', export_yup=True, export_extras=True,
     export_apply=True, use_selection=False, use_visible=False, export_animations=False,
     export_cameras=False, export_lights=False, export_texcoords=True, export_normals=True,
-    export_materials='EXPORT', export_image_format='WEBP', export_image_quality=85)
+    export_materials='EXPORT', export_image_format='AUTO')
