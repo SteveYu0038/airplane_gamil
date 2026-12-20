@@ -24,6 +24,7 @@ import type { TimeOfDay } from './environmentRig';
 import { AXIS_X, AXIS_Y, AXIS_Z, DEG, HingePart, extraNumber, findNode, moveToward } from './hingeParts';
 import { createCockpitControls } from './cockpitControls';
 import { nightFactorFor } from './night/nightLights';
+import { applyCockpitFlood, applyGrazingEmissiveFade } from './night/aircraftNightShading';
 import { createControlSurfaceRig, type ControlSurfaceNames } from './controlSurfaceRig';
 import { createWheelSet, gearSequence } from './gearRig';
 
@@ -287,6 +288,9 @@ export function bindAirbusModel(scene: THREE.Group, config: AircraftConfig = A32
 }
 
 /** A350-1000（晨星航空塗裝）資產綁定（起落架、風扇、FX_SLX_* 機外燈與座艙遮蔽切換）。節點前綴 SLX_／STARLUX_ 為 v01 起固定的資產代碼，不隨塗裝更名 */
+/** 夜間座艙泛光強度（乘在材質底色上；F7 依截圖調整，需 Mac 確認） */
+const A350_COCKPIT_FLOOD = 0.35;
+
 function bindStarluxA350Model(scene: THREE.Group, config: AircraftConfig): AirbusModel {
   const missing: string[] = [];
   // v03 起座艙在 SLX_A350_Cockpit_Root 下；v01／v02 只有 36 面的 SLX_A350_Cockpit_Interior
@@ -403,6 +407,8 @@ function bindStarluxA350Model(scene: THREE.Group, config: AircraftConfig): Airbu
     m.emissive.copy(m.color);
     m.emissiveIntensity = 0;
   }
+  // 從正後方看尾翼時標誌貼花接近側視，發光只剩鋸齒細線 → 斜視淡出（F7）
+  applyGrazingEmissiveFade(logoMats);
   const finMats = cloneMaterialOf('SLX_A350_Vertical_Tail');
   for (const m of finMats) {
     m.emissive.setRGB(0.9, 0.86, 0.78);
@@ -420,6 +426,8 @@ function bindStarluxA350Model(scene: THREE.Group, config: AircraftConfig): Airbu
     if (mat && !Array.isArray(mat) && mat.emissiveMap) panelMats.add(mat);
   });
   for (const m of panelMats) m.emissiveIntensity = 0;
+  // 座艙泛光燈（F7）：夜間面板、中央台與桿件依底色微亮，保留輪廓
+  const cockpitFlood = applyCockpitFlood(panelMats);
   let lastNight = -1;
   let lastCabin = -1;
 
@@ -524,6 +532,7 @@ function bindStarluxA350Model(scene: THREE.Group, config: AircraftConfig): Airbu
       for (const m of finMats) m.emissiveIntensity = lightState.logo ? 0.05 * night : 0;
       for (const m of cabinMats) m.emissiveIntensity = 1.2 * cabin;
       for (const m of panelMats) m.emissiveIntensity = 0.5 * night;
+      cockpitFlood.value = A350_COCKPIT_FLOOD * night;
       displays?.setBrightness(1 - 0.3 * night);
       lastNight = night;
       lastCabin = cabin;
