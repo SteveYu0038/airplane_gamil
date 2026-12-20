@@ -23,6 +23,7 @@ import { isOnRunway } from '../sim/terrainData';
 import type { TimeOfDay } from './environmentRig';
 import { AXIS_X, AXIS_Y, AXIS_Z, DEG, HingePart, extraNumber, findNode, moveToward } from './hingeParts';
 import { createCockpitControls } from './cockpitControls';
+import { nightFactorFor } from './night/nightLights';
 import { createControlSurfaceRig, type ControlSurfaceNames } from './controlSurfaceRig';
 
 const BASE_URL = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
@@ -273,7 +274,7 @@ export function bindAirbusModel(scene: THREE.Group, config: AircraftConfig = A32
         gearProgress: physics.gearProgress,
         altitudeFeet: physics.position.y * 3.28084,
       },
-      frame.timeOfDay === 'dusk'
+      frame.timeOfDay !== 'day'
     );
     const beaconOn = lightState.beacon && beaconFlash(frame.elapsedTime);
     beaconMats.forEach((m, i) => (m.emissiveIntensity = beaconOn ? beaconBase[i] : beaconBase[i] * 0.05));
@@ -380,6 +381,32 @@ function bindStarluxA350Model(scene: THREE.Group, _config: AircraftConfig): Airb
 
   const exteriorLights = new ExteriorLights(scene);
 
+  // ---- 夜間（v03 起，F5）：尾翼標誌燈照明、客艙窗光、座艙面板背光 ----
+  const logoMats = [...cloneMaterialOf('SLX_A350_TailLogo_L'), ...cloneMaterialOf('SLX_A350_TailLogo_R')];
+  for (const m of logoMats) {
+    m.emissive.copy(m.color);
+    m.emissiveIntensity = 0;
+  }
+  const finMats = cloneMaterialOf('SLX_A350_Vertical_Tail');
+  for (const m of finMats) {
+    m.emissive.setRGB(0.9, 0.86, 0.78);
+    m.emissiveIntensity = 0;
+  }
+  const cabinMats = cloneMaterialOf('SLX_A350_Cabin_Windows');
+  for (const m of cabinMats) {
+    m.emissive.setRGB(1.0, 0.78, 0.5);
+    m.emissiveIntensity = 0;
+  }
+  const panelMats = new Set<THREE.MeshStandardMaterial>();
+  cockpitRoot?.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    const mat = mesh.isMesh ? (mesh.material as THREE.MeshStandardMaterial) : null;
+    if (mat && !Array.isArray(mat) && mat.emissiveMap) panelMats.add(mat);
+  });
+  for (const m of panelMats) m.emissiveIntensity = 0;
+  let lastNight = -1;
+  let lastCabin = -1;
+
   // 座艙桿件（v03 起）
   const cockpitControls = cockpitRoot ? createCockpitControls(scene, 'SLX_A350_Cockpit_', missing) : null;
   // 6 面 15 吋螢幕（4:3 寬版畫面）
@@ -447,7 +474,7 @@ function bindStarluxA350Model(scene: THREE.Group, _config: AircraftConfig): Airb
         gearProgress: physics.gearProgress,
         altitudeFeet: physics.position.y * 3.28084,
       },
-      frame.timeOfDay === 'dusk'
+      frame.timeOfDay !== 'day'
     );
     const beaconOn = lightState.beacon && beaconFlash(frame.elapsedTime);
     beaconMats.forEach((m, i) => (m.emissiveIntensity = beaconOn ? beaconBase[i] : beaconBase[i] * 0.05));
@@ -455,6 +482,19 @@ function bindStarluxA350Model(scene: THREE.Group, _config: AircraftConfig): Airb
     landingMats.forEach((m, i) => (m.emissiveIntensity = landingOn ? landingBase[i] : 0));
     const strobeOn = lightState.strobe && strobeFlash(frame.elapsedTime);
     strobeMats.forEach((m, i) => (m.emissiveIntensity = strobeOn ? strobeBase[i] : 0));
+
+    // 夜間效果：時段變化或客艙亮度改變時才更新材質
+    const night = nightFactorFor(frame.timeOfDay);
+    const cabin = night * cabinLightLevel(physics.onGround, physics.position.y * 3.28084, physics.gearProgress, physics.throttle);
+    if (night !== lastNight || cabin !== lastCabin) {
+      for (const m of logoMats) m.emissiveIntensity = lightState.logo ? 0.55 * night : 0;
+      for (const m of finMats) m.emissiveIntensity = lightState.logo ? 0.05 * night : 0;
+      for (const m of cabinMats) m.emissiveIntensity = 1.2 * cabin;
+      for (const m of panelMats) m.emissiveIntensity = 0.5 * night;
+      displays?.setBrightness(1 - 0.3 * night);
+      lastNight = night;
+      lastCabin = cabin;
+    }
   };
 
   const dispose = () => {
@@ -478,4 +518,14 @@ function bindStarluxA350Model(scene: THREE.Group, _config: AircraftConfig): Airb
   };
 
   return { scene, triangleCount, update, dispose, lights: () => exteriorLights.state };
+}
+
+/**
+ * 客艙燈光亮度（0..1）：夜間起降階段調暗（起飛滾行、起落架放下且 10,000 ft 以下），其餘全亮。
+ * 依一般客機夜間起降調暗客艙燈的做法（需驗證）。
+ */
+export function cabinLightLevel(onGround: boolean, altitudeFeet: number, gearProgress: number, throttle: number): number {
+  const takeoffRoll = onGround && throttle > 0.6;
+  const approach = !onGround && gearProgress > 0.5 && altitudeFeet < 10000;
+  return takeoffRoll || approach ? 0.35 : 1;
 }

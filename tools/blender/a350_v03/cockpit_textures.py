@@ -9,11 +9,13 @@
 - KEYS    (1024, 1024)–(2048, 1536)：鍵盤游標控制單元（KCCU）按鍵
 - SWATCH  (0, 1536)–(2048, 2048)：純色色塊（內牆、地板、座椅、黑色、金屬…）
 
+另輸出夜間背光貼圖 T_SLX_Cockpit_v03_Emissive（面板字樣與指示燈，F5）。
+
 按鈕與標籤的排列是遊戲用的示意配置，不是 Airbus 實機面板（需驗證）。
 """
 import os
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageChops
 
 SIZE = 2048
 REGIONS = {
@@ -207,4 +209,19 @@ def build(font_dir, out_dir):
     po = os.path.join(out_dir, 'T_SLX_Cockpit_v03_ORM.png')
     base.save(pb)
     orm.save(po)
-    return pb, po
+    # 夜間背光（F5）：只讓標字與指示燈保留原色；其餘為原色 7%（座艙泛光燈的微弱照明）。
+    # 標字判定：白／淺灰字（亮度 > 185）或高飽和指示色（max−min > 80 且 max > 140）。
+    # 不能只看亮度：頂板底色 (150,156,163) 與按鈕外框 (140,146,152) 亮度也在 140 以上。
+    r_, g_, b_ = base.split()
+    hi = ImageChops.lighter(ImageChops.lighter(r_, g_), b_)
+    lo = ImageChops.darker(ImageChops.darker(r_, g_), b_)
+    sat = ImageChops.subtract(hi, lo).point(lambda v: 255 if v > 80 else 0)
+    bright_hi = hi.point(lambda v: 255 if v > 140 else 0)
+    white = base.convert('L').point(lambda v: 255 if v > 185 else 0)
+    lum = ImageChops.lighter(white, ImageChops.multiply(sat, bright_hi))
+    lum.paste(0, (0, SW_Y0, SIZE, SIZE))
+    flood = base.point(lambda v: int(v * 0.07))
+    emissive = Image.composite(base, flood, lum)
+    pe = os.path.join(out_dir, 'T_SLX_Cockpit_v03_Emissive.png')
+    emissive.save(pe)
+    return pb, po, pe

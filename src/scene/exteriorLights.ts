@@ -6,6 +6,8 @@ import * as THREE from 'three';
 //   - 頻閃燈：進跑道起飛或空中
 //   - 著陸燈：起落架放下，且在空中或起飛／落地滾行（10,000 ft 以下）
 //   - 滑行燈：地面移動中
+//   - 尾翼標誌燈（A350 v03 起）：黃昏與夜間開啟
+//   - 機翼檢查燈（A350 v03 起）：黃昏與夜間，地面移動中或 10,000 ft 以下
 // 光暈以 Sprite 畫在 Blender 模型的 FX_* 掛點上（固定螢幕大小、加法混合），不新增即時光源。
 
 export interface LightPhaseInput {
@@ -18,6 +20,8 @@ export interface LightPhaseInput {
   /** 起落架（0 收起、1 放下） */
   gearProgress: number;
   altitudeFeet: number;
+  /** 黃昏或夜間（標誌燈與機翼檢查燈只在此時開啟） */
+  night?: boolean;
 }
 
 export interface ExteriorLightState {
@@ -26,6 +30,8 @@ export interface ExteriorLightState {
   strobe: boolean;
   landing: boolean;
   taxi: boolean;
+  logo: boolean;
+  wing: boolean;
 }
 
 /** 依飛行階段決定各燈開關（純函式，可單元測試） */
@@ -39,6 +45,8 @@ export function exteriorLightState(p: LightPhaseInput): ExteriorLightState {
     strobe: !p.onGround || takeoffRoll || fastOnGround,
     landing: gearDown && p.altitudeFeet < 10000 && (!p.onGround || takeoffRoll || fastOnGround),
     taxi: p.onGround && gearDown && p.groundSpeedKnots > 1 && !fastOnGround,
+    logo: !!p.night,
+    wing: !!p.night && (p.onGround ? p.groundSpeedKnots > 1 : p.altitudeFeet < 10000),
   };
 }
 
@@ -88,7 +96,7 @@ const WHITE = new THREE.Color(1, 1, 0.96);
 export class ExteriorLights {
   private readonly glows: Glow[] = [];
   private readonly texture: THREE.Texture | null;
-  public state: ExteriorLightState = { nav: true, beacon: true, strobe: false, landing: false, taxi: false };
+  public state: ExteriorLightState = { nav: true, beacon: true, strobe: false, landing: false, taxi: false, logo: false, wing: false };
 
   /** 在模型中尋找 FX_Airbus_* 或 FX_SLX_* 掛點並掛上光暈；找不到的掛點略過 */
   constructor(root: THREE.Object3D) {
@@ -136,6 +144,13 @@ export class ExteriorLights {
     attachAny(['FX_Airbus_Beacon_1', 'FX_SLX_Beacon_1'], 'beacon', RED, 0.024);
     attachAny(['FX_Airbus_TaxiLight', 'FX_SLX_TaxiLight'], 'taxi', WHITE, 0.03);
     attachAny(['FX_Airbus_TaxiLight', 'FX_SLX_TaxiLight'], 'landing', WHITE, 0.045, new THREE.Vector3(0, 0.15, 0));
+    // A350-1000 v03（F5）：翼根著陸燈、機翼檢查燈、尾翼標誌燈
+    attachAny(['FX_SLX_Landing_L'], 'landing', WHITE, 0.05);
+    attachAny(['FX_SLX_Landing_R'], 'landing', WHITE, 0.05);
+    attachAny(['FX_SLX_WingInsp_L'], 'wing', WHITE, 0.016);
+    attachAny(['FX_SLX_WingInsp_R'], 'wing', WHITE, 0.016);
+    attachAny(['FX_SLX_Logo_L'], 'logo', WHITE, 0.014);
+    attachAny(['FX_SLX_Logo_R'], 'logo', WHITE, 0.014);
   }
 
   public get glowCount(): number {
@@ -146,7 +161,7 @@ export class ExteriorLights {
    * @param night 黃昏或夜間（光暈較亮）
    */
   public update(elapsed: number, phase: LightPhaseInput, night: boolean): ExteriorLightState {
-    const s = exteriorLightState(phase);
+    const s = exteriorLightState({ ...phase, night: phase.night ?? night });
     this.state = s;
     const beaconOn = beaconFlash(elapsed);
     const strobeOn = strobeFlash(elapsed);
