@@ -1,0 +1,39 @@
+{
+  "lods": [
+    "sea_props_LOD0.glb",
+    "sea_props_LOD1.glb",
+    "sea_props_LOD2.glb"
+  ],
+  "material": "M_SEA_Props",
+  "root": "SEA_Props",
+  "dataSize": 2048,
+  "items": {
+    "ferry": {
+      "as": "SEA_Ferry"
+    },
+    "fishing": {
+      "scale": 2.5,
+      "as": "SEA_FishingBoat"
+    },
+    "lighthouse": {
+      "scale": 1.6,
+      "as": "SEA_Lighthouse"
+    },
+    "turbine": {
+      "scale": 0.5,
+      "as": "SEA_TurbineTower"
+    },
+    "monopile": {
+      "scale": 0.5,
+      "as": "SEA_Monopile"
+    },
+    "jacket": {
+      "scale": 0.5,
+      "as": "SEA_Jacket"
+    },
+    "rotor": {
+      "scale": 0.5,
+      "as": "SEA_TurbineRotor"
+    }
+  }
+}

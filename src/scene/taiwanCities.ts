@@ -6,6 +6,7 @@ import { RoadKind, type RoadLine } from './roads/roadTiles';
 import { createCitySpecials, pickKitName, type CitySpecialSite, type CityStyle } from './cityDetail';
 import { STRIDE, type BuildingField } from './buildings/buildingField';
 import { FACADE_TYPES, type FacadeType } from './buildings/facadeAtlas';
+import { isNearLighthouse } from './lighthouseSites';
 import { isInPortYard, loadPortFor, portReadyFor } from './portLayout';
 import { RectPlacer, type Rect } from './suburb/rectPlacer';
 import { FOOTPRINT, TINTS, townTypes, valueNoise, weighted } from './suburb/suburbLayout';
@@ -166,7 +167,7 @@ export function buildTaiwanCities(field: BuildingField): TaiwanCitiesBundle {
         const sz = c.z;
         const rr = type === 'temple' ? 40 : 95;
         if (sampleLandcover(sx, sz) !== LANDCOVER.urban || sampleTerrainHeight(sx, sz) < MIN_LAND_HEIGHT_M) continue;
-        if (getAirportBlendFactor(sx, sz) < 0.95 || isInAnyRunwayCorridor(sx, sz) || isInAirportSite(sx, sz, 100) || isInLandmarkSite(sx, sz, rr) || isInPortYard(sx, sz, rr)) continue;
+        if (getAirportBlendFactor(sx, sz) < 0.95 || isInAnyRunwayCorridor(sx, sz) || isInAirportSite(sx, sz, 100) || isInLandmarkSite(sx, sz, rr) || isInPortYard(sx, sz, rr) || isNearLighthouse(sx, sz, rr)) continue;
         if (sampleTerrainSlope(sx, sz) > 0.08) continue;
         if (tower101 && Math.hypot(sx - tower101.x, sz - tower101.z) < 300) continue;
         if (reserved.some((q) => Math.hypot(q.x - sx, q.z - sz) < 300)) continue;
@@ -213,7 +214,7 @@ export function buildTaiwanCities(field: BuildingField): TaiwanCitiesBundle {
       if (getAirportBlendFactor(jx, jz) < 0.95) return false;
       if (isInAnyRunwayCorridor(jx, jz, topM) || isInAirportSite(jx, jz)) return false;
       // 地標場地：外擴一棟建築的半深
-      if (isInLandmarkSite(jx, jz, 20) || isInPortYard(jx, jz, 20)) return false;
+      if (isInLandmarkSite(jx, jz, 20) || isInPortYard(jx, jz, 20) || isNearLighthouse(jx, jz, 20)) return false;
       if (sampleTerrainSlope(jx, jz) > slopeMax) return false;
       if (tower101 && Math.hypot(jx - tower101.x, jz - tower101.z) < 120) return false;
       if (reserved.some((q) => Math.hypot(q.x - jx, q.z - jz) < q.r)) return false;

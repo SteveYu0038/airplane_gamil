@@ -1,0 +1,70 @@
+{
+  "lods": [
+    "port_props_LOD0.glb",
+    "port_props_LOD1.glb",
+    "port_props_LOD2.glb"
+  ],
+  "material": "M_PORT_Props",
+  "root": "PORT_Props",
+  "dataSize": 2048,
+  "items": {
+    "rtg": {
+      "scale": 0.8,
+      "as": "PORT_Rtg"
+    },
+    "cntr0": {
+      "scale": 1.5,
+      "as": "PORT_Container0",
+      "single": 0.5
+    },
+    "cntr1": {
+      "scale": 1.5,
+      "as": "PORT_Container1",
+      "single": 0.5
+    },
+    "cntr2": {
+      "scale": 1.5,
+      "as": "PORT_Container2",
+      "single": 0.5
+    },
+    "cntr3": {
+      "scale": 1.5,
+      "as": "PORT_Container3",
+      "single": 0.5
+    },
+    "tractor": {
+      "scale": 1.2,
+      "as": "PORT_Tractor"
+    },
+    "mast": {
+      "scale": 0.6,
+      "as": "PORT_LightMast",
+      "lods": [
+        0,
+        1
+      ]
+    },
+    "bollard": {
+      "scale": 2,
+      "as": "PORT_Bollard",
+      "lods": [
+        0
+      ]
+    },
+    "fender": {
+      "scale": 1.2,
+      "as": "PORT_Fender",
+      "lods": [
+        0
+      ]
+    },
+    "tetrapod": {
+      "scale": 1.2,
+      "as": "PORT_Tetrapod",
+      "lods": [
+        0,
+        1
+      ]
+    }
+  }
+}

@@ -24,6 +24,7 @@ import {
 } from '../../sim/terrainData';
 import { applyFarShadow } from '../engine/farShadow';
 import type { TerrainStreamer } from '../terrainStreamer';
+import { isNearLighthouse } from '../lighthouseSites';
 import { isInPortYard } from '../portLayout';
 import { FarTreeChunks } from './farChunks';
 import { SatelliteVegMask } from './satelliteVegMask';
@@ -1061,7 +1062,7 @@ export class VegetationSystem {
         site.z = z;
         site.dryland = dryland;
         let dens = (town && site.cover === LANDCOVER.urban ? townTreeDensity(x, z, site.veg) : treeDensity(site)) * this.settings.density;
-        if (dens > 0 && (getAirportBlendFactor(x, z) < 0.98 || isInAirportSite(x, z, 80) || isInAnyRunwayCorridor(x, z) || isInLandmarkSite(x, z, 5) || isInPortYard(x, z, 5))) {
+        if (dens > 0 && (getAirportBlendFactor(x, z) < 0.98 || isInAirportSite(x, z, 80) || isInAnyRunwayCorridor(x, z) || isInLandmarkSite(x, z, 5) || isInPortYard(x, z, 5) || isNearLighthouse(x, z, 5))) {
           dens = 0;
           excludedSome = true;
         }
@@ -1105,7 +1106,7 @@ export class VegetationSystem {
         const k = j0 * SUB_N + i0;
         const p = (d[k] * (1 - ti) + d[k + 1] * ti) * (1 - tj) + (d[k + SUB_N] * (1 - ti) + d[k + SUB_N + 1] * ti) * tj;
         if (hash2(gx, gz, 1) >= p) continue;
-        if (excludedSome && (getAirportBlendFactor(x, z) < 0.98 || isInAirportSite(x, z, 80) || isInAnyRunwayCorridor(x, z) || isInLandmarkSite(x, z, 5) || isInPortYard(x, z, 5))) continue;
+        if (excludedSome && (getAirportBlendFactor(x, z) < 0.98 || isInAirportSite(x, z, 80) || isInAnyRunwayCorridor(x, z) || isInLandmarkSite(x, z, 5) || isInPortYard(x, z, 5) || isNearLighthouse(x, z, 5))) continue;
         const y = this.terrain.surfaceHeight(x, z);
         if (y === null || y < (town ? 0.8 : 1.5)) continue;
         if (town && this.obstacles!.covers(x, z)) continue;

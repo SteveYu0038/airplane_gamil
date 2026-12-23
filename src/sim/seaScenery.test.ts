@@ -3,7 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getAirports, sampleTerrainHeight, setWorldDataForTesting } from './terrainData';
 import { loadWorldFixture } from './worldFixture';
-import { LIGHTHOUSES, WIND_FARMS, isOpenWater, taiwanLonLatToGame } from '../scene/seaScenery';
+import { LIGHTHOUSES, isNearLighthouse, lighthouseSites, taiwanLonLatToGame } from '../scene/lighthouseSites';
+import { WIND_FARMS, isOpenWater } from '../scene/seaScenery';
 
 const fx = loadWorldFixture();
 const withWorld = (fn: () => void) => {
@@ -31,17 +32,18 @@ test('離岸風場中心在開放海面', () =>
     }
   }));
 
-test('燈塔 1.5 km 內有陸地可放置', () =>
+test('燈塔都放在陸地上、離原定位置 1.5 km 內，院落不蓋房屋', () =>
   withWorld(() => {
-    for (const lh of LIGHTHOUSES) {
+    const sites = lighthouseSites();
+    assert.equal(sites.length, LIGHTHOUSES.length);
+    LIGHTHOUSES.forEach((lh, i) => {
       const p = taiwanLonLatToGame(lh.lon, lh.lat);
-      let found = false;
-      for (let r = 0; r <= 1500 && !found; r += 100) {
-        for (let a = 0; a < 16 && !found; a++) {
-          const h = sampleTerrainHeight(p.x + Math.cos((a / 16) * Math.PI * 2) * r, p.z + Math.sin((a / 16) * Math.PI * 2) * r);
-          if (h > 3) found = true;
-        }
-      }
-      assert.ok(found, `${lh.id} 附近找不到陸地`);
-    }
+      const s = sites[i];
+      assert.equal(s.id, lh.id);
+      assert.ok(sampleTerrainHeight(s.x, s.z) > 3, `${lh.id} 不在陸地上`);
+      assert.ok(Math.hypot(s.x - p.x, s.z - p.z) <= 1500, `${lh.id} 離原定位置太遠`);
+      assert.equal(isNearLighthouse(s.x + 10, s.z), true);
+      assert.equal(isNearLighthouse(s.x + 30, s.z, 20), true);
+      assert.equal(isNearLighthouse(s.x + 60, s.z, 20), false);
+    });
   }));

@@ -1,0 +1,25 @@
+{
+  "lods": [
+    "sts_crane_LOD0.glb",
+    "sts_crane_LOD1.glb",
+    "sts_crane_LOD2.glb"
+  ],
+  "material": "M_PORT_Crane",
+  "root": "PORT_Crane",
+  "dataSize": 2048,
+  "items": {
+    "sts_crane_body": {
+      "as": "PORT_Crane"
+    },
+    "trolley": {
+      "as": "PORT_CraneTrolley"
+    },
+    "spreader": {
+      "as": "PORT_CraneSpreader"
+    }
+  },
+  "pivot": [
+    "trolley",
+    "spreader"
+  ]
+}
