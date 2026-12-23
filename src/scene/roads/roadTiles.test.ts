@@ -2,20 +2,23 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BRIDGE_FLAG, KIND_STYLE, RoadKind, areaMask, buildRibbon, createSink, cutArea, parseRoadTile, shoreLines, subdivideArea } from './roadTiles';
 
-/** 依 tools/world/build_roads_v01.py 的格式組一個分塊 */
+/** 依 tools/world/build_roads_v02.py 的格式組一個分塊 */
 function makeTile(): ArrayBuffer {
   const parts: number[] = [];
   const u8 = (v: number) => parts.push(v & 255);
   const u16 = (v: number) => (u8(v), u8(v >> 8));
   const u32 = (v: number) => (u16(v & 0xffff), u16(v >>> 16));
   const i16 = (v: number) => u16(v < 0 ? v + 65536 : v);
-  'RD01'.split('').forEach((c) => u8(c.charCodeAt(0)));
+  'RD02'.split('').forEach((c) => u8(c.charCodeAt(0)));
   u32(2);
   u32(1);
-  // 國道（橋梁）：(−10, 0) → (10, 0) m
-  u8(RoadKind.motorway | BRIDGE_FLAG); u8(0); u16(2); i16(-20); i16(0); i16(20); i16(0);
+  u32(1);
+  // 國道（橋梁，起點接地）：(−10, 0) → (10, 0) → (20, 0) m，橋面 3 → 8 → 8.5 m（3 點 → 補 2 位元組）
+  u8(RoadKind.motorway | BRIDGE_FLAG); u8(1); u16(3); i16(-20); i16(0); i16(20); i16(0); i16(40); i16(0); i16(30); i16(80); i16(85); u16(0);
   // 鐵路 3 點
   u8(RoadKind.rail); u8(0); u16(3); i16(0); i16(0); i16(0); i16(100); i16(100); i16(100);
+  // 橋墩：(5, 0) m，走向 +X
+  i16(10); i16(0); u8(127); u8(0); i16(70); u8(RoadKind.motorway); u8(0); u16(0);
   // 湖面 3 頂點 1 三角形（3 個索引 → 補 2 位元組）
   u8(RoadKind.lake); u8(0); u16(3); u32(3); i16(0); i16(0); i16(40); i16(0); i16(0); i16(40); u16(0); u16(1); u16(2); u16(0);
   return new Uint8Array(parts).buffer;
@@ -26,13 +29,17 @@ test('道路分塊：解析線、橋梁旗標與水面三角形（座標相對�
   assert.equal(t.lines.length, 2);
   assert.equal(t.lines[0].kind, RoadKind.motorway);
   assert.equal(t.lines[0].bridge, true);
-  assert.deepEqual(Array.from(t.lines[0].pts), [990, 2000, 1010, 2000]);
+  assert.deepEqual(Array.from(t.lines[0].pts), [990, 2000, 1010, 2000, 1020, 2000]);
+  assert.deepEqual(Array.from(t.lines[0].y!, (v) => Math.round(v * 10) / 10), [3, 8, 8.5]);
+  assert.equal(t.lines[0].ends, 1);
+  assert.equal(t.piers.length, 1);
+  assert.deepEqual([t.piers[0].x, t.piers[0].z, t.piers[0].dx, t.piers[0].y], [1005, 2000, 1, 7]);
   assert.equal(t.lines[1].bridge, false);
   assert.deepEqual(Array.from(t.lines[1].pts.slice(4)), [1050, 2050]);
   assert.equal(t.areas.length, 1);
   assert.deepEqual(Array.from(t.areas[0].index), [0, 1, 2]);
   assert.deepEqual(Array.from(t.areas[0].verts), [1000, 2000, 1020, 2000, 1000, 2020]);
-  assert.throws(() => parseRoadTile(new Uint8Array(12).buffer, 0, 0, 0.5));
+  assert.throws(() => parseRoadTile(new Uint8Array(16).buffer, 0, 0, 0.5));
 });
 
 test('帶狀網格：依間距細分、寬度正確、高度取自地形', () => {

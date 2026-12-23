@@ -26,7 +26,7 @@ export function loadRoadManifest(): Promise<RoadManifest | null> {
   if (!manifestPromise || manifestBase !== base) {
     manifestBase = base;
     cache.clear();
-    manifestPromise = fetch(`${base}roads/v01/manifest.json`)
+    manifestPromise = fetch(`${base}roads/v02/manifest.json`)
       .then((r) => (r.ok ? (r.json() as Promise<RoadManifest>) : null))
       .catch(() => null);
   }
@@ -49,7 +49,7 @@ export function loadRoadTile(m: RoadManifest, key: string): Promise<RoadTile | n
   const base = getWorldBaseUrl();
   if (base === null || !m.tiles.includes(key)) return Promise.resolve(null);
   const { cx, cz } = tileCenter(m, key);
-  const p = fetch(`${base}roads/v01/r_${key}.bin`)
+  const p = fetch(`${base}roads/v02/r_${key}.bin`)
     .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`HTTP ${r.status}`))))
     .then((buf) => parseRoadTile(buf, cx, cz, m.unit_m))
     .catch(() => {

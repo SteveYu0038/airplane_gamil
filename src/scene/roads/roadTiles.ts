@@ -1,9 +1,11 @@
 /**
  * V5 道路、鐵路與水系向量分塊：二進位解析、類別樣式與帶狀網格產生（純函式，可單元測試）。
  *
- * 分塊格式（little endian，由 tools/world/build_roads_v01.py 產生）：
- *   'RD01' | nLines u32 | nPolys u32
- *   線：kind u8 | 0 u8 | nPts u16 | nPts × (int16 x, int16 z)
+ * 分塊格式（little endian，由 tools/world/build_roads_v02.py 產生）：
+ *   'RD02' | nLines u32 | nPolys u32 | nPiers u32
+ *   線：kind u8 | 端點旗標 u8 | nPts u16 | nPts × (int16 x, int16 z)
+ *       橋梁另有 nPts × int16 橋面海拔（0.1 m；nPts 為奇數時補 2 位元組）；端點旗標 1＝起點接地、2＝終點接地
+ *   橋墩：int16 x, int16 z | int8 dx, int8 dz（橋的走向 × 127）| int16 橋面海拔（0.1 m）| kind u8 | 0 u8 | 0 u16
  *   面：kind u8 | 0 u8 | nVerts u16 | nIdx u32 | nVerts × (int16 x, int16 z) | nIdx × u16 | （nIdx 為奇數時補 2 位元組）
  * 座標單位 unit_m（0.5 m），相對分塊中心。kind 的 0x80 位元為橋梁。
  */
@@ -60,6 +62,20 @@ export interface RoadLine {
   bridge: boolean;
   /** 世界座標 x0, z0, x1, z1, … */
   pts: Float32Array;
+  /** 橋梁各點的橋面海拔（m） */
+  y?: Float32Array;
+  /** 橋梁端點：1＝起點接地、2＝終點接地 */
+  ends?: number;
+}
+export interface BridgePier {
+  x: number;
+  z: number;
+  /** 橋的走向（單位向量） */
+  dx: number;
+  dz: number;
+  /** 橋面海拔（m） */
+  y: number;
+  kind: number;
 }
 export interface WaterArea {
   kind: number;
@@ -70,19 +86,22 @@ export interface WaterArea {
 export interface RoadTile {
   lines: RoadLine[];
   areas: WaterArea[];
+  piers: BridgePier[];
 }
 
 /** 解析一個分塊；cx, cz 為分塊中心，unit 為座標單位（m） */
 export function parseRoadTile(buf: ArrayBuffer, cx: number, cz: number, unit: number): RoadTile {
   const dv = new DataView(buf);
   const magic = String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3));
-  if (magic !== 'RD01') throw new Error(`道路分塊格式不符：${magic}`);
+  if (magic !== 'RD02') throw new Error(`道路分塊格式不符：${magic}`);
   const nLines = dv.getUint32(4, true);
   const nPolys = dv.getUint32(8, true);
-  let o = 12;
+  const nPiers = dv.getUint32(12, true);
+  let o = 16;
   const lines: RoadLine[] = [];
   for (let i = 0; i < nLines; i++) {
     const k = dv.getUint8(o);
+    const ends = dv.getUint8(o + 1);
     const n = dv.getUint16(o + 2, true);
     o += 4;
     const pts = new Float32Array(n * 2);
@@ -91,7 +110,21 @@ export function parseRoadTile(buf: ArrayBuffer, cx: number, cz: number, unit: nu
       pts[j * 2 + 1] = cz + dv.getInt16(o + 2, true) * unit;
       o += 4;
     }
-    lines.push({ kind: k & ~BRIDGE_FLAG, bridge: (k & BRIDGE_FLAG) !== 0, pts });
+    if ((k & BRIDGE_FLAG) === 0) {
+      lines.push({ kind: k, bridge: false, pts });
+      continue;
+    }
+    const y = new Float32Array(n);
+    for (let j = 0; j < n; j++) y[j] = dv.getInt16(o + j * 2, true) * 0.1;
+    o += n * 2 + (n % 2 ? 2 : 0);
+    lines.push({ kind: k & ~BRIDGE_FLAG, bridge: true, pts, y, ends });
+  }
+  const piers: BridgePier[] = [];
+  for (let i = 0; i < nPiers; i++, o += 12) {
+    const dx = dv.getInt8(o + 4);
+    const dz = dv.getInt8(o + 5);
+    const l = Math.hypot(dx, dz) || 1;
+    piers.push({ x: cx + dv.getInt16(o, true) * unit, z: cz + dv.getInt16(o + 2, true) * unit, dx: dx / l, dz: dz / l, y: dv.getInt16(o + 6, true) * 0.1, kind: dv.getUint8(o + 8) });
   }
   const areas: WaterArea[] = [];
   for (let i = 0; i < nPolys; i++) {
@@ -110,7 +143,7 @@ export function parseRoadTile(buf: ArrayBuffer, cx: number, cz: number, unit: nu
     o += ni * 2 + (ni % 2 ? 2 : 0);
     areas.push({ kind: k & ~BRIDGE_FLAG, verts, index });
   }
-  return { lines, areas };
+  return { lines, areas, piers };
 }
 
 /** 帶狀網格輸出（追加寫入，呼叫端預先估計容量或用動態陣列） */
