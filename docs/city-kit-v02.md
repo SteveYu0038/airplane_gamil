@@ -1,5 +1,7 @@
 # 城市建築套件 city_kit v02（P7-Q3）
 
+> 現行版本為 v03（2026-12-23）：新增 8 個元件、ORM 貼圖與新的選型規則，見 `docs/city-r5.md`。本文件保留 v02 的紀錄。
+
 ## 1. 要點
 
 - 套件由 `tools/blender/build_city_kit_v02.py` 程序化產生（v01 腳本 `build_city_kit.py` 保留不動），輸出 `public/models/city_kit.glb`（壓縮後 0.99 MiB，原始 1.58 MiB）。

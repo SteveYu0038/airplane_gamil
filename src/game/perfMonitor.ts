@@ -33,7 +33,7 @@ export type FullPerfStats = PerfStats &
   RenderStats & {
     softwareGl: boolean;
     vegetation?: VegetationPerf;
-    /** 市郊房屋：細模棟數與已產生的總棟數 */
+    /** 房屋（主要城市與市郊）：細模棟數與已產生的總棟數 */
     suburbs?: { near: number; total: number };
     /** 目前繪製像素比與 S3 動態解析度倍率 */
     pixelRatio?: number;

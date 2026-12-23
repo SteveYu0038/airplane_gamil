@@ -37,6 +37,14 @@ export const FOOTPRINT: Record<FacadeType, { w: number; d: number }> = {
   TW_Office_28F: { w: 32.0, d: 32.0 },
   TW_Factory_Metal: { w: 29.0, d: 32.0 },
   TW_Sanheyuan: { w: 27.2, d: 30.0 },
+  TW_Office_Glass_24F: { w: 40.0, d: 35.2 },
+  TW_Office_Stone_16F: { w: 29.1, d: 25.1 },
+  TW_Residential_30F: { w: 30.0, d: 22.0 },
+  TW_Complex_15F: { w: 48.4, d: 17.4 },
+  TW_Mall_9F: { w: 47.0, d: 40.9 },
+  TW_Minnan_House: { w: 16.1, d: 17.1 },
+  TW_Coral_House: { w: 16.1, d: 17.1 },
+  TW_Yanglou: { w: 16.0, d: 13.6 },
 };
 const TYPE_INDEX = new Map<FacadeType, number>(FACADE_TYPES.map((t, i) => [t, i]));
 
@@ -46,7 +54,7 @@ const MAX_SLOPE_M = 2.6;
 
 type Weighted = ReadonlyArray<readonly [FacadeType, number]>;
 
-function weighted(list: Weighted, r: number): FacadeType {
+export function weighted(list: Weighted, r: number): FacadeType {
   const sum = list.reduce((s, [, w]) => s + w, 0);
   let t = r * sum;
   for (const [n, w] of list) if ((t -= w) <= 0) return n;
@@ -67,6 +75,7 @@ export function townTypes(kind: number, south: boolean, urbanity: number): Weigh
     ['TW_Apartment_6F_B', 0.3 + 1.8 * u],
     ['TW_Apartment_8F_D', main ? 0.1 + 0.9 * u : 0.3 * u],
     ['TW_Huasha_12F', main ? 0.45 * u * u : 0.1 * u * u],
+    ['TW_Complex_15F', main ? 0.22 * u * u : 0.05 * u * u],
   ];
 }
 
@@ -78,7 +87,7 @@ const FARM_HOUSES = (south: boolean): Weighted => [
 ];
 
 /** 外牆底色的微調（乘在貼圖上）：洗石子、磁磚與水泥的深淺與冷暖 */
-const TINTS: ReadonlyArray<readonly [number, number, number]> = [
+export const TINTS: ReadonlyArray<readonly [number, number, number]> = [
   [1, 1, 1],
   [1.06, 1.02, 0.95],
   [0.88, 0.88, 0.88],

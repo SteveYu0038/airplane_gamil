@@ -10,6 +10,7 @@ import {
 } from '../sim/terrainData';
 import type { ProceduralTexturePack } from './proceduralTextures';
 import { isWorldDataLoaded } from '../sim/terrainData';
+import type { BuildingField } from './buildings/buildingField';
 import type { Rect } from './suburb/rectPlacer';
 import { buildTaiwanCities } from './taiwanCities';
 
@@ -41,10 +42,11 @@ interface BuildingSpec {
  * clear airport departure corridor.
  */
 export function buildUrbanMetropolis(
-  textures: ProceduralTexturePack
+  textures: ProceduralTexturePack,
+  buildings: BuildingField
 ): UrbanMetropolisBundle {
   // 已載入北台灣地形：改用依真實地形分布的台灣城市（舊的虛構都會只在退回程序地形時使用）
-  if (isWorldDataLoaded()) return buildTaiwanCities();
+  if (isWorldDataLoaded()) return buildTaiwanCities(buildings);
   const group = new THREE.Group();
   const disposables: Array<{ dispose: () => void }> = [];
 

@@ -284,7 +284,7 @@ export class FlightEngine {
     this.envRig = createEnvironmentRig(this.scene, this.renderer, this.isSoftwareGl);
     this.world = buildIslandWorld(this.textures, this.isSoftwareGl);
     this.world.prepareVegetation(this.renderer);
-    this.world.prepareSuburbs(this.renderer);
+    this.world.prepareBuildings(this.renderer);
     this.farShadow = new FarShadow(this.renderer, this.scene, this.world.group);
     this.scene.add(this.world.group);
 
@@ -353,7 +353,7 @@ export class FlightEngine {
         this.postFx.rebuild();
         this.farShadow.invalidate();
         this.world.prepareVegetation(this.renderer);
-        this.world.prepareSuburbs(this.renderer);
+        this.world.prepareBuildings(this.renderer);
         this.callbacks.onWebglContextRestored?.();
       },
     });
@@ -769,7 +769,7 @@ export class FlightEngine {
   }
 
   private suburbPerf(): { near: number; total: number } {
-    const s = this.world.getSuburbStats();
+    const s = this.world.getBuildingStats();
     return { near: s.nearBuildings, total: s.buildings };
   }
 

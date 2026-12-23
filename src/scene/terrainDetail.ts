@@ -1,6 +1,7 @@
 import { nightUniforms } from './night/nightLights';
 import * as THREE from 'three';
 import { LAND_ALBEDO_GLSL, LAND_PARS_GLSL } from './terrainLand';
+import { sunState } from './atmosphere/sunState';
 
 /**
  * V3 地表近景細節材質（第三輪世界寫實化）。
@@ -99,6 +100,7 @@ uniform float uTDStrength;
 uniform float uTDFar;
 uniform vec2 uTDMow;
 uniform float uTDTown;
+uniform vec4 uSunState; // 指向太陽的方向、直射強度
 varying vec2 vTDLand;
 varying vec3 vTDWorld;
 varying vec3 vTDNormal;
@@ -298,6 +300,7 @@ export function applyTerrainDetail(shader: THREE.WebGLProgramParametersWithUnifo
   shader.uniforms.uTDFar = terrainDetailUniforms.uTDFar;
   shader.uniforms.uTDMow = terrainDetailUniforms.uTDMow;
   shader.uniforms.uTDTown = terrainDetailUniforms.uTDTown;
+  shader.uniforms.uSunState = sunState;
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', `#include <common>\n${TERRAIN_DETAIL_VERTEX_PARS}`)
     .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>\n${TERRAIN_DETAIL_VERTEX}`);

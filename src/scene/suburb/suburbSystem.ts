@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BuildingField, type BuildingChunk, type BuildingFieldRange } from '../buildings/buildingField';
+import type { BuildingChunk, BuildingField, BuildingFieldRange } from '../buildings/buildingField';
 import { loadRoadsInRect } from '../roads/roadData';
 import type { RoadLine, RoadTile } from '../roads/roadTiles';
 import {
@@ -8,7 +8,6 @@ import {
   isInAirportSite,
   isInAnyRunwayCorridor,
   isInLandmarkSite,
-  isWorldDataLoaded,
   sampleLandcover,
   sampleTerrainHeight,
   tilesReadyAround,
@@ -36,7 +35,6 @@ export interface SuburbStats {
   chunks: number;
   pending: number;
   buildings: number;
-  nearBuildings: number;
   /** 最近產生分塊的平均耗時（毫秒／分塊） */
   genMsPerChunk: number;
 }
@@ -144,41 +142,34 @@ function siteFor(cell: { x: number; z: number }): SuburbSite {
 }
 
 export class SuburbSystem implements TreeObstacles {
-  readonly group: THREE.Group;
-  private readonly field = new BuildingField('Suburbs');
   private settings: SuburbSettings = { enabled: false, nearM: 0, farM: 0, shadowM: 0 };
   private readonly cells = new Map<string, Cell>();
   private readonly scanAt = new THREE.Vector3(Infinity, 0, 0);
+  /** 上次同步地坪時房屋是否可以繪製 */
+  private drawable = false;
   private queue: Cell[] = [];
   private active: { cell: Cell; job: ReturnType<typeof layoutSuburb>; ms: number } | null = null;
   private genMs = 0;
   private disposed = false;
 
-  constructor(private readonly occupancy: OccupancyQuery) {
-    this.group = this.field.group;
-    this.group.visible = false;
-  }
-
-  prepare(renderer: THREE.WebGLRenderer): void {
-    if (isWorldDataLoaded()) this.field.prepare(renderer);
-  }
+  /** field 由主要城市與市郊共用（同一組近景實例與立面圖集） */
+  constructor(
+    private readonly field: BuildingField,
+    private readonly occupancy: OccupancyQuery
+  ) {}
 
   apply(s: SuburbSettings): void {
     this.settings = { ...s };
     this.field.setRange(s);
-    this.group.visible = s.enabled;
     this.scanAt.set(Infinity, 0, 0);
     if (!s.enabled) this.clear();
     this.syncGround();
   }
 
-  setTimeOfDay(mode: 'day' | 'dusk'): void {
-    this.field.setTimeOfDay(mode);
-  }
-
   /** 地面在房屋範圍內畫地坪，範圍外畫屋頂 */
   private syncGround(): void {
-    setTownDistance(this.settings.enabled && this.field.ready ? this.settings.farM * 0.92 : 0);
+    this.drawable = this.field.ready;
+    setTownDistance(this.settings.enabled && this.drawable ? this.settings.farM * 0.92 : 0);
   }
 
   private clear(): void {
@@ -236,13 +227,13 @@ export class SuburbSystem implements TreeObstacles {
   }
 
   update(cam: THREE.Vector3, dt: number): void {
-    if (!this.settings.enabled || this.disposed || !this.field.ready) return;
+    if (!this.settings.enabled || this.disposed || !this.field.loaded) return;
+    if (this.drawable !== this.field.ready) this.syncGround();
     if (cam.distanceToSquared(this.scanAt) > SCAN_M * SCAN_M) {
       this.scan(cam);
       this.syncGround();
     }
     this.generate(Math.max(BUDGET_MS, dt * 1000 * 0.05));
-    this.field.update(cam);
   }
 
   private generate(budgetMs: number): void {
@@ -294,7 +285,7 @@ export class SuburbSystem implements TreeObstacles {
   /** 樹木產生前詢問：範圍內的房屋是否已配置完成 */
   state(x0: number, z0: number, x1: number, z1: number): 'none' | 'wait' | 'ok' {
     if (!this.settings.enabled || this.field.failed) return 'none';
-    if (!this.field.ready) return 'wait';
+    if (!this.field.loaded) return 'wait';
     for (let ix = Math.floor(x0 / CHUNK_M); ix * CHUNK_M < x1; ix++) {
       for (let iz = Math.floor(z0 / CHUNK_M); iz * CHUNK_M < z1; iz++) {
         const c = this.cells.get(`${ix}_${iz}`);
@@ -313,14 +304,14 @@ export class SuburbSystem implements TreeObstacles {
   }
 
   getStats(): SuburbStats {
-    const s = this.field.getStats();
-    return { ...s, pending: this.queue.filter((c) => c.state !== 'ready').length, genMsPerChunk: this.genMs };
+    let buildings = 0;
+    for (const c of this.cells.values()) buildings += c.chunk?.batch.count ?? 0;
+    return { chunks: this.cells.size, buildings, pending: this.queue.filter((c) => c.state !== 'ready').length, genMsPerChunk: this.genMs };
   }
 
   dispose(): void {
     this.disposed = true;
     this.clear();
-    this.field.dispose();
     setTownDistance(0);
   }
 }

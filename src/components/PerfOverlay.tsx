@@ -23,7 +23,7 @@ export const PerfOverlay: React.FC<PerfOverlayProps> = ({ stats }) => {
     ...(stats.vegetation
       ? ([['樹木 近景／遠景', `${fmtInt(stats.vegetation.nearTrees)}／${fmtInt(stats.vegetation.farTrees)}`]] as Array<[string, string]>)
       : []),
-    ...(stats.suburbs ? ([['市郊房屋 細模／總數', `${fmtInt(stats.suburbs.near)}／${fmtInt(stats.suburbs.total)}`]] as Array<[string, string]>) : []),
+    ...(stats.suburbs ? ([['房屋 細模／總數', `${fmtInt(stats.suburbs.near)}／${fmtInt(stats.suburbs.total)}`]] as Array<[string, string]>) : []),
     ...(stats.pixelRatio !== undefined
       ? ([['像素比（動態倍率）', `${fmt(stats.pixelRatio, 2)}（×${fmt(stats.renderScale ?? 1, 2)}）`]] as Array<[string, string]>)
       : []),

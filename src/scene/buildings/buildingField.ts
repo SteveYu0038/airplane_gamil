@@ -3,7 +3,7 @@ import { registerShade, SHADE_ORDER, SHADE_OUTPUT } from '../atmosphere/shadeUni
 import { sunState } from '../atmosphere/sunState';
 import { applyFarShadow, NO_FAR_SHADOW } from '../engine/farShadow';
 import { applyWindowLights } from '../night/windowLights';
-import { FACADE_GRID, FACADE_TYPES, VIEWS, bakeFacadeAtlas, type FacadeAtlas } from './facadeAtlas';
+import { CELL_H, CELL_W, FACADE_GRID, FACADE_TYPES, VIEWS, bakeFacadeAtlas, type FacadeAtlas, type FacadeType } from './facadeAtlas';
 import { loadCityKit, type CityKit } from './kitStore';
 
 /**
@@ -23,6 +23,10 @@ export interface BuildingBatch {
   size: number;
   count: number;
   data: Float32Array;
+  /** 這個分塊自己的最遠距離（主要城市的天際線看得比市郊遠）；未給時用 setRange 的 farM */
+  farM?: number;
+  /** 最高的建築高度（公尺），用於可見範圍判定；預設 110 */
+  topM?: number;
 }
 
 export interface BuildingFieldRange {
@@ -46,8 +50,22 @@ const CAP_M = 1600;
 const NEAR_STEP_M = 30;
 /** 個別建築的切換距離錯開 ±10%，避免整圈同時切換 */
 const JITTER = 0.1;
+/** 高樓的細模距離加長：以 24 m 為基準依高度放大，最多這個倍數 */
+const TALL_NEAR = 2.2;
 /** 牆腳往地下延伸的深度（公尺） */
 const FOUNDATION_M = 3;
+/** 屋頂有彩色鐵皮加蓋、可依亂數改色的種類（其餘的紅瓦、綠屋頂保持原色） */
+const METAL_ROOF: ReadonlySet<FacadeType> = new Set<FacadeType>([
+  'TW_Apartment_5F_A',
+  'TW_Apartment_6F_B',
+  'TW_Apartment_4F_C',
+  'TW_Apartment_8F_D',
+  'TW_Townhouse_Row',
+  'TW_Arcade_Row',
+  'TW_South_Townhouse_Row',
+  'TW_South_Arcade_Row',
+  'TW_Factory_Metal',
+]);
 
 interface Chunk {
   batch: BuildingBatch;
@@ -65,10 +83,11 @@ const PARS_VERTEX = /* glsl */ `
   attribute vec4 iTint;
   uniform vec3 uBldCam;
   uniform vec2 uBldRange;   // 近景距離、最遠距離
+  uniform float uBldNearK[${FACADE_TYPES.length}];   // 各類建築的近景距離倍數
   varying vec4 vBldTint;
   varying float vBldY;
   float bldDist() { return distance((modelMatrix * vec4(iPos.xyz, 1.0)).xyz, uBldCam); }
-  float bldNear() { return uBldRange.x * (${(1 - JITTER).toFixed(2)} + ${(JITTER * 2).toFixed(2)} * iTint.w); }
+  float bldNear() { return uBldRange.x * uBldNearK[int(iDim.w + 0.5)] * (${(1 - JITTER).toFixed(2)} + ${(JITTER * 2).toFixed(2)} * iTint.w); }
   vec3 bldTurn(vec3 v) { float c = cos(iPos.w), s = sin(iPos.w); return vec3(c * v.x + s * v.z, v.y, c * v.z - s * v.x); }
 `;
 const PARS_FRAGMENT = /* glsl */ `
@@ -85,8 +104,32 @@ const PARS_FRAGMENT = /* glsl */ `
     return mix(c, r < 0.30 ? grey : r < 0.44 ? cream : faded, w);
   }
 `;
-/** 屋頂褪色、個別底色，以及牆腳的灰塵與環境遮蔽 */
-const BUILDING_ALBEDO = 'diffuseColor.rgb = bldRoof(diffuseColor.rgb, fract(vBldTint.w * 7.31)) * vBldTint.rgb * (0.72 + 0.28 * smoothstep(0.0, 3.5, vBldY));';
+/** 屋頂褪色（bldMetal＝鐵皮的程度）、個別底色，以及牆腳的灰塵與環境遮蔽 */
+const BUILDING_ALBEDO = `
+  diffuseColor.rgb = mix(diffuseColor.rgb, bldRoof(diffuseColor.rgb, fract(vBldTint.w * 7.31)), bldMetal);
+  diffuseColor.rgb *= vBldTint.rgb * (0.72 + 0.28 * smoothstep(0.0, 3.5, vBldY));`;
+/** 玻璃每片安裝角度略有差異：反射的天空逐片深淺不同，不會整面同色 */
+const GLASS_NORMAL = /* glsl */ `
+  {
+    float bldGl = 1.0 - smoothstep(0.25, 0.5, roughnessFactor);
+    vec2 bldP2 = vec2(abs(vWinNormal.x) > abs(vWinNormal.z) ? vWinWorld.z : vWinWorld.x, vWinWorld.y) / vec2(1.9, 3.7);
+    vec2 bldH2 = fract(sin(vec2(dot(floor(bldP2), vec2(127.1, 311.7)), dot(floor(bldP2), vec2(269.5, 183.3)))) * 43758.5453) - 0.5;
+    vec2 bldF2 = fwidth(bldP2);
+    bldH2 *= bldGl * 0.07 * (1.0 - smoothstep(0.3, 1.0, max(bldF2.x, bldF2.y)));
+    vec3 bldUp = (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz;
+    normal = normalize(normal + bldH2.y * bldUp + bldH2.x * cross(bldUp, normal));
+  }`;
+/** 玻璃正面反射率約 0.14（清玻璃雙面約 0.08，常見的鍍膜與隔熱紙較高；遊戲設定，需驗證）：窗戶映出天空，不會是黑洞 */
+const GLASS_REFLECT = 'material.specularColor += 0.10 * (1.0 - smoothstep(0.25, 0.5, roughnessFactor));\nmaterial.specularColorBlended += 0.10 * (1.0 - smoothstep(0.25, 0.5, roughnessFactor));';
+/** 街道與對面受光牆面反射的日光：背光牆面不會只剩天空的藍色。反射率約 0.32 為遊戲設定（需驗證） */
+const STREET_BOUNCE = /* glsl */ `
+  #if NUM_DIR_LIGHTS > 0
+  {
+    vec3 bldUp = (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz;
+    float bldK = 0.5 * (1.0 - dot(normal, bldUp)) * max(dot(directionalLights[0].direction, bldUp), 0.0);
+    reflectedLight.indirectDiffuse += directionalLights[0].color * bldK * vec3(0.34, 0.32, 0.29) * BRDF_Lambert(material.diffuseColor);
+  }
+  #endif`;
 
 function instanced(base: THREE.BufferGeometry, attrs: Record<string, THREE.InterleavedBufferAttribute>, count: number): THREE.InstancedBufferGeometry {
   const g = new THREE.InstancedBufferGeometry();
@@ -159,10 +202,22 @@ function nearMaterial(src: THREE.MeshStandardMaterial, shared: Uniforms): THREE.
       );
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${PARS_FRAGMENT}`)
-      .replace('#include <map_fragment>', `#include <map_fragment>\n${BUILDING_ALBEDO}`);
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        float bldMetal = 0.0;
+        #ifdef USE_METALNESSMAP
+          vec4 bldOrm = texture2D(metalnessMap, vMetalnessMapUv);
+          bldMetal = smoothstep(0.12, 0.2, bldOrm.b) * smoothstep(0.4, 0.55, bldOrm.g);
+        #endif
+        ${BUILDING_ALBEDO}`
+      )
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${GLASS_NORMAL}`)
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\n${GLASS_REFLECT}`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${STREET_BOUNCE}`);
   };
-  mat.customProgramCacheKey = () => 'bld-near';
-  applyWindowLights(mat, { frame: false, litRatio: 0.58 });
+  mat.customProgramCacheKey = () => 'bld-near-2';
+  applyWindowLights(mat, { frame: false, litRatio: 0.45 });
   return mat;
 }
 
@@ -181,10 +236,10 @@ function farMaterial(shared: Uniforms, extra: Uniforms): THREE.MeshStandardMater
         uniform vec4 uBldBody[${n}];
         uniform vec4 uBldCap[${n}];
         uniform vec4 uBldFrame[${n}];
-        uniform vec4 uBldTop[${n}];   // 主體頂、加蓋頂、總高
+        uniform vec4 uBldTop[${n}];   // 主體頂、加蓋頂、總高、鐵皮屋頂
         varying vec2 vBldUv;
         varying vec2 vBldCell;
-        varying vec2 vBldPart;
+        varying vec3 vBldPart;
         varying vec3 vTDWorld;
         varying vec3 vTDNormal;`
       )
@@ -204,7 +259,7 @@ function farMaterial(shared: Uniforms, extra: Uniforms): THREE.MeshStandardMater
         float bldV = bldP.y / bldH.z;
         vBldUv = bldFace.x < 0.5 ? vec2(bldS.x, bldV) : bldFace.x < 1.5 ? vec2(1.0 - bldS.y, bldV) : bldFace.x < 2.5 ? vec2(1.0 - bldS.x, bldV) : bldFace.x < 3.5 ? vec2(bldS.y, bldV) : vec2(bldS.x, 1.0 - bldS.y);
         vBldCell = vec2(mod(float(bldT), 2.0) * ${VIEWS.toFixed(1)} + bldFace.x, floor(float(bldT) * 0.5));
-        vBldPart = vec2(bldFace.y, step(3.5, bldFace.x));
+        vBldPart = vec3(bldFace.y, step(3.5, bldFace.x), bldH.w);
         float bldD = bldDist();
         float bldShow = step(bldNear(), bldD) * step(0.001, iDim.y);
         // 最遠一圈由地面升起，不會整棟突然出現
@@ -229,15 +284,14 @@ function farMaterial(shared: Uniforms, extra: Uniforms): THREE.MeshStandardMater
         ${PARS_FRAGMENT}
         varying vec2 vBldUv;
         varying vec2 vBldCell;
-        varying vec2 vBldPart;
+        varying vec3 vBldPart;   // 加蓋、頂面、鐵皮屋頂
         varying vec3 vTDWorld;
         varying vec3 vTDNormal;
         uniform sampler2D uBldAtlas;
         uniform sampler2D uBldGlow;
-        vec4 bldTexel(sampler2D tex) {
+        vec4 bldTexel(sampler2D tex, vec2 px) {
           vec2 grid = vec2(${cols.toFixed(1)}, ${rows.toFixed(1)});
           vec2 dx = dFdx(vBldUv), dy = dFdy(vBldUv);
-          vec2 px = vec2(128.0, 256.0);
           float lod = max(0.0, 0.5 * log2(max(dot(dx * px, dx * px), dot(dy * px, dy * px)) + 1e-8));
           // 縮小層級越高，離格子邊界越遠，才不會取到隔壁視角
           vec2 pad = min(vec2(0.3), 0.5 * exp2(lod) / px);
@@ -247,23 +301,29 @@ function farMaterial(shared: Uniforms, extra: Uniforms): THREE.MeshStandardMater
       )
       .replace(
         '#include <map_fragment>',
-        `vec4 bldC = bldTexel(uBldAtlas);
+        `vec4 bldC = bldTexel(uBldAtlas, vec2(${CELL_W.toFixed(1)}, ${CELL_H.toFixed(1)}));
+        vec4 bldG = bldTexel(uBldGlow, vec2(${(CELL_W / 2).toFixed(1)}, ${(CELL_H / 2).toFixed(1)}));
         // 加蓋以圖集輪廓剪裁；主體只剪掉高低不一的屋脊外側
         if (bldC.a < (vBldPart.x > 0.5 ? (vBldPart.y > 0.5 ? 0.72 : 0.5) : 0.2)) discard;
         bldC.rgb /= vBldPart.y > 0.5 ? 1.0 : max(bldC.a, 0.2);
-        diffuseColor.rgb *= bldC.rgb * bldC.rgb;
+        diffuseColor.rgb *= bldC.rgb;
+        float bldMetal = vBldPart.z * max(vBldPart.x, vBldPart.y);
         ${BUILDING_ALBEDO}`
       )
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.86, 0.15, bldG.a);')
+      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = 0.45 * bldG.a;')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${GLASS_NORMAL}`)
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\n${GLASS_REFLECT}`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${STREET_BOUNCE}`)
       .replace(
         '#include <emissivemap_fragment>',
-        `vec3 bldG = bldTexel(uBldGlow).rgb;
-        totalEmissiveRadiance *= bldG * bldG;
+        `totalEmissiveRadiance *= bldG.rgb;
         #include <emissivemap_fragment>`
       );
     applyFarShadow(shader);
   };
-  mat.customProgramCacheKey = () => 'bld-far';
-  applyWindowLights(mat, { frame: false, litRatio: 0.58 });
+  mat.customProgramCacheKey = () => 'bld-far-2';
+  applyWindowLights(mat, { frame: false, litRatio: 0.45 });
   return mat;
 }
 
@@ -353,17 +413,25 @@ function shadeMaterial(shared: Uniforms, extra: Uniforms): THREE.ShaderMaterial 
 
 export class BuildingField {
   readonly group = new THREE.Group();
-  private readonly shared: Uniforms = { uBldCam: { value: new THREE.Vector3() }, uBldRange: { value: new THREE.Vector2(0, 1) } };
+  private readonly shared: Uniforms = {
+    uBldCam: { value: new THREE.Vector3() },
+    uBldRange: { value: new THREE.Vector2(0, 1) },
+    uBldNearK: { value: FACADE_TYPES.map(() => 1) },
+  };
   private readonly extra: Uniforms;
   private readonly shadeFar = { value: 0 };
   private readonly boxFull = boxGeometry(true);
   private readonly boxBody = boxGeometry(false);
   private readonly quad: THREE.BufferGeometry;
   private readonly farMat: THREE.MeshStandardMaterial;
+  /** 自訂最遠距離的分塊：以距離為鍵的材質（著色器相同，只有 uBldRange 不同） */
+  private readonly farMats = new Map<number, { mat: THREE.MeshStandardMaterial; range: THREE.IUniform<THREE.Vector2> }>();
   private readonly shadeMat: THREE.ShaderMaterial;
   private nearMat: THREE.MeshStandardMaterial | null = null;
   private kit: CityKit | null = null;
   private atlas: FacadeAtlas | null = null;
+  /** 進行中的圖集烘焙（每幀一種建築） */
+  private baking: Generator<void, FacadeAtlas> | null = null;
   private renderer: THREE.WebGLRenderer | null = null;
   private range: BuildingFieldRange = { nearM: 0, farM: 0, shadowM: 0 };
   private readonly chunks = new Set<Chunk>();
@@ -392,9 +460,14 @@ export class BuildingField {
   /** 套件載入失敗：之後都不會有房屋 */
   failed = false;
 
+  /** 套件已載入：可以開始配置房屋與樹木，不必等圖集烘焙完 */
+  get loaded(): boolean {
+    return this.kit !== null;
+  }
+
   /** 套件載入並烘焙完成、可以繪製 */
   get ready(): boolean {
-    return this.atlas !== null;
+    return this.atlas !== null && this.baking === null;
   }
 
   /** 載入套件並烘焙立面圖集；WebGL 環境遺失恢復後再呼叫一次 */
@@ -415,20 +488,34 @@ export class BuildingField {
       })
       .catch((err) => {
         this.failed = true;
-        console.warn('[buildings] 城市套件載入失敗，不顯示市郊房屋：', err);
+        console.warn('[buildings] 城市套件載入失敗，不顯示房屋：', err);
       });
   }
 
+  /** 開始（或重新開始）烘焙圖集；完成前不顯示建築 */
   private bake(): void {
     if (!this.renderer || !this.kit) return;
-    const a = (this.atlas = bakeFacadeAtlas(this.renderer, this.kit, this.atlas ?? undefined));
+    this.baking?.return(null as never);
+    this.baking = bakeFacadeAtlas(this.renderer, this.kit, this.atlas ?? undefined);
+    this.group.visible = false;
+  }
+
+  /** 每幀烘焙一種建築，避免進入遊戲時整段停頓 */
+  private stepBake(): void {
+    const r = this.baking!.next();
+    if (!r.done) return;
+    this.baking = null;
+    const a = (this.atlas = r.value);
+    this.group.visible = true;
+    this.nearDirty = true;
     this.extra.uBldAtlas.value = a.color.texture;
     this.extra.uBldGlow.value = a.emissive.texture;
     a.dims.forEach((d, i) => {
       (this.extra.uBldBody.value as THREE.Vector4[])[i].copy(d.body);
       (this.extra.uBldCap.value as THREE.Vector4[])[i].copy(d.cap);
       (this.extra.uBldFrame.value as THREE.Vector4[])[i].copy(d.frame);
-      (this.extra.uBldTop.value as THREE.Vector4[])[i].set(d.top.x, d.top.y, d.height, 0);
+      (this.extra.uBldTop.value as THREE.Vector4[])[i].set(d.top.x, d.top.y, d.height, METAL_ROOF.has(FACADE_TYPES[i]) ? 1 : 0);
+      (this.shared.uBldNearK.value as number[])[i] = Math.min(TALL_NEAR, Math.max(1, d.height / 24));
     });
   }
 
@@ -470,7 +557,20 @@ export class BuildingField {
     this.timeOfDay = mode;
     const e = mode === 'day' ? 0 : 1;
     this.farMat.emissiveIntensity = e;
+    for (const f of this.farMats.values()) f.mat.emissiveIntensity = e;
     if (this.nearMat) this.nearMat.emissiveIntensity = e;
+  }
+
+  private farMaterialFor(farM: number | undefined): THREE.MeshStandardMaterial {
+    if (farM === undefined) return this.farMat;
+    let f = this.farMats.get(farM);
+    if (!f) {
+      const range = { value: new THREE.Vector2(0, farM) };
+      f = { mat: farMaterial({ ...this.shared, uBldRange: range }, this.extra), range };
+      f.mat.emissiveIntensity = this.farMat.emissiveIntensity;
+      this.farMats.set(farM, f);
+    }
+    return f.mat;
   }
 
   add(batch: BuildingBatch): Chunk {
@@ -485,10 +585,10 @@ export class BuildingField {
       hi = Math.max(hi, batch.data[i * STRIDE + 1]);
     }
     const half = batch.size / 2;
-    // 高樓約 110 m：邊界球以地面起伏再往上加
-    const sphere = new THREE.Sphere(new THREE.Vector3(half, (lo + hi) / 2 + 40, half), Math.hypot(half * 1.45, (hi - lo) / 2 + 70));
+    const top = (batch.topM ?? 110) / 2;
+    const sphere = new THREE.Sphere(new THREE.Vector3(half, (lo + hi) / 2 + top, half), Math.hypot(half * 1.45, (hi - lo) / 2 + top + 5));
     for (const g of [full, body, shadeGeo]) g.boundingSphere = sphere;
-    const far = new THREE.Mesh(full, this.farMat);
+    const far = new THREE.Mesh(full, this.farMaterialFor(batch.farM));
     far.name = `${this.group.name}_Far`;
     far.receiveShadow = true;
     const shade = new THREE.Mesh(shadeGeo, this.shadeMat);
@@ -527,7 +627,9 @@ export class BuildingField {
     const az = Math.round(cam.z / 64) * 64;
     this.nearGroup.position.set(ax, 0, az);
     this.nearGroup.updateMatrixWorld(true);
-    const reach = this.range.nearM * (1 + JITTER) + NEAR_STEP_M * 1.5;
+    const nearK = this.shared.uBldNearK.value as number[];
+    const reachOf = (k: number) => this.range.nearM * k * (1 + JITTER) + NEAR_STEP_M * 1.5;
+    const reach = reachOf(TALL_NEAR);
     for (const s of this.near) s.n = 0;
     this.nearCount = 0;
     if (this.range.nearM > 0) {
@@ -539,8 +641,9 @@ export class BuildingField {
           const o = i * STRIDE;
           const x = batch.data[o] + batch.x;
           const z = batch.data[o + 2] + batch.z;
-          if (Math.hypot(x - cam.x, batch.data[o + 1] - cam.y, z - cam.z) > reach) continue;
-          const slot = this.near[batch.data[o + 7]];
+          const type = batch.data[o + 7];
+          if (Math.hypot(x - cam.x, batch.data[o + 1] - cam.y, z - cam.z) > reachOf(nearK[type])) continue;
+          const slot = this.near[type];
           if ((slot.n + 1) * STRIDE > slot.data.length) this.grow(slot);
           const w = slot.n * STRIDE;
           slot.data.set(batch.data.subarray(o, o + STRIDE), w);
@@ -578,17 +681,19 @@ export class BuildingField {
   }
 
   update(cam: THREE.Vector3): void {
+    if (this.baking) this.stepBake();
     if (!this.ready) return;
     const { nearM, farM, shadowM } = this.range;
     (this.shared.uBldCam.value as THREE.Vector3).copy(cam);
     (this.shared.uBldRange.value as THREE.Vector2).set(nearM, farM);
+    for (const f of this.farMats.values()) f.range.value.x = nearM;
     this.shadeFar.value = shadowM;
     for (const c of this.chunks) {
       const b = c.batch;
       const dx = Math.max(b.x - cam.x, 0, cam.x - b.x - b.size);
       const dz = Math.max(b.z - cam.z, 0, cam.z - b.z - b.size);
-      const d = Math.hypot(dx, dz, Math.max(0, cam.y - c.maxY - 120));
-      c.far.visible = d < farM;
+      const d = Math.hypot(dx, dz, Math.max(0, cam.y - c.maxY - (b.topM ?? 110) - 10));
+      c.far.visible = d < (b.farM ?? farM);
       c.far.geometry = d < CAP_M ? c.full : c.body;
       c.shade.visible = d < shadowM;
     }
@@ -603,6 +708,8 @@ export class BuildingField {
 
   dispose(): void {
     this.disposed = true;
+    this.baking?.return(null as never);
+    this.baking = null;
     for (const c of [...this.chunks]) this.remove(c);
     for (const s of this.near) {
       this.detach(s.geo);
@@ -612,6 +719,7 @@ export class BuildingField {
     this.boxBody.dispose();
     this.quad.dispose();
     this.farMat.dispose();
+    for (const f of this.farMats.values()) f.mat.dispose();
     this.shadeMat.dispose();
     this.nearMat?.dispose();
     this.atlas?.color.dispose();
