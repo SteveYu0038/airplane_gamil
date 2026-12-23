@@ -1,0 +1,55 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+type TexRef = { index: number };
+type Gltf = {
+  nodes: { name?: string; mesh?: number }[];
+  meshes: { primitives: { material: number; attributes: Record<string, number> }[] }[];
+  materials: { name: string; pbrMetallicRoughness: { baseColorTexture?: TexRef; metallicRoughnessTexture?: TexRef } }[];
+  textures: { source?: number; sampler?: number; extensions?: { KHR_texture_basisu?: { source: number } } }[];
+  images: { name: string }[];
+  samplers?: { wrapS?: number; wrapT?: number }[];
+};
+
+const buf = readFileSync('public/models/airbus_a350_1000.glb');
+const json = JSON.parse(buf.subarray(20, 20 + buf.readUInt32LE(12)).toString('utf8')) as Gltf;
+const material = (name: string) => {
+  const m = json.materials.find((x) => x.name === name);
+  assert.ok(m, `缺少材質 ${name}`);
+  return m;
+};
+const texture = (ref?: TexRef) => {
+  assert.ok(ref, '缺少貼圖');
+  return json.textures[ref.index];
+};
+const imageName = (ref?: TexRef) => {
+  const t = texture(ref);
+  return json.images[(t.extensions?.KHR_texture_basisu?.source ?? t.source) as number].name;
+};
+
+test('A350-1000 v22：碳纖、翼尖小翼、機翼使用新貼圖', () => {
+  for (const [mat, prefix] of [
+    ['M_SLX_CarbonObsidian', 'T_SLX_Carbon_v22'],
+    ['M_SLX_Winglet_Master', 'T_SLX_Winglet_v22'],
+    ['M_SLX_Wing_v02', 'T_SLX_Wing_v22'],
+  ]) {
+    const pbr = material(mat).pbrMetallicRoughness;
+    assert.equal(imageName(pbr.baseColorTexture), `${prefix}_BaseColor`);
+    assert.equal(imageName(pbr.metallicRoughnessTexture), `${prefix}_ORM`);
+  }
+});
+
+test('A350-1000 v22：碳纖貼圖可重複，垂尾與方向舵共用同一份材質', () => {
+  const t = texture(material('M_SLX_CarbonObsidian').pbrMetallicRoughness.baseColorTexture);
+  const s = t.sampler === undefined ? {} : (json.samplers?.[t.sampler] ?? {});
+  assert.equal(s.wrapS ?? 10497, 10497, 'REPEAT');
+  assert.equal(s.wrapT ?? 10497, 10497, 'REPEAT');
+  for (const name of ['SLX_A350_Vertical_Tail', 'SLX_A350_Rudder']) {
+    const node = json.nodes.find((n) => n.name === name);
+    assert.ok(node?.mesh !== undefined, `缺少節點 ${name}`);
+    const p = json.meshes[node.mesh].primitives;
+    assert.equal(p.length, 1, `${name} 為單一 primitive`);
+    assert.equal(json.materials[p[0].material].name, 'M_SLX_CarbonObsidian');
+  }
+});
