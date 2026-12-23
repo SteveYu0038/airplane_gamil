@@ -7,6 +7,7 @@
 // 2. 樹根高度取自畫面上實際的地形網格（TerrainStreamer.surfaceHeight），地形換細節層級時重算。
 // 3. 近景：每個樹種一個實例化網格（3D 模型）；遠景：一個實例化面片網格，取樣烘焙好的圖集。
 //    近遠景之間、遠景外緣都以螢幕抖動淡入淡出；遠景依距離逐步疏化並放大樹冠，維持覆蓋感。
+//    遠景的實例依位置分塊存放（farChunks.ts），鏡頭外的分塊整塊略過，內容分幀重寫。
 // 4. 每幀只花固定時間（約 2.5 ms）產生新格子，避免卡頓。
 
 import * as THREE from 'three';
@@ -24,6 +25,7 @@ import {
 import { applyFarShadow } from '../engine/farShadow';
 import type { TerrainStreamer } from '../terrainStreamer';
 import { isInPortYard } from '../portLayout';
+import { FarTreeChunks } from './farChunks';
 import { SatelliteVegMask } from './satelliteVegMask';
 import { registerShade, SHADE_ORDER, SHADE_OUTPUT } from '../atmosphere/shadeUnion';
 import { sunState } from '../atmosphere/sunState';
@@ -113,7 +115,8 @@ interface Cell {
   rank: Float32Array;
   maskLevel: number;
   near: number[][] | null;
-  mid: number[] | null;
+  /** 已放進遠景分塊 */
+  mid: boolean;
   shade: number[] | null;
   midLevel: number;
   heightDirty: boolean;
@@ -171,9 +174,9 @@ class InstancePool {
       this.insertFree(b);
       const off = b * BLOCK * 4;
       this.aPos.array.fill(0, off, off + BLOCK * 4);
-      this.mark(b);
     }
     while (this.high > 0 && !this.used[this.high - 1]) this.high--;
+    this.dirty = true;
   }
 
   /** 以二分搜尋插入 free（由大到小），不必每次配置都排序整個串列 */
@@ -212,21 +215,21 @@ class InstancePool {
       const slot = blocks[(i / BLOCK) | 0] * BLOCK + (i % BLOCK);
       p[slot * 4 + 3] = 0;
     }
-    for (const b of blocks) this.mark(b);
-  }
-
-  mark(block: number): void {
-    this.aPos.addUpdateRange(block * BLOCK * 4, BLOCK * 4);
-    this.aAux.addUpdateRange(block * BLOCK * 4, BLOCK * 4);
     this.dirty = true;
   }
+
 
   flush(): void {
     this.geo.instanceCount = this.count;
     if (!this.dirty) return;
-    this.aPos.needsUpdate = true;
-    this.aAux.needsUpdate = true;
     this.dirty = false;
+    if (!this.high) return;
+    // 使用中的整段一次上傳：逐塊改寫會讓驅動程式對同一個使用中的緩衝同步數十次
+    for (const a of [this.aPos, this.aAux]) {
+      a.clearUpdateRanges();
+      a.addUpdateRange(0, this.count * 4);
+      a.needsUpdate = true;
+    }
   }
 
   clearAll(): void {
@@ -628,7 +631,7 @@ export class VegetationSystem {
   private readonly midShared = vegUniforms();
   private readonly midExtra: Record<string, THREE.IUniform>;
   private readonly nearPools: InstancePool[];
-  private readonly midPool: InstancePool;
+  private readonly far: FarTreeChunks;
   private readonly nearMeshes: THREE.Mesh[] = [];
   private readonly shadePool: InstancePool;
   private readonly shadeFar = { value: SHADE_FAR_M };
@@ -641,7 +644,6 @@ export class VegetationSystem {
   private tries = 0;
   private retryIn = 0;
   private disposed = false;
-  private readonly midMesh: THREE.Mesh;
   private readonly cells = new Map<string, Cell>();
   private settings: VegetationSettings = { ...VEGETATION_OFF };
   private atlas: ImpostorAtlas | null = null;
@@ -664,7 +666,7 @@ export class VegetationSystem {
     b: new Float32Array(SUB_N * SUB_N),
   };
 
-  constructor(private readonly terrain: TerrainStreamer, private readonly obstacles?: TreeObstacles, private readonly water?: TreeObstacles, nearCapacity = 16384, midCapacity = 393216) {
+  constructor(private readonly terrain: TerrainStreamer, private readonly obstacles?: TreeObstacles, private readonly water?: TreeObstacles, nearCapacity = 16384) {
     this.group.name = 'Vegetation';
     this.group.userData.noFarShadow = true;
     this.models = buildTreeModels();
@@ -694,16 +696,11 @@ export class VegetationSystem {
       uVegLeaf: leafUniform,
       uVegKeep: { value: new THREE.Vector3(400, KEEP_EXP, KEEP_MIN) },
     };
-    this.midPool = new InstancePool(quadGeometry(), midCapacity);
     const midMat = midMaterial(this.midShared, this.midExtra);
     this.materials.push(midMat);
-    this.midMesh = new THREE.Mesh(this.midPool.geo, midMat);
-    this.midMesh.name = 'Vegetation_Far';
-    this.midMesh.frustumCulled = false;
-    this.midMesh.renderOrder = VEGETATION_RENDER_ORDER;
-    this.midMesh.userData.noFarShadow = true;
-    this.midMesh.visible = false;
-    this.group.add(this.midMesh);
+    this.far = new FarTreeChunks(quadGeometry(), midMat, VEGETATION_RENDER_ORDER);
+    this.far.group.visible = false;
+    this.group.add(this.far.group);
     this.shadePool = new InstancePool(quadGeometry(), 32768);
     const shadeMat = shadeMaterial({ uVegCam: this.shared.uVegCam, uShadeFar: this.shadeFar });
     this.materials.push(shadeMat);
@@ -797,7 +794,7 @@ export class VegetationSystem {
     (this.midExtra.uVegKeep.value as THREE.Vector3).set(this.keepRef(), KEEP_EXP, KEEP_MIN);
     this.shadeFar.value = Math.min(SHADE_FAR_M, settings.farM * 0.3);
     for (const m of this.nearMeshes) m.visible = near > 0;
-    this.midMesh.visible = settings.enabled;
+    this.far.group.visible = settings.enabled;
   }
 
   /** 加入指定位置的樹；所在格子若已產生會重新產生 */
@@ -820,7 +817,7 @@ export class VegetationSystem {
     this.cells.clear();
     this.heightQueue.clear();
     for (const p of this.nearPools) p.clearAll();
-    this.midPool.clearAll();
+    this.far.clear();
     this.shadePool.clearAll();
     this.anchor.set(Infinity, 0, Infinity);
     this.lastScan.set(Infinity, 0, Infinity);
@@ -846,11 +843,12 @@ export class VegetationSystem {
   getStats(): VegetationStats {
     let pending = 0;
     for (const c of this.cells.values()) if (c.state === 'new' || c.regen) pending++;
+    pending += this.far.pending;
     return {
       cells: this.cells.size,
       pending,
       nearInstances: this.nearPools.reduce((s, p) => s + p.count, 0),
-      midInstances: this.midPool.count,
+      midInstances: this.far.count,
       genMsPerCell: Math.round(this.genMs * 100) / 100,
     };
   }
@@ -956,7 +954,7 @@ export class VegetationSystem {
     }
 
     for (const p of this.nearPools) p.flush();
-    this.midPool.flush();
+    this.far.flush();
     this.shadePool.flush();
   }
 
@@ -986,7 +984,7 @@ export class VegetationSystem {
       rank: new Float32Array(0),
       maskLevel: -1,
       near: null,
-      mid: null,
+      mid: false,
       shade: null,
       midLevel: -1,
       heightDirty: false,
@@ -1225,29 +1223,15 @@ export class VegetationSystem {
   }
 
   private fillMid(c: Cell, level: number): void {
-    const keep = KEEP_LEVELS[level];
-    let count = 0;
-    for (let i = 0; i < c.n; i++) if (c.rank[i] < keep) count++;
-    if (c.mid && Math.ceil(count / BLOCK) !== c.mid.length) this.releaseMid(c);
-    if (!c.mid) {
-      const b = this.midPool.alloc(count);
-      if (!b) return;
-      c.mid = b;
-    }
-    let j = 0;
-    for (let i = 0; i < c.n; i++) {
-      if (c.rank[i] >= keep) continue;
-      const a = i * 4;
-      this.midPool.write(c.mid, j++, c.px[i], c.py[i], c.pz[i], c.scale[i], c.aux[a], c.aux[a + 1], c.aux[a + 2], c.aux[a + 3]);
-    }
-    this.midPool.clearTail(c.mid, j);
+    this.far.set(c, KEEP_LEVELS[level]);
+    c.mid = true;
     c.midLevel = level;
   }
 
   private releaseMid(c: Cell): void {
     if (!c.mid) return;
-    this.midPool.release(c.mid);
-    c.mid = null;
+    this.far.remove(c);
+    c.mid = false;
     c.midLevel = -1;
   }
 
@@ -1282,7 +1266,7 @@ export class VegetationSystem {
 
   dispose(): void {
     for (const p of this.nearPools) p.dispose();
-    this.midPool.dispose();
+    this.far.clear();
     this.shadePool.dispose();
     for (const m of this.materials) m.dispose();
     for (const m of this.models) m.geometry.dispose();

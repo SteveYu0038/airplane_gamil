@@ -430,9 +430,10 @@ export class FlightEngine {
     this.applyBenchOverride(veg);
   }
 
-  /** 拆解量測：在畫質設定之上逐項關閉（只在 ?bench=ablate 使用），最後重設像素比 */
+  /** 拆解量測：在畫質設定之上逐項關閉（只在 ?bench=ablate、ablate-runway 使用），最後重設像素比 */
   private applyBenchOverride(veg: VegetationSettings): void {
     const o = this.benchOverride;
+    this.aircraft.root.visible = o?.aircraft !== false;
     if (!o || (this.isSoftwareGl && !this.postFxOnSoftwareGl)) return;
     const p = QUALITY_PROFILES[this.quality];
     // 低畫質的陰影設定＝關閉太陽陰影並釋放陰影圖（會重設像素比，下方再套）
@@ -442,6 +443,9 @@ export class FlightEngine {
     if (o.clouds === false) this.envRig.setCloudSettings({ ...p.clouds, enabled: false });
     if (o.vegetation === false) this.world.setVegetation({ ...veg, enabled: false });
     else if (o.vegetationNear === false) this.world.setVegetation({ ...veg, nearM: 0 });
+    if (o.terrainDetail === false) setTerrainDetail({ strength: 0, farM: p.terrainDetailFarM });
+    if (o.airportDetail === false) this.world.setAirportDetail(0);
+    if (o.suburbs === false) this.world.setSuburbs({ ...p.suburbs, enabled: false });
     this.renderer.setPixelRatio(resolvePixelRatio(this.quality, window.devicePixelRatio, this.isSoftwareGl, (o.renderScale ?? 1) * p.pixelRatioScale));
     this.postFx.refreshSize();
   }

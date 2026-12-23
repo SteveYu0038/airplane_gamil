@@ -6,9 +6,8 @@ import {
   BlendFunction,
   BloomEffect,
   Effect,
-  EffectComposer,
   EffectPass,
-  RenderPass,
+  type Pass,
   SMAAEffect,
   SMAAPreset,
   ToneMappingEffect,
@@ -57,15 +56,29 @@ export function buildComposer(
   s: PostFxSettings,
   aoRadius: number,
 ): ComposerHandle {
-  const size = renderer.getSize(new THREE.Vector2());
-  const composer = new EffectComposer(renderer, {
-    frameBufferType: THREE.HalfFloatType,
-    multisampling: s.multisampling,
+  const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+  // 場景緩衝：全流程只有這一張需要多重取樣與深度。
+  // 套件的 EffectComposer 會備兩張同規格的緩衝輪流讀寫（第二張也是 4×MSAA 加深度），環境光遮蔽的結果
+  // 要先複製到那張多重取樣緩衝再解析一次，深度也多複製一次；影像完全相同，只多花記憶體頻寬，所以改為自行安排各道順序。
+  const sceneTarget = new THREE.WebGLRenderTarget(size.x, size.y, {
+    type: THREE.HalfFloatType,
+    samples: s.multisampling,
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+    generateMipmaps: false,
   });
-  composer.addPass(new RenderPass(scene, camera));
+  sceneTarget.texture.name = 'PostFx.Scene';
+  const passes: Pass[] = [];
+  const addPass = (pass: Pass) => {
+    pass.initialize(renderer, renderer.getContext().getContextAttributes()?.alpha ?? false, THREE.HalfFloatType);
+    pass.setSize(size.x, size.y);
+    passes.push(pass);
+  };
 
   let aoPass: N8AOPostPass | null = null;
   if (s.ao !== 'off') {
+    sceneTarget.depthTexture = new THREE.DepthTexture(size.x, size.y, THREE.FloatType);
+    sceneTarget.depthTexture.name = 'PostFx.SceneDepth';
     const ao = new N8AOPostPass(scene, camera, size.x, size.y);
     ao.configuration.aoRadius = aoRadius;
     ao.configuration.distanceFalloff = 1.0;
@@ -80,10 +93,14 @@ export function buildComposer(
     ao.autoDetectTransparency = false;
     ao.configuration.transparencyAware = false;
     ao.setQualityMode(s.ao === 'full' ? 'High' : 'Medium');
-    composer.addPass(ao);
+    ao.setDepthTexture(sceneTarget.depthTexture);
+    // 合成結果已在 outputTargetInternal，後續各道直接讀取它；省去最後一次全畫面複製
+    ao.copyQuad.render = () => {};
+    addPass(ao);
     aoPass = ao;
   }
 
+  let sanitizeTarget: THREE.WebGLRenderTarget | null = null;
   let bloom: BloomEffect | null = null;
   const effects = [];
   if (s.bloom > 0) {
@@ -101,18 +118,40 @@ export function buildComposer(
       lumMat.needsUpdate = true;
     } else {
       // 泛光直接讀取本道的輸入影像，後備清理必須放在前一道
-      composer.addPass(new EffectPass(camera, new HdrSanitizeEffect()));
+      sanitizeTarget = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, depthBuffer: false });
+      addPass(new EffectPass(camera, new HdrSanitizeEffect()));
     }
     effects.push(bloom);
   }
   if (s.multisampling === 0) effects.push(new SMAAEffect({ preset: SMAAPreset.HIGH }));
   effects.push(new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC }));
-  composer.addPass(new EffectPass(camera, ...effects));
-  composer.setSize(size.x, size.y);
+  const finalPass = new EffectPass(camera, ...effects);
+  finalPass.renderToScreen = true;
+  addPass(finalPass);
 
   return {
-    render: (dt) => composer.render(dt),
-    setSize: (w, h) => composer.setSize(w, h),
+    render: (dt) => {
+      // 由 three 在畫完陰影圖之後才清除：先清除再畫陰影的話，分塊式 GPU 得把多重取樣緩衝寫出又讀回一次
+      const autoClear = renderer.autoClear;
+      renderer.autoClear = true;
+      renderer.setRenderTarget(sceneTarget);
+      renderer.render(scene, camera);
+      renderer.autoClear = false;
+      let input: THREE.WebGLRenderTarget = sceneTarget;
+      for (const pass of passes) {
+        const output = pass === aoPass ? aoPass.outputTargetInternal : pass === finalPass ? null : sanitizeTarget;
+        pass.render(renderer, input, output, dt);
+        if (output) input = output;
+      }
+      renderer.setRenderTarget(null);
+      renderer.autoClear = autoClear;
+    },
+    setSize: () => {
+      renderer.getDrawingBufferSize(size);
+      sceneTarget.setSize(size.x, size.y);
+      sanitizeTarget?.setSize(size.x, size.y);
+      for (const pass of passes) pass.setSize(size.x, size.y);
+    },
     setAoRadius: (m) => {
       if (aoPass) aoPass.configuration.aoRadius = m;
     },
@@ -120,9 +159,10 @@ export function buildComposer(
       if (bloom) bloom.intensity = v;
     },
     dispose: () => {
-      // EffectComposer 建立時會把 renderer.autoClear 設為 false；回到直接繪製前須還原，否則畫面不清除而殘影累積
-      renderer.autoClear = true;
-      composer.dispose();
+      for (const pass of passes) pass.dispose();
+      sceneTarget.depthTexture?.dispose();
+      sceneTarget.dispose();
+      sanitizeTarget?.dispose();
     },
   };
 }
