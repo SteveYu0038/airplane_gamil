@@ -26,9 +26,11 @@ export function voiceOptionLabel(v: VoiceOption): string {
   return `${v.name}（${region}${v.localService ? '' : '・線上'}）`;
 }
 
-const TOGGLES: ReadonlyArray<{ key: 'hints' | 'voice' | 'callouts' | 'voiceInput'; label: string }> = [
+const TOGGLES: ReadonlyArray<{ key: 'hints' | 'voice' | 'pilotVoice' | 'radioChatter' | 'callouts' | 'voiceInput'; label: string }> = [
   { key: 'hints', label: '飛行指引提示' },
   { key: 'voice', label: '語音朗讀（指引、塔台）' },
+  { key: 'pilotVoice', label: '朗讀本機無線電發話' },
+  { key: 'radioChatter', label: '其他航機無線電對話' },
   { key: 'callouts', label: '自動報高' },
   { key: 'voiceInput', label: '語音指令（按住 T 說話）' },
 ];

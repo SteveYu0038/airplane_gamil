@@ -30,7 +30,8 @@ import {
 } from './navMath';
 import { SpeechInput } from './SpeechInput';
 import { SpeechOutput, type VoiceInfo } from './SpeechOutput';
-import { CALLSIGN, handleTowerRequest, TOWER_MENU, towerName, type TowerRequest } from './towerController';
+import { AtcDirector, type RadioMessage } from './atcDirector';
+import { CALLSIGN, CALLSIGN_SPEECH, handleTowerRequest, towerMenuFor, towerName, type AtcEffect, type TowerMenuItem, type TowerRequest } from './towerController';
 import { parseVoiceCommand, type VoiceIntent } from './voiceCommands';
 
 // 指引與語音互動總管：飛行階段判定、下一步提示、自動報高、塔台對話、語音輸入輸出。
@@ -62,6 +63,8 @@ export interface FlightGoalSource {
 
 export interface GuidanceFrame {
   dt: number;
+  /** 實際經過秒數（無線電通話節奏用）；省略時同 dt */
+  realDt?: number;
   telemetry: FlightTelemetry;
   /** 重心世界座標 */
   x: number;
@@ -75,6 +78,8 @@ export interface GuidanceSystemOptions {
   speechInput?: boolean;
   /** 機場清單來源（測試注入） */
   airports?: () => readonly WorldAirport[];
+  /** 無線電氣氛對話用的亂數（測試注入） */
+  random?: () => number;
 }
 
 /** 指引規則評估間隔（秒） */
@@ -89,6 +94,7 @@ export class GuidanceSystem {
   private readonly speechOut: SpeechOutput | null;
   private readonly speechIn: SpeechInput | null;
   private readonly callouts = new CalloutTracker();
+  private readonly atc: AtcDirector;
   /** 最近一次報高（HUD 語音同步用，H3） */
   private readonly hudCallout = { text: '', ageSec: Infinity };
   private readonly unsubscribe: () => void;
@@ -115,6 +121,7 @@ export class GuidanceSystem {
   private menuOpen = false;
   private menuTimer = 0;
   private listening = false;
+  private wasPrompting = false;
   private interim: string | null = null;
 
   private adviseTimer = 0;
@@ -134,6 +141,7 @@ export class GuidanceSystem {
     options: GuidanceSystemOptions = {},
   ) {
     this.getAirportList = options.airports ?? getAirports;
+    this.atc = new AtcDirector(options.random);
     if (options.speech === undefined) {
       this.speechOut = new SpeechOutput();
       this.speechOut.onTowerSpeak = () => this.events.emit({ type: 'radioTransmission' });
@@ -170,7 +178,9 @@ export class GuidanceSystem {
     this.center.subscribe((m) => {
       this.snapshotDirty = true;
       // 沒有語音朗讀時，塔台字幕出現當下播放無線電雜訊音
-      if (m.channel === 'tower' && (!this.speechOut || !this.settings.voice)) this.events.emit({ type: 'radioTransmission' });
+      const onRadio = m.channel === 'tower' || m.channel === 'traffic';
+      if (onRadio && (!this.speechOut || !this.settings.voice)) this.events.emit({ type: 'radioTransmission' });
+      if (!onRadio && m.channel !== 'pilot' && m.speech) this.atc.noteOtherSpeech();
     });
     this.unsubscribe = events.onAny((e) => this.handleEvent(e));
   }
@@ -199,6 +209,7 @@ export class GuidanceSystem {
     this.settings = { ...settings };
     this.center.setHintsEnabled(settings.hints);
     this.speechOut?.setEnabled(settings.voice);
+    this.atc.pilotVoice = settings.voice && settings.pilotVoice;
     this.speechOut?.setRate(settings.speechRate);
     this.speechOut?.setPreferredVoices(settings.voiceName, settings.towerVoiceName);
     if (!settings.voiceInput && this.listening) this.speechIn?.stop();
@@ -214,7 +225,7 @@ export class GuidanceSystem {
   public previewVoice(channel: 'guide' | 'tower'): void {
     const text =
       channel === 'tower'
-        ? '藍天 320，主機場塔台，跑道 36 可以起飛。'
+        ? '藍天三二零，主機場塔台，跑道三六，可以起飛。'
         : '這是飛行指引的聲音，一千呎，五百呎。';
     this.speechOut?.preview(channel, text);
   }
@@ -330,22 +341,10 @@ export class GuidanceSystem {
       weatherExtra: extra,
       destinationId: this.destinationId,
     });
-    this.center.post({ text: reply.pilot.text, speech: '', channel: 'pilot', priority: 'info' });
-    this.center.post({ text: reply.tower.text, speech: reply.tower.speech, channel: 'tower', priority: 'advice', durationSec: 9 });
+    this.atc.exchange(reply);
     if (request === 'takeoff' && reply.granted) this.takeoffCleared = true;
-    if (request === 'landing' && reply.landingEnd) this.landingEnd = reply.landingEnd;
-    if (request === 'goAround' && reply.granted) {
-      // 重飛：取消原落地跑道，爬升離開進場錐形區前不再判定為進場，改給爬升指引
-      this.landingEnd = null;
-      this.approach = null;
-      this.goAroundHold = true;
-      if (this.phase === 'approach' || this.phase === 'final' || this.phase === 'descent') {
-        this.events.emit({ type: 'flightPhaseChanged', from: this.phase, to: 'climb' });
-        this.phase = 'climb';
-      }
-      this.callouts.reset();
-      this.center.clearCooldown('unstable');
-    }
+    if (reply.landingEnd) this.landingEnd = reply.landingEnd;
+    if (request === 'goAround' && reply.granted) this.beginGoAround();
     const end = reply.landingEnd;
     this.events.emit({
       type: 'towerExchange',
@@ -357,8 +356,68 @@ export class GuidanceSystem {
     this.snapshotDirty = true;
   }
 
+  /** 重飛：取消原落地跑道，爬升離開進場錐形區前不再判定為進場，改給爬升指引 */
+  private beginGoAround(): void {
+    this.landingEnd = null;
+    this.approach = null;
+    this.goAroundHold = true;
+    if (this.phase === 'approach' || this.phase === 'final' || this.phase === 'descent') {
+      this.events.emit({ type: 'flightPhaseChanged', from: this.phase, to: 'climb' });
+      this.phase = 'climb';
+    }
+    this.callouts.reset();
+    this.center.clearCooldown('unstable');
+    this.center.post({
+      text: '重飛：推油門到起飛推力、抬頭約 15 度，正爬升後收起落架。',
+      speech: '重飛，推油門，抬頭十五度',
+      channel: 'guide',
+      priority: 'advice',
+      key: 'goAroundHowTo',
+      cooldownSec: 20,
+    });
+  }
+
+  /** 目前可用的無線電選單項目 */
+  private towerMenu(): readonly TowerMenuItem[] {
+    return towerMenuFor({
+      onGround: this.lastTelemetry?.onGround ?? true,
+      hasFlown: this.hasFlown,
+      approachAssigned: this.landingEnd !== null,
+      emergency: this.atc.inEmergency,
+    });
+  }
+
+  /** 送出一段無線電通話 */
+  private transmit(m: RadioMessage): void {
+    const channel = m.station === 'pilot' || m.station === 'copilot' ? 'pilot' : m.station === 'traffic' ? 'traffic' : 'tower';
+    this.center.post({
+      text: m.text,
+      speech: m.speech,
+      channel,
+      priority: m.priority,
+      speaker: m.speaker,
+      durationSec: m.station === 'tower' || m.station === 'approach' || m.station === 'ground' ? 9 : undefined,
+    });
+    if (m.effect) this.applyAtcEffect(m.effect);
+  }
+
+  private applyAtcEffect(effect: AtcEffect): void {
+    if (effect === 'takeoffCleared') this.takeoffCleared = true;
+    else if (effect === 'takeoffCancelled') this.takeoffCleared = false;
+    else if (effect === 'approachCancelled') this.landingEnd = null;
+    else this.beginGoAround();
+  }
+
+  /** 回應航管指示：0 複誦、1 請再說一次、2 無法遵守 */
+  public respondReadback(choice: number): boolean {
+    const handled = this.atc.respond(choice);
+    if (handled) this.snapshotDirty = true;
+    return handled;
+  }
+
   /**
-   * 鍵盤：T 無線電選單／按住說話、H 重複提示、選單開啟時 1～5 選擇、Esc 關閉。
+   * 鍵盤：T 無線電選單／按住說話、H 重複提示、選單開啟時數字鍵選擇、Esc 關閉；
+   * 航管等待複誦時（選單未開）1～3 回應。
    * @returns 是否已處理（已處理的按鍵不再傳給飛行控制）
    */
   public handleKeyDown(code: string, repeat: boolean): boolean {
@@ -382,10 +441,10 @@ export class GuidanceSystem {
     if (this.menuOpen) {
       const m = /^(?:Digit|Numpad)([1-9])$/.exec(code);
       if (m) {
-        const req = TOWER_MENU[Number(m[1]) - 1];
-        if (req && !repeat) {
+        const item = this.towerMenu()[Number(m[1]) - 1];
+        if (item && !repeat) {
           this.closeMenu();
-          this.requestTower(req);
+          this.requestTower(item.request);
         }
         return true;
       }
@@ -393,6 +452,9 @@ export class GuidanceSystem {
         this.closeMenu();
         return true;
       }
+    } else {
+      const m = /^(?:Digit|Numpad)([1-3])$/.exec(code);
+      if (m && !repeat) return this.respondReadback(Number(m[1]) - 1);
     }
     return false;
   }
@@ -414,6 +476,8 @@ export class GuidanceSystem {
       subtitles: this.center.getSubtitles(),
       radio: {
         menuOpen: this.menuOpen,
+        menu: this.menuOpen ? this.towerMenu().map((i) => i.label) : [],
+        readback: this.atc.getPrompt(),
         listening: this.listening,
         interim: this.interim,
         voiceInputSupported: !!this.speechIn?.supported,
@@ -454,12 +518,38 @@ export class GuidanceSystem {
       this.evaluate(f);
     }
 
+    this.updateRadio(f);
+
     this.snapshotTimer += f.dt;
     if (this.snapshotListener && this.snapshotDirty && this.snapshotTimer >= SNAPSHOT_INTERVAL) {
       this.snapshotTimer = 0;
       this.snapshotDirty = false;
       this.snapshotListener(this.getSnapshot());
     }
+  }
+
+  /** 無線電通話：節奏用實際時間，時間加速時不會連珠炮 */
+  private updateRadio(f: GuidanceFrame): void {
+    const messages = this.atc.update({
+      dt: f.realDt ?? f.dt,
+      telemetry: f.telemetry,
+      x: f.x,
+      z: f.z,
+      phase: this.phase,
+      hasFlown: this.hasFlown,
+      takeoffCleared: this.takeoffCleared,
+      landingEnd: this.landingEnd,
+      approach: this.approach,
+      missionActive: this.missionActive,
+      destinationId: this.destinationId,
+      airports: this.getAirportList(),
+      chatter: this.settings.radioChatter && this.unlocked,
+    });
+    for (const m of messages) this.transmit(m);
+    // 複誦倒數條每 0.12 秒更新一次；結束時也要通知畫面收起
+    const prompting = this.atc.getPrompt() !== null;
+    if (prompting || prompting !== this.wasPrompting) this.snapshotDirty = true;
+    this.wasPrompting = prompting;
   }
 
   public dispose(): void {
@@ -594,6 +684,9 @@ export class GuidanceSystem {
       case 'tower':
         this.requestTower(intent.request);
         break;
+      case 'readback':
+        if (!this.respondReadback(intent.choice)) ack('目前沒有需要複誦的指示。');
+        break;
       case 'gear':
         if (t && t.gearDeployed !== intent.down) {
           if (!intent.down && t.onGround) {
@@ -655,6 +748,7 @@ export class GuidanceSystem {
       case 'reset':
         this.center.reset();
         this.callouts.reset();
+        this.atc.reset();
         this.phase = 'parked';
         this.hasFlown = false;
         this.takeoffCleared = false;
@@ -665,15 +759,7 @@ export class GuidanceSystem {
         this.closeMenu();
         return;
       case 'liftoff':
-        if (this.takeoffCleared) {
-          const ap = this.nearestAirportId();
-          this.center.post({
-            text: `${CALLSIGN}，${ap ? towerName(ap) : '塔台'}，已離地，維持跑道航向爬升，祝飛行順利。`,
-            speech: `藍天三二零，已離地，祝飛行順利`,
-            channel: 'tower',
-            priority: 'info',
-          });
-        }
+        this.atc.notifyLiftoff(this.takeoffCleared, this.missionActive);
         return;
       case 'touchdown':
         this.reportLanding(e.sinkRateFpm, e.airspeedKnots, e.onRunway, e.hard);
@@ -732,7 +818,7 @@ export class GuidanceSystem {
           const ap = this.nearestAirportId();
           this.center.post({
             text: `${CALLSIGN}，${ap ? towerName(ap) : '塔台'}，天氣轉為${label}，請注意。`,
-            speech: `藍天三二零，天氣轉為${label}，請注意`,
+            speech: `${CALLSIGN_SPEECH}，天氣轉為${label}，請注意`,
             channel: 'tower',
             priority: 'advice',
             key: 'weatherChanged',
@@ -772,14 +858,7 @@ export class GuidanceSystem {
       priority: 'advice',
       durationSec: 9,
     });
-    if (report.onRunway && report.airportId && this.landingEnd) {
-      this.center.post({
-        text: `${CALLSIGN}，歡迎來到${airportName(report.airportId)}，減速後脫離跑道。`,
-        speech: `藍天三二零，歡迎來到${airportName(report.airportId)}`,
-        channel: 'tower',
-        priority: 'info',
-      });
-    }
+    if (report.onRunway) this.atc.notifyTouchdown(report.airportId, this.landingEnd !== null);
   }
 }
 

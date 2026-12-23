@@ -7,8 +7,10 @@ export type GuidanceChannel =
   | 'guide'
   /** 塔台無線電 */
   | 'tower'
-  /** 玩家發話（自己對塔台說的話，只顯示字幕不朗讀） */
+  /** 本機發話（玩家或副駕駛對航管說的話） */
   | 'pilot'
+  /** 其他航機的無線電對話（背景氣氛） */
+  | 'traffic'
   /** 自動報高（無線電高度） */
   | 'callout'
   /** 任務系統 */
@@ -28,6 +30,7 @@ export const CHANNEL_LABELS: Readonly<Record<GuidanceChannel, string>> = {
   guide: '指引',
   tower: '塔台',
   pilot: '本機',
+  traffic: '他機',
   callout: '報高',
   mission: '任務',
 };
@@ -54,13 +57,16 @@ export interface GuidanceMessageInput {
   durationSec?: number;
   /** 操作按鍵提示（顯示在字幕旁，例如 'G'） */
   keyHint?: string;
+  /** 字幕前綴（省略時用頻道名稱；無線電用來區分塔台、近場台、副駕駛等） */
+  speaker?: string;
 }
 
 /** 已排程的訊息 */
-export interface GuidanceMessage extends Required<Omit<GuidanceMessageInput, 'key' | 'keyHint' | 'cooldownSec'>> {
+export interface GuidanceMessage extends Required<Omit<GuidanceMessageInput, 'key' | 'keyHint' | 'cooldownSec' | 'speaker'>> {
   id: number;
   key: string | null;
   keyHint: string | null;
+  speaker: string | null;
   /** 發出時間（GuidanceCenter 時鐘，秒） */
   time: number;
 }
@@ -100,6 +106,10 @@ export interface GuidanceSnapshot {
 export interface RadioUiState {
   /** 選單開啟中 */
   menuOpen: boolean;
+  /** 目前可用的選單項目（數字鍵依序對應） */
+  menu: readonly string[];
+  /** 等待玩家複誦的選項；null = 無 */
+  readback: { options: readonly string[]; secondsLeft: number } | null;
   /** 正在聆聽玩家說話 */
   listening: boolean;
   /** 語音辨識中間結果 */
@@ -118,6 +128,10 @@ export interface GuidanceSettings {
   voice: boolean;
   /** 自動報高 */
   callouts: boolean;
+  /** 朗讀本機與副駕駛的無線電發話 */
+  pilotVoice: boolean;
+  /** 其他航機的無線電對話（背景氣氛） */
+  radioChatter: boolean;
   /** 語音輸入（按住 T 說話） */
   voiceInput: boolean;
   /** 語速倍率 0.7～1.5 */
@@ -132,6 +146,8 @@ export const DEFAULT_GUIDANCE_SETTINGS: Readonly<GuidanceSettings> = Object.free
   hints: true,
   voice: true,
   callouts: true,
+  pilotVoice: true,
+  radioChatter: true,
   voiceInput: false,
   speechRate: 1,
   voiceName: null,
@@ -156,6 +172,8 @@ export function parseGuidanceSettings(raw: unknown): GuidanceSettings {
     hints: bool(src.hints, d.hints),
     voice: bool(src.voice, d.voice),
     callouts: bool(src.callouts, d.callouts),
+    pilotVoice: bool(src.pilotVoice, d.pilotVoice),
+    radioChatter: bool(src.radioChatter, d.radioChatter),
     voiceInput: bool(src.voiceInput, d.voiceInput),
     speechRate: rate,
     voiceName: voiceNameOrNull(src.voiceName),
