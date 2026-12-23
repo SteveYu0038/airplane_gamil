@@ -152,7 +152,7 @@ def paint_fuselage(cv, S, rng):
     # 駕駛艙玻璃
     g = S['cockpit']; mix(rgb, (0.022, 0.026, 0.032), g); rough[...] = rough * (1 - g) + 0.06 * g; emit[...] = np.maximum(emit, g * 0.10)
     # APU 排氣口周圍
-    m = np.clip((d - S['length'] * 0.982) / (S['length'] * 0.01), 0, 1); mix(rgb, (0.36, 0.34, 0.32), m); mix(metal, 0.7, m)
+    s0, s1 = S['soot']; m = np.clip((d / S['length'] - s0) / (s1 - s0), 0, 1); mix(rgb, (0.36, 0.34, 0.32), m); mix(metal, 0.7, m)
     del inside
 
 

@@ -18,15 +18,29 @@
 
 ### 2.1 停放客機（`parked_aircraft.glb`）
 
-`tools/blender/build_apron_fleet.py` 由本專案的 A320neo 與 A350-1000 外觀模型簡化出窄體（N）與廣體（W）各一型。廣體去掉機翼前後兩段等直徑機身，長約 65.5 m，主輪改為四輪，相當於 A350-900 級；兩段的長度為推估，**需驗證**。
+`tools/blender/build_apron_fleet.py` 由本專案的 A320neo 與 A350-1000 外觀模型簡化出窄體（N）與廣體（W）各一型。廣體去掉機翼前後兩段等直徑機身，長約 65.1 m，主輪改為四輪，相當於 A350-900 級；兩段的長度為推估，**需驗證**。
 
 | 層級 | 窄體三角面 | 廣體三角面 | 使用時機（高畫質） |
 | --- | ---: | ---: | --- |
-| 近景 `LOD0` | 24,901 | 39,522 | 290 m 內 |
-| 中景 `LOD1` | 4,613 | 5,417 | 290～2,275 m |
+| 近景 `LOD0` | 24,901 | 40,182 | 290 m 內 |
+| 中景 `LOD1` | 4,613 | 5,493 | 290～2,275 m |
 | 遠景（機場套件 `APT_acft_N`／`W`） | 838 | 950 | 2,275 m 以外，以及下載完成前 |
 
 近景包含機翼襟翼滑軌整流罩、翼尖小翼、發動機風扇與排氣錐、起落架支柱與輪組、艙門與貨門接縫、風擋、天線。兩型各有一組貼圖圖集：底色與法線 4096×2048、ORM 2048×1024，版面相同。
+
+**v02（2026-12-23，A350 精細化 F43）**：廣體改由 A350-1000 v39 簡化，窄體幾何不變。
+
+| 項目 | v01（來源 v23） | v02（來源 v39） |
+| --- | --- | --- |
+| 機鼻 | 偏尖；距機鼻 0.3 m 處半寬 0.82 m | 與可駕駛的 A350 相同的圓鈍外形；0.99 m |
+| 垂直尾翼 | 方向舵前緣露出粗黑縫 | 縫隙收細，左右對稱 |
+| 機尾 | 排氣口是白色碎片，塗裝在此中斷 | 圓形管口，塗裝連續到尾端，內側為暗面 |
+| 機翼 | 無下垂面板 | 含下垂面板與重建後的襟翼滑軌整流罩 |
+| 檔案 | 2.16 MiB | 2.11 MiB |
+
+![以遊戲塗裝著色器繪製的新舊對照](previews/apron_fleet_r5/widebody_v01_v02.jpg)
+
+圖為獨立測試頁，左為 v01、右為 v02。遠景模型（機場套件的 `APT_acft_W`，950 面）未更動。
 
 ### 2.2 地勤設備（`gse_kit.glb`）
 
@@ -94,4 +108,4 @@
 
 ## 7. 重建方式
 
-以裝有 Blender Python（bpy 5.3.1）的直譯器執行 `tools/blender/build_apron_fleet.py`、`build_gse_kit.py`、`build_airport_kit.py`，再以 `tools/assets/optimize/optimize.mjs` 壓縮（Meshopt＋KTX2）。參數見各腳本開頭說明；客機腳本需要 `Airbus_A320neo_v12.blend` 與 `Airbus_A350_1000_v23.blend` 作為輸入。
+以裝有 Blender Python（bpy 5.3.1）的直譯器執行 `tools/blender/build_apron_fleet.py`、`build_gse_kit.py`、`build_airport_kit.py`，再以 `tools/assets/optimize/optimize.mjs` 壓縮（Meshopt＋KTX2）。參數見各腳本開頭說明；客機腳本需要 `Airbus_A320neo_v12.blend` 與 `Airbus_A350_1000_v39.blend` 作為輸入，兩份原始檔旁須放機身底色貼圖 `T_Airbus_Ext_BaseColor_v12.png`、`T_SLX_Fuselage_v35_BaseColor.png`。
