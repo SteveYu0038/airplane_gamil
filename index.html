@@ -4,6 +4,62 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>蒼穹模擬器 — 3D 飛行模擬遊戲</title>
+    <script>
+      // 程式檔載入失敗的自動復原（必須寫在首頁，因為此時遊戲程式還沒載入）。
+      // 換版的瞬間，首頁可能已是新版而程式檔還沒到位；瀏覽器也可能已快取到錯誤內容。
+      // 作法：略過快取重新下載本頁用到的程式檔，再重新整理；1 分鐘內最多 3 次，之後改顯示錯誤訊息。
+      (function () {
+        var KEY = 'airplane-gamil.asset-retry';
+        var running = false;
+        window.__recoverAssets = function (failedUrl) {
+          if (running) return true;
+          var state = { n: 0, t: 0 };
+          try {
+            state = JSON.parse(sessionStorage.getItem(KEY)) || state;
+          } catch (e) {}
+          if (Date.now() - state.t > 60000) state = { n: 0, t: Date.now() };
+          if (state.n >= 3) return false;
+          state.n += 1;
+          try {
+            sessionStorage.setItem(KEY, JSON.stringify(state));
+          } catch (e) {
+            return false; // 無法記錄次數時不自動重試，避免無限重新整理
+          }
+          running = true;
+          var text = document.getElementById('boot-text');
+          if (text) text.textContent = '遊戲正在更新，重新下載程式…';
+          var urls = performance
+            .getEntriesByType('resource')
+            .map(function (r) { return r.name; })
+            .concat(failedUrl || [])
+            .filter(function (u, i, all) { return u.indexOf(location.origin + '/assets/') === 0 && all.indexOf(u) === i; });
+          var wait = new Promise(function (r) { setTimeout(r, 2000 * state.n); });
+          wait
+            .then(function () { return Promise.all(urls.map(function (u) { return fetch(u, { cache: 'reload' }).catch(function () {}); })); })
+            .then(function () { location.reload(); });
+          return true;
+        };
+        function onAssetFailed(url) {
+          if (window.__recoverAssets(url)) return;
+          var text = document.getElementById('boot-text');
+          var root = document.getElementById('boot');
+          if (text) text.textContent = '遊戲程式下載失敗，請稍候再重新整理頁面';
+          if (root) root.classList.add('boot-error');
+        }
+        window.addEventListener('error', function (e) {
+          var el = e.target;
+          var url = el && (el.tagName === 'SCRIPT' ? el.src : el.tagName === 'LINK' && el.rel === 'stylesheet' ? el.href : '');
+          if (url && url.indexOf(location.origin + '/') === 0) onAssetFailed(url);
+        }, true);
+        // 樣式檔的內容是網頁時，瀏覽器只忽略、不觸發 error，因此載入後檢查樣式是否真的套用
+        window.addEventListener('load', function () {
+          document.querySelectorAll('link[rel="stylesheet"]').forEach(function (link) {
+            if (link.href.indexOf(location.origin + '/') !== 0) return;
+            if (!link.sheet || link.sheet.cssRules.length === 0) onAssetFailed(link.href);
+          });
+        });
+      })();
+    </script>
     <meta name="description" content="瀏覽器 3D 民航客機飛行模擬遊戲：空中巴士 A320neo 寫實駕駛艙、台灣機場與城市地景、自動駕駛、飛行任務、天候與中文塔台指引。" />
     <meta property="og:title" content="蒼穹模擬器 — 3D 飛行模擬遊戲" />
     <meta property="og:description" content="瀏覽器 3D 民航客機飛行模擬遊戲：空中巴士 A320neo 寫實駕駛艙、台灣機場與城市地景、自動駕駛、飛行任務、天候與中文塔台指引。" />

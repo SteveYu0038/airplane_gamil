@@ -6,8 +6,9 @@
   "compatibility_date": "2026-11-01",
   "assets": {
     "directory": "./dist",
-    // 單頁應用程式：找不到的路徑一律回傳 index.html
-    "not_found_handling": "single-page-application"
+    // 遊戲只有首頁一個網址（其餘以查詢字串區分），找不到的檔案直接回 404。
+    // 若改為回傳 index.html，缺少的程式檔會變成「200 的網頁」，瀏覽器無法判斷是載入失敗。
+    "not_found_handling": "none"
   },
   // 非 main 分支的預覽建置（npx wrangler preview）需要此區塊；沿用上方設定即可
   "previews": {}
