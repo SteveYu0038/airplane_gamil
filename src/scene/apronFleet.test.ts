@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readGlbPoints } from './glbTestPoints';
 import { AIRPORT_SITES } from '../sim/terrainData';
 import { aircraftLevel, FLEET_LOD, FLEET_URLS, gseLevel } from './apronFleet';
 import { GSE_KINDS, GSE_SMALL, planTurnaround, standPhase, type GseItem, type StandService } from './apronLayout';
@@ -35,6 +36,20 @@ test('停放客機 GLB：兩型各有近景與中景，中景不超過近景的�
     const d = JSON.parse(String(g.nodes.find((n) => n.name === `ACFT_${k}_LOD0`)!.extras!.dims));
     assert.ok(d.length > 30 && d.radius > 1.5 && d.fin.length === 4 && d.fin[0] < d.fin[1] && d.fin[2] < d.fin[3]);
   }
+});
+
+test('停放廣體客機：機鼻與可駕駛的 A350 一樣圓鈍，機尾有排氣口', async () => {
+  const read = await readGlbPoints(`public${FLEET_URLS[0]}`);
+  const p = read('ACFT_W_LOD0');
+  const half = Math.max(...p.filter((v) => v[2] < 0.3).map((v) => Math.abs(v[0])));
+  assert.ok(half > 0.95, `距機鼻 0.3 m 處半寬 ${half.toFixed(2)} m（v01 為 0.82 m）`);
+  // 管口環：機尾最後 5 cm、靠近中線的頂點應排成半徑約 0.17 m 的圓，而不是簡化後的碎片
+  const cone = p.filter((v) => Math.abs(v[0]) < 0.3 && v[1] > 4 && v[1] < 8 && v[2] > 60);
+  const end = Math.max(...cone.map((v) => v[2]));
+  const lip = cone.filter((v) => v[2] > end - 0.05);
+  const cy = (Math.min(...lip.map((v) => v[1])) + Math.max(...lip.map((v) => v[1]))) / 2;
+  const angles = new Set(lip.filter((v) => Math.hypot(v[0], v[1] - cy) > 0.13).map((v) => Math.round((Math.atan2(v[1] - cy, v[0]) * 12) / Math.PI)));
+  assert.ok(angles.size >= 24, `管口分段 ${angles.size}`);
 });
 
 test('地勤設備 GLB：程式用到的種類都有兩層', () => {

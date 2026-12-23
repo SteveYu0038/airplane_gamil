@@ -1,4 +1,5 @@
-# 停機坪近景客機 v01：由自家 A320neo 與 A350 外形簡化而成的停放客機（LOD0 近景、LOD1 中景）
+# 停機坪近景客機 v02：由自家 A320neo 與 A350 外形簡化而成的停放客機（LOD0 近景、LOD1 中景）
+# v02：廣體改由 A350-1000 v39 簡化（v01 為 v23），取得圓鈍機鼻、下垂翼板與對稱垂直尾翼；窄體不變
 # 用法：python3 build_apron_fleet.py <A320neo 外觀 .blend> <A350-1000 外觀 .blend> <輸出 .blend> <輸出 raw.glb> <貼圖資料夾>
 #       （pip 安裝 bpy 的環境；貼圖版面與繪製在同資料夾 apron_fleet_atlas.py）
 # 輸出節點：
@@ -32,7 +33,7 @@ PARTS = {
     'W': [
         (r'Cockpit|Collider|_Slot$|Wheel_M_', None),
         (r'^SLX_A350_(Fuselage|Belly_Fairing)$', 'fus'),
-        (r'^SLX_A350_(Wing_|Flap_|FlapFairings|Slat_|DroopNose|Aileron|Spoiler)', 'wing'),
+        (r'^SLX_A350_(Wing_|Flap_|FlapFairings|Slat_|DroopNose|DroopPanel|Aileron|Spoiler)', 'wing'),
         (r'^SLX_A350_Winglet_[LR]$', 'wl'), (r'^SLX_A350_(Vertical_Tail|Rudder)$', 'fin'), (r'^SLX_A350_(Horizontal_Tail|Elevator)', 'stab'),
         (r'^SLX_A350_Engine6_(Cowl|Sleeve|Core)_', 'nac'), (r'^SLX_A350_Engine6_Pylon', 'pylon'),
         (r'^SLX_A350_Engine6_(Fan|Spinner)_', 'fan'),
@@ -72,6 +73,17 @@ def rudder_filler(fin):
     return 'Rudder_Filler', P, [(0, 3, 2, 1), (4, 5, 6, 7)]
 
 
+def exhaust_ring(P, keep=2, seg=48):
+    """廣體 APU 排氣口（A350 v33 起為 48 等分的環）：每 keep 段取一段，外圈略放大蓋住機身切口；直接簡化會在交界咬出鋸齒"""
+    rows = (len(P) - 1) // seg; m = seg // keep; Q = P[:rows * seg].reshape(rows, seg, 3)[:, ::keep].copy()
+    if rows * seg + 1 != len(P): raise SystemExit('APU 排氣口頂點排列與預期不同')
+    axis = Q.mean(1, keepdims=True); front = Q[:, :1, 1:2] > Q[0, 0, 1] - 0.12; d = (Q - axis) * (1, 0, 1)
+    Q += np.where(front, d / np.maximum(np.linalg.norm(d, axis=2, keepdims=True), 1e-6) * 0.012, 0)
+    F = [(k * m + i, k * m + (i + 1) % m, (k + 1) * m + (i + 1) % m, (k + 1) * m + i) for k in range(rows - 1) for i in range(m)]
+    F += [((rows - 1) * m + i, (rows - 1) * m + (i + 1) % m, rows * m) for i in range(m)]
+    return np.concatenate([Q.reshape(-1, 3), P[-1:]]).astype(np.float32), F
+
+
 def load(kind, path):
     """讀入 .blend，回傳 {組別: [(名稱, 頂點, 面)]}，座標已移到「機鼻原點」"""
     bpy.ops.wm.open_mainfile(filepath=path); bpy.context.view_layer.update()
@@ -90,6 +102,9 @@ def load(kind, path):
             tex = dict(P=(shorten(P.copy(), o.name) if kind == 'W' else P.copy()), F=F, uv=[uv[list(p.loop_indices)] for p in me.polygons])
         if kind == 'W':                                                          # 移除段壓扁後殘留的薄片會使接縫處法線歪斜，一併去除
             Q = shorten(P.copy(), o.name); F = [f for f in F if np.ptp(Q[list(f), 1]) > 1e-3 or np.ptp(P[list(f), 1]) < 2e-3]; P = Q
+            if 'APU_Exhaust' in o.name:
+                P, F = exhaust_ring(P); a, b, c = (P[i] for i in F[100][:3]); mid = P[list(F[100])].mean(0)
+                if np.cross(b - a, c - a) @ ((mid - [0, mid[1], P[:, 2].mean()])) < 0: F = [f[::-1] for f in F]
         raw.append((g, o.name, P, F)); ev.to_mesh_clear()
     nose = max(P[:, 1].max() for g, _, P, _ in raw if g == 'fus'); ground = min(P[:, 2].min() for g, _, P, _ in raw if g == 'wheel')
     off = np.array([0, -nose, -ground], np.float32); log(kind, 'nose', round(float(nose), 2), 'ground', round(float(ground), 2))
@@ -206,6 +221,9 @@ def assign_uv(ch, g, P, T):
         H = np.array(ch.hubs, np.float32); i = np.argmin(((m[:, None] - H[None, :, :3]) ** 2).sum(-1), 1); h = H[i]
         u = st(AT.to_uv('whl', ((c[..., 1] - h[:, None, 1]) / h[:, None, 3] + 1) / 2, ((c[..., 2] - h[:, None, 2]) / h[:, None, 3] + 1) / 2))
         tread = np.abs(n[:, 0]) < 0.55; s = sw('rubber'); u[tread] = s[tread]; return u
+    if g == 'detail' and ch.kind == 'W':                                         # APU 尾錐外側沿用機身展開圖（塗裝才會連續），內側為暗面
+        zc = float(np.interp(-ch.length, *ch.axis)); apu = m[:, 1] < -(ch.length - 1.2); inner = n[:, 0] * m[:, 0] + n[:, 2] * (m[:, 2] - zc) < 0
+        u = sw('white'); u[apu] = st(ch.fus_uv(c))[apu]; u[apu & inner] = sw('dark')[apu & inner]; return u
     return sw({'pylon': 'wing', 'gear': 'gear', 'detail': 'white', 'red': 'red', 'green': 'green'}[g])
 
 
@@ -277,7 +295,7 @@ for kind, path in (('N', SRC_N), ('W', SRC_W)):
         return (a[y0][:, x0] * (1 - fx) + a[y0][:, x0 + 1] * fx) * (1 - fy) + (a[y0 + 1][:, x0] * (1 - fx) + a[y0 + 1][:, x0 + 1] * fx) * fy
     zmap, xmap = up(Z), up(X)
     # 駕駛艙玻璃：機鼻 6 m 內逐像素找原機身最近點，取原底色貼圖的黑色區
-    src = bpy.data.images.load(os.path.join(os.path.dirname(os.path.abspath(path)), 'T_Airbus_Ext_BaseColor_v12.png' if kind == 'N' else 'T_SLX_Fuselage_v21_BaseColor.png'))
+    src = bpy.data.images.load(os.path.join(os.path.dirname(os.path.abspath(path)), 'T_Airbus_Ext_BaseColor_v12.png' if kind == 'N' else 'T_SLX_Fuselage_v35_BaseColor.png'))
     sw_, sh_ = src.size; px = np.empty(sw_ * sh_ * 4, np.float32); src.pixels.foreach_get(px); px = px.reshape(sh_, sw_, 4)[..., :3].max(-1); bpy.data.images.remove(src)
     TP, TF, TU = tex['P'], [], []
     for f, u in zip(tex['F'], tex['uv']):
@@ -316,7 +334,7 @@ def fus_spec(kind, ch, zmap, cock):
         frames = [4.2, 8.9, 15.4, 22.9, 31.0, 36.6, 41.4, 47.0, 53.0, 58.2, 61.8]
     k = np.ones(5) / 5; cock = np.apply_along_axis(lambda a: np.convolve(a, k, 'same'), 0, cock); cock = np.apply_along_axis(lambda a: np.convolve(a, k, 'same'), 1, cock)
     cock = np.clip((cock - 0.5) * 3 + 0.5, 0, 1)
-    return dict(length=ch.length, zmap=zmap, half_arc=math.pi * ch.rad, z_belly=z0 + ch.rad * 0.62, frames=frames, windows=win, win_z=win_z, win_w=size[0], win_h=size[1],
+    return dict(length=ch.length, zmap=zmap, half_arc=math.pi * ch.rad, z_belly=z0 + ch.rad * 0.62, frames=frames, windows=win, win_z=win_z, soot=(0.982, 0.992) if kind == 'N' else (1 - 0.42 / ch.length, 1 - 0.05 / ch.length), win_w=size[0], win_h=size[1],
                 doors=doors + exits, cargo=cargo, cockpit=cock.astype(np.float32))
 
 
@@ -384,7 +402,7 @@ def assemble(kind, b, lod, mat):
                 if g == 'wing' and re.search(r'_Wing_[LR]$', nm): share = tgt * 0.29                     # 主翼面先保證面數，其餘按比例
                 elif g == 'wing': share = tgt * 0.42 * (n ** 0.7) / sum(sum(len(f) - 2 for f in F) ** 0.7 for q, _, F in parts if not re.search(r'_Wing_[LR]$', q))
                 else: share = tgt * n / tot
-                simplify(o, max(lo, int(share))); os_.append(arrays(o)); bpy.data.objects.remove(o)
+                simplify(o, len(o.data.polygons) if 'APU_Exhaust' in nm and not lod else max(lo, int(share))); os_.append(arrays(o)); bpy.data.objects.remove(o)
             base = 0; Ps, Ts = [], []
             for P, T in os_: Ps.append(P); Ts.append(T + base); base += len(P)
             P, T = np.concatenate(Ps), np.concatenate(Ts); U = assign_uv(ch, g, P, T)
@@ -418,7 +436,7 @@ for kind, b in built.items():
     ru = np.concatenate([P for n, P, _ in b['G']['fin']])
     dims = dict(length=round(ch.length, 2), belly=round(ch.zbot, 2), top=round(ch.ztop, 2), radius=round(ch.rad, 2), fin=[round(-f['a0'], 2), round(-f['a1'], 2), round(f['b1'], 2), round(f['b0'], 2)],
                 engine=[round(float(v), 2) for v in ch.eng] + [round(ch.nac_r, 2), round(ch.nac_len, 2), round(ch.cowl_end, 2)])
-    for o in (o0, o1): o['dims'] = json.dumps(dims); o['version'] = 'v01'
+    for o in (o0, o1): o['dims'] = json.dumps(dims); o['version'] = 'v02'
     log(kind, json.dumps(dims)); out += [o0, o1]
 for i, o in enumerate(out): o.location = (0, 0, 0)
 bpy.context.view_layer.update()
