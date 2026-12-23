@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { FACADE_TYPES } from './buildings/facadeAtlas';
+import * as THREE from 'three';
+import { FACADE_TYPES, VIEWS, bakeFacadeAtlas } from './buildings/facadeAtlas';
+import type { CityKit } from './buildings/kitStore';
 import { pickKitName, type CityStyle } from './cityDetail';
 import { FOOTPRINT } from './suburb/suburbLayout';
 
@@ -89,4 +91,44 @@ test('量化頂點屬性（int8 法線、uint16 UV）會還原成浮點', async 
   assert.ok(Math.abs(f[1] - 1) < 1e-6 && Math.abs(f[2] - 0.5) < 1e-3, `UV 未還原：${Array.from(f)}`);
   const nor = new THREE.BufferAttribute(new Int8Array([127, 0, -127]), 3, true);
   assert.deepEqual(Array.from(attrToFloat(nor)).map((v) => Math.round(v)), [1, 0, -1]);
+});
+
+test('立面圖集分多幀烘焙：每一步只畫一種建築，並還原繪製狀態', () => {
+  const box = new THREE.BoxGeometry(10, 12, 8).translate(0, 6, 0);
+  const geo = {
+    pos: box.attributes.position.array as Float32Array,
+    nor: box.attributes.normal.array as Float32Array,
+    uv: box.attributes.uv.array as Float32Array,
+    index: Uint32Array.from(box.index!.array),
+    min: new THREE.Vector3(-5, 0, -4),
+    max: new THREE.Vector3(5, 12, 4),
+    size: new THREE.Vector3(10, 12, 8),
+  };
+  const kit = { geos: Object.fromEntries(FACADE_TYPES.map((t) => [t, geo])), material: new THREE.MeshStandardMaterial() } as unknown as CityKit;
+  let renders = 0;
+  let target: unknown = null;
+  const renderer = {
+    autoClear: true,
+    shadowMap: { enabled: true },
+    getRenderTarget: () => target,
+    setRenderTarget: (t: unknown) => (target = t),
+    getClearColor: (c: THREE.Color) => c.set(0x123456),
+    getClearAlpha: () => 1,
+    setClearColor: () => {},
+    clear: () => {},
+    render: () => renders++,
+  };
+  const bake = bakeFacadeAtlas(renderer as unknown as THREE.WebGLRenderer, kit);
+  const perStep: number[] = [];
+  let r = bake.next();
+  for (; ; r = bake.next()) {
+    perStep.push(renders);
+    renders = 0;
+    assert.equal(target, null, '每一步都要還原繪製目標');
+    assert.ok(renderer.autoClear && renderer.shadowMap.enabled);
+    if (r.done) break;
+  }
+  // 每個視角的底色與窗光各畫一次、再各縮小貼入圖集一次
+  assert.deepEqual(perStep, FACADE_TYPES.map(() => VIEWS * 4));
+  assert.equal(r.done && r.value.dims.length, FACADE_TYPES.length);
 });

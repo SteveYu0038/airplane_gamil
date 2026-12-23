@@ -177,7 +177,11 @@ const COPY_FRAGMENT = /* glsl */ `
 /** 視角 v 的觀看方向（由建築往外）：0 前（+z）、1 右（+x）、2 後（−z）、3 左（−x）、4 上 */
 const DIRS = [new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 0, -1), new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 1, 0)];
 
-export function bakeFacadeAtlas(renderer: THREE.WebGLRenderer, kit: CityKit, prev?: FacadeAtlas): FacadeAtlas {
+/**
+ * 烘焙立面圖集：每次 next() 畫完一種建築就交還控制權（共 FACADE_TYPES.length 步），由呼叫端分散到多幀執行。
+ * 全部種類一次畫完時，會在單一幀內繪製 440 次（軟體繪製環境實測約停頓 5 秒）。
+ */
+export function* bakeFacadeAtlas(renderer: THREE.WebGLRenderer, kit: CityKit, prev?: FacadeAtlas): Generator<void, FacadeAtlas> {
   const make = (k: number) =>
     new THREE.WebGLRenderTarget(CELL_W * COLS * k, CELL_H * ROWS * k, {
       depthBuffer: false,
@@ -213,16 +217,7 @@ export function bakeFacadeAtlas(renderer: THREE.WebGLRenderer, kit: CityKit, pre
   const scene = new THREE.Scene();
   const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 600);
 
-  const prevTarget = renderer.getRenderTarget();
-  const prevAutoClear = renderer.autoClear;
-  const prevClear = renderer.getClearColor(new THREE.Color());
-  const prevAlpha = renderer.getClearAlpha();
-  const prevShadow = renderer.shadowMap.enabled;
-  renderer.autoClear = false;
-  renderer.shadowMap.enabled = false;
-  renderer.setClearColor(0x000000, 0);
-
-  FACADE_TYPES.forEach((name, t) => {
+  const bakeType = (name: FacadeType, t: number): void => {
     const g = kit.geos[name];
     const dims = measureKit(g);
     atlas.dims.push(dims);
@@ -279,20 +274,43 @@ export function bakeFacadeAtlas(renderer: THREE.WebGLRenderer, kit: CityKit, pre
     });
     scene.remove(mesh);
     geo.dispose();
-  });
+  };
 
-  for (const rt of [atlas.color, atlas.emissive]) {
-    rt.viewport.set(0, 0, rt.width, rt.height);
-    rt.scissor.set(0, 0, rt.width, rt.height);
-    rt.scissorTest = false;
+  let done = false;
+  try {
+    for (let t = 0; t < FACADE_TYPES.length; t++) {
+      if (t > 0) yield;
+      // 每一步都各自保存並還原繪製狀態，兩步之間會穿插正常畫面
+      const prevTarget = renderer.getRenderTarget();
+      const prevAutoClear = renderer.autoClear;
+      const prevClear = renderer.getClearColor(new THREE.Color());
+      const prevAlpha = renderer.getClearAlpha();
+      const prevShadow = renderer.shadowMap.enabled;
+      renderer.autoClear = false;
+      renderer.shadowMap.enabled = false;
+      renderer.setClearColor(0x000000, 0);
+      bakeType(FACADE_TYPES[t], t);
+      renderer.setRenderTarget(prevTarget);
+      renderer.setClearColor(prevClear, prevAlpha);
+      renderer.autoClear = prevAutoClear;
+      renderer.shadowMap.enabled = prevShadow;
+    }
+    done = true;
+  } finally {
+    // 中途取消（重新烘焙或離開遊戲）時，釋放尚未交給呼叫端的圖集
+    if (!done && !prev) {
+      atlas.color.dispose();
+      atlas.emissive.dispose();
+    }
+    for (const rt of [atlas.color, atlas.emissive]) {
+      rt.viewport.set(0, 0, rt.width, rt.height);
+      rt.scissor.set(0, 0, rt.width, rt.height);
+      rt.scissorTest = false;
+    }
+    mat.dispose();
+    copyMat.dispose();
+    copyMesh.geometry.dispose();
+    cell.dispose();
   }
-  renderer.setRenderTarget(prevTarget);
-  renderer.setClearColor(prevClear, prevAlpha);
-  renderer.autoClear = prevAutoClear;
-  renderer.shadowMap.enabled = prevShadow;
-  mat.dispose();
-  copyMat.dispose();
-  copyMesh.geometry.dispose();
-  cell.dispose();
   return atlas;
 }

@@ -430,6 +430,8 @@ export class BuildingField {
   private nearMat: THREE.MeshStandardMaterial | null = null;
   private kit: CityKit | null = null;
   private atlas: FacadeAtlas | null = null;
+  /** 進行中的圖集烘焙（每幀一種建築） */
+  private baking: Generator<void, FacadeAtlas> | null = null;
   private renderer: THREE.WebGLRenderer | null = null;
   private range: BuildingFieldRange = { nearM: 0, farM: 0, shadowM: 0 };
   private readonly chunks = new Set<Chunk>();
@@ -460,7 +462,7 @@ export class BuildingField {
 
   /** 套件載入並烘焙完成、可以繪製 */
   get ready(): boolean {
-    return this.atlas !== null;
+    return this.atlas !== null && this.baking === null;
   }
 
   /** 載入套件並烘焙立面圖集；WebGL 環境遺失恢復後再呼叫一次 */
@@ -485,9 +487,21 @@ export class BuildingField {
       });
   }
 
+  /** 開始（或重新開始）烘焙圖集；完成前不顯示建築 */
   private bake(): void {
     if (!this.renderer || !this.kit) return;
-    const a = (this.atlas = bakeFacadeAtlas(this.renderer, this.kit, this.atlas ?? undefined));
+    this.baking?.return(null as never);
+    this.baking = bakeFacadeAtlas(this.renderer, this.kit, this.atlas ?? undefined);
+    this.group.visible = false;
+  }
+
+  /** 每幀烘焙一種建築，避免進入遊戲時整段停頓 */
+  private stepBake(): void {
+    const r = this.baking!.next();
+    if (!r.done) return;
+    this.baking = null;
+    const a = (this.atlas = r.value);
+    this.group.visible = true;
     this.extra.uBldAtlas.value = a.color.texture;
     this.extra.uBldGlow.value = a.emissive.texture;
     a.dims.forEach((d, i) => {
@@ -661,6 +675,7 @@ export class BuildingField {
   }
 
   update(cam: THREE.Vector3): void {
+    if (this.baking) this.stepBake();
     if (!this.ready) return;
     const { nearM, farM, shadowM } = this.range;
     (this.shared.uBldCam.value as THREE.Vector3).copy(cam);
@@ -687,6 +702,8 @@ export class BuildingField {
 
   dispose(): void {
     this.disposed = true;
+    this.baking?.return(null as never);
+    this.baking = null;
     for (const c of [...this.chunks]) this.remove(c);
     for (const s of this.near) {
       this.detach(s.geo);
