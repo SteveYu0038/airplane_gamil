@@ -7,7 +7,7 @@ interface BenchmarkPanelProps {
   getEngine: () => FlightEngine | null;
   /** ?bench=fast：煙霧測試用短版 */
   fast: boolean;
-  /** ?bench=ablate：拆解量測（高畫質逐項關閉） */
+  /** ?bench=ablate、ablate-runway：拆解量測（高畫質逐項關閉） */
   mode?: BenchMode;
   /** 量測結束或取消後還原使用者設定 */
   onRestore: () => void;
@@ -100,7 +100,7 @@ export const BenchmarkPanel: React.FC<BenchmarkPanelProps> = ({ getEngine, fast,
       aria-label="效能基準"
       data-testid="bench-panel"
     >
-      <p className="text-cyan-300 font-semibold mb-1">效能基準{mode === 'ablate' ? '（拆解）' : ''}{fast ? '（快速）' : ''}</p>
+      <p className="text-cyan-300 font-semibold mb-1">效能基準{mode !== 'standard' ? '（拆解）' : ''}{fast ? '（快速）' : ''}</p>
       {state === 'waiting' && <p>等待載入完成…</p>}
       {state === 'running' && progress && (
         <div className="space-y-1">
