@@ -39,6 +39,8 @@ export const farShadowUniforms = {
   uFSOn: { value: 0 },
   /** x＝一個像素的世界尺寸（公尺），y＝深度偏移（0～1 深度單位） */
   uFSTexel: { value: new THREE.Vector2(3, 1e-4) },
+  /** 1＝陰影圖以反向深度繪製（近 1、遠 0） */
+  uFSReversed: { value: 0 },
 };
 
 export const FAR_SHADOW_FRAGMENT_PARS = /* glsl */ `
@@ -46,6 +48,7 @@ uniform sampler2D uFSMap;
 uniform mat4 uFSMatrix;
 uniform float uFSOn;
 uniform vec2 uFSTexel;
+uniform float uFSReversed;
 
 float farShadowFactor() {
   if (uFSOn < 0.5) return 1.0;
@@ -59,6 +62,7 @@ float farShadowFactor() {
   for (int y = -1; y <= 1; y++) {
     for (int x = -1; x <= 1; x++) {
       float d = texture2D(uFSMap, c.xy + vec2(float(x), float(y)) * ts).r;
+      d = uFSReversed > 0.5 ? 1.0 - d : d;
       lit += (c.z - uFSTexel.y > d) ? 0.0 : 1.0;
     }
   }
@@ -89,6 +93,7 @@ export function applyFarShadow(shader: THREE.WebGLProgramParametersWithUniforms)
   shader.uniforms.uFSMatrix = farShadowUniforms.uFSMatrix;
   shader.uniforms.uFSOn = farShadowUniforms.uFSOn;
   shader.uniforms.uFSTexel = farShadowUniforms.uFSTexel;
+  shader.uniforms.uFSReversed = farShadowUniforms.uFSReversed;
   shader.fragmentShader = shader.fragmentShader
     .replace('varying vec3 vTDNormal;', `varying vec3 vTDNormal;\n${FAR_SHADOW_FRAGMENT_PARS}`)
     .replace('#include <lights_fragment_begin>', `float tdFarShadow = farShadowFactor();\n${farShadowLightsChunk()}`)
@@ -215,7 +220,10 @@ export class FarShadow {
     this.renderer.shadowMap.enabled = prevShadow;
     this.scene.overrideMaterial = prevOverride;
 
-    farShadowUniforms.uFSMatrix.value.multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse);
+    // 取樣矩陣一律用一般深度（反向深度時 three 會改寫相機的投影矩陣，陰影圖的值在著色器換算回來）
+    const { left, right, top, bottom, near, far } = this.cam;
+    farShadowUniforms.uFSMatrix.value.makeOrthographic(left, right, top, bottom, near, far).multiply(this.cam.matrixWorldInverse);
+    farShadowUniforms.uFSReversed.value = this.renderer.capabilities.reversedDepthBuffer ? 1 : 0;
     farShadowUniforms.uFSOn.value = 1;
     this.lastCenter.copy(focus);
     this.lastSun.copy(sunDir);

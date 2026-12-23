@@ -42,7 +42,7 @@ import type { BenchOverride } from '../game/benchmark/benchmarkRunner';
 import { WeatherController } from './engine/WeatherController';
 import { PilotController, type NavTarget } from './engine/PilotController';
 import { InputBindings } from './engine/InputBindings';
-import { createRenderer, detectSoftwareWebGL, FrameScheduler } from './engine/renderSetup';
+import { chooseDepthMode, createRenderer, type DepthMode, detectWebGL, FrameScheduler } from './engine/renderSetup';
 import { disposeGltfLoaders, setTextureAnisotropy, trackTexture } from './loaders/gltf';
 import { QUALITY_PROFILES, resolvePixelRatio, type QualityPreset } from './engine/qualityProfiles';
 import { DynamicResolution, type DynamicResolutionConfig } from './engine/dynamicResolution';
@@ -267,12 +267,14 @@ export class FlightEngine {
     this.audio.onStatusChange = (status) => this.callbacks.onAudioStatusChange?.(status);
     // D1：環境音區由世界資料產生（缺音區的機場自動補上）
     this.audio.setSoundZones(buildSoundZones(getWorldLayout(), getAirports()));
-    this.isSoftwareGl = detectSoftwareWebGL();
+    const glSupport = detectWebGL();
+    this.isSoftwareGl = glSupport.software;
 
     // 畫布一律不開多重取樣（建立後無法切換；省一份 4× 繪製緩衝與每幀解析）。抗鋸齒由合成器負責，
     // 「低」畫質改用只有 SMAA＋色調映射的輕量合成器（Codex #56：啟動於低畫質再切高時畫布 MSAA 會殘留）
     this.canvasAntialias = false;
-    this.renderer = createRenderer(container, this.isSoftwareGl, this.canvasAntialias);
+    this.renderer = createRenderer(container, this.isSoftwareGl, this.canvasAntialias, chooseDepthMode(glSupport, window.location.search));
+    document.body.dataset.depth = this.getDepthMode();
     // 後處理合成器每個 pass 都會呼叫 renderer.render；自動歸零會讓統計只剩最後一個 pass，
     // 改為每幀開頭手動歸零（見 tick），繪製呼叫與三角面才包含陰影、遠距陰影與主場景
     this.renderer.info.autoReset = false;
@@ -798,6 +800,11 @@ export class FlightEngine {
     this.renderer.setPixelRatio(resolvePixelRatio(this.quality, window.devicePixelRatio, this.isSoftwareGl, scale));
     this.postFx.refreshSize();
     document.body.dataset.renderScale = String(scale);
+  }
+
+  /** 效能基準：實際使用的深度緩衝存法 */
+  public getDepthMode(): DepthMode {
+    return this.renderer.capabilities.reversedDepthBuffer ? 'reversed' : 'log';
   }
 
   /** 效能基準：GPU 名稱（瀏覽器未提供時為「未提供」） */

@@ -130,9 +130,6 @@ export function createAircraftRig(
     transparent: true,
     opacity: 0.56,
     depthWrite: false,
-    polygonOffset: true,
-    polygonOffsetFactor: -3,
-    polygonOffsetUnits: -3,
   });
   const contactShadow = new THREE.Mesh(shadowGeo, shadowMat);
   const gltfLoader = createGltfLoader();

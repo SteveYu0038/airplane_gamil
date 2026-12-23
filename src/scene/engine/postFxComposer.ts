@@ -68,6 +68,13 @@ export function buildComposer(
     generateMipmaps: false,
   });
   sceneTarget.texture.name = 'PostFx.Scene';
+  // 反向深度要搭配 32 位元浮點才有精度（three 的預設是 24 位元整數）；沒有環境光遮蔽時不需要讀深度，不解析
+  const reversedDepth = renderer.capabilities.reversedDepthBuffer;
+  if (reversedDepth || s.ao !== 'off') {
+    sceneTarget.depthTexture = new THREE.DepthTexture(size.x, size.y, THREE.FloatType);
+    sceneTarget.depthTexture.name = 'PostFx.SceneDepth';
+    sceneTarget.resolveDepthBuffer = s.ao !== 'off';
+  }
   const passes: Pass[] = [];
   const addPass = (pass: Pass) => {
     pass.initialize(renderer, renderer.getContext().getContextAttributes()?.alpha ?? false, THREE.HalfFloatType);
@@ -77,8 +84,6 @@ export function buildComposer(
 
   let aoPass: N8AOPostPass | null = null;
   if (s.ao !== 'off') {
-    sceneTarget.depthTexture = new THREE.DepthTexture(size.x, size.y, THREE.FloatType);
-    sceneTarget.depthTexture.name = 'PostFx.SceneDepth';
     const ao = new N8AOPostPass(scene, camera, size.x, size.y);
     ao.configuration.aoRadius = aoRadius;
     ao.configuration.distanceFalloff = 1.0;
@@ -93,7 +98,7 @@ export function buildComposer(
     ao.autoDetectTransparency = false;
     ao.configuration.transparencyAware = false;
     ao.setQualityMode(s.ao === 'full' ? 'High' : 'Medium');
-    ao.setDepthTexture(sceneTarget.depthTexture);
+    ao.setDepthTexture(sceneTarget.depthTexture!);
     // 合成結果已在 outputTargetInternal，後續各道直接讀取它；省去最後一次全畫面複製
     ao.copyQuad.render = () => {};
     addPass(ao);

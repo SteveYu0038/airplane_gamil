@@ -14,6 +14,8 @@ import { loadCityKit, type CityKit } from './kitStore';
 
 /** 每棟的資料欄位數：x、y、z、旋轉｜縮放 x、y、z、類型｜底色 r、g、b、亂數（0–1） */
 export const STRIDE = 12;
+/** 建築立面在地形（0）之後、植被（1）之前繪製 */
+export const BUILDING_RENDER_ORDER = 0.5;
 
 export interface BuildingBatch {
   /** 分塊原點（世界座標） */
@@ -591,6 +593,8 @@ export class BuildingField {
     const far = new THREE.Mesh(full, this.farMaterialFor(batch.farM));
     far.name = `${this.group.name}_Far`;
     far.receiveShadow = true;
+    // 立面貼圖有鏤空（discard），排在地形之後畫，被山遮住的部分先由深度測試擋掉
+    far.renderOrder = BUILDING_RENDER_ORDER;
     const shade = new THREE.Mesh(shadeGeo, this.shadeMat);
     shade.name = `${this.group.name}_Shade`;
     shade.renderOrder = SHADE_ORDER;

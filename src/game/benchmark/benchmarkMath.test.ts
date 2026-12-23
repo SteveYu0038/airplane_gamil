@@ -128,12 +128,14 @@ test('效能基準：Markdown 報告每段一列', () => {
       build: 'abc1234',
       startedAt: '2026-12-20T00:00:00Z',
       timing: BENCH_TIMING_FULL,
+      depth: 'reversed',
     },
     results: BENCH_QUALITY_ORDER.map((q) => seg(q, 60, 16.7)),
   };
   const md = formatReportMarkdown(report);
   assert.equal(md.split('\n').filter((l) => l.startsWith('| 座艙跑道靜止')).length, 4);
   assert.match(md, /Apple M4/);
+  assert.match(md, /深度 反向浮點/);
 });
 
 test('效能基準：偵測 30 Hz 畫面更新限制（2026-12-20 Mac 實測：中低畫質全部 33.3 ms）', () => {
