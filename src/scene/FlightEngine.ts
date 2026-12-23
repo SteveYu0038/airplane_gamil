@@ -61,7 +61,7 @@ import { GameAudio } from '../audio/GameAudio';
 import type { AudioStatus } from '../audio/AudioMixer';
 import { HudSystem } from './hud/HudSystem';
 import { hudWeatherLook, nextHudMode, type HudColor, type HudMode, type HudWaypointInput } from './hud/hudMath';
-import { DEFAULT_AUDIO_VOLUMES, type AudioVolumes, type SoundZone } from '../audio/audioMath';
+import { DEFAULT_AUDIO_VOLUMES, speechSynthesisVolume, type AudioVolumes, type SoundZone } from '../audio/audioMath';
 import { buildSoundZones } from '../audio/soundZones';
 import { CAMERA_MODES, CameraRig, type CameraMode, type CameraTargetPose } from './cameraRig';
 import { EventBus } from '../game/eventBus';
@@ -309,6 +309,7 @@ export class FlightEngine {
     });
     // 塔台通話附上目前天候（PR #17／#18 約定：後合併者補接）
     this.guidance.setWeatherReporter(() => this.getWeatherReport());
+    this.guidance.onSpeakingChange = (speaking) => this.audio.setSpeechActive(speaking);
     this.guidance.setGuideSpeeds(this.currentAircraft.guideSpeeds);
     this.guidance.setFlightAssist(this.pilot.flightAssistEnabled);
     this.session = new FlightSession({
@@ -527,8 +528,7 @@ export class FlightEngine {
   }
 
   private applySpeechVolume(): void {
-    const v = this.speechMuted ? 0 : this.speechVolumes.master * this.speechVolumes.radio;
-    this.guidance.setSpeechVolume(v);
+    this.guidance.setSpeechVolume(speechSynthesisVolume(this.speechVolumes, this.speechMuted));
   }
 
   /** 鏡頭震動開關（設定面板） */
@@ -1096,8 +1096,10 @@ export class FlightEngine {
       // V6 海岸場：建好後為 ready
       const ws = this.world.getWaterStats();
       document.body.dataset.coastfield = ws.coastReady ? 'ready' : 'pending';
-      // V5 道路網格數
-      document.body.dataset.roadmeshes = String(this.world.getRoadStats().meshes);
+      // V5 道路網格數、橋梁結構格數
+      const roadStats = this.world.getRoadStats();
+      document.body.dataset.roadmeshes = String(roadStats.meshes);
+      document.body.dataset.bridges = String(roadStats.bridgeCells);
       // 市郊房屋棟數
       document.body.dataset.suburbs = String(this.world.getSuburbStats().buildings);
       // 已載入並顯示的地標數

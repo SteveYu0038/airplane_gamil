@@ -96,6 +96,19 @@ export class GameAudio {
     this.mixer.setMuted(muted);
   }
 
+  /** 有人聲（塔台、指引、報高）時壓低引擎、環境與音樂 */
+  public setSpeechActive(active: boolean): void {
+    this.mixer.setSpeechActive(active);
+  }
+
+  /**
+   * 遊戲暫停：淡出引擎、環境與警示聲，保留音樂。
+   * 不依賴 update()：暫停期間即使每幀更新停止也有效。
+   */
+  public setPaused(paused: boolean): void {
+    this.mixer.setPaused(paused);
+  }
+
   /** 環境音區域（來自世界資料 world_layout 的 sound_zones） */
   public setSoundZones(zones: readonly SoundZone[]): void {
     this.zones = zones;
@@ -140,7 +153,7 @@ export class GameAudio {
     }
     this.warnings?.update();
     this.ambient?.update(f.rootPosition.x, f.rootPosition.z, t.aglFeet * FEET_TO_METERS);
-    this.music?.update(musicDuck(f.n1Ratio, false));
+    this.music?.update(musicDuck(f.n1Ratio));
     this.weather?.update(f.rain ?? 0, t.airspeedKnots);
   }
 

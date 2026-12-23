@@ -15,14 +15,22 @@ interface ChannelVoice {
   pitch: number;
 }
 
-/** 各頻道聲線：塔台略低沉且稍快、報高短促、指引自然 */
+/**
+ * 各頻道聲線：塔台略低沉、報高短促、指引自然。
+ * 塔台指示含航向與高度數字，語速不加快，音高只略降，避免聽起來悶而不清楚。
+ */
 const CHANNEL_VOICE: Readonly<Record<GuidanceChannel, ChannelVoice>> = {
-  guide: { rate: 1.05, pitch: 1.05 },
-  tower: { rate: 1.12, pitch: 0.85 },
-  pilot: { rate: 1.1, pitch: 1.0 },
-  callout: { rate: 1.25, pitch: 0.95 },
-  mission: { rate: 1.05, pitch: 1.1 },
+  guide: { rate: 1.0, pitch: 1.05 },
+  tower: { rate: 1.0, pitch: 0.94 },
+  pilot: { rate: 1.05, pitch: 1.0 },
+  callout: { rate: 1.15, pitch: 1.0 },
+  mission: { rate: 1.0, pitch: 1.05 },
 };
+
+/** 估計朗讀秒數上限：部分瀏覽器偶爾不送出 onend，用來保證壓低的音量會恢復 */
+export function speechWatchdogSec(text: string, rate: number): number {
+  return Math.min(40, 3 + (text.length * 0.42) / Math.max(0.5, rate));
+}
 
 /** 排隊等候超過此秒數的訊息捨棄（避免念出已經過時的提示） */
 const STALE_SEC = 6;
@@ -44,9 +52,16 @@ export class SpeechOutput implements SpeechSink {
   /** 玩家指定的聲音名稱（null＝自動） */
   private preferredGuide: string | null = null;
   private preferredTower: string | null = null;
-  private queuedAt = new Map<SpeechSynthesisUtterance, number>();
+  /** 正在發聲的語句（用來通知混音器壓低其他聲音） */
+  private readonly sounding = new Set<SpeechSynthesisUtterance>();
+  private watchdog: ReturnType<typeof setTimeout> | null = null;
+  private speaking = false;
+  /** 遊戲暫停中：不朗讀新訊息 */
+  private paused = false;
   /** 開始朗讀塔台訊息時呼叫（播放無線電雜訊音、壓低音樂） */
   public onTowerSpeak: (() => void) | null = null;
+  /** 開始／結束發聲時呼叫（混音器據此壓低引擎、環境與音樂） */
+  public onSpeakingChange: ((speaking: boolean) => void) | null = null;
   public onStatusChange: ((status: SpeechOutputStatus) => void) | null = null;
   private readonly onVoicesChanged = () => this.pickVoices();
 
@@ -85,6 +100,7 @@ export class SpeechOutput implements SpeechSink {
     u.rate = cv.rate * this.rateScale;
     u.pitch = cv.pitch;
     u.volume = Math.max(this.volume, 0.5);
+    this.trackSounding(u, text);
     try {
       synth.speak(u);
     } catch (err) {
@@ -101,7 +117,7 @@ export class SpeechOutput implements SpeechSink {
     if (!enabled) this.cancel();
   }
 
-  /** 音量 0..1（由總音量 × 無線電音軌換算；靜音時為 0） */
+  /** 音量 0..1（由 audioMath.speechSynthesisVolume 換算；靜音時為 0） */
   public setVolume(volume: number): void {
     this.volume = Math.max(0, Math.min(1, volume));
   }
@@ -111,9 +127,15 @@ export class SpeechOutput implements SpeechSink {
     this.rateScale = Math.max(0.7, Math.min(1.5, scale));
   }
 
+  /** 遊戲暫停：停止目前與排隊中的朗讀；恢復後不補念 */
+  public setPaused(paused: boolean): void {
+    this.paused = paused;
+    if (paused) this.cancel();
+  }
+
   public speak(message: GuidanceMessage, interrupt: boolean): void {
     const synth = this.synth;
-    if (!synth || !this.enabled || !this.voice || this.volume <= 0.001) return;
+    if (!synth || !this.enabled || this.paused || !this.voice || this.volume <= 0.001) return;
     const text = message.speech.trim();
     if (!text) return;
     if (interrupt) this.cancel();
@@ -127,18 +149,15 @@ export class SpeechOutput implements SpeechSink {
     u.pitch = cv.pitch;
     u.volume = this.volume;
     const queuedAt = performance.now();
-    this.queuedAt.set(u, queuedAt);
-    u.onstart = () => {
+    this.trackSounding(u, text, () => {
       // 等太久的過時訊息直接跳過
       if (performance.now() - queuedAt > STALE_SEC * 1000 && message.channel !== 'tower') {
-        synth.cancel();
-        return;
+        this.cancel();
+        return false;
       }
       if (message.channel === 'tower') this.onTowerSpeak?.();
-    };
-    const cleanup = () => this.queuedAt.delete(u);
-    u.onend = cleanup;
-    u.onerror = cleanup;
+      return true;
+    });
     try {
       synth.speak(u);
     } catch (err) {
@@ -146,8 +165,45 @@ export class SpeechOutput implements SpeechSink {
     }
   }
 
+  /** 追蹤語句是否正在發聲；onStart 回傳 false 表示放棄這一句 */
+  private trackSounding(u: SpeechSynthesisUtterance, text: string, onStart?: () => boolean): void {
+    u.onstart = () => {
+      if (onStart && !onStart()) return;
+      this.sounding.add(u);
+      this.armWatchdog(speechWatchdogSec(text, u.rate));
+      this.refreshSpeaking();
+    };
+    const finish = () => {
+      this.sounding.delete(u);
+      this.refreshSpeaking();
+    };
+    u.onend = finish;
+    u.onerror = finish;
+  }
+
+  private armWatchdog(seconds: number): void {
+    if (this.watchdog !== null) clearTimeout(this.watchdog);
+    this.watchdog = setTimeout(() => {
+      this.watchdog = null;
+      this.sounding.clear();
+      this.refreshSpeaking();
+    }, seconds * 1000);
+  }
+
+  private refreshSpeaking(): void {
+    const speaking = this.sounding.size > 0;
+    if (!speaking && this.watchdog !== null) {
+      clearTimeout(this.watchdog);
+      this.watchdog = null;
+    }
+    if (speaking === this.speaking) return;
+    this.speaking = speaking;
+    this.onSpeakingChange?.(speaking);
+  }
+
   public cancel(): void {
-    this.queuedAt.clear();
+    this.sounding.clear();
+    this.refreshSpeaking();
     try {
       this.synth?.cancel();
     } catch {

@@ -14,7 +14,8 @@
     "check": "npm run lint && npm run test && npm run build",
     "assets:stats": "node tools/assets/glb-stats.mjs",
     "assets:validate": "node tools/assets/validate-glb.mjs",
-    "perf:budget": "node tools/perf/check-budget.mjs"
+    "perf:budget": "node tools/perf/check-budget.mjs",
+    "audio:measure": "node tools/audio/measure-mix.mjs"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",

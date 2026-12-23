@@ -4,6 +4,7 @@ import { rampTo, type AudioMixer } from './AudioMixer';
 
 // 雙發渦扇引擎聲（程式合成）：每具引擎四層，依引擎輸出連續交叉淡化，並以 PannerNode 定位在左右發動機。
 // 外部視角可聽出左右位置與距離；座艙視角由混音器的座艙濾波壓低高頻。
+// 氣流與轟鳴用粉紅噪音，音量依「不蓋過人聲與音樂」調校（實測值見 docs/audio.md）。
 
 interface EngineVoice {
   panner: PannerNode;
@@ -82,8 +83,8 @@ export class EngineSound {
   }
 
   private createVoice(ctx: AudioContext, dest: AudioNode, detune: number): EngineVoice | null {
-    const noiseA = this.mixer.loopNoise();
-    const noiseB = this.mixer.loopNoise();
+    const noiseA = this.mixer.loopNoise('pink');
+    const noiseB = this.mixer.loopNoise('pink');
     if (!noiseA || !noiseB) return null;
 
     const panner = ctx.createPanner();
@@ -163,17 +164,17 @@ export class EngineSound {
       setPannerPosition(v.panner, _v, ctx);
 
       rampTo(v.idleOsc.frequency, mix.humHz * (1 + v.detune * 0.001), ctx, 0.1);
-      rampTo(v.idleGain.gain, 0.16 * mix.idle * loud, ctx, 0.1);
+      rampTo(v.idleGain.gain, 0.12 * mix.idle * loud, ctx, 0.1);
 
-      rampTo(v.midFilter.frequency, 900 + 1400 * n1Ratio, ctx, 0.1);
-      rampTo(v.midGain.gain, 0.32 * mix.mid * loud, ctx, 0.1);
+      rampTo(v.midFilter.frequency, 520 + 520 * n1Ratio, ctx, 0.1);
+      rampTo(v.midGain.gain, 0.2 * mix.mid * loud, ctx, 0.1);
 
       rampTo(v.roarFilter.frequency, mix.roarCutoffHz, ctx, 0.1);
-      rampTo(v.roarGain.gain, 0.55 * mix.takeoff * loud + 0.08 * loud, ctx, 0.1);
+      rampTo(v.roarGain.gain, (0.17 * mix.takeoff + 0.035) * loud, ctx, 0.1);
 
       rampTo(v.fanOsc.frequency, mix.fanHz, ctx, 0.1);
       rampTo(v.fanFilter.frequency, mix.fanHz * 2, ctx, 0.1);
-      rampTo(v.whineGain.gain, running ? 0.05 * mix.whine : 0, ctx, 0.1);
+      rampTo(v.whineGain.gain, running ? 0.02 * mix.whine : 0, ctx, 0.1);
     });
   }
 
