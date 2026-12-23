@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getAirports, sampleTerrainHeight, setWorldDataForTesting } from './terrainData';
 import { loadWorldFixture } from './worldFixture';
-import { LIGHTHOUSES, isNearLighthouse, lighthouseSites, taiwanLonLatToGame } from '../scene/lighthouseSites';
+import { LIGHTHOUSES, LIGHTHOUSE_YARD_M, isNearLighthouse, taiwanLonLatToGame } from '../scene/lighthouseSites';
 import { WIND_FARMS, isOpenWater } from '../scene/seaScenery';
 
 const fx = loadWorldFixture();
@@ -32,18 +32,24 @@ test('離岸風場中心在開放海面', () =>
     }
   }));
 
-test('燈塔都放在陸地上、離原定位置 1.5 km 內，院落不蓋房屋', () =>
+test('燈塔院落平緩且不泡水、臨海、離原定位置 1.5 km 內，周圍不蓋房屋', () =>
   withWorld(() => {
-    const sites = lighthouseSites();
-    assert.equal(sites.length, LIGHTHOUSES.length);
-    LIGHTHOUSES.forEach((lh, i) => {
+    for (const lh of LIGHTHOUSES) {
       const p = taiwanLonLatToGame(lh.lon, lh.lat);
-      const s = sites[i];
-      assert.equal(s.id, lh.id);
-      assert.ok(sampleTerrainHeight(s.x, s.z) > 3, `${lh.id} 不在陸地上`);
-      assert.ok(Math.hypot(s.x - p.x, s.z - p.z) <= 1500, `${lh.id} 離原定位置太遠`);
-      assert.equal(isNearLighthouse(s.x + 10, s.z), true);
-      assert.equal(isNearLighthouse(s.x + 30, s.z, 20), true);
-      assert.equal(isNearLighthouse(s.x + 60, s.z, 20), false);
-    });
+      assert.ok(Math.hypot(lh.x - p.x, lh.z - p.z) <= 1500, `${lh.id} 離原定位置太遠`);
+      const yard: number[] = [];
+      let sea = 500;
+      for (let a = 0; a < 16; a++) {
+        const dx = Math.cos((a / 16) * Math.PI * 2);
+        const dz = Math.sin((a / 16) * Math.PI * 2);
+        for (const r of [0, LIGHTHOUSE_YARD_M / 2, LIGHTHOUSE_YARD_M]) yard.push(sampleTerrainHeight(lh.x + dx * r, lh.z + dz * r));
+        for (let r = 20; r < sea; r += 20) if (sampleTerrainHeight(lh.x + dx * r, lh.z + dz * r) < 0) sea = r;
+      }
+      assert.ok(Math.min(...yard) > 3, `${lh.id} 院落最低 ${Math.min(...yard).toFixed(1)} m`);
+      assert.ok(Math.max(...yard) - Math.min(...yard) < 6, `${lh.id} 院落高低差 ${(Math.max(...yard) - Math.min(...yard)).toFixed(1)} m`);
+      assert.ok(sea < 500, `${lh.id} 離海超過 500 m`);
+      assert.equal(isNearLighthouse(lh.x + 10, lh.z), true);
+      assert.equal(isNearLighthouse(lh.x + 30, lh.z, 20), true);
+      assert.equal(isNearLighthouse(lh.x + 60, lh.z, 20), false);
+    }
   }));
