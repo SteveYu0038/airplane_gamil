@@ -128,23 +128,49 @@ const DECK_FRAGMENT = /* glsl */ `
   uniform float uFromAbove;
   uniform vec3 uLit;
   uniform vec3 uShade;
+  uniform vec3 uSkyFill;
+  uniform vec3 uSunDir;
   uniform vec3 uCamera;
   uniform float uFadeStart;
   uniform float uFadeEnd;
   varying vec3 vWorld;
+  float relief(vec2 uv) {
+    return texture2D(uNoise, uv).r * 0.58 + texture2D(uNoise, uv * 3.3 + vec2(0.37, 0.71)).r * 0.29 + texture2D(uNoise, uv * 9.7 + vec2(0.13, 0.29)).r * 0.13;
+  }
   void main() {
     #include <logdepthbuf_fragment>
-    vec2 uv = vWorld.xz / uTile + uOffset;
-    float n = texture2D(uNoise, uv).r * 0.62 + texture2D(uNoise, uv * 3.3 + vec2(0.37, 0.71)).r * 0.38;
+    vec3 toP = vWorld - uCamera;
+    float dist = length(toP.xz);
+    // 由上往下看時依視線方向位移取樣，雲頂的起伏近處有視差
+    vec2 p = vWorld.xz;
+    vec2 uv = p / uTile + uOffset;
+    float grazing = max(abs(toP.y) / max(length(toP), 1.0), 0.12);
+    float n0 = relief(uv);
+    uv += (toP.xz / max(length(toP), 1.0)) / grazing * (0.5 - n0) * uFromAbove * 260.0 / uTile * (1.0 - smoothstep(6000.0, 16000.0, dist));
+    float n = relief(uv);
     // 雲量越高，透光的門檻越低；密蔽時仍保留明暗紋理
     float thr = 1.0 - uCover;
     float a = smoothstep(thr - 0.12, thr + 0.18, n) * smoothstep(0.0, 0.15, uCover);
-    float dist = length(vWorld.xz - uCamera.xz);
     a *= 1.0 - smoothstep(uFadeStart, uFadeEnd, dist);
     if (a < 0.003) discard;
-    float shade = smoothstep(0.25, 0.9, n);
-    vec3 col = uFromAbove > 0.5 ? mix(uLit * 0.78, uLit, shade) : mix(uShade * 0.62, uShade, shade);
+    vec3 col;
+    if (uFromAbove > 0.5) {
+      // 雲頂：以起伏的坡度計算日照，凹處偏藍、向陽面近白
+      float e = 0.012;
+      vec2 g = vec2(relief(uv + vec2(e, 0.0)) - n, relief(uv + vec2(0.0, e)) - n) / (e * uTile) * 1500.0;
+      vec3 nrm = normalize(vec3(-g.x, 1.0, -g.y));
+      float sun = clamp(dot(nrm, uSunDir) * 0.75 + 0.25, 0.0, 1.0) / max(uSunDir.y * 0.75 + 0.25, 0.2);
+      float open = smoothstep(0.15, 0.75, n);
+      col = uLit * min(sun, 1.5) * mix(0.62, 1.0, open) + uSkyFill * mix(0.7, 1.0, open);
+    } else {
+      // 雲底：透下來的光隨厚度變化，薄處較亮；大尺度的明暗起伏
+      float big = texture2D(uNoise, uv * 0.31 + 0.17).r;
+      float thin = 1.0 - smoothstep(0.2, 0.85, n * 0.6 + big * 0.4);
+      col = uShade * mix(0.66, 1.3, thin);
+    }
     gl_FragColor = vec4(col, a);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
     #include <fog_fragment>
   }
 `;
@@ -224,6 +250,8 @@ export class WeatherEffects {
           uFromAbove: { value: 0 },
           uLit: { value: new THREE.Color(1, 1, 1) },
           uShade: { value: new THREE.Color(0.5, 0.5, 0.5) },
+          uSkyFill: { value: new THREE.Color(0.2, 0.25, 0.3) },
+          uSunDir: { value: new THREE.Vector3(0, 1, 0) },
           uCamera: { value: new THREE.Vector3() },
           uFadeStart: { value: DECK_SIZE * 0.3 },
           uFadeEnd: { value: DECK_SIZE * 0.5 },
@@ -320,17 +348,11 @@ export class WeatherEffects {
       u.uCover.value = cover;
       u.uFromAbove.value = above ? 1 : 0;
       (u.uCamera.value as THREE.Vector3).copy(cam);
-      // 頂面：以白色為主、略帶日光色調，亮度隨日照強度（白天約 1.1，夜間月光下約 0.25）；
-      // 底面：天空散射光的灰暗色
-      (u.uLit.value as THREE.Color)
-        .setRGB(1, 1, 1)
-        .lerp(f.sunLight.color, 0.25)
-        .multiplyScalar(0.12 + Math.min(1, 0.45 * sunI))
-        .add(this._c.copy(f.hemiLight.color).multiplyScalar(0.12 * hemiI));
-      (u.uShade.value as THREE.Color)
-        .copy(f.fogColor)
-        .multiplyScalar(0.85)
-        .add(this._c.setScalar(f.flash * 0.5));
+      // 頂面：日光加上天空的藍色補光（夜間為月光）；底面：天空散射光的灰色
+      (u.uSunDir.value as THREE.Vector3).subVectors(f.sunLight.position, f.sunLight.target.position).normalize();
+      (u.uLit.value as THREE.Color).setRGB(1, 1, 1).lerp(f.sunLight.color, 0.45).multiplyScalar(0.03 + Math.min(1.05, 0.21 * sunI));
+      (u.uSkyFill.value as THREE.Color).copy(f.hemiLight.color).lerp(this._c.setScalar(0.75), 0.35).multiplyScalar(Math.min(0.3, 0.9 * hemiI));
+      (u.uShade.value as THREE.Color).copy(f.fogColor).multiplyScalar(0.8).add(this._c.setScalar(f.flash * 0.5));
     }
 
     // --- 降雨 ---

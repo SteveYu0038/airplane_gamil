@@ -1,25 +1,28 @@
 import * as THREE from 'three';
-import { CELL_M, cellCloud, cloudPuffs, type CloudWeather, type Puff } from './cloudLayout';
+import { HEAP_BASE, HEAP_COLS, HEAP_TILES, HEAP_VIEWS, loadCloudTextures, type CloudTextures } from './cloudAtlas';
+import { CELL_M, cellCloud, cloudHeaps, DECK_RADIUS_M, deckHeaps, heapSunVisibility, type CloudWeather, type Heap } from './cloudLayout';
+import { drawCloudShadow, updateCloudShadow } from './cloudShadow';
 
 /**
- * V2 積雲與卷雲（雲片 impostor 版）。
+ * 積雲與卷雲（第五輪第三批重做；配置見 cloudLayout.ts、貼圖見 cloudAtlas.ts）。
  *
- * 積雲：跟隨相機、依天候雲量在世界格子上產生（cloudLayout.ts），每朵雲由 6～26 個面向相機的雲團公告板組成，
- * 全部雲團一次繪製（InstancedMesh）。著色器以公告板上的球面法線計算日照：
- * - 迎光面亮、背光面以天空光為主；雲團越靠雲底越暗（雲體自我遮蔽的近似）；
- * - 逆光時邊緣的「銀邊」（前向散射）；
- * - 雲底以下的部分切掉，形成積雲平坦的雲底；
- * - 雲緣以雜訊侵蝕，相機靠近時雲團淡出（穿雲時不會撞上一張平面）。
- * 半透明雲團每 0.2 秒依距離由遠到近重新排序。
+ * 積雲：每朵雲由 2～11 塊「雲體」公告板組成，全部一次繪製（instanced）。雲體圖是 3D 密度場的體積積分結果，
+ * 存有六個受光方向的亮度，著色器依太陽方向混合，因此有真正的自我遮蔽、明暗交界與透光的薄邊：
+ * - 公告板直立（以世界的上方為準），不隨機身坡度旋轉；依相機仰角在四個視角之間交叉淡化；
+ * - 同一朵雲的雲體之間另外計算太陽遮蔽（heapSunVisibility），雲塔會把影子落在旁邊的雲體上；
+ * - 逆光時薄邊因前向散射而發亮（銀邊）；
+ * - 相機進入雲體時該塊淡出，並回報「在雲中」的程度，由環境改以白霧表現穿雲（environmentRig.ts）；
+ * - 同時把雲影畫到地面（cloudShadow.ts）。
+ * 半透明雲體每 0.2 秒依距離由遠到近重新排序。貼圖在背景下載，完成後雲以 2 秒淡入。
  *
- * 卷雲：海拔約 8,500 m 一張跟隨相機的大平面，沿風向拉長的雜訊條紋，依高層雲量顯示。
+ * 卷雲：海拔約 8,500 m 一張跟隨相機的大平面，使用沿高空風場拉長的纖維貼圖，依高層雲量顯示；另疊一層高積雲小塊。
  */
 
 export interface CloudSettings {
   enabled: boolean;
   /** 積雲產生半徑（m） */
   radiusM: number;
-  /** 雲團數上限 */
+  /** 雲體數上限 */
   maxPuffs: number;
 }
 
@@ -35,6 +38,9 @@ export interface CloudFrame {
   grey: number;
   /** 閃電 0..1 */
   flash: number;
+  /** 相機在層雲之上時的層雲雲量與雲頂高度（m） */
+  deckCover: number;
+  deckTopM: number;
   /** 光照 */
   sunDir: THREE.Vector3;
   sunColor: THREE.Color;
@@ -52,7 +58,7 @@ export interface CloudStats {
 /** 卷雲平面邊長與高度（m） */
 const CIRRUS_SIZE = 160000;
 const CIRRUS_ALT_M = 8500;
-/** 重新產生雲團清單的相機移動距離（m）與排序間隔（s） */
+/** 重新產生雲體清單的相機移動距離（m）與排序間隔（s） */
 const REBUILD_MOVE_M = 600;
 const SORT_INTERVAL_S = 0.2;
 
@@ -107,26 +113,56 @@ function createNoiseTexture(size = 128, seed = 2207): THREE.DataTexture {
   return tex;
 }
 
-const PUFF_VERTEX = /* glsl */ `
-  attribute vec4 aPuff;   // xyz 世界位置、w 半徑
-  attribute vec4 aCloud;  // x 雲底、y 雲厚、z 變化、w 成長
+const HEAP_VERTEX = /* glsl */ `
+  attribute vec4 aHeap;   // xyz 單格中心、w 單格邊長
+  attribute vec4 aInfo;   // x 雲體（欄），負值＝左右鏡射（−1−欄）、y 濃密程度、z 太陽可見度、w 變化
   varying vec2 vUv;
-  varying vec3 vWorld;
-  varying vec4 vCloud;
-  varying float vRadius;
-  varying float vCamDist;
+  varying vec2 vUvA;      // 兩個相鄰視角的貼圖座標與混合比例
+  varying vec2 vUvB;
+  varying float vMix;
+  varying vec3 vSun;      // 太陽與天頂方向（公告板座標：右、上、朝相機）
+  varying vec3 vSky;
+  varying vec4 vInfo;
+  varying float vNear;    // 相機距離 ÷ 單格邊長
+  varying float vY;
+  uniform vec3 uSunDir;
   #include <common>
   #include <fog_pars_vertex>
   #include <logdepthbuf_pars_vertex>
+  vec2 cell(float col, float row, vec2 p) {
+    return vec2((col + 0.5 + 0.5 * p.x) / ${HEAP_COLS.toFixed(1)}, (row + 0.5 - 0.5 * p.y) / ${HEAP_VIEWS.length.toFixed(1)});
+  }
   void main() {
     vUv = position.xy * 2.0;           // -1..1
-    vCloud = aCloud;
-    vRadius = aPuff.w;
-    vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
-    vec3 up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
-    vec3 world = aPuff.xyz + (right * vUv.x + up * vUv.y) * aPuff.w;
-    vWorld = world;
-    vCamDist = distance(aPuff.xyz, cameraPosition);
+    vec3 toCam = cameraPosition - aHeap.xyz;
+    float dist = max(length(toCam), 1.0);
+    vec3 dir = toCam / dist;
+    // 以世界的上方為準直立，不隨相機滾轉
+    vec3 right = cross(vec3(0.0, 1.0, 0.0), dir);
+    float h = length(right);
+    right = h > 1e-3 ? right / h : vec3(1.0, 0.0, 0.0);
+    vec3 up = cross(dir, right);
+    vec3 world = aHeap.xyz + (right * vUv.x + up * vUv.y) * aHeap.w * 0.5;
+    bool flip = aInfo.x < 0.0;
+    float col = flip ? -1.0 - aInfo.x : aInfo.x;
+    float mx = flip ? -1.0 : 1.0;
+    vec2 p = vec2(vUv.x * mx, vUv.y);
+    // 視角列：−40°、0°、40°、90°；由正下方往上看時沿用 90° 的輪廓（上下顛倒）
+    float el = degrees(asin(clamp(dir.y, -1.0, 1.0)));
+    if (el < -40.0) {
+      vUvA = cell(col, 3.0, vec2(p.x, -p.y)); vUvB = cell(col, 0.0, p); vMix = clamp((el + 78.0) / 26.0, 0.0, 1.0);
+    } else if (el < 0.0) {
+      vUvA = cell(col, 0.0, p); vUvB = cell(col, 1.0, p); vMix = smoothstep(0.1, 0.9, el / 40.0 + 1.0);
+    } else if (el < 40.0) {
+      vUvA = cell(col, 1.0, p); vUvB = cell(col, 2.0, p); vMix = smoothstep(0.1, 0.9, el / 40.0);
+    } else {
+      vUvA = cell(col, 2.0, p); vUvB = cell(col, 3.0, p); vMix = smoothstep(0.1, 0.9, (el - 40.0) / 50.0);
+    }
+    vSun = vec3(dot(uSunDir, right) * mx, dot(uSunDir, up), dot(uSunDir, dir));
+    vSky = vec3(0.0, up.y, dir.y);
+    vInfo = aInfo;
+    vNear = dist / aHeap.w;
+    vY = world.y;
     vec4 mvPosition = viewMatrix * vec4(world, 1.0);
     gl_Position = projectionMatrix * mvPosition;
     #include <logdepthbuf_vertex>
@@ -134,7 +170,9 @@ const PUFF_VERTEX = /* glsl */ `
   }
 `;
 
-const PUFF_FRAGMENT = /* glsl */ `
+const HEAP_FRAGMENT = /* glsl */ `
+  uniform sampler2D uLightA;
+  uniform sampler2D uLightB;
   uniform sampler2D uNoise;
   uniform vec3 uSunDir;
   uniform vec3 uSunColor;
@@ -142,51 +180,64 @@ const PUFF_FRAGMENT = /* glsl */ `
   uniform vec3 uGroundColor;
   uniform vec3 uAlbedo;
   uniform float uFlash;
+  uniform float uFade;
   varying vec2 vUv;
-  varying vec3 vWorld;
-  varying vec4 vCloud;
-  varying float vRadius;
-  varying float vCamDist;
+  varying vec2 vUvA;
+  varying vec2 vUvB;
+  varying float vMix;
+  varying vec3 vSun;
+  varying vec3 vSky;
+  varying vec4 vInfo;
+  varying float vNear;
+  varying float vY;
+  uniform float uFloor;   // 雲海：此高度以下淡出（與層雲雲頂相接）
   #include <common>
   #include <fog_pars_fragment>
   #include <logdepthbuf_pars_fragment>
+  // 由六個軸向的亮度混合出任意方向的受光（權重＝方向分量平方，總和為 1）
+  float lit(vec3 a, vec3 b, vec3 d, float back) {
+    vec3 w = d * d;
+    return w.x * (d.x > 0.0 ? a.r : b.r) + w.y * (d.y > 0.0 ? a.g : b.g) + w.z * (d.z > 0.0 ? a.b : b.b * back);
+  }
   void main() {
     #include <logdepthbuf_fragment>
-    float r2 = dot(vUv, vUv);
-    if (r2 > 1.0) discard;
-    // 雲緣：球形密度減去雜訊侵蝕
-    vec2 nUv = vUv * 0.42 + vec2(vCloud.z * 7.31, vCloud.z * 3.17);
-    float n = texture2D(uNoise, nUv).r * 0.65 + texture2D(uNoise, nUv * 2.7 + 0.37).r * 0.35;
-    // 細部雜訊：雲緣的小團塊（花椰菜狀）
-    float nd = texture2D(uNoise, vUv * 0.7 + vec2(vCloud.z * 5.7, vCloud.z * 1.9)).r;
-    float dens = (1.0 - r2) * 1.25 + (n - 0.5) * 0.9 + (nd - 0.5) * 0.45;
-    float alpha = smoothstep(0.08, 0.30, dens);
-    // 雲底切平（50 m 過渡）
-    alpha *= smoothstep(vCloud.x - 25.0, vCloud.x + 25.0, vWorld.y);
-    // 相機靠近時淡出（穿雲）
-    alpha *= smoothstep(vRadius * 0.35, vRadius * 1.1, vCamDist);
-    alpha *= vCloud.w;
-    if (alpha < 0.01) discard;
-
-    // 公告板上的球面法線（視空間 → 世界）
-    // 法線加上雜訊擾動，表面有起伏的團塊明暗
-    vec2 bUv = vUv * 0.5 + vec2(vCloud.z * 4.3, vCloud.z * 2.9);
-    float b0 = texture2D(uNoise, bUv).r;
-    vec2 bump = vec2(texture2D(uNoise, bUv + vec2(0.03, 0.0)).r - b0, texture2D(uNoise, bUv + vec2(0.0, 0.03)).r - b0) * 7.0;
-    vec3 nView = normalize(vec3(vUv * 0.9 + bump * 0.3, sqrt(max(0.0, 1.0 - r2 * 0.81))));
-    float ao = mix(0.8, 1.0, smoothstep(0.3, 0.7, b0));
-    vec3 nWorld = normalize((vec4(nView, 0.0) * viewMatrix).xyz);
-    // 雲內高度：0 雲底、1 雲頂
-    float h = clamp((vWorld.y - vCloud.x) / max(vCloud.y, 1.0), 0.0, 1.0);
-    float wrap = clamp((dot(nWorld, uSunDir) + 0.35) / 1.35, 0.0, 1.0);
-    // 越低越受上方雲體遮蔽；太陽低時遮蔽更明顯
-    float selfShadow = mix(0.38, 1.0, smoothstep(0.0, 0.75, h)) * mix(0.7, 1.0, clamp(uSunDir.y * 2.0, 0.0, 1.0));
-    vec3 viewDir = normalize(vWorld - cameraPosition);
-    float forward = pow(max(dot(viewDir, uSunDir), 0.0), 6.0);
-    float rim = forward * smoothstep(0.35, 0.95, r2) * (1.0 - alpha * 0.5);
-    float skyK = mix(0.55, 1.0, h) * (0.75 + 0.25 * nWorld.y);
-    vec3 col = uAlbedo * (uSunColor * wrap * selfShadow * mix(0.85, 1.0, ao) + uSkyColor * skyK * ao + uGroundColor * (1.0 - h) * 0.35)
-      + uSunColor * rim * 1.6 + vec3(uFlash);
+    // 兩個視角之間以雜訊溶解交接，不會出現整片半透明的重影
+    float dn = texture2D(uNoise, vUv * 0.45 + vInfo.w).r;
+    float m = smoothstep(dn - 0.16, dn + 0.16, vMix * 1.36 - 0.18);
+    vec4 a = mix(texture2D(uLightA, vUvA), texture2D(uLightA, vUvB), m);
+    float alpha = a.a;
+    if (alpha < 0.004) discard;
+    vec4 b = mix(texture2D(uLightB, vUvA), texture2D(uLightB, vUvB), m);
+    // 近看時以雜訊補上貼圖解析度以下的雲絲與明暗
+    float close = 1.0 - smoothstep(1.2, 5.0, vNear);
+    float grain = 0.0;
+    if (close > 0.0) {
+      vec2 q = vUv * 1.6 + vec2(vInfo.w * 7.3, vInfo.w * 3.1);
+      grain = (texture2D(uNoise, q).r - 0.5) + (texture2D(uNoise, q * 3.7 + 0.31).r - 0.5) * 0.6;
+      alpha = clamp(alpha + grain * close * 3.2 * alpha * (1.0 - alpha), 0.0, 1.0);
+    }
+    // 濃密程度與成長、淡入以侵蝕表現（由邊緣往內消散），不是整塊變透明
+    float d = vInfo.y * uFade;
+    alpha = clamp((alpha - (1.0 - d) * 0.92) / max(d, 0.08), 0.0, 1.0) * smoothstep(0.0, 0.15, d);
+    alpha *= smoothstep(0.26, 0.55, vNear) * smoothstep(uFloor - 20.0, uFloor + 110.0, vY);
+    if (alpha < 0.004) discard;
+    a.rgb *= a.rgb; b.rgb *= b.rgb;   // 貼圖存平方根
+    vec3 viewDir = normalize(vFogWorldDir);
+    float toward = max(dot(viewDir, uSunDir), 0.0);
+    // 透光的亮邊只出現在後方沒有其他雲體的地方
+    float open = vInfo.z * vInfo.z;
+    float sun = lit(a.rgb, b.rgb, normalize(vSun), open * (1.0 + 2.6 * pow(toward, 5.0))) * vInfo.z;
+    // 雲體交疊處：薄邊不應比後方的雲亮
+    sun *= mix(smoothstep(-0.35, 0.75, alpha), 1.0, open);
+    float sky = lit(a.rgb, b.rgb, vSky, 1.0) * 0.72 + dot(a.rgb + b.rgb, vec3(1.0 / 6.0)) * 0.28;
+    float ground = lit(a.rgb, b.rgb, -vSky, 1.0);
+    sun *= 1.0 + grain * close * 0.22;
+    // 由下往上看：雲底只有透下來的光，厚處灰、邊緣薄處較亮
+    float under = smoothstep(0.3, 0.8, viewDir.y);
+    float thin = 1.0 - smoothstep(0.25, 1.0, alpha);
+    float big = texture2D(uNoise, vUv * 0.55 + vInfo.w * 5.1).r;
+    sun = mix(sun, (0.16 + 0.34 * thin + 0.3 * (big - 0.5)) * vInfo.z, under * 0.85);
+    vec3 col = uAlbedo * (uSunColor * pow(sun, 1.35) * 1.62 + uSkyColor * sky * 1.25 * mix(0.75, 1.0, vInfo.z) + uGroundColor * ground * 0.5) + vec3(uFlash) * (0.4 + 0.6 * b.b);
     gl_FragColor = vec4(col, alpha);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -210,7 +261,8 @@ const CIRRUS_VERTEX = /* glsl */ `
 `;
 
 const CIRRUS_FRAGMENT = /* glsl */ `
-  uniform sampler2D uNoise;
+  uniform sampler2D uCirrus;
+  uniform float uFade;
   uniform float uCover;
   uniform vec2 uOffset;
   uniform vec2 uWindDir;
@@ -224,17 +276,24 @@ const CIRRUS_FRAGMENT = /* glsl */ `
   void main() {
     #include <logdepthbuf_fragment>
     vec2 p = vWorld.xz + uOffset;
-    // 沿風向拉長（卷雲纖維狀）
+    // 貼圖 +X 為風向：纖維沿高空風拉長
     vec2 a = vec2(dot(p, uWindDir), dot(p, vec2(-uWindDir.y, uWindDir.x)));
-    vec2 q = vec2(a.x / 26000.0, a.y / 5200.0);
-    float n = texture2D(uNoise, q).r * 0.6 + texture2D(uNoise, q * vec2(2.3, 4.1) + 0.21).r * 0.4;
-    float fib = texture2D(uNoise, vec2(a.x / 9000.0, a.y / 420.0)).r;
-    float d = n * 0.7 + fib * 0.3 - (1.0 - texture2D(uNoise, q * 0.37 + 0.5).r) * 0.25;
-    float alpha = smoothstep(1.0 - uCover * 0.7, 1.0 - uCover * 0.7 + 0.3, d) * 0.38;
+    vec3 t1 = texture2D(uCirrus, a / vec2(62000.0, 44000.0)).rgb;
+    vec3 t2 = texture2D(uCirrus, a.xy / vec2(27000.0, 21000.0) + vec2(0.37, 0.61)).rgb;
+    float zone = texture2D(uCirrus, a / 118000.0 + 0.21).g;
+    // 卷雲：大小兩層纖維，集中在雲區
+    float veil = smoothstep(1.0 - uCover, 1.55 - uCover, zone * 0.75 + t1.g * 0.45);
+    float fib = max(t1.r * 1.1, t2.r * 0.75);
+    float alpha = veil * (0.06 + 0.62 * smoothstep(0.18, 0.95, fib));
+    // 高積雲小塊：只出現在另一片雲區
+    vec3 t3 = texture2D(uCirrus, a / vec2(38000.0, 30000.0)).rgb;
+    float flock = smoothstep(1.05 - uCover * 0.55, 1.45 - uCover * 0.55, (1.0 - zone) * 0.8 + t2.g * 0.6);
+    alpha = max(alpha, flock * smoothstep(0.05, 0.9, t3.b) * 0.3);
     // 平面邊緣淡出
     float edge = length(vWorld.xz - uCenter.xz) / uHalf;
     alpha *= 1.0 - smoothstep(0.55, 0.95, edge);
-    if (alpha < 0.005) discard;
+    alpha *= uFade;
+    if (alpha < 0.004) discard;
     gl_FragColor = vec4(uLit, alpha);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -244,14 +303,26 @@ const CIRRUS_FRAGMENT = /* glsl */ `
 
 export const CLOUDS_SOFTWARE_GL: Readonly<CloudSettings> = Object.freeze({ enabled: true, radiusM: 12000, maxPuffs: 1500 });
 
+/** 貼圖載入失敗後的重試間隔（s）與次數 */
+const RETRY_S = 20;
+const MAX_TRIES = 3;
+
 export class CloudField {
   private settings: CloudSettings = { enabled: true, radiusM: 30000, maxPuffs: 7000 };
   private readonly noise = createNoiseTexture();
+  private textures: CloudTextures | null = null;
+  private loading = false;
+  private tries = 0;
+  private retryIn = 0;
+  private disposed = false;
+  /** 貼圖就緒後的淡入 0..1 */
+  private fadeIn = 0;
+
   private geo = new THREE.InstancedBufferGeometry();
   private readonly mat: THREE.ShaderMaterial;
   private readonly mesh: THREE.Mesh;
-  private aPuff: THREE.InstancedBufferAttribute;
-  private aCloud: THREE.InstancedBufferAttribute;
+  private aHeap = new THREE.InstancedBufferAttribute(new Float32Array(4), 4);
+  private aInfo = new THREE.InstancedBufferAttribute(new Float32Array(4), 4);
   private capacity = 0;
 
   private readonly cirrusGeo = new THREE.PlaneGeometry(1, 1);
@@ -264,30 +335,34 @@ export class CloudField {
   private windX = 4;
   private windZ = 0;
   private readonly lastBuild = new THREE.Vector3(Infinity, 0, Infinity);
-  private lastWeatherKey = '';
+  private lastKey = '';
   private sortTimer = 0;
-  /** 目前的雲團（漂移座標系）與每個雲團所屬雲的參數 */
-  private puffs: Puff[] = [];
-  private puffCloud: Float32Array = new Float32Array(0);
+  /** 目前的雲體（漂移座標系），與各自的不透明度、太陽可見度 */
+  private heaps: Heap[] = [];
+  private fade: number[] = [];
+  private sunVis: number[] = [];
   private order: Uint32Array = new Uint32Array(0);
   private dist: Float32Array = new Float32Array(0);
   private cloudCount = 0;
+  private shadowDirty = false;
+  private inCloud = 0;
+  private cirrusAxisSet = false;
 
   constructor(scene: THREE.Scene) {
     const quad = new THREE.PlaneGeometry(1, 1);
     this.geo.index = quad.index;
     this.geo.setAttribute('position', quad.getAttribute('position'));
-    this.aPuff = new THREE.InstancedBufferAttribute(new Float32Array(4), 4);
-    this.aCloud = new THREE.InstancedBufferAttribute(new Float32Array(4), 4);
-    this.geo.setAttribute('aPuff', this.aPuff);
-    this.geo.setAttribute('aCloud', this.aCloud);
+    this.geo.setAttribute('aHeap', this.aHeap);
+    this.geo.setAttribute('aInfo', this.aInfo);
     this.geo.instanceCount = 0;
     this.mat = new THREE.ShaderMaterial({
-      vertexShader: PUFF_VERTEX,
-      fragmentShader: PUFF_FRAGMENT,
+      vertexShader: HEAP_VERTEX,
+      fragmentShader: HEAP_FRAGMENT,
       uniforms: THREE.UniformsUtils.merge([
         THREE.UniformsLib.fog,
         {
+          uLightA: { value: null },
+          uLightB: { value: null },
           uNoise: { value: null },
           uSunDir: { value: new THREE.Vector3(0, 1, 0) },
           uSunColor: { value: new THREE.Color() },
@@ -295,6 +370,8 @@ export class CloudField {
           uGroundColor: { value: new THREE.Color() },
           uAlbedo: { value: new THREE.Color(1, 1, 1) },
           uFlash: { value: 0 },
+          uFade: { value: 0 },
+          uFloor: { value: -1e6 },
         },
       ]),
       transparent: true,
@@ -304,6 +381,7 @@ export class CloudField {
     this.mat.uniforms.uNoise.value = this.noise;
     this.mesh = new THREE.Mesh(this.geo, this.mat);
     this.mesh.frustumCulled = false;
+    this.mesh.visible = false;
     this.mesh.renderOrder = 3;
     this.mesh.name = 'WX_Cumulus';
     scene.add(this.mesh);
@@ -315,7 +393,8 @@ export class CloudField {
       uniforms: THREE.UniformsUtils.merge([
         THREE.UniformsLib.fog,
         {
-          uNoise: { value: null },
+          uCirrus: { value: null },
+          uFade: { value: 0 },
           uCover: { value: 0 },
           uOffset: { value: new THREE.Vector2() },
           uWindDir: { value: new THREE.Vector2(1, 0) },
@@ -329,10 +408,10 @@ export class CloudField {
       side: THREE.DoubleSide,
       fog: true,
     });
-    this.cirrusMat.uniforms.uNoise.value = this.noise;
     this.cirrus = new THREE.Mesh(this.cirrusGeo, this.cirrusMat);
     this.cirrus.scale.set(CIRRUS_SIZE, 1, CIRRUS_SIZE);
     this.cirrus.frustumCulled = false;
+    this.cirrus.visible = false;
     this.cirrus.renderOrder = 1;
     this.cirrus.name = 'WX_Cirrus';
     scene.add(this.cirrus);
@@ -354,35 +433,83 @@ export class CloudField {
     return { clouds: this.mesh.visible ? this.cloudCount : 0, puffs: this.mesh.visible ? this.geo.instanceCount : 0 };
   }
 
+  /** 相機在積雲中的程度 0..1（穿雲時由環境改以白霧表現） */
+  get immersion(): number {
+    return this.inCloud;
+  }
+
+  /** 第一次需要時在背景下載貼圖；失敗重試 */
+  private ensureTextures(dt: number): boolean {
+    if (this.textures) return true;
+    this.retryIn -= dt;
+    if (this.loading || this.tries >= MAX_TRIES || this.retryIn > 0) return false;
+    this.loading = true;
+    this.tries++;
+    loadCloudTextures()
+      .then((t) => {
+        this.loading = false;
+        if (this.disposed) {
+          for (const x of Object.values(t)) x.dispose();
+          return;
+        }
+        this.textures = t;
+        this.mat.uniforms.uLightA.value = t.a;
+        this.mat.uniforms.uLightB.value = t.b;
+        this.cirrusMat.uniforms.uCirrus.value = t.cirrus;
+      })
+      .catch((err) => {
+        this.loading = false;
+        this.retryIn = RETRY_S;
+        console.warn('[clouds] 雲貼圖載入失敗：', err);
+      });
+    return false;
+  }
+
   update(f: CloudFrame): void {
     this.driftX += this.windX * f.dt;
     this.driftZ += this.windZ * f.dt;
-    const enabled = this.settings.enabled;
-    this.mesh.visible = enabled && f.cumulusCover > 0.01;
+    const enabled = this.settings.enabled && this.ensureTextures(f.dt);
+    if (enabled) this.fadeIn = Math.min(1, this.fadeIn + f.dt / 2);
+    const deck = f.deckCover > 0.5;
+    this.mesh.visible = enabled && (deck || f.cumulusCover > 0.01);
     this.updateCirrus(f, enabled);
     this.setLighting(f);
-    if (!this.mesh.visible) return;
+    if (!this.mesh.visible) {
+      this.inCloud = 0;
+      updateCloudShadow(this.driftX, this.driftZ, f.baseM, f.sunDir, 0);
+      return;
+    }
 
     // 漂移座標系中的相機
     const cx = f.camera.x - this.driftX;
     const cz = f.camera.z - this.driftZ;
     const w: CloudWeather = { cover: f.cumulusCover, baseM: f.baseM, towering: f.towering };
-    // 雲量量化到 1%，避免動態天候每幀重建
-    const key = `${Math.round(w.cover * 100)}|${Math.round(w.baseM / 20)}|${Math.round(w.towering * 20)}`;
-    if (key !== this.lastWeatherKey || Math.hypot(cx - this.lastBuild.x, cz - this.lastBuild.z) > REBUILD_MOVE_M) {
-      this.lastWeatherKey = key;
+    // 雲量量化到 1%，避免動態天候每幀重建；太陽方向改變（切換時段）時重算雲體間的遮蔽
+    const sd = f.sunDir;
+    const key = `${deck ? Math.round(f.deckTopM / 20) : 'c'}|${Math.round(w.cover * 100)}|${Math.round(w.baseM / 20)}|${Math.round(w.towering * 20)}|${sd.x.toFixed(2)},${sd.y.toFixed(2)},${sd.z.toFixed(2)}`;
+    if (key !== this.lastKey || Math.hypot(cx - this.lastBuild.x, cz - this.lastBuild.z) > REBUILD_MOVE_M) {
+      this.lastKey = key;
       this.lastBuild.set(cx, 0, cz);
-      this.rebuild(cx, cz, w);
+      this.rebuild(cx, cz, w, sd, deck ? f.deckTopM : null);
       this.sortTimer = 0;
+      this.shadowDirty = true;
+    } else if (this.shadowDirty) {
+      // 與重建錯開一幀，避免同一幀工作過多
+      this.shadowDirty = false;
+      drawCloudShadow(this.heaps, this.fade, cx, cz);
     }
+    updateCloudShadow(this.driftX, this.driftZ, w.baseM, sd, deck ? 0 : this.fadeIn * (1 - 0.6 * f.grey));
+    this.mat.uniforms.uFloor.value = deck ? f.deckTopM : -1e6;
     this.sortTimer -= f.dt;
     if (this.sortTimer <= 0) {
       this.sortTimer = SORT_INTERVAL_S;
       this.sortAndUpload(f.camera);
     }
+    this.updateImmersion(cx, f.camera.y, cz);
   }
 
-  private rebuild(cx: number, cz: number, w: CloudWeather): void {
+  /** deckTop：相機在層雲之上時改放雲海的雲堆（層雲雲頂高度），否則為 null */
+  private rebuild(cx: number, cz: number, w: CloudWeather, sd: THREE.Vector3, deckTop: number | null): void {
     const R = this.settings.radiusM;
     const r0 = Math.floor((cx - R) / CELL_M);
     const r1 = Math.floor((cx + R) / CELL_M);
@@ -398,42 +525,46 @@ export class CloudField {
         clouds.push({ d, c });
       }
     }
-    // 由近到遠，超過雲團上限的遠處雲省略
+    // 由近到遠，超過雲體上限的遠處雲省略
     clouds.sort((a, b) => a.d - b.d);
-    const puffs: Puff[] = [];
-    const meta: number[] = [];
-    let n = 0;
-    for (const { d, c } of clouds) {
-      const before = puffs.length;
-      cloudPuffs(c, puffs);
-      if (puffs.length > this.settings.maxPuffs) {
-        puffs.length = before;
+    const heaps: Heap[] = deckTop === null ? [] : deckHeaps(cx, cz, deckTop, Math.min(R, DECK_RADIUS_M));
+    const fade: number[] = heaps.map((p) => 1 - THREE.MathUtils.smoothstep(Math.hypot(p.x - cx, p.z - cz) / Math.min(R, DECK_RADIUS_M), 0.6, 1));
+    const vis: number[] = heaps.map(() => 1);
+    const sun = [sd.x, sd.y, sd.z] as const;
+    let n = heaps.length;
+    for (const { d, c } of deckTop === null ? clouds : []) {
+      const before = heaps.length;
+      cloudHeaps(c, heaps);
+      if (heaps.length > this.settings.maxPuffs) {
+        heaps.length = before;
         break;
       }
+      heapSunVisibility(heaps, before, heaps.length, sun, vis);
       // 遠處淡出（最外 20% 範圍）
-      const fade = 1 - Math.min(1, Math.max(0, (d - R * 0.8) / (R * 0.2)));
-      for (let i = before; i < puffs.length; i++) meta.push(c.baseM, c.heightM, puffs[i].seed, Math.min(1, c.grow * 1.5) * fade);
+      const k = Math.min(1, c.grow * 1.5) * (1 - Math.min(1, Math.max(0, (d - R * 0.8) / (R * 0.2))));
+      for (let i = before; i < heaps.length; i++) fade.push(k);
       n++;
     }
     this.cloudCount = n;
-    this.puffs = puffs;
-    this.puffCloud = new Float32Array(meta);
-    this.order = new Uint32Array(puffs.length);
-    this.dist = new Float32Array(puffs.length);
-    if (puffs.length > this.capacity) {
+    this.heaps = heaps;
+    this.fade = fade;
+    this.sunVis = vis;
+    this.order = new Uint32Array(heaps.length);
+    this.dist = new Float32Array(heaps.length);
+    if (heaps.length > this.capacity) {
       // 實例數上限：three 在幾何第一次繪製時記下實例屬性長度（_maxInstanceCount），之後不再更新，
       // 因此加大容量時要換一個新的幾何，不能只換屬性
-      this.capacity = Math.max(puffs.length, Math.ceil(this.capacity * 1.5), 256);
+      this.capacity = Math.max(heaps.length, Math.ceil(this.capacity * 1.5), 256);
       const old = this.geo;
       const geo = new THREE.InstancedBufferGeometry();
       geo.index = old.index;
       geo.setAttribute('position', old.getAttribute('position'));
-      this.aPuff = new THREE.InstancedBufferAttribute(new Float32Array(this.capacity * 4), 4);
-      this.aCloud = new THREE.InstancedBufferAttribute(new Float32Array(this.capacity * 4), 4);
-      this.aPuff.setUsage(THREE.DynamicDrawUsage);
-      this.aCloud.setUsage(THREE.DynamicDrawUsage);
-      geo.setAttribute('aPuff', this.aPuff);
-      geo.setAttribute('aCloud', this.aCloud);
+      this.aHeap = new THREE.InstancedBufferAttribute(new Float32Array(this.capacity * 4), 4);
+      this.aInfo = new THREE.InstancedBufferAttribute(new Float32Array(this.capacity * 4), 4);
+      this.aHeap.setUsage(THREE.DynamicDrawUsage);
+      this.aInfo.setUsage(THREE.DynamicDrawUsage);
+      geo.setAttribute('aHeap', this.aHeap);
+      geo.setAttribute('aInfo', this.aInfo);
       geo.instanceCount = 0;
       this.geo = geo;
       this.mesh.geometry = geo;
@@ -443,33 +574,49 @@ export class CloudField {
 
   /** 由遠到近排序後寫入實例屬性（半透明正確疊合） */
   private sortAndUpload(cam: THREE.Vector3): void {
-    const n = this.puffs.length;
+    const n = this.heaps.length;
     const dx = this.driftX;
     const dz = this.driftZ;
     for (let i = 0; i < n; i++) {
-      const p = this.puffs[i];
+      const p = this.heaps[i];
       this.order[i] = i;
       this.dist[i] = (p.x + dx - cam.x) ** 2 + (p.y - cam.y) ** 2 + (p.z + dz - cam.z) ** 2;
     }
     const dist = this.dist;
     this.order.sort((a, b) => dist[b] - dist[a]);
-    const ap = this.aPuff.array as Float32Array;
-    const ac = this.aCloud.array as Float32Array;
+    const ap = this.aHeap.array as Float32Array;
+    const ai = this.aInfo.array as Float32Array;
     for (let k = 0; k < n; k++) {
       const i = this.order[k];
-      const p = this.puffs[i];
+      const p = this.heaps[i];
       ap[k * 4] = p.x + dx;
       ap[k * 4 + 1] = p.y;
       ap[k * 4 + 2] = p.z + dz;
-      ap[k * 4 + 3] = p.r;
-      ac[k * 4] = this.puffCloud[i * 4];
-      ac[k * 4 + 1] = this.puffCloud[i * 4 + 1];
-      ac[k * 4 + 2] = this.puffCloud[i * 4 + 2];
-      ac[k * 4 + 3] = this.puffCloud[i * 4 + 3];
+      ap[k * 4 + 3] = p.size;
+      ai[k * 4] = p.mirror ? -1 - p.tile : p.tile;
+      ai[k * 4 + 1] = p.density * this.fade[i];
+      ai[k * 4 + 2] = this.sunVis[i];
+      ai[k * 4 + 3] = p.seed;
     }
-    this.aPuff.needsUpdate = true;
-    this.aCloud.needsUpdate = true;
+    this.aHeap.needsUpdate = true;
+    this.aInfo.needsUpdate = true;
     this.geo.instanceCount = n;
+  }
+
+  /** 相機是否在雲體的橢球範圍內（只看最近的幾十塊；order 由遠到近） */
+  private updateImmersion(cx: number, y: number, cz: number): void {
+    let k = 0;
+    for (let o = this.order.length - 1, m = 0; o >= 0 && m < 40; o--, m++) {
+      const i = this.order[o];
+      const p = this.heaps[i];
+      const t = HEAP_TILES[p.tile];
+      const rx = (p.size * t.width) / 2;
+      const ry = (p.size * t.height) / 2;
+      const yc = p.y - (0.5 - HEAP_BASE) * p.size + ry;
+      const r = Math.hypot((p.x - cx) / rx, (p.z - cz) / rx, (y - yc) / ry);
+      k = Math.max(k, THREE.MathUtils.smoothstep(1.02 - r, 0, 0.3) * p.density * this.fade[i]);
+    }
+    this.inCloud = k * this.fadeIn;
   }
 
   private setLighting(f: CloudFrame): void {
@@ -481,6 +628,7 @@ export class CloudField {
     // 雨雲較灰暗（反照率降低）
     (u.uAlbedo.value as THREE.Color).copy(f.albedo).multiplyScalar(1 - 0.5 * f.grey);
     u.uFlash.value = f.flash * 0.6;
+    u.uFade.value = this.fadeIn;
   }
 
   private updateCirrus(f: CloudFrame, enabled: boolean): void {
@@ -488,11 +636,14 @@ export class CloudField {
     if (!this.cirrus.visible) return;
     this.cirrus.position.set(f.camera.x, CIRRUS_ALT_M, f.camera.z);
     const u = this.cirrusMat.uniforms;
+    // 穿雲時看不到上方的卷雲
+    u.uFade.value = this.fadeIn * (1 - this.inCloud);
     u.uCover.value = Math.min(1, f.highCover);
     // 高空風較強：卷雲漂移為積雲的 2 倍
     (u.uOffset.value as THREE.Vector2).set(-this.driftX * 2, -this.driftZ * 2);
+    // 纖維方向取第一次顯示時的風向；之後風向改變不轉動貼圖（座標離原點很遠，轉動會讓整片雲快速掃過）
     const wl = Math.hypot(this.windX, this.windZ);
-    if (wl > 0.1) (u.uWindDir.value as THREE.Vector2).set(this.windX / wl, this.windZ / wl);
+    if (!this.cirrusAxisSet && wl > 0.1) this.cirrusAxisSet = !!(u.uWindDir.value as THREE.Vector2).set(this.windX / wl, this.windZ / wl);
     (u.uCenter.value as THREE.Vector3).copy(this.cirrus.position);
     // 卷雲為冰晶，受日光直射，亮度接近日光＋天空光
     (u.uLit.value as THREE.Color)
@@ -504,6 +655,8 @@ export class CloudField {
   }
 
   dispose(): void {
+    this.disposed = true;
+    updateCloudShadow(0, 0, 0, new THREE.Vector3(0, 1, 0), 0);
     this.mesh.removeFromParent();
     this.cirrus.removeFromParent();
     this.geo.dispose();
@@ -511,5 +664,6 @@ export class CloudField {
     this.cirrusGeo.dispose();
     this.cirrusMat.dispose();
     this.noise.dispose();
+    if (this.textures) for (const t of Object.values(this.textures)) (t as THREE.Texture).dispose();
   }
 }

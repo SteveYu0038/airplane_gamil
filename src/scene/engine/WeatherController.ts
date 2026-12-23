@@ -181,6 +181,8 @@ export class WeatherController {
       // V2：積雲雲底約 1,400 m（晴天積雲常見高度，一般理解，需驗證）；有層雲時降到層雲雲底；雷雨時長成積雨雲
       cumulusBaseM: 1400 + (Math.min(1400, c.layerBaseM) - 1400) * Math.min(1, c.layerCover),
       towering: c.lightning,
+      deckCover: camY > c.layerTopM ? c.layerCover : 0,
+      deckTopM: c.layerTopM,
     });
     this.fx.update({
       cameraPosition: camera.position,
