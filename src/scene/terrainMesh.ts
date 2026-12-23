@@ -12,6 +12,7 @@ import {
   sampleTerrainSlope,
 } from '../sim/terrainData';
 import { buildAirportLights } from './airportLights';
+import { applyPavementDetail, createDesignatorTexture } from './pavementDetail';
 import { buildSecondaryAirports, type SecondaryAirportsBundle } from './secondaryAirports';
 import { buildMainAirport } from './mainAirport';
 import { buildKinmenScenery } from './kinmenScenery';
@@ -154,46 +155,33 @@ export function buildIslandWorld(
   // ---------------------------------------------------------------------------
   const runwayY = RUNWAY_CONFIG.elevation + 0.07;
 
-  // Wide concrete blast shoulder beneath runway
-  const apronGeo = new THREE.PlaneGeometry(RUNWAY_CONFIG.width + 14, RUNWAY_CONFIG.length + 28);
-  apronGeo.rotateX(-Math.PI / 2);
-  const apronMat = new THREE.MeshStandardMaterial({
-    color: 0x4b5258,
-    roughness: 0.94,
-    metalness: 0.05,
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1,
-  });
-  disposables.push(apronGeo, apronMat);
+  // 道肩：兩側各 7 m、跑道頭外各 60 m（含黃色人字紋）；鋪面細節見 pavementDetail.ts
+  const runwaySize = { lengthM: RUNWAY_CONFIG.length, widthM: RUNWAY_CONFIG.width };
+  const shoulderGeo = new THREE.PlaneGeometry(RUNWAY_CONFIG.width + 14, RUNWAY_CONFIG.length + 120);
+  shoulderGeo.rotateX(-Math.PI / 2);
+  const shoulderMat = new THREE.MeshStandardMaterial({ polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  applyPavementDetail(shoulderMat, 'shoulder', runwaySize);
+  disposables.push(shoulderGeo, shoulderMat);
 
-  const apronMesh = new THREE.Mesh(apronGeo, apronMat);
-  apronMesh.position.set(RUNWAY_CONFIG.centerX, runwayY - 0.03, RUNWAY_CONFIG.centerZ);
-  apronMesh.receiveShadow = true;
-  group.add(apronMesh);
+  const shoulderMesh = new THREE.Mesh(shoulderGeo, shoulderMat);
+  shoulderMesh.position.set(RUNWAY_CONFIG.centerX, runwayY - 0.03, RUNWAY_CONFIG.centerZ);
+  shoulderMesh.receiveShadow = true;
+  group.add(shoulderMesh);
 
   // 主跑道 3,000 × 45 m
   const runwayGeo = new THREE.PlaneGeometry(RUNWAY_CONFIG.width, RUNWAY_CONFIG.length);
   runwayGeo.rotateX(-Math.PI / 2);
-  const runwayMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    map: textures.runwayColorMap,
-    bumpMap: textures.runwayBumpMap,
-    bumpScale: 0.07,
-    roughness: 0.84,
-    metalness: 0.06,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
-  });
-  disposables.push(runwayGeo, runwayMat);
+  const runwayMat = new THREE.MeshStandardMaterial({ polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const designatorMap = createDesignatorTexture(['36', '18']);
+  applyPavementDetail(runwayMat, 'runway', { ...runwaySize, designatorMap });
+  disposables.push(runwayGeo, runwayMat, designatorMap);
 
   const runwayMesh = new THREE.Mesh(runwayGeo, runwayMat);
   runwayMesh.position.set(RUNWAY_CONFIG.centerX, runwayY, RUNWAY_CONFIG.centerZ);
   runwayMesh.receiveShadow = true;
   group.add(runwayMesh);
 
-  // 滑行道、停機坪、航廈、塔台、棚廠由機場套件 v07 的 APT_Site_main 提供（mainAirport.ts）
+  // 滑行道、停機坪、航廈、塔台、棚廠由機場套件 v08 的 APT_Site_main 提供（mainAirport.ts）
   const mainAirport = buildMainAirport();
   group.add(mainAirport.group);
 
@@ -225,7 +213,7 @@ export function buildIslandWorld(
   group.add(airportLights.group);
 
   // 其他機場：實際配置場站靠近才下載；機場套件只載入一次，載入後同時掛上主機場場站
-  const secondaryAirports = buildSecondaryAirports(textures, (kit) => {
+  const secondaryAirports = buildSecondaryAirports((kit) => {
     if (!mainAirport.mount(kit)) console.warn('[mainAirport] 機場套件缺少 APT_Site_main');
   });
   group.add(secondaryAirports.group);
@@ -281,6 +269,7 @@ export function buildIslandWorld(
     landmarks.update(seaCam, elapsedTime);
     secondaryAirports.update(seaCam, elapsedTime, dt);
     mainAirport.update(seaCam, elapsedTime, dt);
+    airportLights.update(seaCam);
     sockMesh.rotation.y = 0.25 + Math.sin(elapsedTime * 2.4) * 0.16;
     sockMesh.rotation.z = Math.sin(elapsedTime * 3.8) * 0.07;
   };

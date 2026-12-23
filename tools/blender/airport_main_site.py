@@ -18,6 +18,7 @@ import numpy as np
 import shapely
 from shapely.geometry import LineString, Point, Polygon, box as sbox
 from shapely.ops import unary_union
+import airport_markings
 from airport_common import BODY, occupied, retract
 
 DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'airport_layout_main_osm.json')
@@ -36,12 +37,12 @@ def build(K, C, rng):
     D = json.load(open(DATA, encoding='utf-8'))['main']
 
     root = bpy.data.objects.new('APT_Site_main', None); k.col.objects.link(root)
-    root['version'] = 'v07'
+    root['version'] = 'v08'
     root['source'] = '© OpenStreetMap contributors（ODbL 1.0），經 Overture Maps 2026-12-16.0 取得'
     root['kit_note'] = '原點＝跑道中點；+X＝航向右側；+Y＝航向（glTF −Z）；遊戲主跑道 3,000 m（實際約 3,660 m）'
     objs = {}
     def add(o, loc=(0, 0, 0), rot=0.0):
-        o.location = loc; o.rotation_euler = (0, 0, rot); o.parent = root; o['version'] = 'v07'; objs[o.name] = o; return o
+        o.location = loc; o.rotation_euler = (0, 0, rot); o.parent = root; o['version'] = 'v08'; objs[o.name] = o; return o
 
     B = D['buildings']; by_name = {b['name']: b for b in B if b['name']}
     polys = [Polygon(b['poly']).buffer(0) for b in B]
@@ -53,6 +54,7 @@ def build(K, C, rng):
     extra = [LineString([(24, -1421), (330, -1421)]), LineString([(24, 1440), (330, 1440)])]
     keep = sbox(24, -1436, 1275, 1455)
     lines = [q for t in D['taxiways'] for q in [LineString(t['line']).intersection(keep)] if q.length > 12] + extra
+    lines = airport_markings.prune(lines, 22.5, keep)
     taxi = unary_union([q.buffer(12.5, cap_style='flat', quad_segs=3) for q in lines])
     taxi = taxi.buffer(9, quad_segs=3).buffer(-9, quad_segs=3)                  # 交會處圓角
     apron_all = unary_union(aprons).intersection(sbox(24, -1500, 1275, 1490))
@@ -71,9 +73,6 @@ def build(K, C, rng):
 
     # ------------------------------------------------------------------ 標線（近景）
     mk = MB()
-    for q in lines:
-        for g in (q.geoms if hasattr(q, 'geoms') else [q]): line(mk, list(g.simplify(0.5).coords), 0.35, WARN, z=0.13)
-    par = [x for x in (213.0, 322.0)]
     exits = []
     probe = LineString([(75, -1500), (75, 1500)])
     for q in lines:
@@ -81,10 +80,6 @@ def build(K, C, rng):
         for p in (g.geoms if hasattr(g, 'geoms') else [g]):
             if p.geom_type == 'Point' and all(abs(p.y - e) > 20 for e in exits): exits.append(round(p.y, 1))
     exits.sort()
-    for e in exits:                                                            # 跑道等待位置標線（兩實線＋兩虛線的簡化）
-        for dx, w in ((0.0, 0.3), (0.9, 0.3)): line(mk, [(90 + dx, e - 14), (90 + dx, e + 14)], w, WARN, z=0.13)
-        for dx in (1.8, 2.7):
-            for t in np.arange(-13.5, 13, 1.8): line(mk, [(90 + dx, e + t), (90 + dx, e + t + 0.9)], 0.3, WARN, z=0.13)
     for a in D['parking']:                                                     # 停車格線（沿 cross 方向排列）
         P = Polygon(a).buffer(-3)
         if P.is_empty: continue
@@ -253,6 +248,7 @@ def build(K, C, rng):
     # ------------------------------------------------------------------ 登機門：空橋、機位標線、地勤車、停放客機
     face = unary_union([polys[i] for i in CONCOURSE]); fb = MB(); gse = MB(); stands = []; used = []
     core = unary_union([polys[i] for i in (0, 1, 2)]).buffer(20)
+    lane = unary_union(lines); leads = []
     G = [g['at'] for g in D['gates']]
     nbr = 0
     for gi_, (gx_, gy_) in sorted(enumerate(G), key=lambda t: (t[1][0] > 700, t[1][1])):
@@ -292,7 +288,9 @@ def build(K, C, rng):
         C.bridge_to(fb, R_, retract(R_, C_, len(stands)), (-port[0], -port[1])); nbr += 1
         # 標線：導入線、停止線、機位安全線
         hs = b['span'] / 2 + 3.5; px, py = -vy, vx; lead = b['L'] + (22 if kind == 'W' else 48)
-        line(mk, [(nose[0] - vx * 3, nose[1] - vy * 3), (nose[0] + vx * lead, nose[1] + vy * lead)], 0.35, WARN, z=0.13)
+        tail = LineString([(nose[0] + vx * b['L'] * 0.6, nose[1] + vy * b['L'] * 0.6), (nose[0] + vx * (b['L'] + 120), nose[1] + vy * (b['L'] + 120))]).intersection(lane)
+        if not tail.is_empty: lead = Point(nose).distance(tail) + 0.6         # 導入線接到最近的滑行道中心線（略越過以形成交點）
+        leads.append(LineString([(nose[0] - vx * 3, nose[1] - vy * 3), (nose[0] + vx * lead, nose[1] + vy * lead)]))
         line(mk, [(nose[0] + vx * 6 - px * 4, nose[1] + vy * 6 - py * 4), (nose[0] + vx * 6 + px * 4, nose[1] + vy * 6 + py * 4)], 0.5, PWHITE, z=0.13)
         for s in (-hs, hs):
             line(mk, [(nose[0] - vx * 6 + px * s, nose[1] - vy * 6 + py * s), (nose[0] + vx * (b['L'] + 6) + px * s, nose[1] + vy * (b['L'] + 6) + py * s)], 0.25, PRED, z=0.13)
@@ -314,6 +312,7 @@ def build(K, C, rng):
             for yy in np.arange(y0 + 45, y1 - 40, 84.0): stands.append([round((x0 + x1) / 2 - 33, 1), round(float(yy), 1), 270.0, 'W'])
         elif x0 < 260 and y0 > 900:
             for yy in np.arange(y0 + 60, y1 - 40, 88.0): stands.append([round(x1 - 34, 1), round(float(yy), 1), 90.0, 'W'])
+    green, mark_info = airport_markings.draw(C, mk, (C.PYEL, C.PBLK), lines, leads, conc, bld_all, 1, 22.5, exits)
     add(fb.obj('APT_main_Near_JetBridges')); add(mk.obj('APT_main_Near_Markings')); add(gse.obj('APT_main_Near_GSE')); add(N1.obj('APT_main_Near_Facade'))
 
     # ------------------------------------------------------------------ 車輛（停車場與車道）
@@ -329,7 +328,7 @@ def build(K, C, rng):
     for i in rng.permutation(len(slots))[:ncar]: C.car(cars, rng, *slots[i], math.pi / 2 + (math.pi if rng.random() < 0.5 else 0))
     add(cars.obj('APT_main_Near_Cars'))
 
-    # ------------------------------------------------------------------ 照明桿與滑行道邊燈
+    # ------------------------------------------------------------------ 照明桿（滑行道燈只輸出座標）
     lt = MB(); nm_ = 0
     for a in aprons:
         x0, y0, x1, y1 = a.bounds
@@ -338,18 +337,14 @@ def build(K, C, rng):
             for yy in np.arange(y0 + 45, y1 - 20, 88.0):
                 q = Point(x, float(yy))
                 if a.contains(q) and not face.buffer(2).contains(q) and not any(u.buffer(2).contains(q) for u in used): flood_mast(lt, x, float(yy), H=28.0); nm_ += 1
-    ring = taxi.buffer(1.6).boundary; clear = apron_all.buffer(4); nl = 0
-    for g in (ring.geoms if hasattr(ring, 'geoms') else [ring]):
-        for s in np.arange(10, g.length, 42.0):
-            q = g.interpolate(float(s))
-            if q.x < 34 or clear.contains(q): continue
-            lt.cyl((q.x, q.y, 0.42), 0.28, 0.12, 0.6, 5, TLIGHT, cap=False); nl += 1
+    blue = airport_markings.edge_lights(taxi, apron_all, sbox(24, -1500, 1284, 1500), 22.5)
     add(lt.obj('APT_main_Near_Lights'))
     for o in objs.values():
         for p in o.data.polygons: p.use_smooth = False
     root['stands'] = json.dumps(stands, separators=(',', ':')); root['exits'] = json.dumps(exits, separators=(',', ':'))
     root['vacant'] = json.dumps([i for i in range(len(stands)) if not occupied(i)], separators=(',', ':'))
     root['rect'] = json.dumps([24, -1500, 1284, 1500], separators=(',', ':'))
+    root['taxi_edge'] = json.dumps(blue, separators=(',', ':')); root['taxi_centre'] = json.dumps(green, separators=(',', ':'))
 
-    info = {'gates': nbr, 'stands': len(stands), 'stands_W': sum(s[3] == 'W' for s in stands), 'cars': ncar, 'masts': nm_, 'taxi_lights': nl, 'exits': exits}
+    info = {'gates': nbr, 'stands': len(stands), 'stands_W': sum(s[3] == 'W' for s in stands), 'cars': ncar, 'masts': nm_, 'taxi_lights': len(blue) // 2, **mark_info, 'exits': exits}
     return root, objs, info

@@ -1,11 +1,6 @@
-import { trackTexture } from './loaders/gltf';
 import * as THREE from 'three';
-import { RUNWAY_CONFIG } from '../sim/terrainData';
 
 export interface ProceduralTexturePack {
-  runwayColorMap: THREE.CanvasTexture;
-  runwayBumpMap: THREE.CanvasTexture;
-  taxiwayColorMap: THREE.CanvasTexture;
   terrainBumpMap: THREE.CanvasTexture;
   aircraftRoughnessMap: THREE.CanvasTexture;
   airlinerFuselageMap: THREE.CanvasTexture;
@@ -19,233 +14,10 @@ export interface ProceduralTexturePack {
 }
 
 /**
- * 跑道色彩貼圖（世界地圖計畫 D3：各機場依自身長寬與跑道編號產生）。
- * 畫布頂端 = 跑道航向前方端、底端 = 沿航向落地的跑道頭；designators = [沿航向端, 反向端]。
- * 標線尺寸參考 ICAO Annex 14 Vol. I 第 5 章的一般規定（需驗證）：
- * 跑道頭斑馬線條數依寬度、中心線 30 m 線段 + 20 m 間隔、瞄準點距跑道頭 400 m、接地區標線每 150 m 一組。
- */
-export function createRunwayColorMap(
-  lengthM: number,
-  widthM: number,
-  designators: readonly [string, string],
-  maxAnisotropy: number,
-): THREE.CanvasTexture {
-  const RW_LEN = lengthM;
-  const RW_WID = widthM;
-  const RW_PX_W = 512;
-  const RW_PX_H = 4096;
-  const rwCanvas = document.createElement('canvas');
-  rwCanvas.width = RW_PX_W;
-  rwCanvas.height = RW_PX_H;
-  const ctx = rwCanvas.getContext('2d')!;
-  /** 橫向公尺 → 像素（0 = 左側邊緣） */
-  const mx = (m: number) => (m / RW_WID) * RW_PX_W;
-  /** 縱向公尺 → 像素（0 = 北端） */
-  const my = (m: number) => (m / RW_LEN) * RW_PX_H;
-  /** 以跑道中心線為 0 的橫向座標畫矩形 */
-  const rect = (xCenterM: number, yNorthM: number, wM: number, hM: number) =>
-    ctx.fillRect(mx(RW_WID / 2 + xCenterM - wM / 2), my(yNorthM), Math.max(1, mx(wM) - mx(0)), Math.max(1, my(hM)));
-
-  ctx.fillStyle = '#282d33';
-  ctx.fillRect(0, 0, RW_PX_W, RW_PX_H);
-
-  for (let i = 0; i < 14000; i++) {
-    const x = (i * 197) % RW_PX_W;
-    const y = (i * 571) % RW_PX_H;
-    const shade = 34 + ((i * 31) % 22);
-    ctx.fillStyle = `rgba(${shade}, ${shade + 2}, ${shade + 5}, 0.24)`;
-    ctx.fillRect(x, y, 2, 3);
-  }
-
-  // 跑道磨耗（Q2）：
-  // - 修補塊：不同批次鋪面的色差（矩形、橫跨部分寬度）
-  // - 中心線兩側的油漬帶：整條跑道淡淡的深色帶（前輪與發動機下方）
-  // - 接地區胎痕：主輪軌跡（中心線兩側約 ±4 m，A320／A350 主輪距約 7.6～10.6 m）上的細長深色條紋，
-  //   集中在跑道頭內 250～1,000 m，越靠近瞄準點越密（形狀為一般印象，需驗證）
-  let wearSeed = Math.round(lengthM * 7 + widthM * 13);
-  const wr = () => {
-    wearSeed = (wearSeed * 48271) % 2147483647;
-    return (wearSeed - 1) / 2147483646;
-  };
-  for (let i = 0; i < Math.round(RW_LEN / 160); i++) {
-    const y = wr() * (RW_LEN - 80);
-    const w = RW_WID * (0.3 + wr() * 0.7);
-    const x = (wr() - 0.5) * (RW_WID - w);
-    const tone = wr() < 0.5 ? '255, 255, 255' : '0, 0, 0';
-    ctx.fillStyle = `rgba(${tone}, ${0.025 + wr() * 0.035})`;
-    rect(x, y, w, 20 + wr() * 90);
-  }
-  const oil = ctx.createLinearGradient(mx(RW_WID / 2 - 4), 0, mx(RW_WID / 2 + 4), 0);
-  oil.addColorStop(0, 'rgba(10, 11, 13, 0)');
-  oil.addColorStop(0.5, 'rgba(10, 11, 13, 0.16)');
-  oil.addColorStop(1, 'rgba(10, 11, 13, 0)');
-  ctx.fillStyle = oil;
-  ctx.fillRect(mx(RW_WID / 2 - 4), 0, mx(8) - mx(0), RW_PX_H);
-  const drawSkidZone = (fromNorth: boolean) => {
-    const cy = my(fromNorth ? 480 : RW_LEN - 480);
-    const grad = ctx.createRadialGradient(RW_PX_W / 2, cy, 10, RW_PX_W / 2, cy, my(300));
-    grad.addColorStop(0, 'rgba(12, 14, 17, 0.42)');
-    grad.addColorStop(0.6, 'rgba(18, 20, 24, 0.2)');
-    grad.addColorStop(1, 'rgba(18, 20, 24, 0)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(RW_PX_W * 0.15, cy - my(340), RW_PX_W * 0.7, my(680));
-    for (let k = 0; k < 220; k++) {
-      // 條紋起點集中在接地點附近（三角分布）
-      const d = 250 + ((wr() + wr() + wr()) / 3) * 750;
-      const len = 25 + wr() * 140;
-      const track = (wr() < 0.5 ? -1 : 1) * (3.2 + wr() * 2.4) + (wr() - 0.5) * 0.8;
-      const y = fromNorth ? d : RW_LEN - d - len;
-      ctx.fillStyle = `rgba(8, 9, 11, ${0.16 + wr() * 0.3})`;
-      rect(track, y, 0.25 + wr() * 0.5, len);
-    }
-  };
-  drawSkidZone(true);
-  drawSkidZone(false);
-
-  ctx.fillStyle = '#edf1f5';
-
-  // 跑道邊線（寬 0.9 m）
-  rect(-RW_WID / 2 + 1.2, 6, 0.9, RW_LEN - 12);
-  rect(RW_WID / 2 - 1.2, 6, 0.9, RW_LEN - 12);
-
-  // 跑道頭斑馬線：每側條數依跑道寬度（ICAO：30 m＝8 條、45 m＝12 條、60 m＝16 條），長 30 m、寬 1.8 m，從跑道頭內 6 m 開始
-  const keysPerSide = Math.max(2, Math.round((RW_WID * 6) / 45));
-  const keyPitch = Math.min(3.4, (RW_WID / 2 - 3.5) / keysPerSide);
-  const drawPianoKeys = (fromNorth: boolean) => {
-    const yStart = fromNorth ? 6 : RW_LEN - 6 - 30;
-    for (let side = -1; side <= 1; side += 2) {
-      for (let k = 0; k < keysPerSide; k++) {
-        const x = side * (3 + 1.8 / 2 + k * keyPitch);
-        rect(x, yStart, 1.8, 30);
-      }
-    }
-  };
-  drawPianoKeys(true);
-  drawPianoKeys(false);
-
-  // 瞄準點：距跑道頭 400 m、長 60 m、寬 9 m，內緣距中心線 9 m
-  const drawAimingPoint = (fromNorth: boolean) => {
-    const y = fromNorth ? 400 : RW_LEN - 400 - 60;
-    rect(-13.5, y, 9, 60);
-    rect(13.5, y, 9, 60);
-  };
-  drawAimingPoint(true);
-  drawAimingPoint(false);
-
-  // 接地區標線：150、300、600、750、900 m 處（長 22.5 m、寬 3 m）
-  const drawTouchdownZone = (fromNorth: boolean) => {
-    const marks: Array<[number, number]> = [
-      [150, 3],
-      [300, 2],
-      [600, 2],
-      [750, 1],
-      [900, 1],
-    ];
-    for (const [d, bars] of marks) {
-      const y = fromNorth ? d : RW_LEN - d - 22.5;
-      for (let b = 0; b < bars; b++) {
-        const x = 10.5 + b * 2.5;
-        rect(-x, y, 1.8, 22.5);
-        rect(x, y, 1.8, 22.5);
-      }
-    }
-  };
-  drawTouchdownZone(true);
-  drawTouchdownZone(false);
-
-  // 中心線：30 m 線段 + 20 m 間隔，寬 0.9 m，避開跑道頭號碼區
-  for (let y = 75; y + 30 <= RW_LEN - 75; y += 50) {
-    rect(0, y, 0.9, 30);
-  }
-
-  // 跑道號碼（高約 9 m）：底端為沿航向落地／起飛看到的編號，頂端旋轉 180°
-  const drawDesignator = (label: string, centerM: number, rotate: boolean) => {
-    ctx.save();
-    ctx.translate(RW_PX_W / 2, my(centerM));
-    if (rotate) ctx.rotate(Math.PI);
-    ctx.scale(45 / RW_WID, my(9) / 108); // 號碼寬度固定以 45 m 跑道為準
-    ctx.fillStyle = '#f1f5f9';
-    ctx.font = '700 108px "Chakra Petch", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(label, 0, 0);
-    ctx.restore();
-  };
-  drawDesignator(designators[0], RW_LEN - 48, false);
-  drawDesignator(designators[1], 48, true);
-
-  const tex = new THREE.CanvasTexture(rwCanvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = Math.min(Math.max(1, maxAnisotropy), 8);
-  tex.needsUpdate = true;
-  // 各機場跑道貼圖隨畫質調整各向異性過濾（預算 v2）
-  trackTexture(tex);
-  return tex;
-}
-
-/**
  * Generates all procedural CanvasTextures in-memory (zero external URLs / zero 404s).
  */
 export function createProceduralTextures(maxAnisotropy: number): ProceduralTexturePack {
   const aniso = Math.min(Math.max(1, maxAnisotropy), 8);
-
-  // ---------------------------------------------------------------------------
-  // 1. 主機場跑道色彩貼圖（36／18）；其他機場由 createRunwayColorMap 依各自資料產生
-  // ---------------------------------------------------------------------------
-  const runwayColorMap = createRunwayColorMap(RUNWAY_CONFIG.length, RUNWAY_CONFIG.width, ['36', '18'], aniso);
-
-  // ---------------------------------------------------------------------------
-  // 2. Taxiway Asphalt Color Map with Aviation Yellow Centerline
-  // ---------------------------------------------------------------------------
-  const twCanvas = document.createElement('canvas');
-  twCanvas.width = 256;
-  twCanvas.height = 512;
-  const twCtx = twCanvas.getContext('2d')!;
-  twCtx.fillStyle = '#323840';
-  twCtx.fillRect(0, 0, 256, 512);
-  for (let i = 0; i < 1800; i++) {
-    const x = (i * 73) % 256;
-    const y = (i * 199) % 512;
-    const v = 42 + ((i * 29) % 20);
-    twCtx.fillStyle = `rgba(${v},${v + 2},${v + 5},0.25)`;
-    twCtx.fillRect(x, y, 2, 3);
-  }
-  // Double yellow outer taxiway shoulders
-  twCtx.fillStyle = '#eab308';
-  twCtx.fillRect(18, 0, 5, 512);
-  twCtx.fillRect(233, 0, 5, 512);
-  // Solid yellow taxiway centerline
-  twCtx.fillStyle = '#facc15';
-  twCtx.fillRect(123, 0, 10, 512);
-
-  const taxiwayColorMap = new THREE.CanvasTexture(twCanvas);
-  taxiwayColorMap.colorSpace = THREE.SRGBColorSpace;
-  taxiwayColorMap.wrapS = THREE.ClampToEdgeWrapping;
-  taxiwayColorMap.wrapT = THREE.RepeatWrapping;
-  taxiwayColorMap.repeat.set(1, Math.round((14 * RUNWAY_CONFIG.length) / 920));
-  taxiwayColorMap.anisotropy = aniso;
-
-  // ---------------------------------------------------------------------------
-  // 3. Runway Micro-Asphalt Bump Map
-  // ---------------------------------------------------------------------------
-  const rwBumpCanvas = document.createElement('canvas');
-  rwBumpCanvas.width = 256;
-  rwBumpCanvas.height = 256;
-  const bCtx = rwBumpCanvas.getContext('2d')!;
-  bCtx.fillStyle = '#808080';
-  bCtx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 4500; i++) {
-    const x = (i * 89) % 256;
-    const y = (i * 173) % 256;
-    const v = 96 + ((i * 47) % 72);
-    bCtx.fillStyle = `rgb(${v},${v},${v})`;
-    bCtx.fillRect(x, y, 2, 2);
-  }
-  const runwayBumpMap = new THREE.CanvasTexture(rwBumpCanvas);
-  runwayBumpMap.wrapS = THREE.RepeatWrapping;
-  runwayBumpMap.wrapT = THREE.RepeatWrapping;
-  runwayBumpMap.repeat.set(4, Math.round((42 * RUNWAY_CONFIG.length) / 920));
-  runwayBumpMap.anisotropy = aniso;
 
   // ---------------------------------------------------------------------------
   // 4. Terrain Organic Micro-Bump Map
@@ -561,9 +333,6 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   contactShadowMap.colorSpace = THREE.SRGBColorSpace;
 
   return {
-    runwayColorMap,
-    runwayBumpMap,
-    taxiwayColorMap,
     terrainBumpMap,
     aircraftRoughnessMap,
     airlinerFuselageMap,
@@ -574,9 +343,6 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     roadAsphaltMap,
     contactShadowMap,
     dispose: () => {
-      runwayColorMap.dispose();
-      runwayBumpMap.dispose();
-      taxiwayColorMap.dispose();
       terrainBumpMap.dispose();
       aircraftRoughnessMap.dispose();
       airlinerFuselageMap.dispose();

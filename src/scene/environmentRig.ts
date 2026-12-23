@@ -1,12 +1,10 @@
 import { QUALITY_PROFILES, resolvePixelRatio, type QualityPreset } from './engine/qualityProfiles';
 import * as THREE from 'three';
 import { installAerialFog, setAerialFog } from './atmosphere/aerialFog';
+import { installSkyLight } from './atmosphere/skyLight';
 import { CloudField, type CloudFrame, type CloudSettings, type CloudStats } from './clouds/cloudField';
 import { nightUniforms } from './night/nightLights';
 
-/** 雲的日光與天空光增益【視覺調校值】：雲反照率高，直接用日光強度會在色調映射後過曝並觸發泛光 */
-const CLOUD_SUN_GAIN = 0.55;
-const CLOUD_SKY_GAIN = 1.1;
 /** 雲反照色向時段調色盤 cloudColor 靠攏的比例【視覺調校值】 */
 const CLOUD_ALBEDO_MIX: Record<TimeOfDay, number> = { day: 1, dusk: 0.35, night: 0.75 };
 import {
@@ -20,8 +18,9 @@ import {
   type SkyParams,
 } from './atmosphere/skyModel';
 
-// 空氣透視霧須在任何材質第一次編譯前安裝（改寫霧的著色器片段與共用 uniform）
+// 空氣透視霧與天空光比例須在任何材質第一次編譯前安裝（改寫 three.js 的著色器片段）
 installAerialFog();
+installSkyLight();
 
 export type TimeOfDay = 'day' | 'dusk' | 'night';
 /** 世界與機體燈光模式：夜間與低能見度時使用 dusk（燈光全亮） */
@@ -92,12 +91,15 @@ const DAY_PALETTE = {
   fog: new THREE.Color(0xa6d2ee),
   sunColor: new THREE.Color(0xfff1d0),
   sunDisc: new THREE.Color(0xfffbeb),
-  // V1：環境光改由物理天空提供（比 RoomEnvironment 暗且偏藍），太陽主光相應提高（視覺調校值）
-  sunIntensity: 2.6,
+  // 第五輪：日光為主、天空漫射光為輔（見 atmosphere/skyLight.ts）；數值為視覺調校值
+  sunIntensity: 5.0,
   sunDir: new THREE.Vector3(0.62, 0.52, -0.58).normalize(),
   hemiSky: new THREE.Color(0x7cb8f0),
   hemiGround: new THREE.Color(0x2d3e2e),
-  hemiIntensity: 0.62,
+  hemiIntensity: 0.24,
+  /** 雲的日光與天空光強度【視覺調校值】：雲反照率高，直接用場景日光會過曝並觸發泛光 */
+  cloudSun: 1.43,
+  cloudSky: 0.62,
   cloudColor: new THREE.Color(0xf8fafc),
   /**
    * 晴空基礎霧（FogExp2）。V1 起遠景主要由高度霾（hazeDensity）負責，此值只保留遠距淡出；
@@ -111,6 +113,7 @@ const DAY_PALETTE = {
   sky: DAY_SKY as SkyParams | null,
   /** 環境反射強度：以天空產生的環境貼圖照明，夜間須大幅調低，否則地面與機身仍像白天 */
   envIntensity: 1,
+  envNeutral: 0.35,
 };
 
 const DUSK_PALETTE = {
@@ -118,19 +121,22 @@ const DUSK_PALETTE = {
   midSky: new THREE.Color(0x6d28d9).lerp(new THREE.Color(0xc2410c), 0.62),
   horizon: new THREE.Color(0xf97316),
   fog: new THREE.Color(0xc86438),
-  sunColor: new THREE.Color(0xff9248),
+  sunColor: new THREE.Color(0xffa964),
   sunDisc: new THREE.Color(0xffedd5),
-  sunIntensity: 2.3,
+  sunIntensity: 3.6,
   sunDir: new THREE.Vector3(-0.66, 0.16, -0.73).normalize(),
-  hemiSky: new THREE.Color(0xf59e62),
-  hemiGround: new THREE.Color(0x1e1830),
-  hemiIntensity: 0.56,
+  hemiSky: new THREE.Color(0xd2b48a),
+  hemiGround: new THREE.Color(0x2b2720),
+  hemiIntensity: 0.42,
+  cloudSun: 1.27,
+  cloudSky: 0.56,
   cloudColor: new THREE.Color(0xfecba1),
   fogDensity: 0.000024,
   hazeDensity: 0.000026,
   hazeScaleHeight: 1400,
   sky: DUSK_SKY as SkyParams | null,
-  envIntensity: 0.85,
+  envIntensity: 1.4,
+  envNeutral: 0.65,
 };
 
 // 夜間：月光為微弱冷色主光，地平線保留城市光害的暖灰色（數值為視覺調校值）
@@ -146,21 +152,39 @@ const NIGHT_PALETTE = {
   hemiSky: new THREE.Color(0x30416a),
   hemiGround: new THREE.Color(0x0b0d14),
   hemiIntensity: 0.34,
+  cloudSun: 0.154,
+  cloudSky: 0.34,
   cloudColor: new THREE.Color(0x4a5368),
   fogDensity: 0.000028,
   hazeDensity: 0.000024,
   hazeScaleHeight: 1400,
   sky: null as SkyParams | null,
-  envIntensity: 0.08,
+  envIntensity: 0.15,
+  envNeutral: 0.35,
 };
 
 type Palette = typeof DAY_PALETTE;
 const PALETTES: Record<TimeOfDay, Palette> = { day: DAY_PALETTE, dusk: DUSK_PALETTE, night: NIGHT_PALETTE };
 /** Koschmieder 定律（2% 對比門檻）換算 FogExp2 霧密度：ρ = √3.912 / V */
 const KOSCHMIEDER = Math.sqrt(3.912);
-/** 天空環境貼圖亮度增益（天空輻射亮度遠低於 RoomEnvironment 的燈箱，以此維持機身與地面的整體亮度；視覺調校值） */
-const ENV_GAIN = 1.4;
+/** 雲的天空光增益【視覺調校值】 */
+const CLOUD_SKY_GAIN = 1.1;
 const _camPos = new THREE.Vector3();
+/** 太陽陰影的正交範圍（半寬，公尺）與固定深度偏移（相對於深度範圍 830 m） */
+const SHADOW_BOUND_M = 195;
+const SHADOW_BIAS = 0.0005;
+const SHADOW_NEAR_M = 20;
+const SHADOW_FAR_M = 850;
+/**
+ * 沿法線的陰影偏移（公尺）：太陽愈低，一個陰影像素內的地面深度差愈大（× cot 仰角），固定偏移在黃昏會出現斜紋。
+ * 取涵蓋 1.5 個陰影像素所需的量，上限 0.3 m（再大會讓影子與物體分離）。
+ */
+export function sunShadowNormalBias(mapSize: number, sinElevation: number): number {
+  const texel = (2 * SHADOW_BOUND_M) / mapSize;
+  const cos = Math.sqrt(Math.max(0, 1 - sinElevation * sinElevation));
+  const need = 1.5 * texel * cos - SHADOW_BIAS * (SHADOW_FAR_M - SHADOW_NEAR_M) * sinElevation;
+  return Math.min(0.3, Math.max(0.04, need));
+}
 /**
  * 建立物理天空（Preetham）、以天空產生的環境反射、追蹤陰影的太陽光、半球補光、
  * 空氣透視霧（FogExp2＋高度霾）與兩層漂移雲。
@@ -204,6 +228,8 @@ export function createEnvironmentRig(
     uFlash: { value: 0 },
     /** 1 = 產生環境貼圖（不畫太陽圓盤與星星，地平線以下畫地面） */
     uEnvPass: { value: 0 },
+    /** 環境貼圖去飽和比例：黃昏的天頂藍與低角度橘光相加會使灰色鋪面偏紫，比例較高 */
+    uEnvNeutral: { value: DAY_PALETTE.envNeutral },
   };
 
   const skyVertex = /* glsl */ `
@@ -229,6 +255,7 @@ export function createEnvironmentRig(
     uniform float uStars;
     uniform float uFlash;
     uniform float uEnvPass;
+    uniform float uEnvNeutral;
     varying vec3 vWorldDir;
     ${SKY_GLSL}
 
@@ -271,7 +298,7 @@ export function createEnvironmentRig(
         col = mix( horizonCol, uGround, smoothstep( 0.0, 0.3, -dir.y ) );
       }
       // 環境貼圖略降飽和度：天空散射光照在地面與機身的漫反射在人眼中偏中性（避免整體偏青；視覺調校值）
-      if ( uEnvPass > 0.5 ) col = mix( col, vec3( dot( col, vec3( 0.2126, 0.7152, 0.0722 ) ) ), 0.35 );
+      if ( uEnvPass > 0.5 ) col = mix( col, vec3( dot( col, vec3( 0.2126, 0.7152, 0.0722 ) ) ), uEnvNeutral );
 
       // 陰天：整片天空轉為霧色（雲底灰），低能見度時地平線附近融入霧色
       col = mix( col, uFogColor, uOvercast );
@@ -346,15 +373,16 @@ export function createEnvironmentRig(
   const sunLight = new THREE.DirectionalLight(DAY_PALETTE.sunColor, DAY_PALETTE.sunIntensity);
   sunLight.castShadow = !isSoftwareGl;
   sunLight.shadow.mapSize.set(1024, 1024);
-  sunLight.shadow.camera.near = 20;
-  sunLight.shadow.camera.far = 850;
-  const shadowBound = 195;
-  sunLight.shadow.camera.left = -shadowBound;
-  sunLight.shadow.camera.right = shadowBound;
-  sunLight.shadow.camera.top = shadowBound;
-  sunLight.shadow.camera.bottom = -shadowBound;
-  sunLight.shadow.bias = -0.0005;
-  sunLight.shadow.normalBias = 0.04;
+  sunLight.shadow.camera.near = SHADOW_NEAR_M;
+  sunLight.shadow.camera.far = SHADOW_FAR_M;
+  sunLight.shadow.camera.left = -SHADOW_BOUND_M;
+  sunLight.shadow.camera.right = SHADOW_BOUND_M;
+  sunLight.shadow.camera.top = SHADOW_BOUND_M;
+  sunLight.shadow.camera.bottom = -SHADOW_BOUND_M;
+  sunLight.shadow.bias = -SHADOW_BIAS;
+  const updateShadowBias = () => {
+    sunLight.shadow.normalBias = sunShadowNormalBias(sunLight.shadow.mapSize.x, palette.sunDir.y);
+  };
 
   scene.add(sunLight);
   scene.add(sunLight.target);
@@ -425,9 +453,16 @@ export function createEnvironmentRig(
       skyUniforms.uNightHorizon.value.copy(p.horizon).convertSRGBToLinear();
       skyUniforms.uDiscColor.value.copy(p.sunDisc).multiplyScalar(0.9);
     }
-    // 環境貼圖的地面：草地與城市的平均反照率（約 0.12）乘上天空亮度
-    skyUniforms.uGround.value.copy(p.hemiGround).multiplyScalar(0.6).add(_tmpColor.copy(baseFog).multiplyScalar(0.12));
+    // 環境貼圖的地面：草地與城市的平均反照率（約 0.12～0.16）乘上天空亮度與日照（牆面背光側因此有地面反光）
+    skyUniforms.uGround.value
+      .copy(p.hemiGround)
+      .multiplyScalar(0.6)
+      .add(_tmpColor.copy(baseFog).multiplyScalar(0.12))
+      .add(_tmpColor.copy(p.sunColor).multiplyScalar((0.16 / Math.PI) * p.sunIntensity * Math.max(0, p.sunDir.y)));
   };
+
+  /** 直射日光穿過雲層後的比例 */
+  const sunTransmission = () => (1 - 0.945 * THREE.MathUtils.clamp(look.overcast, 0, 1)) * (1 - 0.6 * look.inCloud);
 
   /** 依目前時段調色盤與天候外觀，計算天空、霧、光照與積雲的實際參數 */
   const applyLook = () => {
@@ -459,12 +494,12 @@ export function createEnvironmentRig(
     skyUniforms.uFlash.value = look.flash * 0.55;
 
     sunLight.color.copy(p.sunColor);
-    sunLight.intensity = p.sunIntensity * (1 - 0.9 * oc) * (1 - 0.6 * look.inCloud);
+    sunLight.intensity = p.sunIntensity * sunTransmission();
     hemiLight.color.copy(p.hemiSky).lerp(_grey.copy(fog.color).multiplyScalar(1.25), oc);
     hemiLight.groundColor.copy(p.hemiGround);
-    hemiLight.intensity = p.hemiIntensity * (1 - 0.3 * oc) + look.flash * 2.2;
-    // 陰天：天空散射光較弱且無方向性（數值為視覺調校值）
-    scene.environmentIntensity = p.envIntensity * ENV_GAIN * (1 - 0.5 * oc) + look.flash * 0.8;
+    // 陰天：直射光被雲層散射，天空漫射光占比提高（數值為視覺調校值）
+    hemiLight.intensity = p.hemiIntensity * (1 + 0.7 * oc) + look.flash * 2.2;
+    scene.environmentIntensity = p.envIntensity * (1 + 0.05 * oc) + look.flash * 0.8;
     // 環境貼圖跟著時段與天候明顯變化時重建（量化以免每幀重建）
     const key = `${timeOfDay}|${Math.round(oc * 10)}|${Math.round(look.inCloud * 4)}|${Math.round(skyUniforms.uHaze.value * 5)}`;
     if (key !== envKey) {
@@ -473,6 +508,8 @@ export function createEnvironmentRig(
     }
 
     currentSunDir = p.sunDir;
+    skyUniforms.uEnvNeutral.value = p.envNeutral;
+    updateShadowBias();
   };
 
   const setTimeOfDay = (mode: TimeOfDay) => {
@@ -507,6 +544,7 @@ export function createEnvironmentRig(
       // 改解析度須釋放舊陰影貼圖，下一幀依新尺寸重建
       sunLight.shadow.mapSize.set(p.shadowMapSize, p.shadowMapSize);
       releaseShadowMap();
+      updateShadowBias();
       renderer.shadowMap.needsUpdate = true;
     }
   };
@@ -531,14 +569,15 @@ export function createEnvironmentRig(
     cf.grey = THREE.MathUtils.clamp(look.cloudGrey, 0, 1);
     cf.flash = look.flash;
     cf.sunDir.copy(currentSunDir);
-    cf.sunColor.copy(sunLight.color).multiplyScalar(sunLight.intensity * CLOUD_SUN_GAIN);
+    cf.sunColor.copy(sunLight.color).multiplyScalar(palette.cloudSun * sunTransmission());
+    const cloudSky = palette.cloudSky * (1 - 0.3 * THREE.MathUtils.clamp(look.overcast, 0, 1)) + look.flash * 2.2;
     // 雲的背光面主要受天頂方向的藍天照明：天空光色去飽和後偏冷（黃昏時陰影面才會偏藍紫，而不是整朵橘色）
     {
       const sky = cf.skyColor.copy(hemiLight.color);
       const lum = sky.r * 0.2126 + sky.g * 0.7152 + sky.b * 0.0722;
-      sky.lerp(_tmpColor.setRGB(lum * 0.8, lum * 0.95, lum * 1.25), 0.6).multiplyScalar(hemiLight.intensity * CLOUD_SKY_GAIN);
+      sky.lerp(_tmpColor.setRGB(lum * 0.8, lum * 0.95, lum * 1.25), 0.6).multiplyScalar(cloudSky * CLOUD_SKY_GAIN);
     }
-    cf.groundColor.copy(hemiLight.groundColor).multiplyScalar(hemiLight.intensity);
+    cf.groundColor.copy(hemiLight.groundColor).multiplyScalar(cloudSky);
     // 雲的反照色套用時段調色盤：黃昏只取部分暖色（日光本身已偏橘，全套會整朵發橘），夜間取偏暗的藍灰
     cf.albedo.setRGB(1, 1, 1).lerp(palette.cloudColor, CLOUD_ALBEDO_MIX[timeOfDay]);
     // V9 夜間：雲底由地面城市燈光的暖色反照（光害）微微提亮；強度為遊戲設定，非實測值

@@ -1,14 +1,16 @@
 import * as THREE from 'three';
+import { AIRFIELD_GRASS, setMowDirection } from './terrainDetail';
 import {
   LANDCOVER,
   WORLD_CONFIG,
+  getAirports,
   getTerrainRects,
   getTerrainTilesInfo,
   getWorldRegions,
   isWorldDataLoaded,
   onTerrainTileLoaded,
   requestTilesAround,
-  isInAirportSite,
+  isAirfieldGround,
   sampleBiomeColor,
   sampleLandcover,
   sampleTerrainHeight,
@@ -116,14 +118,16 @@ function boundsList(): Array<{ prefix: string; regionId: string | null; minX: nu
 const _color = new THREE.Color();
 
 /**
- * 衛星影像區域的程序化權重（頂點顏色 alpha）：海面、沙灘、機場場站周邊用程序化配色（1），其餘用影像（0）。
+ * 衛星影像區域的程序化權重（頂點顏色 alpha）：海面、沙灘用程序化配色（1），其餘用影像（0）。
  * 遊戲跑道與場站為 1:1，影像中的機場為地理 0.5 倍，因此場站一律不疊影像。
+ * 機場草皮為負值（AIRFIELD_GRASS＝−1）：著色器取負的部分作為草皮權重（terrainDetail.ts），
+ * 草皮與影像之間內插時經過 0，不會夾一圈程序化配色的亮綠邊。
  */
-function proceduralWeight(x: number, z: number, y: number): number {
-  if (y < 0.8) return 1;
+function proceduralWeight(x: number, z: number, y: number, satellite: boolean): number {
+  if (y >= 0.8 && isAirfieldGround(x, z)) return AIRFIELD_GRASS;
+  if (!satellite || y < 0.8) return 1;
   const c = sampleLandcover(x, z);
-  if (c === LANDCOVER.sea || c === LANDCOVER.beach || c === LANDCOVER.airport) return 1;
-  return isInAirportSite(x, z, 150) ? 1 : 0;
+  return c === LANDCOVER.sea || c === LANDCOVER.beach ? 1 : 0;
 }
 
 function buildChunkGeometry(
@@ -173,7 +177,7 @@ function buildChunkGeometry(
       col[k * 4] = _color.r;
       col[k * 4 + 1] = _color.g;
       col[k * 4 + 2] = _color.b;
-      col[k * 4 + 3] = frame ? proceduralWeight(x, z, y) : 1;
+      col[k * 4 + 3] = proceduralWeight(x, z, y, frame !== null);
       uv[k * 2] = x / 200;
       uv[k * 2 + 1] = z / 200;
       if (uv1 && frame) {
@@ -493,11 +497,20 @@ export function createTerrainStreamer(material: THREE.MeshStandardMaterial): Ter
 
   let pending = 0;
   let lastPrefetch = { x: Infinity, z: Infinity };
+  const airports = getAirports();
   const update = (cam: THREE.Vector3) => {
     // 相機每移動 2 km 檢查一次周邊分塊是否已載入
     if (tiles && Math.hypot(cam.x - lastPrefetch.x, cam.z - lastPrefetch.z) > 2000) {
       requestTilesAround(cam.x, cam.z, TILE_PREFETCH_M);
       lastPrefetch = { x: cam.x, z: cam.z };
+    }
+    // 割草條紋與最近機場的跑道平行
+    let nearest = Infinity;
+    for (const a of airports) {
+      const d = (a.x - cam.x) ** 2 + (a.z - cam.z) ** 2;
+      if (d >= nearest) continue;
+      nearest = d;
+      setMowDirection(a.heading_deg);
     }
     const todo: Array<{ c: Chunk; lod: number; pri: number }> = [];
     collect(cam, todo);

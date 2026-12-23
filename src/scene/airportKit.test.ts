@@ -6,7 +6,7 @@ import { planParkedAircraft, REGIONAL_AIRPORTS, type ParkedStand } from './airpo
 import { AIRPORT_SITES, getAirports, sampleTerrainHeight, setWorldDataForTesting } from '../sim/terrainData';
 import { loadWorldFixture } from '../sim/worldFixture';
 
-// 機場套件 v07：共用套件（通用元件、主機場、停放客機、全部材質）與五座機場的場站檔
+// 機場套件 v08：共用套件（通用元件、主機場、停放客機、全部材質）與五座機場的場站檔
 interface Gltf {
   nodes: Array<{ name?: string; extras?: Record<string, unknown>; children?: number[]; mesh?: number }>;
   meshes: Array<{ primitives: Array<{ indices: number; attributes: Record<string, number> }> }>;
@@ -41,7 +41,7 @@ test('五座機場的場站檔：節點齊全、不含貼圖，材質全部由�
   for (const id of regional) {
     const g = gltfJson(`airport_${id}`);
     const { root, kids } = siteOf(g, id);
-    assert.equal(root.extras?.version, 'v07');
+    assert.equal(root.extras?.version, 'v08');
     for (const n of ['Pavement', 'Terminals', 'Tower', 'Buildings']) assert.ok(kids.includes(`Collider_APT_${id}_${n}`), `${id} 缺少 ${n}`);
     for (const n of ['JetBridges', 'Markings', 'GSE', 'Facade', 'Cars', 'Lights']) assert.ok(kids.includes(`APT_${id}_Near_${n}`), `${id} 缺少近景 ${n}`);
     assert.equal(g.images?.length ?? 0, 0, `${id} 不應內嵌貼圖`);
