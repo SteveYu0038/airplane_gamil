@@ -1081,6 +1081,7 @@ export class FlightEngine {
       listenerQuaternion: this.camera.quaternion,
       cameraMode: this.cameraMode,
       rain: this.weather.rain,
+      night: this.weather.lightingMode === 'dusk',
     });
     this.guidance.update({ dt: simSpan, realDt: Math.min(rawDt, 5), telemetry, x: this.physics.position.x, z: this.physics.position.z });
 
@@ -1098,6 +1099,7 @@ export class FlightEngine {
       this.vegStatAge = 0;
       const v = this.vegetationPerf();
       document.body.dataset.vegtrees = String(v.nearTrees + v.farTrees);
+      document.body.dataset.music = this.audio.getNowPlaying() ?? '';
       // V6 海岸場：建好後為 ready
       const ws = this.world.getWaterStats();
       document.body.dataset.coastfield = ws.coastReady ? 'ready' : 'pending';

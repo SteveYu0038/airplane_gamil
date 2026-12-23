@@ -22,11 +22,21 @@ export const THIRD_PARTY_NOTICES_URL = `${import.meta.env?.BASE_URL ?? '/'}THIRD
 
 /** 本遊戲自製或程式生成、不需外部署名的內容說明 */
 export const IN_HOUSE_NOTES: readonly string[] = [
-  '引擎聲、機體與地面音效、座艙警示音、環境音與背景音樂，全部以瀏覽器 Web Audio API 即時合成，未使用外部音檔。',
+  '引擎聲、機體與地面音效、座艙警示音、環境音與介面音效，全部以瀏覽器 Web Audio API 即時合成，未使用外部音檔。',
+  '背景音樂「啟程」「雲海之上」「夜航」與「任務完成」「順利落地」短曲為本遊戲原創，以程式寫譜，並以開源音色庫演奏與混音（音色庫署名見下方）。',
   '座艙警示音為參考空中巴士座艙警示類型的近似合成，不是原廠錄音。',
 ];
 
 export const CREDITS: readonly CreditEntry[] = [
+  // MIT 授權要求保留著作權聲明；聲明全文收錄於 THIRD_PARTY_NOTICES.txt
+  {
+    category: '背景音樂',
+    title: 'MS Basic（MuseScore General）音色庫',
+    author: 'Frank Wen、Michael Cowgill、S. Christian Collins、Ethan Winer、Michael Schorsch',
+    license: 'MIT',
+    url: 'https://www.npmjs.com/package/@jean-is/sounds',
+    note: '用於演奏本遊戲原創背景音樂的樂器音色；音色檔不隨遊戲散布。',
+  },
   // 開放資料庫授權（ODbL 1.0）要求以「© OpenStreetMap contributors」署名，並連到版權頁
   {
     category: '地圖資料',

@@ -2,6 +2,7 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import license from 'rollup-plugin-license';
 import { execSync } from 'node:child_process';
+import fs from 'node:fs';
 import { defineConfig } from 'vite';
 
 /** 建置版本（git 短雜湊），效能基準報告用；無 git 時為 dev */
@@ -64,7 +65,15 @@ export default defineConfig({
                     .join('\n'),
                 )
                 .join('\n\n');
-              return `${header}\n${body}\n`;
+              // 背景音樂以 MS Basic 音色庫演奏，依 MIT 條款附上其聲明全文
+              const soundfont = [
+                '='.repeat(72),
+                'MS Basic／MuseScore_General 音色庫（用於演奏 public/audio/music 的背景音樂，音色檔不隨遊戲散布）',
+                '授權：MIT',
+                '',
+                fs.readFileSync('tools/music/MS-BASIC-LICENSE.txt', 'utf8').trim(),
+              ].join('\n');
+              return `${header}\n${body}\n\n${soundfont}\n`;
             },
           },
         },

@@ -1,6 +1,7 @@
 // 混音響度量測：離線算出各飛行狀態的遊戲聲音，以 FFmpeg 的 EBU R128 濾波器量測整體響度（LUFS）。
 // 用法：bun run audio:measure（需要 FFmpeg；不列入 CI）。目標值與最近一次結果見 docs/audio.md。
 import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
@@ -22,7 +23,7 @@ const SCENARIOS = {
   '風切・250 節・座艙': { ...cruise, cockpit: true, volumes: only('environment') },
   '失速警告': { ...cruise, stall: true, volumes: only('warning') },
   '超速警告': { ...cruise, overspeed: true, volumes: only('warning') },
-  '背景音樂': { volumes: only('music'), seconds: 24 },
+  '背景音樂・雲海之上': { volumes: only('music'), seconds: 24 },
   '全部・起飛・外部': { ...takeoff },
   '全部・巡航・外部': { ...cruise },
   '全部・巡航・座艙': { ...cruise, cockpit: true },
@@ -51,6 +52,8 @@ const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gestur
 try {
   const page = await browser.newPage();
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  const music = readFileSync(new URL('../../public/audio/music/cruise.mp3', import.meta.url)).toString('base64');
+  await page.evaluate((x) => window.setMusic(x), music);
   const rows = await Promise.all(
     Object.entries(SCENARIOS).map(async ([name, s]) => {
       const pcm = await page.evaluate((x) => window.renderMix(x), { ...base, ...s });
