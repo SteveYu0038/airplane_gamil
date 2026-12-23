@@ -189,7 +189,9 @@ FUSELAGE_TEXT_LAYOUT = {
 }
 
 
-def make_fuselage(fus, v01_tex, fonts, out_dir, log=print, layout=None, tag='v02'):
+def make_fuselage(fus, v01_tex, fonts, out_dir, log=print, layout=None, tag='v02', panels=None, wear=None):
+    """panels：覆寫面板線 {'joints': [y], 'longis': [(t, y0, y1)], 'rects': [(y0, y1, t0, t1)]}（v21 起避開艙門）。
+    wear：髒污 {'streaks': [(y, t, 長度比例, 寬 m, 強度)], 'rough': 粗糙度變化幅度}；None 時輸出與 v02／v07 相同。"""
     lay = dict(FUSELAGE_TEXT_LAYOUT, **(layout or {}))
     log('機身參數網格…')
     G = FuselageGrid(fus)
@@ -269,11 +271,13 @@ def make_fuselage(fus, v01_tex, fonts, out_dir, log=print, layout=None, tag='v02
         b = G.uv_to_px(y1, tt)
         segs.append((a[0], a[1], b[0], b[1]))
     joints_y = [34.70, 28.80, 18.30, 5.60, -4.60, -12.60, -23.60, -30.80]
+    longis = [(tt, -30.8, 28.8) for tt in (0.14, 0.36, 0.64, 0.86)] + [(0.5, -23.6, 18.3)]
+    if panels:
+        joints_y, longis = panels['joints'], panels['longis']
     for jy in joints_y:
         ring(jy)
-    for tt in (0.14, 0.36, 0.64, 0.86):
-        longi(tt, -30.8, 28.8)
-    longi(0.5, -23.6, 18.3)
+    for tt, ya, yb in longis:
+        longi(tt, ya, yb)
     # 檢修口與貨艙門（右側下方：t 0.62～0.80）
     rects = [
         (16.0, 18.8, 0.700, 0.800),   # 前貨艙門（右側）
@@ -286,6 +290,8 @@ def make_fuselage(fus, v01_tex, fonts, out_dir, log=print, layout=None, tag='v02
         (24.4, 25.0, 0.10, 0.14),     # 地面服務口（左前）
         (-27.8, -27.2, 0.86, 0.90),   # 地面服務口（右後）
     ]
+    if panels:
+        rects = panels['rects']
     for y0, y1, t0, t1 in rects:
         a = G.uv_to_px(y0, t0)
         b = G.uv_to_px(y1, t1)
@@ -332,6 +338,21 @@ def make_fuselage(fus, v01_tex, fonts, out_dir, log=print, layout=None, tag='v02
     belly = np.clip((0.5 - np.abs(t - 0.0) * 6), 0, 1) + np.clip((0.5 - np.abs(t - 1.0) * 6), 0, 1)
     grime = belly * np.clip(1 - np.abs(y - 2.0) / 22.0, 0, 1) * 0.06
     base = base * (1 - grime[..., None])
+    dirt = np.zeros((size, size), np.float32)
+    if wear:                                           # 沿機身往下流的水痕：起點最深、往下變淡變細
+        for ys_, ts_, dt, wid, amp in wear['streaks']:
+            c0, r0 = G.uv_to_px(ys_, ts_)
+            r1 = G.uv_to_px(ys_, ts_ + dt)[1]
+            half = max(wid * size / S.NOSE_TIP_Y / 2, 1.0)
+            x0, x1 = int(c0 - 4 * half), int(c0 + 4 * half) + 1
+            lo, hi = sorted((int(r0), int(r1)))
+            x0, x1, lo, hi = max(x0, 0), min(x1, size), max(lo, 0), min(hi, size)
+            if x0 >= x1 or lo >= hi:
+                continue
+            f = np.clip(np.abs(np.arange(lo, hi) - r0) / max(abs(r1 - r0), 1), 0, 1)[:, None]
+            g = np.exp(-((np.arange(x0, x1)[None, :] - c0) / (half * (1.0 - 0.45 * f))) ** 2)
+            dirt[lo:hi, x0:x1] = np.maximum(dirt[lo:hi, x0:x1], amp * g * (1 - f) ** 1.5 * np.clip(f * 30, 0, 1))
+        base = base * (1 - dirt[..., None] * np.array([0.85, 0.95, 1.10], np.float32))
 
     # 4. 文字（晨星航空）
     log('文字…')
@@ -397,6 +418,11 @@ def make_fuselage(fus, v01_tex, fonts, out_dir, log=print, layout=None, tag='v02
     rough = rough * (1 - text_metal) + 0.16 * text_metal
     metal = metal * (1 - text_metal) + 0.92 * text_metal
     rough = rough + groove * 0.25
+    if wear:                                           # 低頻粗糙度變化，讓大面積反光不會完全均勻
+        rng = np.random.default_rng(21)
+        lo_ = rng.random((64, 64), np.float32)
+        noise = np.asarray(Image.fromarray((lo_ * 255).astype(np.uint8)).resize((size, size), Image.BICUBIC), np.float32) / 255.0
+        rough = rough + (noise - 0.5) * 2 * wear['rough'] + dirt * 0.6
     ao = 1.0 - groove * 0.35
     orm = np.dstack([ao, rough, metal])
     Image.fromarray((np.clip(orm, 0, 1) * 255).astype(np.uint8), 'RGB').save(
