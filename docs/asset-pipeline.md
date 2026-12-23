@@ -76,7 +76,7 @@ airplane_gamil/
 | （封存）機場跑道、機場航廈 | `airport_runway`、`airport_terminal` | `APT_Runway`、`APT_Terminal` | 由 `airport_kit` 取代，代碼保留不再使用 |
 
 - `.blend` 前綴**首次使用即固定**，不回頭改名（改名會破壞 Git 歷史對照與原始檔的相對路徑）。新物件建議採 `<類別>_<名稱>` 或既有的 PascalCase 形式，擇一後登錄本表。
-- 資產清單中的 `airport_songshan`／`airport_hualien`／`airport_kinmen` 為 `airport_kit` 內的場站子資產，共用同一 GLB。
+- 資產清單中的 `airport_main`／`airport_songshan`／`airport_hualien`／`airport_kinmen`／`airport_kaohsiung`／`airport_penghu` 為 `airport_kit` 內的場站子資產，共用同一 GLB。
 - 原代碼 `city_buildings` 自 v1.1 起改為實際檔名 `city_kit`。
 
 新增物件時，先在本表與資產清單新增一列，再於原始檔庫建立物件資料夾。

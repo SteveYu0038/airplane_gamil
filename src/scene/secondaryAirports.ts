@@ -17,7 +17,11 @@ export interface SecondaryAirportsBundle {
   dispose: () => void;
 }
 
-export function buildSecondaryAirports(textures: ProceduralTexturePack): SecondaryAirportsBundle {
+export function buildSecondaryAirports(
+  textures: ProceduralTexturePack,
+  /** 機場套件載入後的回呼（主機場場站與停放客機由 mainAirport.ts 取用） */
+  onKitLoaded?: (kit: THREE.Object3D) => void
+): SecondaryAirportsBundle {
   const group = new THREE.Group();
   group.name = 'SecondaryAirports';
   const disposables: Array<{ dispose: () => void }> = [];
@@ -251,6 +255,7 @@ export function buildSecondaryAirports(textures: ProceduralTexturePack): Seconda
         place(hangar, kitGroup, `Collider_APT_${p.a.id}_Hangar`, tx, p.termZ + tLen / 2 + 120, rot);
         p.ap.add(mergeByMaterial(kitGroup, disposables));
       }
+      onKitLoaded?.(gltf.scene);
       applyKitEmissive();
     })
     .catch((err) => console.warn('[secondaryAirports] 機場套件載入失敗，保留簡化模型：', err));
