@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { QUALITY_PRESETS, QUALITY_PROFILES } from '../engine/qualityProfiles';
-import { heightFactor, nearDistance, pickLevel, NEAR_AHEAD, type LandmarkRange } from './landmarkSystem';
+import { heightFactor, nearDistance, pickLevel, siteTrees, NEAR_AHEAD, type LandmarkRange } from './landmarkSystem';
+import { LANDMARK_SURFACES } from './landmarkDetail';
 import type { WorldLayout } from '../../sim/terrainData';
 import { reserveLabel, type LabelBox } from '../../components/map/mapDraw';
 
@@ -43,7 +44,7 @@ describe('地標分層', () => {
 
 describe('地標套件', () => {
   interface Gltf {
-    nodes: Array<{ name: string }>;
+    nodes: Array<{ name: string; extras?: { trees?: number[] } }>;
     materials: Array<{ name: string }>;
     images?: unknown[];
   }
@@ -76,6 +77,26 @@ describe('地標套件', () => {
     }
     assert.ok(get('north_near').has('LM_miramar_Wheel'));
   });
+  test('近景材質細節對應到的材質都存在', () => {
+    for (const name of Object.keys(LANDMARK_SURFACES)) assert.ok(shared.has(name), name);
+  });
+  test('場地樹木：遠景檔記錄樹木位置，樹高與樹種合理，且都在地標場地附近', () => {
+    let total = 0;
+    for (const l of layout.landmarks) {
+      if (!l.model) continue;
+      const flat = read(l.model.kit).nodes.find((n) => n.name === l.model!.node)?.extras?.trees ?? [];
+      assert.equal(flat.length % 5, 0, l.id);
+      const origin = { x: l.x, y: 0, z: l.z };
+      for (const t of siteTrees({ trees: flat }, origin, l.model.rot_deg)) {
+        assert.ok(t.h >= 2 && t.h <= 25, `${l.id} 樹高 ${t.h}`);
+        assert.ok([0, 1, 2, 3].includes(t.species), `${l.id} 樹種 ${t.species}`);
+        const out = Math.min(...l.model.clear.map(([e, n, r]) => Math.hypot(t.x - l.x - e, l.z - t.z - n) - r));
+        assert.ok(out < 40, `${l.id} 有樹離場地 ${out.toFixed(0)} m`);
+        total++;
+      }
+    }
+    assert.ok(total > 1000, `共 ${total} 棵`);
+  });
   test('地標場地互不重疊，也不壓到跑道', () => {
     const sites = layout.landmarks.filter((l) => l.model).map((l) => ({ id: l.id, discs: l.model!.clear.map(([e, n, r]) => [l.x + e, l.z - n, r]) }));
     assert.equal(sites.length, 28);
@@ -90,6 +111,21 @@ describe('地標套件', () => {
         }
       }
     }
+  });
+});
+
+describe('場地樹木座標換算', () => {
+  const origin = { x: 1000, y: 20, z: -500 };
+  test('東、北、高度換算為世界座標（+X 東、−Z 北）', () => {
+    assert.deepEqual(siteTrees({ trees: [30, 40, 1.5, 8, 2] }, origin), [{ x: 1030, y: 21.5, z: -540, h: 8, species: 2 }]);
+  });
+  test('旋轉方向與模型相同（順時針為正）', () => {
+    const [t] = siteTrees({ trees: [0, 10, 0, 6, 0] }, origin, 90);
+    assert.ok(Math.abs(t.x - 1010) < 1e-9 && Math.abs(t.z + 500) < 1e-9);
+  });
+  test('沒有資料或格式不符時不種樹', () => {
+    assert.deepEqual(siteTrees(undefined, origin), []);
+    assert.deepEqual(siteTrees({ trees: [1, 2, 3] }, origin), []);
   });
 });
 

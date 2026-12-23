@@ -237,7 +237,7 @@ export function buildIslandWorld(
   const southLandmarks = buildSouthLandmarks();
   group.add(southLandmarks.group);
   // 各地特色建築（第四輪）：精細模型套件，靠近才下載
-  const landmarks = buildLandmarkSystem();
+  const landmarks = buildLandmarkSystem((trees) => vegetation.plant(trees));
   group.add(landmarks.group);
   // 機場地面細節（Q2）：滑行道標誌牌、進場燈架、儀降天線
   const airfieldDetails = buildAirfieldDetails();

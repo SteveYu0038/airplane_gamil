@@ -36,7 +36,7 @@ import {
   type ImpostorAtlas,
   type TreeModel,
 } from './treeModels';
-import { hash2, heightFactor, packRgb, pickSpecies, townTreeDensity, treeDensity, type SiteSample } from './vegetationRules';
+import { hash2, heightFactor, packRgb, pickSpecies, townTreeDensity, treeDensity, type SiteSample, type Species } from './vegetationRules';
 
 export interface VegetationSettings {
   enabled: boolean;
@@ -46,6 +46,16 @@ export interface VegetationSettings {
   farM: number;
   /** 密度倍率 0～1 */
   density: number;
+}
+
+/** 指定位置的樹（地標庭園等人工栽植）：世界座標與樹根高度由呼叫端決定，不隨地形重算 */
+export interface PlantedTree {
+  x: number;
+  y: number;
+  z: number;
+  /** 樹高（公尺） */
+  h: number;
+  species: Species;
 }
 
 export const VEGETATION_OFF: Readonly<VegetationSettings> = { enabled: false, nearM: 0, farM: 0, density: 0 };
@@ -86,6 +96,8 @@ interface Cell {
   /** 等待房屋配置的期限（遊戲時間，秒） */
   waitUntil?: number;
   n: number;
+  /** 前 wild 棵為依規則散布的樹（樹根隨地形重算），其餘為指定位置的樹 */
+  wild: number;
   px: Float32Array;
   py: Float32Array;
   pz: Float32Array;
@@ -617,6 +629,8 @@ export class VegetationSystem {
   private readonly nearMeshes: THREE.Mesh[] = [];
   private readonly shadePool: InstancePool;
   private readonly shadeFar = { value: SHADE_FAR_M };
+  /** 指定位置的樹，以格子編號分組 */
+  private readonly planted = new Map<string, PlantedTree[]>();
   private readonly foliageUniforms: Record<string, THREE.IUniform>;
   private foliage: THREE.Texture | null = null;
   private foliageN: THREE.Texture | null = null;
@@ -783,6 +797,18 @@ export class VegetationSystem {
     this.midMesh.visible = settings.enabled;
   }
 
+  /** 加入指定位置的樹；所在格子若已產生會重新產生 */
+  plant(trees: readonly PlantedTree[]): void {
+    for (const t of trees) {
+      const key = `${Math.floor(t.x / CELL_M)}_${Math.floor(t.z / CELL_M)}`;
+      const list = this.planted.get(key);
+      if (list) list.push(t);
+      else this.planted.set(key, [t]);
+      const c = this.cells.get(key);
+      if (c && c.state !== 'new') c.regen = true;
+    }
+  }
+
   private keepRef(): number {
     return Math.max(300, this.settings.farM * KEEP_REF);
   }
@@ -945,6 +971,7 @@ export class VegetationSystem {
       state: 'new',
       retryAt: 0,
       n: 0,
+      wild: 0,
       px: new Float32Array(0),
       py: new Float32Array(0),
       pz: new Float32Array(0),
@@ -1038,13 +1065,14 @@ export class VegetationSystem {
       }
     }
     c.maskLevel = maskLevel === 3 ? -1 : maskLevel;
-    if (!any) {
+    const planted = this.planted.get(`${c.cx}_${c.cz}`) ?? [];
+    if (!any && !planted.length) {
       c.state = 'empty';
       c.n = 0;
       return;
     }
 
-    const max = CAND_PER_SIDE * CAND_PER_SIDE;
+    const max = (any ? CAND_PER_SIDE * CAND_PER_SIDE : 0) + planted.length;
     const px = new Float32Array(max);
     const py = new Float32Array(max);
     const pz = new Float32Array(max);
@@ -1057,7 +1085,7 @@ export class VegetationSystem {
     let n = 0;
     const gx0 = c.cx * CAND_PER_SIDE;
     const gz0 = c.cz * CAND_PER_SIDE;
-    for (let b = 0; b < CAND_PER_SIDE; b++) {
+    for (let b = 0; any && b < CAND_PER_SIDE; b++) {
       for (let a = 0; a < CAND_PER_SIDE; a++) {
         const gx = gx0 + a;
         const gz = gz0 + b;
@@ -1111,6 +1139,25 @@ export class VegetationSystem {
         n++;
       }
     }
+    c.wild = n;
+    for (const t of planted) {
+      const gx = Math.round(t.x * 4);
+      const gz = Math.round(t.z * 4);
+      const variants = SPECIES_MODELS[t.species];
+      const mi = variants[Math.min(variants.length - 1, Math.floor(hash2(gx, gz, 8) * variants.length))];
+      px[n] = t.x - this.anchor.x;
+      py[n] = t.y;
+      pz[n] = t.z - this.anchor.z;
+      scale[n] = t.h / this.models[mi].height;
+      model[n] = mi;
+      open[n] = 1;
+      rank[n] = hash2(gx, gz, 7);
+      aux[n * 4] = hash2(gx, gz, 4) * Math.PI * 2;
+      aux[n * 4 + 1] = -1;
+      aux[n * 4 + 2] = 0.85 + hash2(gx, gz, 6) * 0.3;
+      aux[n * 4 + 3] = mi + rank[n] * 0.99;
+      n++;
+    }
     c.n = n;
     c.px = px.slice(0, n);
     c.py = py.slice(0, n);
@@ -1127,7 +1174,7 @@ export class VegetationSystem {
 
   private refreshHeights(c: Cell): void {
     c.heightDirty = false;
-    for (let i = 0; i < c.n; i++) {
+    for (let i = 0; i < c.wild; i++) {
       const y = this.terrain.surfaceHeight(c.px[i] + this.anchor.x, c.pz[i] + this.anchor.z);
       if (y !== null) c.py[i] = y - 0.25;
     }

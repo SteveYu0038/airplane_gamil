@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { getWorldLayout, type WorldLandmark } from '../../sim/terrainData';
 import { createGltfLoader } from '../loaders/gltf';
 import { applyFloodLight, applyWindowLights } from '../night/windowLights';
+import type { PlantedTree } from '../vegetation/vegetationSystem';
+import { applyLandmarkDetail, LANDMARK_SURFACES, landmarkTime } from './landmarkDetail';
 
 /**
  * 各地特色建築（第四輪）：依世界資料 landmarks[].model 放置 landmarks_<套件>.glb 的精細模型。
@@ -136,7 +138,25 @@ const FLOOD: Record<string, number> = {
 /** 只當作地面的材質：不投射陰影 */
 const GROUND_MATERIALS = new Set(['M_LMK_Paving', 'M_LMK_Grass', 'M_LMK_Water']);
 
-export function buildLandmarkSystem(): LandmarkSystemBundle {
+/**
+ * 場地樹木：模型檔根節點的 extras.trees 為 [東, 北, 離原點高度, 樹高, 樹種] × 棵數（公尺）。
+ * 換算成世界座標後交給植被系統，與周邊樹林使用同一套模型、遠景圖集與樹影。
+ */
+export function siteTrees(extras: unknown, origin: { x: number; y: number; z: number }, rotDeg = 0): PlantedTree[] {
+  const flat = (extras as { trees?: unknown } | undefined)?.trees;
+  if (!Array.isArray(flat) || flat.length % 5 !== 0) return [];
+  const a = (-rotDeg * Math.PI) / 180;
+  const c = Math.cos(a);
+  const s = Math.sin(a);
+  const out: PlantedTree[] = [];
+  for (let i = 0; i < flat.length; i += 5) {
+    const [e, n, y, h, species] = flat.slice(i, i + 5) as number[];
+    out.push({ x: origin.x + c * e - s * n, y: origin.y + y, z: origin.z - s * e - c * n, h, species });
+  }
+  return out;
+}
+
+export function buildLandmarkSystem(plant: (trees: PlantedTree[]) => void = () => {}): LandmarkSystemBundle {
   const group = new THREE.Group();
   group.name = 'Landmarks';
   const disposables = new Set<{ dispose: () => void }>();
@@ -183,6 +203,9 @@ export function buildLandmarkSystem(): LandmarkSystemBundle {
       return found;
     }
     src.vertexColors = true;
+    for (const t of [src.map, src.normalMap]) if (t) t.anisotropy = 8;
+    const surface = LANDMARK_SURFACES[src.name];
+    if (surface) applyLandmarkDetail(src, surface);
     if (src.emissiveMap) applyWindowLights(src, { frame: false, litRatio: 0.62 });
     const flood = FLOOD[src.name];
     if (flood) applyFloodLight(src, flood);
@@ -216,6 +239,7 @@ export function buildLandmarkSystem(): LandmarkSystemBundle {
       }
       const base = new THREE.Matrix4().makeRotationY((-(md.rot_deg ?? 0) * Math.PI) / 180).setPosition(p.pos.x - kit.origin.x, p.pos.y, p.pos.z - kit.origin.z);
       collect(node, p.lod[far ? 1 : 0], base);
+      if (far) plant(siteTrees(scene.getObjectByName(md.node)?.userData, p.pos, md.rot_deg));
       const wheel = far ? undefined : scene.getObjectByName(`${md.node}_Wheel`);
       if (wheel) {
         p.wheelBase.copy(base).multiply(new THREE.Matrix4().makeTranslation(wheel.position));
@@ -291,6 +315,7 @@ export function buildLandmarkSystem(): LandmarkSystemBundle {
       applyNight();
     },
     update: (cam, t) => {
+      landmarkTime.value = t % 3600;
       const beacon = materials.get('M_LMK_Beacon');
       if (beacon) beacon.emissiveIntensity = (t % 1.5 < 0.55 ? 1 : 0.12) * (mode === 'day' ? 1.2 : 4);
       for (const kit of kits.values()) {
