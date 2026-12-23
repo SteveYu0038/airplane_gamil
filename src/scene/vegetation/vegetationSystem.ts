@@ -15,6 +15,7 @@ import {
   getAirportBlendFactor,
   getTerrainTilesInfo,
   isInAirportSite,
+  isInLandmarkSite,
   isInAnyRunwayCorridor,
   sampleLandcover,
 } from '../../sim/terrainData';
@@ -765,7 +766,7 @@ export class VegetationSystem {
         site.slope = Math.hypot((hr - hl) / wx, (hd - hu) / wz);
         site.z = z;
         let dens = treeDensity(site) * this.settings.density;
-        if (dens > 0 && (getAirportBlendFactor(x, z) < 0.98 || isInAirportSite(x, z, 80) || isInAnyRunwayCorridor(x, z))) {
+        if (dens > 0 && (getAirportBlendFactor(x, z) < 0.98 || isInAirportSite(x, z, 80) || isInAnyRunwayCorridor(x, z) || isInLandmarkSite(x, z, 5))) {
           dens = 0;
           excludedSome = true;
         }
@@ -806,7 +807,7 @@ export class VegetationSystem {
         const k = j0 * SUB_N + i0;
         const p = (d[k] * (1 - ti) + d[k + 1] * ti) * (1 - tj) + (d[k + SUB_N] * (1 - ti) + d[k + SUB_N + 1] * ti) * tj;
         if (hash2(gx, gz, 1) >= p) continue;
-        if (excludedSome && (getAirportBlendFactor(x, z) < 0.98 || isInAirportSite(x, z, 80) || isInAnyRunwayCorridor(x, z))) continue;
+        if (excludedSome && (getAirportBlendFactor(x, z) < 0.98 || isInAirportSite(x, z, 80) || isInAnyRunwayCorridor(x, z) || isInLandmarkSite(x, z, 5))) continue;
         const y = this.terrain.surfaceHeight(x, z);
         if (y === null || y < 1.5) continue;
         // 樹種依最近的取樣點（地表分類不內插），高度用實際樹根高度

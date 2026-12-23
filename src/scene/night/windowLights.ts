@@ -60,7 +60,7 @@ export function windowLightChunk(frame: boolean, litRatio: number): string {
   }`;
 }
 
-/** 安裝到 MeshStandardMaterial（支援 InstancedMesh 的 instanceMatrix） */
+/** 安裝到 MeshStandardMaterial（支援 InstancedMesh 的 instanceMatrix 與 BatchedMesh 的 batchingMatrix） */
 export function applyWindowLights(mat: THREE.MeshStandardMaterial, opts: WindowLightOptions): void {
   const litRatio = opts.litRatio ?? 0.55;
   const prev = mat.onBeforeCompile;
@@ -79,6 +79,10 @@ export function applyWindowLights(mat: THREE.MeshStandardMaterial, opts: WindowL
             wwp = instanceMatrix * wwp;
             wwn = mat3(instanceMatrix) * wwn;
           #endif
+          #ifdef USE_BATCHING
+            wwp = batchingMatrix * wwp;
+            wwn = mat3(batchingMatrix) * wwn;
+          #endif
           wwp = modelMatrix * wwp;
           vWinWorld = wwp.xyz;
           vWinNormal = mat3(modelMatrix) * wwn;
@@ -90,5 +94,23 @@ export function applyWindowLights(mat: THREE.MeshStandardMaterial, opts: WindowL
   };
   const prevKey = mat.customProgramCacheKey?.bind(mat);
   mat.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|win${opts.frame ? 1 : 0}${litRatio}`;
+  mat.needsUpdate = true;
+}
+
+/**
+ * 建物泛光照明：夜間依表面顏色加上柔和的暖色照明（地標、古蹟的外牆與屋頂），白天為 0。
+ * strength 為遊戲設定值，不是實測照度。
+ */
+export function applyFloodLight(mat: THREE.MeshStandardMaterial, strength: number): void {
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (shader, renderer) => {
+    prev?.call(mat, shader, renderer);
+    shader.uniforms.uFloodNight = nightUniforms.uNight;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uFloodNight;')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.86, 0.66) * (uFloodNight * ${strength.toFixed(3)});`);
+  };
+  const prevKey = mat.customProgramCacheKey?.bind(mat);
+  mat.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|flood${strength}`;
   mat.needsUpdate = true;
 }

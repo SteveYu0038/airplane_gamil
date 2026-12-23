@@ -599,6 +599,16 @@ try {
     else fail(`道路異常：狀態 ${roadState}、網格 ${meshes}`);
   }
 
+  // 13i-2. 各地特色建築：主機場距淡江大橋約 10 km，遠景檔應下載並顯示
+  {
+    const count = await page
+      .waitForFunction(() => Number(document.body.dataset.landmarks ?? 0) > 0, null, { timeout: 60_000, polling: 500 })
+      .then(() => page.evaluate(() => Number(document.body.dataset.landmarks)))
+      .catch(() => 0);
+    if (count > 0) pass(`各地特色建築：顯示 ${count} 處`);
+    else fail('各地特色建築未載入');
+  }
+
   // 13j. S1 一鍵效能基準：?bench=fast 跑完 3 場景 × 4 畫質，產生 12 段結果與表格，結束後還原設定
   {
     const benchPage = await browser.newPage({ viewport: { width: 960, height: 540 } });

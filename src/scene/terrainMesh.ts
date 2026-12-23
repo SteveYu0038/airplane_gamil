@@ -18,6 +18,7 @@ import { buildKinmenScenery } from './kinmenScenery';
 import { buildSeaScenery } from './seaScenery';
 import { buildThemeIslands } from './themeIslands';
 import { buildSouthLandmarks } from './southLandmarks';
+import { buildLandmarkSystem, type LandmarkRange, type LandmarkStats } from './landmarks/landmarkSystem';
 import { buildAirfieldDetails } from './airfieldDetails';
 import { createTerrainStreamer } from './terrainStreamer';
 import type { ProceduralTexturePack } from './proceduralTextures';
@@ -43,6 +44,9 @@ export interface IslandWorldBundle {
   setRoads: (settings: RoadSettings) => void;
   /** 機場近景細部（空橋、地勤車、標線、停放客機）的顯示距離（公尺，依畫質） */
   setAirportDetail: (distanceM: number) => void;
+  /** 各地地標的分層與隱藏距離（依畫質） */
+  setLandmarkRange: (range: LandmarkRange) => void;
+  getLandmarkStats: () => LandmarkStats;
   getMainAirportStats: () => { mounted: boolean; parked: number; nearVisible: boolean };
   getRoadStats: () => RoadStats;
   /** V6 海況：地面平均風速（kt）與來向（度）→ 湧浪、白浪、碎浪 */
@@ -231,6 +235,9 @@ export function buildIslandWorld(
   // 中南部地標（85 大樓、鵝鑾鼻燈塔、高雄港、日月潭）：相機接近時才載入分塊並建立
   const southLandmarks = buildSouthLandmarks();
   group.add(southLandmarks.group);
+  // 各地特色建築（第四輪）：精細模型套件，靠近才下載
+  const landmarks = buildLandmarkSystem();
+  group.add(landmarks.group);
   // 機場地面細節（Q2）：滑行道標誌牌、進場燈架、儀降天線
   const airfieldDetails = buildAirfieldDetails();
   group.add(airfieldDetails.group);
@@ -270,6 +277,7 @@ export function buildIslandWorld(
     coastNear.update(seaCam.x, seaCam.z, dt, Math.max(1.5, frameMs * 0.04) * (coastNear.ready ? 1 : 2));
     coastFar.update(seaCam.x, seaCam.z, dt, Math.max(0.5, frameMs * 0.015));
     themeIslands.update(seaCam, elapsedTime);
+    landmarks.update(seaCam, elapsedTime);
     secondaryAirports.update(elapsedTime);
     mainAirport.update(seaCam, elapsedTime, dt);
     sockMesh.rotation.y = 0.25 + Math.sin(elapsedTime * 2.4) * 0.16;
@@ -281,6 +289,7 @@ export function buildIslandWorld(
     secondaryAirports.setTimeOfDay(mode);
     kinmenScenery.setTimeOfDay(mode);
     southLandmarks.setTimeOfDay(mode);
+    landmarks.setTimeOfDay(mode);
     seaScenery.setTimeOfDay(mode);
     themeIslands.setTimeOfDay(mode);
     airportLights.setTimeOfDay(mode);
@@ -301,6 +310,8 @@ export function buildIslandWorld(
     getVegetationStats: () => vegetation.getStats(),
     setRoads: (settings) => roads.apply(settings),
     setAirportDetail: (m) => mainAirport.setDetailDistance(m),
+    setLandmarkRange: (r) => landmarks.setRange(r),
+    getLandmarkStats: () => landmarks.getStats(),
     getMainAirportStats: () => mainAirport.getStats(),
     getRoadStats: () => roads.getStats(),
     setSeaWind: (kt, fromDeg) => Object.assign(seaTarget, seaLookFromWind(kt, fromDeg)),
@@ -316,6 +327,7 @@ export function buildIslandWorld(
       secondaryAirports.dispose();
       kinmenScenery.dispose();
       southLandmarks.dispose();
+      landmarks.dispose();
       seaScenery.dispose();
       themeIslands.dispose();
       airfieldDetails.dispose();

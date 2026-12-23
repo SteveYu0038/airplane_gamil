@@ -214,13 +214,24 @@ export function drawAirports(
   }
 }
 
-/** 地標與城市名稱 */
+/** 標籤外框 [左, 上, 右, 下]（畫面像素） */
+export type LabelBox = readonly [number, number, number, number];
+/** 與已放置的標籤都不重疊時登記並回傳 true；重疊則回傳 false（不畫，標記仍在） */
+export function reserveLabel(placed: LabelBox[], box: LabelBox): boolean {
+  if (placed.some((q) => box[0] < q[2] && box[2] > q[0] && box[1] < q[3] && box[3] > q[1])) return false;
+  placed.push(box);
+  return true;
+}
+
+/** 地標與城市名稱：地標密集時（例如台北市區）只畫不重疊的名稱，放大後陸續出現；目標地標優先 */
 export function drawLandmarks(
   ctx: CanvasRenderingContext2D,
   view: MapView,
   pois: readonly NavPoi[],
   opts: { cities: boolean; fontPx: number; useShortName: boolean; highlightId?: string | null; labelClip?: LabelClip },
 ): void {
+  const placed: LabelBox[] = [];
+  const labels: Array<{ name: string; x: number; y: number }> = [];
   for (const p of pois) {
     if (p.kind === 'airport') continue;
     if (p.kind === 'city' && !opts.cities) continue;
@@ -242,8 +253,19 @@ export function drawLandmarks(
     ctx.fillRect(-s, -s, s * 2, s * 2);
     ctx.strokeRect(-s, -s, s * 2, s * 2);
     ctx.restore();
-    if (showLabel) haloText(ctx, name, x + 8, y, '#fef3c7', `600 ${opts.fontPx}px "Noto Sans TC", sans-serif`, 'left');
+    if (!showLabel) continue;
+    if (p.id === opts.highlightId) labels.unshift({ name, x, y });
+    else labels.push({ name, x, y });
   }
+  const font = `600 ${opts.fontPx}px "Noto Sans TC", sans-serif`;
+  ctx.save();
+  ctx.font = font;
+  const visible = labels.filter((l) => {
+    const h = opts.fontPx * 0.62;
+    return reserveLabel(placed, [l.x + 6, l.y - h, l.x + 10 + ctx.measureText(l.name).width, l.y + h]);
+  });
+  ctx.restore();
+  for (const l of visible) haloText(ctx, l.name, l.x + 8, l.y, '#fef3c7', font, 'left');
 }
 
 /** 任務航線（任務工作串提供；無任務時不畫） */

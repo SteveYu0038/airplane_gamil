@@ -10,6 +10,7 @@ import {
   getAirportBlendFactor,
   getWorldLayout,
   isInAirportSite,
+  isInLandmarkSite,
   loadTilesAround,
   tilesReadyAround,
   isInAnyRunwayCorridor,
@@ -210,7 +211,7 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
         const sz = c.z;
         const rr = type === 'temple' ? 40 : 95;
         if (sampleLandcover(sx, sz) !== LANDCOVER.urban || sampleTerrainHeight(sx, sz) < MIN_LAND_HEIGHT_M) continue;
-        if (getAirportBlendFactor(sx, sz) < 0.95 || isInAnyRunwayCorridor(sx, sz) || isInAirportSite(sx, sz, 100)) continue;
+        if (getAirportBlendFactor(sx, sz) < 0.95 || isInAnyRunwayCorridor(sx, sz) || isInAirportSite(sx, sz, 100) || isInLandmarkSite(sx, sz, rr)) continue;
         if (sampleTerrainSlope(sx, sz) > 0.08) continue;
         if (tower101 && Math.hypot(sx - tower101.x, sz - tower101.z) < 300) continue;
         if (reserved.some((q) => Math.hypot(q.x - sx, q.z - sz) < 300)) continue;
@@ -268,6 +269,8 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
       if (sampleTerrainHeight(jx, jz) < MIN_LAND_HEIGHT_M) return false;
       if (getAirportBlendFactor(jx, jz) < 0.95) return false;
       if (isInAnyRunwayCorridor(jx, jz) || isInAirportSite(jx, jz)) return false;
+      // 地標場地：外擴一棟建築的半深
+      if (isInLandmarkSite(jx, jz, 20)) return false;
       if (sampleTerrainSlope(jx, jz) > slopeMax) return false;
       if (tower101 && Math.hypot(jx - tower101.x, jz - tower101.z) < 120) return false;
       if (reserved.some((q) => Math.hypot(q.x - jx, q.z - jz) < q.r)) return false;

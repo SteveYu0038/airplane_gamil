@@ -6,6 +6,8 @@ import {
   getAirports,
   getLakes,
   isInAirportSite,
+  hasLandmarkSiteNear,
+  isInLandmarkSite,
   isWorldDataLoaded,
   sampleTerrainHeight,
 } from '../../sim/terrainData';
@@ -70,6 +72,8 @@ interface TileState {
   builtAt: Record<Tier, number>;
   /** 分塊附近有機場場站（需逐點檢查是否在場站內） */
   nearAirport: boolean;
+  /** 分塊內有地標場地（道路不穿過 1:1 的建物；河川照常鋪） */
+  nearLandmark: boolean;
   /** 下載失敗後可再試的時間（this.time，秒） */
   retryAt: number;
 }
@@ -414,6 +418,7 @@ export class RoadSystem {
           dirty: { a: false, b: false, c: false },
           builtAt: { a: -1e9, b: -1e9, c: -1e9 },
           nearAirport: false,
+          nearLandmark: false,
           retryAt: 0,
         });
       }
@@ -438,6 +443,7 @@ export class RoadSystem {
         t.status = 'ready';
         // 機場場站與主機場平台不鋪路：分塊 6 km 內有機場才逐點檢查（省下大部分呼叫）
         t.nearAirport = rectDistance(t.rect, 0, RUNWAY_CONFIG.centerZ) < 6000 || getAirports().some((a) => rectDistance(t.rect, a.x, a.z) < 6000);
+        t.nearLandmark = hasLandmarkSiteNear(t.rect.minX, t.rect.minZ, t.rect.maxX, t.rect.maxZ);
       })
       .finally(() => {
         this.loading--;
@@ -522,19 +528,21 @@ export class RoadSystem {
     const data = job.tile.data!;
     const height = (x: number, z: number) => this.terrain.surfaceHeight(x, z) ?? sampleTerrainHeight(x, z);
     const skip = job.tile.nearAirport ? (x: number, z: number) => getAirportBlendFactor(x, z) < 0.999 || isInAirportSite(x, z, 0) : undefined;
+    const skipRoad = job.tile.nearLandmark ? (x: number, z: number) => isInLandmarkSite(x, z) || (skip?.(x, z) ?? false) : skip;
     while (job.line < data.lines.length) {
       const ln = data.lines[job.line++];
       const style = KIND_STYLE[ln.kind];
       if (!style || style.tier !== job.tier) continue;
       const sink = style.group === 'water' ? job.water : job.road;
+      const skipAt = style.group === 'water' ? skip : skipRoad;
       if (ln.bridge) {
         // 橋面：兩端地面高度直線內插，不低於地面 0.8 m
         const n = ln.pts.length / 2;
         const h0 = height(ln.pts[0], ln.pts[1]);
         const h1 = height(ln.pts[(n - 1) * 2], ln.pts[(n - 1) * 2 + 1]);
-        buildRibbon(sink, ln.pts, style.widthM, ln.kind, ROAD_STEP_M, (x, z, t) => Math.max(h0 + (h1 - h0) * t, height(x, z) + 0.8), skip);
+        buildRibbon(sink, ln.pts, style.widthM, ln.kind, ROAD_STEP_M, (x, z, t) => Math.max(h0 + (h1 - h0) * t, height(x, z) + 0.8), skipAt);
       } else {
-        buildRibbon(sink, ln.pts, style.widthM, ln.kind, ROAD_STEP_M, (x, z) => height(x, z), skip);
+        buildRibbon(sink, ln.pts, style.widthM, ln.kind, ROAD_STEP_M, (x, z) => height(x, z), skipAt);
       }
       if ((job.line & 15) === 0 && performance.now() - t0 > budgetMs) return false;
     }

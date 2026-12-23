@@ -19,7 +19,8 @@
       "models/airport_kit.glb",
       "models/city_kit.glb",
       "models/landmark_taipei_101.glb",
-      "world/world_layout_v08.json",
+      "models/landmarks_north.glb",
+      "world/world_layout_v09.json",
       "world/overview_v03.bin",
       "world/sat/v01/overview.webp",
       "world/region_kinmen_height_v02.bin",
@@ -135,6 +136,22 @@
       "groupByFallback": "共用",
       "maxTrianglesPerGroup": 120000,
       "maxTrianglesPerNode": 16000,
+      "maxFileBytes": 8388608
+    },
+    {
+      "file": "landmarks_north.glb",
+      "tier": "B",
+      "groupBy": "^LM_([a-z0-9_]+?)(?:_LOD\\d|_Wheel)?$",
+      "groupByFallback": "共用",
+      "maxTrianglesPerGroup": 60000,
+      "maxFileBytes": 8388608
+    },
+    {
+      "file": "landmarks_north_near.glb",
+      "tier": "B",
+      "groupBy": "^LM_([a-z0-9_]+?)(?:_LOD\\d|_Wheel)?$",
+      "groupByFallback": "共用",
+      "maxTrianglesPerGroup": 120000,
       "maxFileBytes": 8388608
     }
   ]

@@ -416,6 +416,7 @@ export class FlightEngine {
     const roads = this.isSoftwareGl && !this.postFxOnSoftwareGl ? ROADS_SOFTWARE_GL : p.roads;
     this.world.setRoads(roads);
     this.world.setAirportDetail(p.airportDetailM);
+    this.world.setLandmarkRange(p.landmarks);
     this.envRig.setCloudSettings(this.isSoftwareGl && !this.postFxOnSoftwareGl ? CLOUDS_SOFTWARE_GL : p.clouds);
     document.body.dataset.roads = roads.enabled ? 'on' : 'off';
     this.applyBenchOverride(veg);
@@ -1079,6 +1080,8 @@ export class FlightEngine {
       document.body.dataset.coastfield = ws.coastReady ? 'ready' : 'pending';
       // V5 道路網格數
       document.body.dataset.roadmeshes = String(this.world.getRoadStats().meshes);
+      // 已載入並顯示的地標數
+      document.body.dataset.landmarks = String(this.world.getLandmarkStats().visible);
       // V2 雲團數
       document.body.dataset.cloudpuffs = String(this.envRig.getCloudStats().puffs);
     }
