@@ -5,10 +5,10 @@
 #       範圍內全部為 OpenStreetMap 衍生資料（ODbL-1.0，© OpenStreetMap contributors）。
 #
 # 用法（在 repo 根目錄執行）：
-#   python3 -I tools/world/build_coast_v01.py <land.parquet> <water.parquet> <infra.parquet> <v03 資料夾> public/world
+#   python3 -I tools/world/build_coast_v01.py <land.parquet> <water.parquet> <works.parquet> <v03 資料夾> public/world
 #   land.parquet：base/land，subtype = land，欄位 subtype, class, geometry
 #   water.parquet：base/water（不含 ocean），欄位 subtype, class, geometry
-#   infra.parquet：base/infrastructure 的 breakwater 與 pier，欄位 class, geometry
+#   works.parquet：防波堤與突堤（find_moles_v01.py 的輸出），欄位 class, geometry
 #   <v03 資料夾>：world_layout_v11.json 與它引用的分塊、區域檔（目前版本已不含這些檔案，可由 git 提交 9cb2cb7 取得）
 #
 # 原本的海陸界線由 DEM（GLO-90，海拔 0.5 m）判定，有兩個問題：
@@ -45,6 +45,8 @@ KEEP_LINES = [[(-47516, 138785), (-47929, 138054)], [(-45975, 141181), (-45525, 
 KEEP_M = 320.0
 # 防波堤與突堤：扣除時往外多扣的寬度，以及視為細長結構的最大平均寬度（公尺）
 WORK_MARGIN_M, WORK_WIDTH_M = 9.0, 40.0
+# 扣除後殘留在結構兩側的細條：寬度不到 SLIVER_M、離結構 SLIVER_NEAR_M 以內的改為海
+SLIVER_M, SLIVER_NEAR_M = 60.0, 45.0
 # 算進海面的內陸水域：寬闊的河口、潟湖與港池（其餘由道路與水系分塊畫成水面多邊形）
 OPEN_WATER = {'river', 'lake', 'water', 'canal', 'physical'}
 
@@ -140,6 +142,27 @@ def signed_distance(m, limit):
     return out
 
 
+def drop_slivers(land10, thin, x0, z0):
+    """來源的陸地輪廓含堤腳與消波塊，扣除堤頂後會在兩側留下細條；逐座在附近範圍內清掉"""
+    H, W = land10.shape
+    k = int(SLIVER_M / PX / 2)
+    yy, xx = np.mgrid[-k:k + 1, -k:k + 1]
+    disc = yy * yy + xx * xx <= k * k + 1
+    pad = int((SLIVER_NEAR_M + SLIVER_M) / PX) + 3
+    src = land10.copy()
+    for g in thin:
+        b = g.bounds
+        i0, i1 = max(0, int((b[1] - z0) / PX) - pad), min(H, int((b[3] - z0) / PX) + pad)
+        j0, j1 = max(0, int((b[0] - x0) / PX) - pad), min(W, int((b[2] - x0) / PX) + pad)
+        if i1 - i0 < 3 or j1 - j0 < 3:
+            continue
+        cut = src[i0:i1, j0:j1]
+        near = raster([g.buffer(SLIVER_NEAR_M)], lambda a: a, x0 + j0 * PX, z0 + i0 * PX, j1 - j0, i1 - i0) > 0
+        wide = ndi.binary_opening(np.pad(cut, k, mode='edge'), disc)[k:-k, k:-k]
+        land10[i0:i1, j0:j1] &= wide | ~near
+    return land10
+
+
 def rebuild(h, c, x0, z0, land_g, water_g, river_g, works, tf, quays):
     """回傳新的高度、地表分類與統計"""
     rows, cols = h.shape
@@ -150,7 +173,7 @@ def rebuild(h, c, x0, z0, land_g, water_g, river_g, works, tf, quays):
     thin = [shapely.transform(g, tf) for g in works]
     thin = [g.buffer(WORK_MARGIN_M + (3 if g.geom_type == 'LineString' else 0)) for g in thin if 2 * g.area / max(g.length, 1) < WORK_WIDTH_M]
     works10 = raster(thin, lambda a: a, x0, z0, W, H) > 0
-    land10 &= ~works10
+    land10 = drop_slivers(land10 & ~works10, thin, x0, z0)
     real = at_vertices(land10, rows, cols) >= .5
     wet = at_vertices(water10, rows, cols) >= .5
 
@@ -161,7 +184,7 @@ def rebuild(h, c, x0, z0, land_g, water_g, river_g, works, tf, quays):
     mouth = np.isin(lab, np.setdiff1d(np.unique(lab[ndi.binary_dilation(~real, np.ones((3, 3)), iterations=3)]), [0]))
     open_water = thick(lagoon, 1, 50) | mouth
     # 原本是陸地、岸線資料是海：成片的沙洲與潮間帶保留，細條改為海
-    near_works = ndi.binary_dilation(at_vertices(works10, rows, cols) > 0, np.ones((3, 3)))
+    near_works = ndi.binary_dilation(at_vertices(works10, rows, cols) > 0, np.ones((3, 3)), iterations=2)
     flats = thick(was & ~real & ~near_works, 1, 30)
     # 機場周邊依遊戲場站配置（1:1），不跟隨實際岸線
     field = ndi.binary_dilation(c == AIRPORT, np.ones((3, 3)), iterations=6)
