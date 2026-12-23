@@ -31,6 +31,7 @@ import { createControlSurfaceRig, type ControlSurfaceNames } from './controlSurf
 import { createWheelSet, gearSequence } from './gearRig';
 import { A350_WING_FLEX, createWingFlexRig, wingLoadRatio } from './wingFlex';
 import { applyLetteringSwitch, applySeamFade } from './seamFade';
+import { createShadowHull } from './shadowHull';
 
 const BASE_URL = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
 export const AIRBUS_MODEL_URL = `${BASE_URL}models/airbus_a320neo.glb`;
@@ -101,6 +102,12 @@ export function useBackFaceShadow(mesh: THREE.Mesh): void {
   for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) m.shadowSide = THREE.BackSide;
 }
 
+/** 背光面陰影會在翼根漏光，機身內再放一個只畫進陰影圖的內殼（見 shadowHull.ts） */
+function addShadowHull(scene: THREE.Object3D, bodyName: string): void {
+  const body = scene.getObjectByName(bodyName) as THREE.Mesh | undefined;
+  if (body?.isMesh) createShadowHull(body);
+}
+
 /** 以 GLTFLoader 下載並綁定預設 Airbus 模型 */
 export async function loadAirbusModel(
   url: string = AIRBUS_MODEL_URL,
@@ -136,6 +143,7 @@ export function bindAirbusModel(scene: THREE.Group, config: AircraftConfig = A32
     mesh.receiveShadow = true;
     if (!insideCockpit) useBackFaceShadow(mesh);
   });
+  addShadowHull(scene, 'Airbus_Fuselage');
 
   /** 複製材質，避免共用材質的燈光閃爍影響其他物件 */
   const cloneMaterialOf = (name: string): THREE.MeshStandardMaterial[] => {
@@ -343,6 +351,7 @@ function bindStarluxA350Model(scene: THREE.Group, config: AircraftConfig): Airbu
     mesh.receiveShadow = true;
     if (!insideCockpit) useBackFaceShadow(mesh);
   });
+  addShadowHull(scene, 'SLX_A350_Fuselage');
 
   const cloneMaterialOf = (name: string): THREE.MeshStandardMaterial[] => {
     const node = scene.getObjectByName(name);
