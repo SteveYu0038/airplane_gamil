@@ -52,7 +52,7 @@ WORK_MARGIN_M, WORK_WIDTH_M = 9.0, 40.0
 # 扣除後殘留在結構兩側的細條：寬度不到 SLIVER_M、離結構 SLIVER_NEAR_M 以內的改為海
 SLIVER_M, SLIVER_NEAR_M = 60.0, 45.0
 # 港區：碼頭線後方多寬改為港區鋪面、其中多寬連市街也改（碼頭通道，不放房屋）；鋪面高度與水面側坡度為推估值
-PORT_M, APRON_M, PORT_TOP, PORT_SLOPE = 150.0, 42.0, 2.0, 0.25
+PORT_M, APRON_M, PORT_TOP, PORT_SLOPE, PORT_RISE = 150.0, 42.0, 2.0, 0.25, 0.007
 # 緊鄰碼頭的地標：場地壓平高度改與港區鋪面相同，否則周圍地面會高出碼頭面而把它蓋住（原值為推估的 2.8～7.6）
 QUAY_PADS = ('kaohsiung_music', 'kaohsiung_85', 'kaohsiung_exhibition', 'lanyang_museum')
 PORT_INSET_M = 6.0             # 地形與海面的交線退到碼頭線內側多遠（碼頭面寬 20 公尺以上，會蓋住）
@@ -271,10 +271,11 @@ def rebuild(h, c, x0, z0, land_g, water_g, river_g, works, tf, quays, port_g):
     # 緊鄰岸線的頂點不高於 1:2 的坡面，否則網格會在水邊立起一道牆
     out = np.where(m & was & ~field & (d < 60), np.minimum(out, 0.5 + 0.5 * d), out)
     out = np.where(m, np.maximum(out, 0.15), out)
-    # 港區填平：不低於鋪面高度；碼頭面下方不高於鋪面，往內依 1:3 以下的坡度接回原本的地形
+    # 港區填平：不低於鋪面高度，往內依 PORT_RISE 的坡度緩升（原始高程含建物與堆貨，起伏達數公尺）；
+    # 碼頭面下方不高於鋪面
     paved &= out < 8
     out = np.where(paved, np.maximum(out, PORT_TOP * smoothstep(2, 14, d)), out)
-    out = np.where(apron, np.minimum(out, PORT_TOP + 0.33 * np.clip(d - 34, 0, None)), out)
+    out = np.where(paved | apron, np.minimum(out, PORT_TOP + PORT_RISE * np.clip(d - 34, 0, None)), out)
 
     # 海床：近岸依坡度、坡度隨離岸距離放緩，900 m 外沿用原本的推估
     s = -d

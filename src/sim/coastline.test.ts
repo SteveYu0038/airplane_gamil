@@ -83,7 +83,7 @@ test('主要港口的碼頭後方是港區鋪面：填平在 2 m 附近、不高
           if (sampleLandcover(p.x + dx, p.z + dz) !== LANDCOVER.port) continue;
           port++;
           const h = sampleTerrainHeight(p.x + dx, p.z + dz);
-          if (h > 0 && h < 8) flat++;
+          if (h > 0 && h < 5) flat++;
         }
       assert.ok(port > 15, `${name} 港區 ${port} 格`);
       assert.ok(flat / port > 0.95, `${name} 填平 ${flat}／${port}`);
