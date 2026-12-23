@@ -19,27 +19,6 @@ COL = bpy.data.collections.new('LandmarksNorth'); bpy.context.scene.collection.c
 
 def fp(site, name, i=0): return ccw([tuple(p) for p in SITE[site]['parts'][name][i]['outer']])
 def holes(site, name, i=0): return [[tuple(p) for p in h] for h in SITE[site]['parts'][name][i].get('holes', [])]
-def local(P, x, y, deg):
-    a = math.radians(-deg); c, s = math.cos(a), math.sin(a); return [((px - x) * c - (py - y) * s, (px - x) * s + (py - y) * c) for px, py in P]
-
-GOLD, GRIDGE = '#d8981c', '#e3b440'
-RED, WHITE, MARBLE = '#a3261b', '#f3f1ea', '#ece8de'
-TREE = ['#c3d3a0', '#d2dba6', '#b3c794', '#dbe0ae']                       # 乘上草地貼圖後才是樹色，所以取淺色
-def grove(k, pts, h=8, r=3.2):
-    for i, (x, y) in enumerate(pts):
-        if k.lod and i % 3: continue
-        j = ((x * 7.3 + y * 3.1) % 1 + 1) % 1; k.tree(x, y, 0.3, h * (0.8 + 0.45 * j), r * (0.8 + 0.4 * j), TREE[i % 4])
-def scatter(P, step, seed, inset=3):
-    """多邊形內以抖動格點散布"""
-    from shapely.geometry import Polygon, Point
-    r = np.random.default_rng(seed); g = Polygon(P).buffer(-inset); out = []
-    if g.is_empty: return out
-    x0, y0, x1, y1 = g.bounds
-    for x in np.arange(x0, x1, step):
-        for y in np.arange(y0, y1, step):
-            q = (float(x + r.uniform(-.35, .35) * step), float(y + r.uniform(-.35, .35) * step))
-            if g.contains(Point(q)): out.append(q)
-    return out
 
 # ---------------------------------------------------------------------------
 # 圓山大飯店：主樓 14 層、87 m（en.wikipedia.org/wiki/Taipei_Grand_Hotel）；長軸方位 −22°
