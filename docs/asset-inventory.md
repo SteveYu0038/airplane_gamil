@@ -42,7 +42,7 @@
 | `world_satellite` | 地表寫實色彩（Q4）：台灣本島總覽影像、126 張 10 km 分塊影像（1024²，約 9.8 m／像素）、金門與澎湖區域影像（25 m／像素） | 世界 | sat_v01 | 已整合 | — | 分塊合計約 17.4 MiB（每張約 145 KB，相機 12 km 內才載入）＋總覽 0.27 MiB＋金門 0.27 MiB＋澎湖 0.11 MiB | WebP（sRGB）；顯示記憶體每張分塊約 5.6 MB（含 mipmap） | `tools/world/build_satellite_v01.py`（來源：ESA WorldCover 2021 Sentinel-2 合成影像，CC BY 4.0，需驗證） | `public/world/sat/v01/`；`world_layout_v07.json` 的 `terrain.satellite`；`src/scene/terrainSatellite.ts` | 2026-12-19（P7-Q4 PR） |
 | `world_roads` | 台灣本島道路、鐵路、河川與水面向量資料：10 km 分塊，執行期沿地形鋪成網格，並供城市沿街配置使用；v02 起含橋面高度與橋墩，v03 切除海面上的道路 | 世界 | roads_v03（v01、v02 封存於 git 歷史） | 已整合 | 串流（依畫質 1.5–14 km 內建置） | 分塊合計 11.82 MiB（124 塊，依相機距離延後載入）＋清單 | — | `tools/world/build_roads_v03.py`（來源：Overture Maps release 2026-12-16.0 的 OpenStreetMap 衍生資料，ODbL-1.0） | `public/world/roads/v03/`；`src/scene/roads/` | 2026-12-23（第六輪補修 PR） |
 | `cloud_textures` | 雲貼圖：積雲雲體 6 種 × 4 個仰角，六方向受光（`cloud_heaps_a`、`cloud_heaps_b`）；卷雲與高積雲（`cirrus`） | 環境 | v01 | 已整合 | — | 5.54 MiB（貼圖檔，進入遊戲後背景下載） | 2 張 2304×1536 KTX2 ＋ 1 張 1024² WebP | 無 `.blend`（腳本 `tools/clouds/bake_cloud_heaps.py`、`bake_cirrus.py`） | `public/textures/`（`src/scene/clouds/`） | 2026-12-23（第五輪第三批） |
-| `foliage_textures` | 枝葉貼圖：闊葉、針葉、松針、羽狀葉、竹葉、灌木、樹皮共 8 格（`foliage` 顏色與透明度、`foliage_n` 法線與厚度）；樹木模型 7 種由程式產生 | 環境 | v01 | 已整合 | 每棵 156～504 | 0.43 MiB（貼圖檔，進入遊戲後背景下載） | 2048×1024、1024×512 WebP 各 1 張 | 無 `.blend`（腳本 `tools/vegetation/bake_foliage_atlas.py`） | `public/textures/`（`src/scene/vegetation/`） | 2026-12-23（第五輪第四批） |
+| `foliage_textures` | 枝葉貼圖：闊葉、針葉、松針、羽狀葉、竹葉、灌木、樹皮、木麻黃、相思樹、林投、椰子共 12 格（`foliage` 顏色與透明度、`foliage_n` 法線與厚度）；樹木模型 12 種由程式產生 | 環境 | v02 | 已整合 | 每棵 156～504 | 0.66 MiB（貼圖檔，進入遊戲後背景下載） | 2048×1536、1024×768 WebP 各 1 張 | 無 `.blend`（腳本 `tools/vegetation/bake_foliage_atlas.py`） | `public/textures/`（`src/scene/vegetation/`） | 2026-12-23（第五輪第四批） |
 
 ### 1.1 預算對照
 
@@ -233,4 +233,5 @@
 | 2026-12-23 | 道路資料 v02（第六輪第三批）：讀取鐵路橋梁與隧道標記，切除施工中與廢棄路線，加入捷運高架段、橋面高度與橋墩；橋梁與高架改為立體結構；橋面高度與橋墩為推估；說明見 `docs/bridges-r6.md` | 第六輪第三批 PR |
 | 2026-12-23 | 高雄港碼頭與海上船隊（第七輪第一批）：新增 `port_crane`、`port_props`、`container_ship`、`sea_props`，高雄港改為三段連續碼頭，船隻加上水線白沫與航跡，燈塔重新選址；四檔皆靠近才下載，首次載入不變；說明見 `docs/port-sea-r7.md` | 第七輪第一批 PR |
 | 2026-12-23 | 機場圍界（第六輪補修三）：六座實際機場依場站配置推算圍界，新增圍籬、巡場道路、外環道路、聯外道路、過河橋與箱涵端牆；全部執行期產生，沒有新增模型或貼圖；說明見 `docs/airfield-perimeter-r6d.md` | PR #135 |
-| 2026-12-23 | 金門與澎湖的道路與聚落（第六輪補修四）：新增 `world/roads/islands_v01/`（18 個分塊，0.23 MiB，靠近才下載）、`region_kinmen_landcover_v03.bin`、`region_penghu_landcover_v02.bin`、`world_layout_v11.json`；離島房屋沿道路配置，兩座大橋補引道；沒有新增模型或貼圖；說明見 `docs/islands-r6e.md` | 本次 PR |
+| 2026-12-23 | 金門與澎湖的道路與聚落（第六輪補修四）：新增 `world/roads/islands_v01/`（18 個分塊，0.23 MiB，靠近才下載）、`region_kinmen_landcover_v03.bin`、`region_penghu_landcover_v02.bin`、`world_layout_v11.json`；離島房屋沿道路配置，兩座大橋補引道；沒有新增模型或貼圖；說明見 `docs/islands-r6e.md` | PR #136 |
+| 2026-12-23 | 海岸與離島的樹（第六輪補修五）：`foliage_textures` v02（加木麻黃、相思樹、林投、椰子四格，0.66 MiB，背景下載），樹木造型由 7 種增為 12 種；金門錐形樹改為成排的木麻黃防風林；修正高畫質下樹冠邊緣的黑邊；首次載入不變；說明見 `docs/coastal-trees-r6f.md` | 本次 PR |

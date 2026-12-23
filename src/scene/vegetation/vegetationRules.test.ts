@@ -2,9 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LANDCOVER } from '../../sim/terrainData';
 import {
+  SPECIES_COUNT,
   Species,
   TROPIC_Z,
   VERTICAL_SCALE,
+  WIND_LEAN_ROT,
   classifyPixel,
   hash2,
   heightFactor,
@@ -57,7 +59,7 @@ test('植被密度：森林界線以上（實際海拔 3,700 m）不長樹，懸
 
 test('樹種：低海拔闊葉、2,500 m 以上針葉、南部低海拔農地以檳榔為主', () => {
   const count = (s: SiteSample) => {
-    const n = [0, 0, 0, 0];
+    const n = new Array(SPECIES_COUNT).fill(0);
     for (let i = 0; i < 2000; i++) n[pickSpecies(s, (i + 0.5) / 2000)]++;
     return n;
   };
@@ -109,24 +111,48 @@ test('市街樹木：有公園與零星兩種密度，影像偏綠處較密，�
   assert.ok(lo < 0.1 && hi > 0.3 && hi < 0.7, `${lo}～${hi}`);
 });
 
-test('海岸低地：影像看得到樹冠處才長樹，以防風林的針葉樹形為主', () => {
+test('海岸低地：影像看得到樹冠處才長樹，以木麻黃為主，近海多林投與風剪樹', () => {
   const coast = (o: Partial<SiteSample>) => site({ cover: LANDCOVER.coastal, elevation: 4, slope: 0.01, ...o });
   assert.ok(treeDensity(coast({ veg: 1, canopy: 1 })) > 0.6);
   assert.ok(treeDensity(coast({ veg: 1, canopy: 0 })) < 0.15);
   assert.equal(treeDensity(coast({ veg: 0, canopy: 1 })), 0);
-  let conifer = 0;
-  for (let i = 0; i < 400; i++) if (pickSpecies(coast({}), hash2(i, 7, 3)) === Species.Conifer) conifer++;
-  assert.ok(conifer > 240 && conifer < 340, `針葉 ${conifer}／400`);
+  const share = (o: Partial<SiteSample>) => {
+    const n = new Array(SPECIES_COUNT).fill(0);
+    for (let i = 0; i < 4000; i++) n[pickSpecies(coast(o), (i + 0.5) / 4000)] += 1 / 4000;
+    return n;
+  };
+  // 樣區株數：木麻黃約 58%、林投約 11%（來源見 docs/coastal-trees-r6f.md）
+  const inland = share({ elevation: 8 });
+  const front = share({ elevation: 2 });
+  for (const n of [inland, front]) {
+    const cas = n[Species.Casuarina] + n[Species.CasuarinaWind];
+    assert.ok(cas > 0.45 && cas < 0.66, `木麻黃 ${cas}`);
+    assert.equal(n[Species.Conifer], 0);
+  }
+  assert.ok(front[Species.Pandanus] > inland[Species.Pandanus] + 0.05 && front[Species.CasuarinaWind] > inland[Species.CasuarinaWind] + 0.05);
+  assert.equal(share({ z: 0 })[Species.Coconut], 0);
+  assert.ok(share({ z: TROPIC_Z + 30000 })[Species.Coconut] > 0.05);
+  // 海岸的闊葉樹比內陸矮
+  assert.ok(heightFactor(coast({}), 0.5, Species.Broadleaf) < heightFactor(site({}), 0.5, Species.Broadleaf) * 0.7);
 });
 
-test('離島：澎湖樹木稀疏低矮、金門略減；樹種只有木麻黃（針葉樹形）與闊葉樹', () => {
+test('離島：澎湖樹木稀疏低矮、金門略減；不出現高山針葉樹、檳榔、竹', () => {
   const farm = site({ cover: LANDCOVER.farmland, elevation: 20, z: TROPIC_Z + 40000 });
   const d = (dryland: number) => treeDensity({ ...farm, dryland });
   assert.ok(d(1) < d(0) * 0.3, `澎湖 ${d(1)}／本島 ${d(0)}`);
   assert.ok(d(0.5) > d(1) && d(0.5) <= d(0));
   assert.ok(heightFactor({ ...farm, dryland: 1 }, 0.5) < heightFactor(farm, 0.5) * 0.6);
-  for (let i = 0; i < 50; i++) {
-    const s = pickSpecies({ ...farm, dryland: 1 }, i / 50);
-    assert.ok(s === Species.Conifer || s === Species.Broadleaf);
+  for (const dryland of [0.5, 1]) {
+    for (let i = 0; i < 100; i++) {
+      const s = pickSpecies({ ...farm, dryland }, i / 100);
+      assert.ok(![Species.Conifer, Species.Palm, Species.Bamboo].includes(s), `${dryland}：${s}`);
+      if (dryland === 1) assert.notEqual(s, Species.Casuarina, '澎湖的木麻黃都是風剪樹');
+    }
   }
+});
+
+test('風剪樹：模型的下風側（+X）轉到西南，即東北季風的下風處', () => {
+  // 與著色器的 vegRot 相同：(1, 0, 0) → (cos, 0, −sin)
+  assert.ok(Math.cos(WIND_LEAN_ROT) < -0.5, '朝西');
+  assert.ok(-Math.sin(WIND_LEAN_ROT) > 0.5, '朝南');
 });

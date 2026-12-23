@@ -1,9 +1,10 @@
-# 枝葉貼圖集（第五輪第四批）：以程序化葉片畫出近景樹木用的枝葉卡片與樹皮
+# 枝葉貼圖集（第五輪第四批；第六輪補修五加第三列）：以程序化葉片畫出近景樹木用的枝葉卡片與樹皮
 # 用法：python3 bake_foliage_atlas.py <輸出資料夾>（需要 numpy、Pillow）
-# 輸出：foliage.webp（2048×1024，RGB＝相對明暗與色相、A＝葉片輪廓）、foliage_n.webp（1024×512，RG＝法線、B＝透光厚度）
-# 版面（4 欄 × 2 列，每格 512²，與 src/scene/vegetation/treeModels.ts 的 TILE 一致）：
+# 輸出：foliage_v02.webp（2048×1536，RGB＝相對明暗與色相、A＝葉片輪廓）、foliage_n_v02.webp（1024×768，RG＝法線、B＝透光厚度）
+# 版面（4 欄 × 3 列，每格 512²，與 src/scene/vegetation/treeModels.ts 的 TILE 一致）：
 #   0 闊葉枝叢（大葉） 1 闊葉枝叢（小葉） 2 針葉枝條（底部＝近樹幹） 3 松針束
 #   4 羽狀葉（底部＝葉柄） 5 竹葉枝 6 灌木、草叢（底部＝地面） 7 樹皮（左右可接）
+#   8 木麻黃枝（底部＝近樹幹，細長小枝下垂） 9 相思樹枝叢（鐮刀狀假葉） 10 林投葉叢（底部＝莖頂） 11 椰子葉（底部＝葉柄）
 # 顏色：每格正規化到線性平均 MEAN，著色器除以 MEAN 後乘上樹種與衛星色調。葉形為概括外形，不是特定樹種的掃描
 import os, sys
 import numpy as np
@@ -148,6 +149,80 @@ def shrub(seed):
     return t
 
 
+def strand(t, x, y, a, L, w, col, bend, thick, n=5, tip=.25):
+    """一條細長、向下彎的小枝或帶狀葉：a 為起始方向，bend 為末端轉向正下方的比例（0～1）"""
+    pts = [np.array([x, y])]; d = np.array([np.cos(a), np.sin(a)])
+    for i in range(n):
+        v = d * (1 - bend * (i + 1) / n) + np.array([0, -1.]) * bend * (i + 1) / n
+        pts.append(pts[-1] + v / (np.hypot(*v) + 1e-6) * L / n)
+    if any(not (.008 < p[0] < .992 and .008 < p[1] < .992) for p in pts): return False
+    for s in (1, -1):
+        edge = []
+        for i, p in enumerate(pts):
+            e = pts[min(n, i + 1)] - pts[max(0, i - 1)]; q = np.array([-e[1], e[0]]) / (np.hypot(*e) + 1e-9)
+            k = i / n; edge.append(p + q * s * w / 2 * (1 - (1 - tip) * k ** 1.5))
+        nx = (-d[1] * s * .5, d[0] * s * .5 + .1)
+        t.poly([tuple(p) for p in pts] + [tuple(e) for e in edge[::-1]], np.array(col) * (1.06 if s > 0 else .94), nx, thick)
+    return True
+
+
+def casuarina(seed):
+    """木麻黃：主枝斜上，兩側細枝各成一束羽狀的綠色小枝，向外張開後下垂；束與束之間留空，縮小後仍看得出疏鬆的輪廓"""
+    t = Tile(seed); r = t.rng; it = []
+    main = [np.array([.5 + .035 * np.sin(k * 4.2), .01 + .80 * k]) for k in np.linspace(0, 1, 12)]
+    t.stem(main, .011, .003, (.40, .34, .27))
+    def plume(pts, a, spread, n, lo, hi):
+        t.stem(pts, .005, .002, (.40, .35, .27)); m = len(pts) - 1
+        for j in range(1, m + 1):
+            for _ in range(n): it.append((r.uniform(), *(pts[j] + r.normal(0, .006, 2)), a + r.normal(0, spread), r.uniform(lo, hi)))
+    for i in range(11):
+        k = .06 + .88 * i / 10; s = 1 if i % 2 else -1; o = main[min(11, int(k * 11))]
+        L = (.13 + .25 * np.sin(np.pi * min(1, .22 + .70 * k)) ** .9) * r.uniform(.75, 1.2); a = np.pi / 2 - s * r.uniform(.70, 1.10)
+        pts = [o]
+        for j in range(7): a += s * .02 + r.normal(0, .05); pts.append(pts[-1] + np.array([np.cos(a), np.sin(a)]) * L / 7)
+        plume(pts[1:], a, .42, 11, .07, .16)
+    plume(main[7:], np.pi / 2, .40, 12, .08, .16)
+    for z, x, y, a, L in sorted(it):
+        strand(t, x, y, a, L, .0066, t.hue(.52 + .58 * z) * (1.05, .97, 1.36), r.uniform(.35, .85), .45, n=6)
+    return t
+
+
+def acacia(seed):
+    """相思樹：鐮刀狀細長假葉成叢，略下垂；葉叢較闊葉樹細密"""
+    t = Tile(seed); r = t.rng; it = []
+    cl = [(.5, .5, .17)] + [(.5 + .33 * np.cos(a) * k, .5 + .30 * np.sin(a) * k, r.uniform(.10, .15)) for a, k in zip(np.arange(11) * 2.4 + 1.1, r.uniform(.5, 1, 11))]
+    for cx, cy, _ in cl[1:]: t.stem([(.5, .5), ((.5 + cx) / 2 + r.normal(0, .02), (.5 + cy) / 2 + r.normal(0, .02)), (cx, cy)], .011, .004)
+    for _ in range(1000):
+        cx, cy, cr = cl[r.integers(len(cl))]; a = r.uniform(0, 2 * np.pi); d = np.sqrt(r.uniform(0, 1)) * cr
+        it.append((r.uniform(), cx + np.cos(a) * d, cy + np.sin(a) * d, a + r.normal(0, .8)))
+    for z, x, y, a in sorted(it):
+        strand(t, x, y, a, r.uniform(.055, .085), .0125, t.hue(.50 + .60 * z) * (1.02, 1, .92), r.uniform(.25, .7), .35, n=4, tip=.1)
+    return t
+
+
+def pandanus(seed):
+    """林投：莖頂叢生的長帶狀葉，向四周張開、葉尖下折；莖頂下方留有枯葉"""
+    t = Tile(seed); r = t.rng
+    for _ in range(16): strand(t, .5 + r.normal(0, .02), .28, -np.pi / 2 + r.normal(0, .75), r.uniform(.10, .24), .020, np.array((.50, .43, .30)) * r.uniform(.6, .95), .6, .9, n=4)
+    for i in range(92):
+        z = i / 91; a = np.pi / 2 + r.uniform(-1.8, 1.8) * (1 - .5 * z); L = r.uniform(.46, .66) * (1 - .10 * abs(a - np.pi / 2))
+        strand(t, .5 + r.normal(0, .022), .28 + r.normal(0, .015), a, L, .030, t.hue(.50 + .62 * z) * (.95, 1, .95), r.uniform(.45, .85), .55, n=10, tip=.05)
+    return t
+
+
+def coconut(seed):
+    """椰子葉：羽片較長且間隔較疏，末端下垂"""
+    t = Tile(seed); r = t.rng
+    for i in range(50):
+        k = i / 49
+        for s in (1, -1):
+            y = .06 + .87 * k; L = .47 * np.sin(np.pi * (.16 + .80 * k)) ** .6; a = np.pi / 2 - s * (1.30 - .85 * k + r.normal(0, .06))
+            L = min(L, (.985 - y) / max(np.sin(a), .05)) * r.uniform(.88, 1.0)
+            t.leaf(.5, y, a, L, .019, t.hue(r.uniform(.66, 1.12)) * (1.05, 1, .85), (np.cos(a) * .35, .1), taper=.8, thick=.3)
+    t.stem([(.5, .0), (.5, .5), (.5, .97)], .026, .005, (.56, .55, .30))
+    return t
+
+
 def bark(seed):
     r = np.random.default_rng(seed); h = np.zeros((T, T)); y, x = np.mgrid[0:T, 0:T] / T
     for f, fy, amp in ((13, .8, .5), (27, 1.6, .32), (59, 4, .18), (120, 26, .06)):
@@ -180,11 +255,13 @@ def finish(t):
     return np.clip(lin * k, 0, 1) ** (1 / 2.2), a, n
 
 
-tiles = [broad(3, 620, .074, .50, .33), broad(8, 1150, .047, .46, .34), conifer(5), pine(9), frond(12), bamboo(15), shrub(18), bark(21)]
-col = np.zeros((2 * T, 4 * T, 4), np.float32); nor = np.zeros((2 * T, 4 * T, 3), np.float32)
+tiles = [broad(3, 620, .074, .50, .33), broad(8, 1150, .047, .46, .34), conifer(5), pine(9), frond(12), bamboo(15), shrub(18), bark(21),
+         casuarina(24), acacia(27), pandanus(30), coconut(33)]
+ROWS = len(tiles) // 4
+col = np.zeros((ROWS * T, 4 * T, 4), np.float32); nor = np.zeros((ROWS * T, 4 * T, 3), np.float32)
 for i, t in enumerate(tiles):
     c, a, n = finish(t); y, x = (i // 4) * T, (i % 4) * T
     col[y:y + T, x:x + T, :3] = c; col[y:y + T, x:x + T, 3] = a; nor[y:y + T, x:x + T] = n
     print(i, '覆蓋率', round(float((a > .5).mean()), 3))
-Image.fromarray((col * 255 + .5).astype(np.uint8), 'RGBA').save(f'{OUT}/foliage.webp', quality=86, alpha_quality=90, method=6, exact=True)
-Image.fromarray((nor * 255 + .5).astype(np.uint8)).resize((2 * T, T), Image.LANCZOS).save(f'{OUT}/foliage_n.webp', quality=88, method=6)
+Image.fromarray((col * 255 + .5).astype(np.uint8), 'RGBA').save(f'{OUT}/foliage_v02.webp', quality=86, alpha_quality=90, method=6, exact=True)
+Image.fromarray((nor * 255 + .5).astype(np.uint8)).resize((2 * T, ROWS * T // 2), Image.LANCZOS).save(f'{OUT}/foliage_n_v02.webp', quality=88, method=6)

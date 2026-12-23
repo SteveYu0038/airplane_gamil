@@ -16,6 +16,7 @@ import { applyPavementDetail, createDesignatorTexture, pavementPlane } from './p
 import { buildSecondaryAirports, type SecondaryAirportsBundle } from './secondaryAirports';
 import { buildMainAirport, type MainAirportBundle } from './mainAirport';
 import { buildKinmenScenery } from './kinmenScenery';
+import { kinmenWindbreaks } from './vegetation/windbreaks';
 import { PortKits, type PortKitStats } from './port/portKits';
 import { defineShipLoads } from './port/portTerminal';
 import { buildSeaScenery } from './seaScenery';
@@ -242,7 +243,7 @@ export function buildIslandWorld(
   });
   group.add(secondaryAirports.group);
 
-  // 金門區域景物：金門大橋、防風林（附加區域未載入時為空群組）
+  // 跨海大橋（附加區域未載入時為空群組）
   const kinmenScenery = buildKinmenScenery();
   group.add(kinmenScenery.group);
   // 中南部地標（85 大樓、鵝鑾鼻燈塔、高雄港、日月潭）：相機接近時才載入分塊並建立
@@ -268,6 +269,8 @@ export function buildIslandWorld(
   const roads = new RoadSystem(terrain);
   const vegetation = new VegetationSystem(terrain, suburbs, roads);
   group.add(vegetation.group);
+  // 金門農田的木麻黃林帶
+  vegetation.plant(kinmenWindbreaks());
 
   // 樹影與房屋影子的合併
   const shadeResolve = createShadeResolve();

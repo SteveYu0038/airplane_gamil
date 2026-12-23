@@ -52,6 +52,19 @@ export function setShadeUnion(on: boolean): void {
   materials.forEach(configure);
 }
 
+/**
+ * 使用 alphaToCoverage 的不透明材質（樹葉）：著色器輸出的 alpha 只用來決定覆蓋率，不可寫進緩衝。
+ * 否則葉緣留下小於 1 的 alpha，合併時會被當成影子，樹冠邊緣就多一圈黑邊。
+ */
+export function keepShadeAlpha(mat: THREE.Material): void {
+  mat.blending = THREE.CustomBlending;
+  mat.blendEquation = THREE.AddEquation;
+  mat.blendSrc = THREE.OneFactor;
+  mat.blendDst = THREE.ZeroFactor;
+  mat.blendSrcAlpha = THREE.ZeroFactor;
+  mat.blendDstAlpha = THREE.OneFactor;
+}
+
 /** 合併用的全螢幕三角形，放進場景一次 */
 export function createShadeResolve(): THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> {
   const geo = new THREE.BufferGeometry();

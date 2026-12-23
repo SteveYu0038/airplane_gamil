@@ -32,7 +32,7 @@
 | `tools/world/build_region_kinmen_v01.py` | 由 GLO-30 產生區域高度圖與地表分類，並把 `regions`、`kinmen` 機場、地標、城鎮、PAPI、`bridges` 寫進 `world_layout_v02.json`（重複執行會先移除舊的金門資料）。需要 `pip install numpy tifffile imagecodecs`，不需 Blender。 |
 | `public/world/region_kinmen_height_v02.bin`／`region_kinmen_landcover_v03.bin` | 887 × 642 格、50 m 格距（v01 為 1,096 × 642，v02 裁掉東側海域），編碼與台灣本島相同。地表分類 v03 的聚落範圍改用實際位置，見 `docs/islands-r6e.md`。 |
 | `tools/blender/build_airport_kit.py`（v04） | 新增 `APT_Site_kinmen`（只增不改，松山、花蓮場站逐面相同）。 |
-| `src/scene/kinmenScenery.ts` | 金門大橋（橋面、護欄、墩柱、5 座矮塔與斜拉索、路燈）與防風林（獨立 InstancedMesh）。 |
+| `src/scene/kinmenScenery.ts` | 金門大橋（橋面、護欄、墩柱、5 座矮塔與斜拉索、路燈）。防風林自第六輪補修五起由 `src/scene/vegetation/windbreaks.ts` 產生（見 `docs/coastal-trees-r6f.md`）。 |
 | `src/sim/worldFixture.ts` | 測試用：讀取主網格與附加區域。 |
 
 ## 4. 程式介面變更
