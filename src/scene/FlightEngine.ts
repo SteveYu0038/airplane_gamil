@@ -52,6 +52,8 @@ import { createAircraftRig, type AircraftRig, type CustomGlbOptions } from './ai
 import { VIEW_CONFIG, createEnvironmentRig, type EnvironmentRig, type TimeOfDay } from './environmentRig';
 import { createProceduralTextures, type ProceduralTexturePack } from './proceduralTextures';
 import { buildIslandWorld, type IslandWorldBundle } from './terrainMesh';
+import { setShadeUnion } from './atmosphere/shadeUnion';
+import { SUBURBS_SOFTWARE_GL } from './suburb/suburbSystem';
 import { VEGETATION_SOFTWARE_GL, type VegetationSettings } from './vegetation/vegetationSystem';
 import { ROADS_SOFTWARE_GL } from './roads/roadSystem';
 import { CLOUDS_SOFTWARE_GL } from './clouds/cloudField';
@@ -268,6 +270,8 @@ export class FlightEngine {
     this.cameraRig = new CameraRig(this.camera);
     this.postFx = new PostFx(this.renderer, this.scene, this.camera, (active) => {
       document.body.dataset.postfx = active ? 'on' : 'off';
+      // 合成器的離屏緩衝有 alpha 頻道，地面影子可以合併
+      setShadeUnion(active);
     });
     this.postFxOnSoftwareGl = new URLSearchParams(window.location.search).get('postfx') === '1';
 
@@ -280,6 +284,7 @@ export class FlightEngine {
     this.envRig = createEnvironmentRig(this.scene, this.renderer, this.isSoftwareGl);
     this.world = buildIslandWorld(this.textures, this.isSoftwareGl);
     this.world.prepareVegetation(this.renderer);
+    this.world.prepareSuburbs(this.renderer);
     this.farShadow = new FarShadow(this.renderer, this.scene, this.world.group);
     this.scene.add(this.world.group);
 
@@ -348,6 +353,7 @@ export class FlightEngine {
         this.postFx.rebuild();
         this.farShadow.invalidate();
         this.world.prepareVegetation(this.renderer);
+        this.world.prepareSuburbs(this.renderer);
         this.callbacks.onWebglContextRestored?.();
       },
     });
@@ -415,6 +421,7 @@ export class FlightEngine {
     if (!this.isSoftwareGl || this.postFxOnSoftwareGl) this.world.setSatelliteRange(p.satellite);
     const roads = this.isSoftwareGl && !this.postFxOnSoftwareGl ? ROADS_SOFTWARE_GL : p.roads;
     this.world.setRoads(roads);
+    this.world.setSuburbs(this.isSoftwareGl && !this.postFxOnSoftwareGl ? SUBURBS_SOFTWARE_GL : p.suburbs);
     this.world.setAirportDetail(p.airportDetailM);
     this.world.setLandmarkRange(p.landmarks);
     this.envRig.setCloudSettings(this.isSoftwareGl && !this.postFxOnSoftwareGl ? CLOUDS_SOFTWARE_GL : p.clouds);
@@ -662,6 +669,7 @@ export class FlightEngine {
       textures: info.memory.textures,
       softwareGl: this.isSoftwareGl,
       vegetation: this.vegetationPerf(),
+      suburbs: this.suburbPerf(),
       pixelRatio: this.renderer.getPixelRatio(),
       renderScale: this.dynRes.currentScale,
     };
@@ -758,6 +766,11 @@ export class FlightEngine {
   private vegetationPerf(): { nearTrees: number; farTrees: number } {
     const v = this.world.getVegetationStats();
     return { nearTrees: v.nearInstances, farTrees: v.midInstances };
+  }
+
+  private suburbPerf(): { near: number; total: number } {
+    const s = this.world.getSuburbStats();
+    return { near: s.nearBuildings, total: s.buildings };
   }
 
   /** 全景地圖與小地圖用：飛機目前位置、航向、航跡方向與地速（畫面內插後的位置） */
@@ -1080,6 +1093,8 @@ export class FlightEngine {
       document.body.dataset.coastfield = ws.coastReady ? 'ready' : 'pending';
       // V5 道路網格數
       document.body.dataset.roadmeshes = String(this.world.getRoadStats().meshes);
+      // 市郊房屋棟數
+      document.body.dataset.suburbs = String(this.world.getSuburbStats().buildings);
       // 已載入並顯示的地標數
       document.body.dataset.landmarks = String(this.world.getLandmarkStats().visible);
       // V2 雲團數

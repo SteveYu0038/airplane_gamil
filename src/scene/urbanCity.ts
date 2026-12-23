@@ -10,6 +10,7 @@ import {
 } from '../sim/terrainData';
 import type { ProceduralTexturePack } from './proceduralTextures';
 import { isWorldDataLoaded } from '../sim/terrainData';
+import type { Rect } from './suburb/rectPlacer';
 import { buildTaiwanCities } from './taiwanCities';
 
 export interface UrbanMetropolisBundle {
@@ -17,6 +18,8 @@ export interface UrbanMetropolisBundle {
   /** 每幀傳入相機位置（台灣城市近景細模用；舊版虛構都會沒有） */
   update?: (cam: THREE.Vector3) => void;
   setTimeOfDay: (mode: 'day' | 'dusk') => void;
+  /** 矩形範圍內已佔用的位置；範圍涉及尚未建立的城市時為 null（只有台灣城市提供） */
+  occupancy?: (minX: number, minZ: number, maxX: number, maxZ: number) => Rect[] | null;
   dispose: () => void;
 }
 

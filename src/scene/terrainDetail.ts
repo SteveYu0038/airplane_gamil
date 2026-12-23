@@ -1,5 +1,6 @@
 import { nightUniforms } from './night/nightLights';
 import * as THREE from 'three';
+import { LAND_ALBEDO_GLSL, LAND_PARS_GLSL } from './terrainLand';
 
 /**
  * V3 地表近景細節材質（第三輪世界寫實化）。
@@ -11,6 +12,8 @@ import * as THREE from 'three';
  * - 岩石：坡度大於約 47° 的地方依高度做層理條紋
  * - 裸土／沙灘：細顆粒（約 1～3 m）
  * - 機場草皮（第五輪）：不看顏色，由頂點 alpha 超過 1 的部分指定（terrainStreamer.ts）；草束、割草條紋、枯黃斑
+ *
+ * - 農地與市街（第五輪）：由頂點屬性 aLand（地表分類）指定，見 terrainLand.ts；田塊、田埂、菜畦、市區地坪與遠處屋頂
  *
  * 另有中尺度（26／47／60 m）變化，淡出距離為近景 3 倍，從進場高度就看得到。
  * 細節依像素涵蓋的地面大小（fwidth）逐層淡出，避免遠處閃爍，再以 uTDFar 做距離上限。
@@ -33,6 +36,8 @@ export const terrainDetailUniforms = {
   uTDFar: { value: DEFAULT_TERRAIN_DETAIL.farM },
   /** 割草條紋的橫向單位向量（世界 xz）：取離相機最近機場的跑道右側方向 */
   uTDMow: { value: new THREE.Vector2(1, 0) },
+  /** 市郊房屋（suburb/）的繪製距離：更遠處的市街改由地面畫出屋頂；0 = 沒有房屋 */
+  uTDTown: { value: 0 },
 };
 
 /** 頂點 alpha 的機場草皮標記值：0～1 為程序化配色的權重，負的部分為草皮權重 */
@@ -44,12 +49,19 @@ export function setMowDirection(headingDeg: number): void {
   terrainDetailUniforms.uTDMow.value.set(Math.cos(t), Math.sin(t));
 }
 
+/** 市郊房屋的繪製距離（公尺）；沒有房屋時傳 0 */
+export function setTownDistance(m: number): void {
+  terrainDetailUniforms.uTDTown.value = Math.max(0, m);
+}
+
 export function setTerrainDetail(s: Partial<TerrainDetailSettings>): void {
   if (s.strength !== undefined) terrainDetailUniforms.uTDStrength.value = Math.max(0, Math.min(1, s.strength));
   if (s.farM !== undefined) terrainDetailUniforms.uTDFar.value = Math.max(100, s.farM);
 }
 
 export const TERRAIN_DETAIL_VERTEX_PARS = /* glsl */ `
+attribute vec2 aLand;
+varying vec2 vTDLand;
 varying vec3 vTDWorld;
 varying vec3 vTDNormal;
 `;
@@ -58,6 +70,7 @@ varying vec3 vTDNormal;
 export const TERRAIN_DETAIL_VERTEX = /* glsl */ `
 vTDWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
 vTDNormal = normalize(mat3(modelMatrix) * objectNormal);
+vTDLand = aLand;
 `;
 
 /** 雜訊與逐層淡出函式（地形與機場鋪面共用） */
@@ -85,10 +98,13 @@ uniform float uNight;
 uniform float uTDStrength;
 uniform float uTDFar;
 uniform vec2 uTDMow;
+uniform float uTDTown;
+varying vec2 vTDLand;
 varying vec3 vTDWorld;
 varying vec3 vTDNormal;
 
 ${DETAIL_NOISE_GLSL}
+${LAND_PARS_GLSL}
 // 機場草皮：回傳底色，h 為草束高度（公尺，給法線擾動）
 vec3 tdAirfieldGrass(vec2 pos, float fw, out float h) {
   // 雜訊座標轉 34°：避免斑塊沿格線（與多數跑道、割草方向平行）排成馬賽克
@@ -215,6 +231,7 @@ if (tdFadeMid > 0.001 && tdAir < 0.999) {
     + (mid * 3.0 * (wVeg + wRock)) * tdFadeMid;
   tdRough = (0.04 * wVeg - 0.10 * wUrban - 0.04 * wRock) * tdFadeMid;
 }
+${LAND_ALBEDO_GLSL}
 if (tdAir > 0.001) {
   float tdGrassH;
   vec3 tdGrass = tdAirfieldGrass(vTDWorld.xz, tdFwGrass, tdGrassH);
@@ -280,6 +297,7 @@ export function applyTerrainDetail(shader: THREE.WebGLProgramParametersWithUnifo
   shader.uniforms.uNight = nightUniforms.uNight;
   shader.uniforms.uTDFar = terrainDetailUniforms.uTDFar;
   shader.uniforms.uTDMow = terrainDetailUniforms.uTDMow;
+  shader.uniforms.uTDTown = terrainDetailUniforms.uTDTown;
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', `#include <common>\n${TERRAIN_DETAIL_VERTEX_PARS}`)
     .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>\n${TERRAIN_DETAIL_VERTEX}`);
