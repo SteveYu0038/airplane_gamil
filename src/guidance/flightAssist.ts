@@ -1,41 +1,26 @@
-import type { MissionGuidance } from '../game/missions/missionTypes';
-import type { AircraftGuideSpeeds } from '../sim/aircraftCatalog';
 import type { PilotMode } from '../sim/autopilot';
-import { PHYSICS_CONSTANTS, type FlightTelemetry } from '../sim/flightPhysics';
-import type { WorldAirport } from '../sim/terrainData';
-import { FLIGHT_PHASE_LABELS, type FlightPhase } from './flightPhase';
+import type { AircraftGuideSpeeds } from '../sim/aircraftCatalog';
+import { getAircraftProfile, PHYSICS_CONSTANTS, type FlightTelemetry } from '../sim/flightPhysics';
+import { FLIGHT_PHASE_LABELS } from './flightPhase';
 import {
-  AIM_POINT_M,
-  airportsByDistance,
-  approachGeometry,
-  bearingTo,
-  chooseLandingEnd,
-  headingDiff,
-  normalizeHeading,
-  type ApproachGeometry,
-  type RunwayEnd,
-} from './navMath';
+  computeFlightTargets,
+  flapExtendSpeedKt,
+  flightPathDeg,
+  type FlightTargetInput,
+  type FlightTargets,
+} from './flightTargets';
+import { formatHeading, headingDiff, type RunwayEnd } from './navMath';
 
-const DEG = Math.PI / 180;
-const INTERCEPT_FIX_M = 9_000;
+// 飛行輔助教練：把「飛行目標」（flightTargets.ts）轉成玩家可以直接照做的按鍵提示、
+// Flight Director 目標姿態與降落檢查表。純函式，供 UI 面板與 3D 進場引導廊道共用。
 
 function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
-export interface FlightAssistInput {
+export interface FlightAssistInput extends FlightTargetInput {
   enabled: boolean;
   pilotMode: PilotMode;
-  phase: FlightPhase;
-  telemetry: FlightTelemetry;
-  guideSpeeds: AircraftGuideSpeeds;
-  x: number;
-  z: number;
-  airports: readonly WorldAirport[];
-  landingEnd: RunwayEnd | null;
-  approach: ApproachGeometry | null;
-  navTarget: { x: number; z: number; label: string } | null;
-  missionGuidance: MissionGuidance | null;
 }
 
 export interface FlightAssistHeadingCue {
@@ -62,6 +47,12 @@ export interface FlightAssistActionTip {
   key: string;
   label: string;
   urgent?: boolean;
+  /** 油門提示的目標百分比（0..100） */
+  targetPct?: number;
+  /** true = 小幅修正，短按即可；false 或省略 = 按住 */
+  tap?: boolean;
+  /** 預告：先準備，還不要按 */
+  prepare?: boolean;
 }
 
 export interface FlightAssistChecklistItem {
@@ -85,104 +76,25 @@ export interface FlightAssistCue {
   checklist: FlightAssistChecklistItem[];
 }
 
-function buildRunwayFix(end: RunwayEnd): { x: number; z: number; altitudeM: number } {
-  const hRad = end.headingDeg * DEG;
-  const fx = Math.sin(hRad);
-  const fz = -Math.cos(hRad);
+function headingCue(targets: FlightTargets, headingDeg: number): FlightAssistHeadingCue | null {
+  if (targets.headingDeg === null || targets.mode === 'takeoff') return null;
+  const err = headingDiff(headingDeg, targets.headingDeg);
+  const corridor = targets.mode === 'approach' || targets.mode === 'flare';
   return {
-    x: end.thresholdX - fx * INTERCEPT_FIX_M,
-    z: end.thresholdZ - fz * INTERCEPT_FIX_M,
-    altitudeM: end.elevationM + 600,
+    targetLabel: `${targets.label ?? '保持航向'}${corridor ? '（五邊走廊）' : ''}`,
+    targetHeadingDeg: targets.headingDeg,
+    headingErrorDeg: err,
+    turnDirection: Math.abs(err) < 4 ? 'center' : err > 0 ? 'right' : 'left',
+    distanceKm: targets.distanceM === null ? null : targets.distanceM / 1000,
+    recommendedAltFt: targets.altitudeFt,
+    recommendedSpeedKt: Math.round(targets.speedKt ?? 0),
+    runwayEnd: targets.runwayEnd,
+    isApproachCorridor: corridor,
+    fixPosition: targets.fix,
   };
 }
 
-function recommendedApproachSpeed(distanceM: number, speeds: AircraftGuideSpeeds): number {
-  if (distanceM > 14_000) return Math.min(speeds.flaps1 - 12, speeds.cruiseKt);
-  if (distanceM > 9_000) return speeds.flaps2 - 10;
-  if (distanceM > 4_800) return speeds.flapsFull - 8;
-  return speeds.vapp;
-}
-
-function computeRunwayTarget(
-  end: RunwayEnd,
-  existingApproach: ApproachGeometry | null,
-  labelPrefix: string | null,
-  x: number,
-  z: number,
-  altitudeM: number,
-  headingDeg: number,
-  speeds: AircraftGuideSpeeds
-): {
-  heading: FlightAssistHeadingCue;
-  approach: ApproachGeometry;
-  isAlignedCorridor: boolean;
-} {
-  const g =
-    existingApproach &&
-    existingApproach.end.airportId === end.airportId &&
-    existingApproach.end.runway === end.runway
-      ? existingApproach
-      : approachGeometry(end, x, z, altitudeM);
-
-  const hdgDiff = Math.abs(headingDiff(headingDeg, end.headingDeg));
-  const isAlignedCorridor = g.along < 600 && -g.along < 18_000 && Math.abs(g.cross) < 1600 && hdgDiff < 60;
-  const labelBase = labelPrefix ?? `${end.airportName} 跑道 ${end.runway}`;
-
-  if (isAlignedCorridor) {
-    // 依橫向偏移給予平滑攔截航向（最多修正 ±25°），並按 3° 下滑道計算建議高度
-    const interceptAngle = clamp(-g.cross * 0.045, -25, 25);
-    const targetHeadingDeg = normalizeHeading(end.headingDeg + interceptAngle);
-    const err = headingDiff(headingDeg, targetHeadingDeg);
-    const desiredHeightM =
-      g.along > 0
-        ? 0
-        : (Math.max(0, -g.along) + AIM_POINT_M) * Math.tan(end.glideDeg * DEG);
-    const recAltFt = Math.round((end.elevationM + desiredHeightM) * PHYSICS_CONSTANTS.metersToFeet);
-    return {
-      isAlignedCorridor: true,
-      approach: g,
-      heading: {
-        targetLabel: `${labelBase}（五邊走廊）`,
-        targetHeadingDeg,
-        headingErrorDeg: err,
-        turnDirection: Math.abs(err) < 4 ? 'center' : err > 0 ? 'right' : 'left',
-        distanceKm: g.distanceM / 1000,
-        recommendedAltFt: recAltFt,
-        recommendedSpeedKt: recommendedApproachSpeed(g.distanceM, speeds),
-        runwayEnd: end,
-        isApproachCorridor: true,
-        fixPosition: null,
-      },
-    };
-  }
-
-  const fix = buildRunwayFix(end);
-  const fixBearing = bearingTo(x, z, fix.x, fix.z);
-  const fixDistM = Math.hypot(fix.x - x, fix.z - z);
-  const err = headingDiff(headingDeg, fixBearing);
-  const recAltFt = Math.round(fix.altitudeM * PHYSICS_CONSTANTS.metersToFeet);
-  return {
-    isAlignedCorridor: false,
-    approach: g,
-    heading: {
-      targetLabel: `${labelBase} 五邊導入點`,
-      targetHeadingDeg: fixBearing,
-      headingErrorDeg: err,
-      turnDirection: Math.abs(err) < 4 ? 'center' : err > 0 ? 'right' : 'left',
-      distanceKm: fixDistM / 1000,
-      recommendedAltFt: recAltFt,
-      recommendedSpeedKt: Math.min(speeds.flaps1 - 10, speeds.cruiseKt),
-      runwayEnd: end,
-      isApproachCorridor: false,
-      fixPosition: fix,
-    },
-  };
-}
-
-function buildApproachChecklist(
-  telemetry: FlightTelemetry,
-  speeds: AircraftGuideSpeeds
-): FlightAssistChecklistItem[] {
+function buildApproachChecklist(telemetry: FlightTelemetry, speeds: AircraftGuideSpeeds): FlightAssistChecklistItem[] {
   const raw: Array<{ id: string; label: string; done: boolean }> = [
     { id: 'flaps1', label: `放襟翼 1+（低於 ${speeds.flaps1} kt）`, done: telemetry.flaps >= 1 },
     { id: 'gear', label: '放下起落架 (G)', done: telemetry.gearDeployed },
@@ -190,7 +102,7 @@ function buildApproachChecklist(
     { id: 'autobrake', label: '設定自動煞車 (K)', done: telemetry.autobrake !== 'off' },
     {
       id: 'flare',
-      label: `30 呎收油門拉平（目標 ${speeds.vapp} kt）`,
+      label: `${speeds.flareStartFt} 呎開始輕拉平飄，再收油門（目標 ${speeds.vapp} kt）`,
       done: telemetry.onGround && telemetry.groundSpeedKnots < 35,
     },
   ];
@@ -202,283 +114,175 @@ function buildApproachChecklist(
   });
 }
 
-/**
- * 計算手動駕駛時的飛行輔助提示、Flight Director 目標姿態與進場檢查表。
- * 純函式、無配置外部副作用，供 UI 面板與 3D 進場引導廊道共用。
- */
+const round5 = (pct: number) => Math.round(pct / 5) * 5;
+
+/** 俯仰與滾轉提示的提前量（秒）：以目前的變化率預估放開按鍵後會停在哪裡，避免修正過頭 */
+const PITCH_LEAD_SEC = 1.3;
+const ROLL_LEAD_SEC = 1;
+/** 需要的改變小於此角度時提示短按 */
+const TAP_PITCH_DEG = 3.5;
+const TAP_ROLL_DEG = 12;
+/** 拉平時間只有數秒，較小的差值就要按住才來得及 */
+const TAP_FLARE_DEG = 1.2;
+
+/** 油門提示門檻（百分點） */
+const THROTTLE_DEADBAND = 7;
+
+function throttleTip(targets: FlightTargets, t: FlightTelemetry, speeds: AircraftGuideSpeeds): FlightAssistActionTip | null {
+  if (targets.throttle === null) return null;
+  const target = targets.throttle * 100;
+  if (targets.mode === 'flare') {
+    return target <= 0 && t.throttlePct > 3
+      ? { key: 'S', label: '收油門到慢車，準備接地', urgent: true, targetPct: 0 }
+      : null;
+  }
+  const delta = target - t.throttlePct;
+  if (Math.abs(delta) <= THROTTLE_DEADBAND) return null;
+  const pct = round5(target);
+  const speed = Math.round(targets.speedKt ?? speeds.cruiseKt);
+  if (targets.mode === 'climbOut') return { key: 'W', label: '保持起飛推力 100%', targetPct: 100 };
+  return delta > 0
+    ? { key: 'W', label: `補油門到約 ${pct}%（目標 ${speed} kt）`, targetPct: pct }
+    : { key: 'S', label: `收油門到約 ${pct}%（目標 ${speed} kt）`, targetPct: pct };
+}
+
+/** 目前航跡角的變化率（度／秒）：由負載因數推得 */
+function flightPathRateDps(t: FlightTelemetry): number {
+  const v = Math.max(30, t.airspeedKnots / PHYSICS_CONSTANTS.msToKnots);
+  const lift = t.gLoad * Math.cos((t.rollDeg * Math.PI) / 180) - 1;
+  return ((PHYSICS_CONSTANTS.gravity * lift) / v) * (180 / Math.PI);
+}
+
+function pitchTip(targets: FlightTargets, director: FlightAssistDirectorCue, t: FlightTelemetry, speeds: AircraftGuideSpeeds): FlightAssistActionTip | null {
+  const d = director.pitchDeltaDeg - flightPathRateDps(t) * PITCH_LEAD_SEC;
+  if (targets.mode === 'flare') {
+    if (d > 0.4) {
+      const tap = d < TAP_FLARE_DEG;
+      return { key: '↓', label: tap ? '拉平：輕點拉桿，保持機頭略高到接地' : '拉平：拉起機頭', urgent: true, tap };
+    }
+    if (d < -2) return { key: '↑', label: '放鬆拉桿，避免飄起', urgent: true, tap: true };
+    return null;
+  }
+  const tap = Math.abs(d) < TAP_PITCH_DEG;
+  const band = targets.mode === 'approach' ? 0.9 : 1.6;
+  if (d > band) {
+    if (targets.mode === 'approach') return { key: '↓', label: '輕拉機頭，減緩下降', tap };
+    return { key: '↓', label: targets.gammaDeg !== null && targets.gammaDeg > 1 ? '輕拉機頭爬升' : '輕拉機頭保持高度', tap };
+  }
+  if (d < -band) {
+    if (targets.mode === 'approach') return { key: '↑', label: '輕推機頭，沿下滑道下降', tap };
+    return { key: '↑', label: targets.gammaDeg !== null && targets.gammaDeg < -1 ? '輕推機頭下降' : '輕推機頭改平', tap };
+  }
+  if (targets.mode === 'approach' && t.aglFeet < 100 && t.aglFeet > speeds.flareStartFt) {
+    return { key: '↓', label: `準備拉平：${speeds.flareStartFt} 呎開始輕拉`, prepare: true };
+  }
+  return null;
+}
+
+function rollTip(targets: FlightTargets, director: FlightAssistDirectorCue, t: FlightTelemetry): FlightAssistActionTip | null {
+  const band = targets.mode === 'approach' || targets.mode === 'flare' ? 2 : 4;
+  const d = director.bankDeltaDeg - t.rollRateDps * ROLL_LEAD_SEC;
+  if (Math.abs(d) <= band) return null;
+  const right = d > 0;
+  const level = Math.abs(targets.bankDeg) < 3;
+  const label = level
+    ? '反向壓桿改平'
+    : `向${right ? '右' : '左'}壓坡度${targets.headingDeg === null ? '' : `，轉到航向 ${formatHeading(targets.headingDeg)}`}`;
+  return { key: right ? '→' : '←', label, tap: Math.abs(d) < TAP_ROLL_DEG };
+}
+
+/** 構型動作（襟翼、起落架、自動煞車）；「下一步」也使用同一個判斷 */
+export function configActionTip(targets: FlightTargets, t: FlightTelemetry, speeds: AircraftGuideSpeeds): FlightAssistActionTip | null {
+  const landing = targets.mode === 'approach' || targets.mode === 'flare';
+  if (targets.gearDown === false && t.gearDeployed && t.aglFeet > 50 && t.verticalSpeedFpm > 300) {
+    return { key: 'G', label: '正爬升，收起落架', urgent: true };
+  }
+  if (targets.gearDown === true && !t.gearDeployed) return { key: 'G', label: '放下起落架', urgent: true };
+  if (targets.flaps !== null && targets.flaps > t.flaps) {
+    const next = Math.min(3, t.flaps + 1) as 1 | 2 | 3;
+    if (t.airspeedKnots <= flapExtendSpeedKt(next, speeds)) {
+      return { key: 'F', label: next === 3 ? '放全襟翼 FULL' : `放襟翼 ${next}` };
+    }
+  }
+  if (targets.flaps !== null && targets.flaps < t.flaps && !landing) {
+    return { key: 'V', label: t.flaps === 1 ? '收起襟翼' : `收襟翼到 ${t.flaps - 1}` };
+  }
+  // 減速板：油門已在慢車仍明顯過快時使用，接近目標速度就收回
+  const over = targets.speedKt === null ? 0 : t.airspeedKnots - targets.speedKt;
+  const brakeOut = t.spoilerPosition > 0.05;
+  if (brakeOut && (over < 8 || t.throttlePct > 25 || t.aglFeet < 500)) return { key: '/', label: '收回減速板' };
+  if (!brakeOut && over > 20 && t.throttlePct <= 5 && t.aglFeet > 800 && t.flaps < 3) return { key: '/', label: '開減速板減速' };
+  if (landing && t.autobrake === 'off' && t.flaps >= 3 && t.aglFeet > 200) return { key: 'K', label: '設定自動煞車 LO 或 MED' };
+  return null;
+}
+
+const NO_CONTROLS: FlightAssistCue['controls'] = { throttle: null, pitch: null, roll: null, configAction: null };
+
+/** 計算手動駕駛時的飛行輔助提示、Flight Director 目標姿態與進場檢查表 */
 export function computeFlightAssistCue(input: FlightAssistInput): FlightAssistCue {
-  const {
-    enabled,
-    pilotMode,
-    phase,
-    telemetry,
-    guideSpeeds,
-    x,
-    z,
-    airports,
-    landingEnd,
-    approach,
-    navTarget,
-    missionGuidance,
-  } = input;
-
+  const { enabled, pilotMode, phase, telemetry: t, guideSpeeds } = input;
   const phaseLabel = FLIGHT_PHASE_LABELS[phase];
-  const active = enabled && pilotMode === 'manual' && !telemetry.crashed;
-
-  if (!active) {
-    return {
-      enabled: false,
-      phaseLabel,
-      heading: null,
-      director: null,
-      controls: { throttle: null, pitch: null, roll: null, configAction: null },
-      checklist: [],
-    };
+  if (!enabled || pilotMode !== 'manual' || t.crashed) {
+    return { enabled: false, phaseLabel, heading: null, director: null, controls: NO_CONTROLS, checklist: [] };
   }
 
-  const altM = telemetry.altitudeFeet / PHYSICS_CONSTANTS.metersToFeet;
-  let headingCue: FlightAssistHeadingCue | null = null;
-  let activeApproach: ApproachGeometry | null = approach;
+  const targets = computeFlightTargets(input);
+  const controls = { ...NO_CONTROLS };
 
-  // ---- 1. 航向目標優先序 ----
-  if (missionGuidance) {
-    if (missionGuidance.kind === 'land' && (landingEnd || approach)) {
-      const targetEnd = landingEnd ?? approach!.end;
-      const res = computeRunwayTarget(
-        targetEnd,
-        approach,
-        missionGuidance.label,
-        x,
-        z,
-        altM,
-        telemetry.headingDeg,
-        guideSpeeds
-      );
-      headingCue = res.heading;
-      activeApproach = res.approach;
+  // ---- 地面 ----
+  if (t.onGround) {
+    if (targets.mode === 'rollout') {
+      if (t.throttlePct > 3) controls.throttle = { key: 'S', label: '收油門到慢車', urgent: true, targetPct: 0 };
+      else if (t.groundSpeedKnots > 65) controls.throttle = { key: 'Q / B', label: '開反推力並按住煞車', urgent: true };
+      else if (t.groundSpeedKnots > 8) controls.throttle = { key: 'B', label: '按住煞車減速至停妥' };
+      if (t.pitchDeg > 2 && t.groundSpeedKnots < guideSpeeds.vapp - 15) controls.pitch = { key: '↑', label: '輕推機頭，放下鼻輪' };
     } else {
-      const targetAltFt =
-        missionGuidance.minFt != null && missionGuidance.maxFt != null
-          ? Math.round((missionGuidance.minFt + missionGuidance.maxFt) / 2)
-          : missionGuidance.markerFt;
-      const err = headingDiff(telemetry.headingDeg, missionGuidance.bearingDeg);
-      headingCue = {
-        targetLabel: missionGuidance.label,
-        targetHeadingDeg: normalizeHeading(missionGuidance.bearingDeg),
-        headingErrorDeg: err,
-        turnDirection: Math.abs(err) < 4 ? 'center' : err > 0 ? 'right' : 'left',
-        distanceKm: missionGuidance.distanceM / 1000,
-        recommendedAltFt: targetAltFt,
-        recommendedSpeedKt: guideSpeeds.cruiseKt,
-        runwayEnd: null,
-        isApproachCorridor: false,
-        fixPosition: {
-          x: missionGuidance.x,
-          z: missionGuidance.z,
-          altitudeM: targetAltFt / PHYSICS_CONSTANTS.metersToFeet,
-        },
-      };
+      if (t.flaps === 0) controls.configAction = { key: 'F', label: '放襟翼 1 準備起飛' };
+      if (t.airspeedKnots >= guideSpeeds.vr) {
+        const rotate = Math.min(8, getAircraftProfile(input.config).rotationPitchLimitDeg - 1.5);
+        controls.throttle = { key: 'W', label: '保持起飛推力 100%', targetPct: 100 };
+        if (t.pitchDeg < rotate) controls.pitch = { key: '↓', label: `抬輪：輕拉機頭到約 ${Math.round(rotate)}°`, urgent: true };
+      } else {
+        controls.throttle = { key: 'W', label: `推滿油門，加速到 ${guideSpeeds.vr} kt 抬輪`, targetPct: 100 };
+      }
     }
-  } else if (landingEnd) {
-    const res = computeRunwayTarget(
-      landingEnd,
-      approach,
-      null,
-      x,
-      z,
-      altM,
-      telemetry.headingDeg,
-      guideSpeeds
-    );
-    headingCue = res.heading;
-    activeApproach = res.approach;
-  } else if (approach) {
-    const res = computeRunwayTarget(
-      approach.end,
-      approach,
-      null,
-      x,
-      z,
-      altM,
-      telemetry.headingDeg,
-      guideSpeeds
-    );
-    headingCue = res.heading;
-    activeApproach = res.approach;
-  } else if (navTarget) {
-    const brg = bearingTo(x, z, navTarget.x, navTarget.z);
-    const distM = Math.hypot(navTarget.x - x, navTarget.z - z);
-    const err = headingDiff(telemetry.headingDeg, brg);
-    headingCue = {
-      targetLabel: navTarget.label,
-      targetHeadingDeg: brg,
-      headingErrorDeg: err,
-      turnDirection: Math.abs(err) < 4 ? 'center' : err > 0 ? 'right' : 'left',
-      distanceKm: distM / 1000,
-      recommendedAltFt: 3000,
-      recommendedSpeedKt: guideSpeeds.cruiseKt,
-      runwayEnd: null,
-      isApproachCorridor: false,
-      fixPosition: {
-        x: navTarget.x,
-        z: navTarget.z,
-        altitudeM: 3000 / PHYSICS_CONSTANTS.metersToFeet,
-      },
-    };
-  } else if (!telemetry.onGround && airports.length > 0) {
-    const nearest = airportsByDistance(airports, x, z)[0]?.airport;
-    if (nearest) {
-      const fallbackEnd = chooseLandingEnd(
-        nearest,
-        telemetry.headingDeg,
-        telemetry.windFromDeg,
-        telemetry.windSpeedKt
-      );
-      const res = computeRunwayTarget(
-        fallbackEnd,
-        null,
-        null,
-        x,
-        z,
-        altM,
-        telemetry.headingDeg,
-        guideSpeeds
-      );
-      headingCue = res.heading;
-      activeApproach = res.approach;
-    }
+    return { enabled: true, phaseLabel, heading: null, director: null, controls, checklist: [] };
   }
 
-  // ---- 2. Flight Director 目標俯仰與坡度 ----
+  // ---- 空中：Flight Director 目標姿態 ----
+  // 正常律放開桿即保持航跡，俯仰要改變的角度就是「應有航跡角 − 目前航跡角」。
   let director: FlightAssistDirectorCue | null = null;
-  if (!telemetry.onGround) {
-    let targetPitchDeg = 2.5;
-    if (headingCue?.isApproachCorridor && activeApproach) {
-      if (telemetry.aglFeet < 40) {
-        targetPitchDeg = 4.0;
-      } else {
-        // 下滑道偏高則減少仰角（低頭），偏低則略抬高
-        targetPitchDeg = clamp(1.5 - activeApproach.glideDevDeg * 1.4, -7, 7);
-      }
-    } else if (phase === 'climb') {
-      targetPitchDeg = 10;
-    } else if (headingCue?.recommendedAltFt != null) {
-      const altErrFt = headingCue.recommendedAltFt - telemetry.altitudeFeet;
-      targetPitchDeg = clamp(2.0 + altErrFt * 0.008, -7, 10);
-    }
-
-    const hdgErr = headingCue?.headingErrorDeg ?? 0;
-    const maxBank = headingCue?.isApproachCorridor ? 16 : 25;
-    const targetBankDeg = clamp(hdgErr * 0.75, -maxBank, maxBank);
-
+  if (targets.gammaDeg !== null) {
+    const targetPitchDeg = clamp(t.pitchDeg + targets.gammaDeg - flightPathDeg(t), -10, 15);
     director = {
       targetPitchDeg,
-      targetBankDeg,
-      pitchDeltaDeg: targetPitchDeg - telemetry.pitchDeg,
-      bankDeltaDeg: targetBankDeg - telemetry.rollDeg,
+      targetBankDeg: targets.bankDeg,
+      pitchDeltaDeg: targetPitchDeg - t.pitchDeg,
+      bankDeltaDeg: targets.headingDeg === null ? 0 : targets.bankDeg - t.rollDeg,
     };
   }
 
-  // ---- 3. 3 軸即時按鍵操作指引與組態建議 ----
-  const controls: FlightAssistCue['controls'] = {
-    throttle: null,
-    pitch: null,
-    roll: null,
-    configAction: null,
-  };
-
-  if (telemetry.onGround) {
-    if (phase === 'rollout' || (phase === 'taxi' && telemetry.lastTouchdownFpm !== null)) {
-      if (telemetry.groundSpeedKnots > 65) {
-        controls.throttle = { key: 'Q / B', label: '開反推力並按住煞車', urgent: true };
-      } else if (telemetry.groundSpeedKnots > 8) {
-        controls.throttle = { key: 'B', label: '按住煞車減速至停妥' };
-      }
-      if (telemetry.pitchDeg > 2) {
-        controls.pitch = { key: '↑', label: '輕推機頭壓平前輪' };
-      }
-    } else {
-      if (telemetry.airspeedKnots >= guideSpeeds.vr) {
-        controls.throttle = { key: 'W', label: '保持全推力離地', urgent: true };
-        controls.pitch = { key: '↓', label: '輕拉機頭（6~10°）抬輪起飛', urgent: true };
-      } else {
-        controls.throttle = {
-          key: 'W',
-          label: `推滿油門加速至 Vr ${guideSpeeds.vr} 節`,
-        };
-      }
-      if (telemetry.flaps === 0) {
-        controls.configAction = { key: 'F', label: '放襟翼 1 準備起飛' };
-      }
-    }
+  if (t.isStalling || t.stallWarning) {
+    controls.pitch = { key: '↑', label: '立即壓低機頭，降低攻角', urgent: true };
+    controls.throttle = { key: 'W', label: '推滿油門恢復空速', urgent: true, targetPct: 100 };
+  } else if (t.overspeed) {
+    controls.throttle = { key: 'S / /', label: '收油門或開減速板降速', urgent: true, targetPct: 0 };
   } else {
-    const recSpd = headingCue?.recommendedSpeedKt ?? guideSpeeds.cruiseKt;
-    if (telemetry.isStalling || telemetry.stallWarning) {
-      controls.pitch = { key: '↑', label: '立即壓低機頭降攻角', urgent: true };
-      controls.throttle = { key: 'W', label: '推滿油門恢復空速', urgent: true };
-    } else if (telemetry.overspeed) {
-      controls.throttle = { key: 'S / /', label: '收油門或開減速板降速', urgent: true };
-    } else {
-      if (headingCue?.isApproachCorridor && telemetry.aglFeet < 32) {
-        if (telemetry.throttlePct > 12) {
-          controls.throttle = { key: 'S', label: '收油門慢車準備接地', urgent: true };
-        }
-      } else if (telemetry.airspeedKnots < recSpd - 10) {
-        controls.throttle = { key: 'W', label: `補油門加速至 ${recSpd} kt` };
-      } else if (telemetry.airspeedKnots > recSpd + 12) {
-        controls.throttle = { key: 'S', label: `收油門減速至 ${recSpd} kt` };
-      }
-
-      if (director) {
-        if (director.pitchDeltaDeg > 2.5) {
-          controls.pitch = { key: '↓', label: '輕拉抬頭追隨引導線' };
-        } else if (director.pitchDeltaDeg < -2.5) {
-          controls.pitch = { key: '↑', label: '輕推壓頭下修航跡' };
-        }
-        if (director.bankDeltaDeg > 4) {
-          controls.roll = { key: '→', label: '向右壓坡度轉向目標航向' };
-        } else if (director.bankDeltaDeg < -4) {
-          controls.roll = { key: '←', label: '向左壓坡度轉向目標航向' };
-        }
-      }
+    controls.throttle = throttleTip(targets, t, guideSpeeds);
+    if (director) {
+      controls.pitch = pitchTip(targets, director, t, guideSpeeds);
+      controls.roll = rollTip(targets, director, t);
     }
-
-    // 組態動作提示
-    if (phase === 'climb') {
-      if (telemetry.aglFeet > 150 && telemetry.gearDeployed) {
-        controls.configAction = { key: 'G', label: '收起落架', urgent: true };
-      } else if (telemetry.aglFeet > 1100 && telemetry.flaps > 0) {
-        controls.configAction = { key: 'V', label: '收上襟翼加速爬升' };
-      }
-    } else if (phase === 'approach' || phase === 'final' || headingCue?.isApproachCorridor) {
-      const distM = activeApproach?.distanceM ?? ((headingCue?.distanceKm ?? 20) * 1000);
-      if (telemetry.aglFeet < 32 && telemetry.throttlePct > 15) {
-        controls.configAction = { key: 'S', label: '30 呎平飄：收油門至慢車', urgent: true };
-      } else if (distM < 14_000 && telemetry.flaps < 1) {
-        controls.configAction = { key: 'F', label: '放襟翼 1 段', urgent: telemetry.airspeedKnots < guideSpeeds.flaps1 };
-      } else if (distM < 10_500 && !telemetry.gearDeployed) {
-        controls.configAction = { key: 'G', label: '放下起落架', urgent: true };
-      } else if (distM < 8_500 && telemetry.flaps < 3) {
-        controls.configAction = { key: 'F', label: '繼續放襟翼至 FULL' };
-      } else if (distM < 7_500 && telemetry.autobrake === 'off') {
-        controls.configAction = { key: 'K', label: '開啟自動煞車 LO / MED' };
-      }
-    }
+    controls.configAction = configActionTip(targets, t, guideSpeeds);
   }
 
-  // ---- 4. 降落檢查表 ----
-  const showChecklist =
-    phase === 'approach' ||
-    phase === 'final' ||
-    Boolean(headingCue?.isApproachCorridor) ||
-    (!telemetry.onGround && landingEnd !== null);
-
+  const showChecklist = targets.mode === 'approach' || targets.mode === 'flare' || targets.mode === 'intercept';
   return {
     enabled: true,
     phaseLabel,
-    heading: headingCue,
+    heading: headingCue(targets, t.headingDeg),
     director,
     controls,
-    checklist: showChecklist ? buildApproachChecklist(telemetry, guideSpeeds) : [],
+    checklist: showChecklist ? buildApproachChecklist(t, guideSpeeds) : [],
   };
 }

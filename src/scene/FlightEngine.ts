@@ -311,6 +311,11 @@ export class FlightEngine {
     this.guidance.setWeatherReporter(() => this.getWeatherReport());
     this.guidance.setGuideSpeeds(this.currentAircraft.guideSpeeds);
     this.guidance.setFlightAssist(this.pilot.flightAssistEnabled);
+    this.guidance.setFlightGoalSource(() => ({
+      config: this.currentAircraft.config,
+      missionGuidance: this.missions.getGuidance(),
+      missionGoal: this.missions.getFlightGoal(),
+    }));
     this.session = new FlightSession({
       missions: this.missions,
       aircraft: this.aircraft,

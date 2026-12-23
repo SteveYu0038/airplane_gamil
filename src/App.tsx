@@ -75,6 +75,8 @@ const INITIAL_TELEMETRY: FlightTelemetry = {
   headingDeg: 0,
   pitchDeg: 0,
   rollDeg: 0,
+  rollRateDps: 0,
+  spoilerPosition: 0,
   aoaDeg: 0,
   verticalSpeedFpm: 0,
   flaps: 1,
@@ -137,7 +139,7 @@ function createLiveState(): LiveState {
   };
 }
 
-type HudStaticProps = Omit<ComponentProps<typeof AvionicsHUD>, 'telemetry' | 'targetHeadingDeg' | 'flightDirector'>;
+type HudStaticProps = Omit<ComponentProps<typeof AvionicsHUD>, 'telemetry' | 'targetHeadingDeg' | 'flightDirector' | 'phaseLabel'>;
 
 /** 抬頭顯示器：訂閱遙測、自動駕駛目標航向與飛行指引桿 */
 const LiveAvionicsHUD = memo(function LiveAvionicsHUD({ live, ...rest }: HudStaticProps & { live: LiveState }) {
@@ -153,7 +155,15 @@ const LiveAvionicsHUD = memo(function LiveAvionicsHUD({ live, ...rest }: HudStat
     if (!cue?.enabled || !cue.director) return null;
     return { pitchDeltaDeg: cue.director.pitchDeltaDeg, bankDeltaDeg: cue.director.bankDeltaDeg };
   }, [cue]);
-  return <AvionicsHUD {...rest} telemetry={telemetry} targetHeadingDeg={targetHeadingDeg} flightDirector={flightDirector} />;
+  return (
+    <AvionicsHUD
+      {...rest}
+      telemetry={telemetry}
+      targetHeadingDeg={targetHeadingDeg}
+      flightDirector={flightDirector}
+      phaseLabel={cue?.phaseLabel ?? '停機'}
+    />
+  );
 });
 
 type ModeBarStaticProps = Omit<ComponentProps<typeof FlightModeBar>, 'pilotMode' | 'autopilotStatus' | 'assistCue' | 'onGround' | 'crashed'>;
