@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { sampleTerrainHeight, setWorldDataForTesting } from '../../sim/terrainData';
+import { LANDCOVER, sampleLandcover, sampleTerrainHeight, setWorldDataForTesting } from '../../sim/terrainData';
 import { loadWorldFixture } from '../../sim/worldFixture';
 import { HarborKind, forEachEdge, isNearHarborWork, nearSolid, parseHarbors, setHarborData, type HarborSolid } from './harborData';
-import { armorGeometry, createHarborSink, emitHead, emitSolid, headLight, Part, placeArmor, sectionOf } from './harborMesh';
+import { armorGeometry, createHarborSink, emitHead, emitLamp, emitPool, emitSolid, headLight, LAMP_H_M, Part, placeArmor, quayLamps, sectionOf } from './harborMesh';
 
-const raw = readFileSync('public/world/harbors_v01.bin');
+const raw = readFileSync('public/world/harbors_v02.bin');
 const data = parseHarbors(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer);
 const breakwaters = data.solids.filter((s) => s.kind === HarborKind.breakwater);
 
@@ -28,7 +28,8 @@ test('人工岸線資料：三類結構、環的方向與索引正確', () => {
       area += s.verts[i * 2] * s.verts[j * 2 + 1] - s.verts[j * 2] * s.verts[i * 2 + 1];
     }
     assert.ok(area > 0, '外環方向不一致，朝外法線會反向');
-    if (s.kind !== HarborKind.breakwater) assert.ok(s.exposed.every((e) => e === 0), '只有防波堤有向海側');
+    const marks = s.kind === HarborKind.breakwater ? [0, 1] : s.kind === HarborKind.quay ? [0, 2] : [0];
+    assert.ok(s.exposed.every((e) => marks.includes(e)), '向海側只在防波堤、靠船側只在碼頭面');
   }
   assert.throws(() => parseHarbors(new ArrayBuffer(16)), /格式不符/);
 });
@@ -51,6 +52,61 @@ test('防波堤的向海側在海面上，不落在沙岸上', () => {
     });
   setWorldDataForTesting(null);
   assert.ok(n > 2000 && sea / n > 0.85, `向海側 ${n} 段，${((sea / n) * 100).toFixed(0)}% 在海上`);
+});
+
+test('碼頭面：靠船側外是水面，後方是港區鋪面而不是沙灘', () => {
+  setWorldDataForTesting(loadWorldFixture());
+  let [n, wet, beach, port, low] = [0, 0, 0, 0, 0];
+  for (const s of data.solids.filter((q) => q.kind === HarborKind.quay))
+    forEachEdge(s, (i, j) => {
+      const v = s.verts;
+      const [dx, dz] = [v[j * 2] - v[i * 2], v[j * 2 + 1] - v[i * 2 + 1]];
+      const len = Math.hypot(dx, dz);
+      if (s.exposed[i] !== 2 || len < 40) return;
+      const [mx, mz, nx, nz] = [v[i * 2] + dx / 2, v[i * 2 + 1] + dz / 2, dz / len, -dx / len];
+      n++;
+      if (sampleTerrainHeight(mx + nx * 6, mz + nz * 6) < 0.3) wet++;
+      const back = sampleLandcover(mx - nx * 30, mz - nz * 30);
+      if (back === LANDCOVER.beach) beach++;
+      if (back === LANDCOVER.port) port++;
+      if (sampleTerrainHeight(mx - nx * 12, mz - nz * 12) < s.crown + 0.4) low++;
+    });
+  setWorldDataForTesting(null);
+  const pct = (a: number) => `${((a / n) * 100).toFixed(0)}%`;
+  assert.ok(n > 1000, `靠船側 ${n} 段`);
+  assert.ok(wet / n > 0.85, `外側是水面 ${pct(wet)}`);
+  assert.ok(beach / n < 0.03 && port / n > 0.6, `後方沙灘 ${pct(beach)}、港區 ${pct(port)}`);
+  assert.ok(low / n > 0.95, `地形沒有蓋過碼頭面 ${pct(low)}`);
+});
+
+test('碼頭靠船側：護舷牆面與車擋，路燈在碼頭面內並彼此隔開', () => {
+  const s: HarborSolid = { ...sample(), kind: HarborKind.quay, crown: 2.2, verts: new Float64Array([0, 0, 200, 0, 200, 24, 0, 24]), exposed: new Uint8Array([2, 0, 0, 0]), maxX: 200, maxZ: 24 };
+  const [body, foam] = [createHarborSink(), createHarborSink()];
+  emitSolid(body, foam, s, 0, 0);
+  const curb: number[] = [];
+  const berth: number[] = [];
+  for (let i = 0; i < body.info.length; i += 3) {
+    if (body.info[i] === Part.curb) curb.push(body.pos[i + 2]);
+    if (body.info[i] === Part.berth) berth.push(body.pos[i + 2]);
+  }
+  assert.ok(berth.length === 4 && berth.every((z) => z === 0), '護舷只在靠船側的牆面');
+  assert.ok(curb.length === 12 && curb.every((z) => z > 0 && z < 1), '車擋在碼頭面邊緣內側');
+  assert.equal(foam.index.length, 0);
+  const lamps = quayLamps(s);
+  assert.ok(lamps.length >= 4 && lamps.every((l) => nearSolid(s, l.x, l.z, 0) && l.nz === -1), '路燈在碼頭面上、朝向水面');
+  const sink = createHarborSink();
+  emitLamp(sink, lamps[0], s.crown, 0, 0);
+  const y = sink.pos.filter((_, i) => i % 3 === 1);
+  assert.ok(Math.min(...y) === s.crown && Math.abs(Math.max(...y) - s.crown - LAMP_H_M) < 0.2);
+  // 光斑：平貼碼頭面，不伸到車擋外的水面，也不超出碼頭面兩端
+  const pool = createHarborSink();
+  for (const l of lamps) emitPool(pool, l, s, 0, 0);
+  assert.equal(pool.index.length, lamps.length * 6);
+  for (let i = 0; i < pool.pos.length; i += 3) {
+    assert.ok(pool.normal[i + 1] > 0.99 && Math.abs(pool.pos[i + 1] - s.crown) < 0.1);
+    assert.ok(pool.pos[i + 2] > 0 && pool.pos[i] >= s.minX - 3 && pool.pos[i] <= s.maxX + 3, `光斑超出碼頭面 ${pool.pos[i]}, ${pool.pos[i + 2]}`);
+  }
+  assert.equal(quayLamps(sample()).length, 0);
 });
 
 test('高雄港貨櫃碼頭的船席前沒有結構', () => {

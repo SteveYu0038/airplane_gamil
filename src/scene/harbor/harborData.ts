@@ -1,9 +1,9 @@
 /**
- * 人工岸線資料（第六輪補修七）：防波堤、突堤與碼頭岸壁的平面、向海側標記與堤頭燈塔。
- * 由 tools/world/build_harbors_v01.py 產生（OpenStreetMap 衍生資料）；座標為世界公尺。
+ * 人工岸線資料（第六輪補修七、八）：防波堤、突堤與碼頭面的平面、向海側與靠船側標記、堤頭燈塔。
+ * 由 tools/world/build_harbors_v02.py 產生（OpenStreetMap 衍生資料）；座標為世界公尺。
  */
 
-export const HARBOR_FILE = 'harbors_v01.bin';
+export const HARBOR_FILE = 'harbors_v02.bin';
 
 export const HarborKind = { breakwater: 0, pier: 1, quay: 2 } as const;
 
@@ -18,7 +18,7 @@ export interface HarborSolid {
   /** 各環結束的頂點索引（不含） */
   rings: Uint16Array;
   index: Uint16Array;
-  /** 第 i 邊（頂點 i 到同一環的下一點）是否向海 */
+  /** 第 i 邊（頂點 i 到同一環的下一點）：0 一般、1 向海側（消波塊與胸牆）、2 碼頭面的靠船側（護舷與車擋） */
   exposed: Uint8Array;
   minX: number;
   minZ: number;

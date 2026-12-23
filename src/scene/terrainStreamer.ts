@@ -156,7 +156,8 @@ function buildChunkGeometry(
   const col = new Float32Array(vcount * 4);
   const uv = new Float32Array(vcount * 2);
   const uv1 = frame ? new Float32Array(vcount * 2) : null;
-  // 農地、市街（terrainLand.ts）與沙灘、海床（terrainCoast.ts）權重：由地表分類決定，頂點之間內插成平滑邊界；第四個分量為離島旱地（sampleDryland）
+  // 農地、市街（terrainLand.ts）與沙灘、海床（terrainCoast.ts）權重：由地表分類決定，頂點之間內插成平滑邊界；
+  // 農地與市街同時為 1 是港區；第四個分量為離島旱地（sampleDryland）
   const land = new Uint8Array(vcount * 4);
   const fw = frame ? frame.max_x - frame.min_x : 1;
   const fh = frame ? frame.max_z - frame.min_z : 1;
@@ -188,8 +189,11 @@ function buildChunkGeometry(
       col[k * 4 + 1] = _color.g;
       col[k * 4 + 2] = _color.b;
       col[k * 4 + 3] = proceduralWeight(x, z, y, frame !== null);
-      if (y >= 0.8) {
-        const cover = sampleGroundCover(x, z);
+      const cover = sampleGroundCover(x, z);
+      if (cover === LANDCOVER.port) {
+        // 港區：農地與市街同時為 1（terrainLand.ts 以兩者之和判斷）；水邊的低處由碼頭面蓋住，不畫沙灘
+        land[k * 4] = land[k * 4 + 1] = 255;
+      } else if (y >= 0.8) {
         if (cover === LANDCOVER.farmland) land[k * 4] = 255;
         else if (cover === LANDCOVER.urban) land[k * 4 + 1] = 255;
         else if (cover === LANDCOVER.beach || cover === LANDCOVER.sea) land[k * 4 + 2] = 255;

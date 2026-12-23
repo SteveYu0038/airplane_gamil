@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { LandmarkSiteIndex, PAD_BLEND_M, PAD_MARGIN_M } from './landmarkSites';
-import { getAirports, getWorldLayout, isInAirportSite, isInLandmarkSite, sampleTerrainHeight, setWorldDataForTesting } from './terrainData';
+import { LANDCOVER, getAirports, getWorldLayout, isInAirportSite, isInLandmarkSite, isLandmarkFill, sampleGroundCover, sampleLandcover, sampleTerrainHeight, setWorldDataForTesting } from './terrainData';
 import { loadWorldFixture } from './worldFixture';
 
 describe('LandmarkSiteIndex', () => {
@@ -46,6 +46,23 @@ describe('世界資料的地標場地', () => {
         if (l.model!.pad_m !== undefined) assert.ok(Math.abs(sampleTerrainHeight(l.x + e, l.z - n) - l.model!.pad_m) < 0.2);
       }
     }
+  });
+  test('水邊地標墊高的海面視為港區鋪面，場地外維持海面', () => {
+    const l = getWorldLayout()!.landmarks.find((q) => q.id === 'kaohsiung_music')!;
+    let fill = 0;
+    let sea = 0;
+    for (let x = l.x - 500; x <= l.x + 500; x += 25) {
+      for (let z = l.z - 500; z <= l.z + 500; z += 25) {
+        if (sampleLandcover(x, z) !== LANDCOVER.sea) continue;
+        if (!isLandmarkFill(x, z)) sea++;
+        else {
+          fill++;
+          assert.equal(sampleGroundCover(x, z), LANDCOVER.port);
+          assert.ok(isInLandmarkSite(x, z, 40));
+        }
+      }
+    }
+    assert.ok(fill > 20 && sea > 100, `墊高 ${fill}、海面 ${sea}`);
   });
   test('地標離機場跑道中心線 450 m 以上（跑道兩端外 1 km 內）', () => {
     for (const l of getWorldLayout()!.landmarks.filter((q) => q.model)) {

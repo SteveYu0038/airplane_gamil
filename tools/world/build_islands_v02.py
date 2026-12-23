@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# 金門縣與澎湖縣的道路、水系與聚落範圍（world/roads/islands_v02/、world_layout_v12.json 引用的離島 landcover）
+# 金門縣與澎湖縣的道路、水系與聚落範圍（world/roads/islands_v02/、world_layout_v13.json 引用的離島 landcover）
 #
 # 來源：Overture Maps Foundation（release 2026-12-16.0）transportation/segment、base/water、buildings/building，
 #       只採用來源為 OpenStreetMap 的圖徵（ODbL-1.0，© OpenStreetMap contributors）。
@@ -7,7 +7,7 @@
 #
 # 用法（在 repo 根目錄執行，需先安裝 node 套件）：
 #   python3 -I tools/world/build_islands_v02.py <roads.parquet> <water.parquet> <buildings.parquet> <public/world>
-# 須在 build_coast_v01.py 之後執行：海面段的切除、跨海橋與水面都以重建後的岸線為準，聚落直接寫回同一個地表分類檔。
+# 須在 build_coast_v02.py 之後執行：海面段的切除、跨海橋與水面都以重建後的岸線為準，聚落直接寫回同一個地表分類檔。
 # v02 與 v01 的差別：輸入的地形與岸線，以及加入農塘與魚塭（類別 33）。
 #
 # 內容：
@@ -31,7 +31,7 @@ ROADS, WATER, BUILDINGS, OUT = sys.argv[1:5]
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 OUT_DIR = os.path.join(OUT, 'roads', 'islands_v02')
 os.makedirs(OUT_DIR, exist_ok=True)
-L = json.load(open(os.path.join(OUT, 'world_layout_v12.json'), encoding='utf-8'))
+L = json.load(open(os.path.join(OUT, 'world_layout_v13.json'), encoding='utf-8'))
 M3 = json.load(open(os.path.join(OUT, 'roads', 'v04', 'manifest.json'), encoding='utf-8'))
 OX, OZ, TS = M3['origin_x'], M3['origin_z'], M3['tile_size_m']
 

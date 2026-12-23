@@ -1,7 +1,7 @@
 import { SimplexNoise2D } from './noise';
 import { airfieldPlan, insidePlan, isNearPlan } from './airfield';
 import type { AirfieldPlan } from './airfieldPlan';
-import { LandmarkSiteIndex, type WorldLandmarkModel } from './landmarkSites';
+import { LandmarkSiteIndex, PAD_FILL_M, type WorldLandmarkModel } from './landmarkSites';
 import { SKY_ISLES, SKY_ISLES_BOUNDS_M } from './skyIslesLayout';
 
 export interface RunwayConfig {
@@ -218,6 +218,8 @@ export const LANDCOVER = {
   /** 執行期分類（sampleGroundCover）：離岸線較遠的「沙灘」，視為防風林與海岸草地；資料檔沒有這個值 */
   coastal: 6,
   airport: 7,
+  /** 港區：碼頭後方的鋪面（tools/world/build_coast_v02.py）；不長樹、不放房屋 */
+  port: 8,
 } as const;
 
 interface GridData {
@@ -255,7 +257,7 @@ interface WorldData {
 let worldData: WorldData | null = null;
 
 const WORLD_BASE_URL = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
-const WORLD_LAYOUT_FILE = 'world_layout_v12.json';
+const WORLD_LAYOUT_FILE = 'world_layout_v13.json';
 
 /** 啟動時預先載入各機場周邊多少公尺內的分塊（出發機場可任選，降落與起飛都要精確地形） */
 const AIRPORT_PRELOAD_RADIUS_M = 8000;
@@ -655,6 +657,7 @@ export function sampleGroundCover(x: number, z: number): number {
     const near = plannedAirfield(x, z);
     return near && !insidePlan(near.plan, near.across, near.along, AIRFIELD_VERGE_M) ? LANDCOVER[near.plan.around] : c;
   }
+  if (c === LANDCOVER.sea && worldData && isLandmarkFill(x, z)) return LANDCOVER.port;
   if (c !== LANDCOVER.beach || !worldData) return c;
   const grid = gridAt(x, z);
   if (grid && 'id' in grid && String((grid as RegionData).id).startsWith('isl_')) return c;
@@ -956,6 +959,13 @@ function landmarkSites(): LandmarkSiteIndex {
 export function isInLandmarkSite(x: number, z: number, margin = 0): boolean {
   return landmarkSites().contains(x, z, margin);
 }
+/**
+ * 是否為地標場地墊高的海面：地標模型為 1:1、本島水平比例 0.5，水邊的地標（例如高雄流行音樂中心）會伸到港池上。
+ * 這些地方視為港區鋪面，也不再鋪河道水面。
+ */
+export function isLandmarkFill(x: number, z: number): boolean {
+  return landmarkSites().contains(x, z, PAD_FILL_M) && sampleWorldGrid(x, z) < 0;
+}
 /** 矩形範圍附近是否有地標場地 */
 export function hasLandmarkSiteNear(minX: number, minZ: number, maxX: number, maxZ: number): boolean {
   return landmarkSites().touchesRect(minX, minZ, maxX, maxZ);
@@ -1213,6 +1223,9 @@ function hash2(ix: number, iz: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
 }
 
+/** 港區鋪面底色（混凝土與柏油的平均） */
+const COL_PORT: RGBColor = { r: 0.47, g: 0.46, b: 0.44 };
+
 /**
  * 沙灘底色：西部與北部為灰褐細沙，東部為深灰礫灘，澎湖為偏白的貝殼沙，金門為淺黃沙。
  * 依一般印象設定，需驗證；主題島沿用原本的淺黃沙。
@@ -1239,6 +1252,8 @@ function sampleWorldBiomeColor(height: number, slope: number, x: number, z: numb
     base = lerpColor(COL_DEEP_BED, beachColor(x, z), smoothstep(-20, -1.0, height));
   } else if (c === LANDCOVER.beach) {
     base = beachColor(x, z);
+  } else if (c === LANDCOVER.port) {
+    base = COL_PORT;
   } else if (c === LANDCOVER.coastal) {
     base = COL_COASTAL;
   } else if (c === LANDCOVER.airport || isInAirportSite(x, z, 60)) {

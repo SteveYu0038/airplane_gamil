@@ -28,7 +28,7 @@
 #   4. 並行且幾乎等高的橋面（雙向車道、匝道匯入處）對齊高度，路面不會被旁邊的橋面蓋住。
 #
 # v04 與 v03 的差別（格式不變）：
-#   1. 地形改用實際岸線（build_coast_v01.py），原本因為落在海面而切除的西南沿海道路重新鋪上。
+#   1. 地形改用實際岸線（build_coast_v02.py），原本因為落在海面而切除的西南沿海道路重新鋪上。
 #   2. 水系改由來源重新產生（規則同 v01），並加入魚塭、鹽田與埤塘（類別 33，遊戲面積 400 平方公尺以上）。
 import json, math, os, struct, subprocess, sys, tempfile
 from collections import Counter, defaultdict
@@ -55,7 +55,7 @@ REF_X, REF_Z = 0.0, 1380.0
 MX = 111.320 * math.cos(math.radians(24.6)) * 1000 * H_SCALE
 MZ = 110.574 * 1000 * H_SCALE
 
-LAYOUT = json.load(open(os.path.join(OUT, 'world_layout_v12.json'), encoding='utf-8'))['terrain']['tiles']
+LAYOUT = json.load(open(os.path.join(OUT, 'world_layout_v13.json'), encoding='utf-8'))['terrain']['tiles']
 OX, OZ, TS = LAYOUT['origin_x'], LAYOUT['origin_z'], LAYOUT['tile_size_m']
 AVAILABLE = set(LAYOUT['available'])
 

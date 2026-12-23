@@ -236,4 +236,5 @@
 | 2026-12-23 | 金門與澎湖的道路與聚落（第六輪補修四）：新增 `world/roads/islands_v01/`（18 個分塊，0.23 MiB，靠近才下載）、`region_kinmen_landcover_v03.bin`、`region_penghu_landcover_v02.bin`、`world_layout_v11.json`；離島房屋沿道路配置，兩座大橋補引道；沒有新增模型或貼圖；說明見 `docs/islands-r6e.md` | PR #136 |
 | 2026-12-23 | 海岸與離島的樹（第六輪補修五）：`foliage_textures` v02（加木麻黃、相思樹、林投、椰子四格，0.66 MiB，背景下載），樹木造型由 7 種增為 12 種；金門錐形樹改為成排的木麻黃防風林；修正高畫質下樹冠邊緣的黑邊；首次載入不變；說明見 `docs/coastal-trees-r6f.md` | PR #137 |
 | 2026-12-23 | 海岸線重建（第六輪補修六）：依 OpenStreetMap 岸線重建本島、金門與澎湖的近岸高度與地表分類（`world/v04/tiles/` 129 塊、`overview_v04.bin`、離島區域檔、`world_layout_v12.json`），道路與水系升為 `roads/v04/`、`roads/islands_v02/` 並加入約 3.1 萬座魚塭、鹽田與埤塘；移除舊版 v03 檔案；沒有新增模型或貼圖，首次載入不變；說明見 `docs/coastline-r6g.md` | #138 |
-| 2026-12-23 | 人工岸線（第六輪補修七）：新增 `world/harbors_v01.bin`（144 KiB，延後載入；防波堤 96.5 km、突堤 44.6 km、岸壁 5.6 km、堤頭燈塔 135 座），結構、消波塊與碎浪由程式產生，沒有新增模型或貼圖，首次載入不變；說明見 `docs/harbor-works-r6h.md` | 本次 PR |
+| 2026-12-23 | 人工岸線（第六輪補修七）：新增 `world/harbors_v01.bin`（144 KiB，延後載入；防波堤 96.5 km、突堤 44.6 km、岸壁 5.6 km、堤頭燈塔 135 座），結構、消波塊與碎浪由程式產生，沒有新增模型或貼圖，首次載入不變；說明見 `docs/harbor-works-r6h.md` | PR #140 |
+| 2026-12-23 | 港區地面與碼頭岸線（第六輪補修八）：地形升為 `world/v05/tiles/`、`overview_v05.bin`、`region_kinmen_*`、`region_penghu_*` 與 `world_layout_v13.json`（新增「港區」地表分類，共 19.3 km²）；`world/harbors_v02.bin`（238 KiB，延後載入；碼頭面 644 片、靠船側 205 km）取代 v01；護舷、車擋與路燈由程式產生，沒有新增模型或貼圖，首次載入不變；說明見 `docs/port-ground-r6i.md` | 本次 PR |

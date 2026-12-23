@@ -69,6 +69,27 @@ test('平緩海岸的近岸海床是淺灘：緊鄰低岸的海面頂點不會�
     assert.ok(deep / shore < 0.12, `緊鄰岸線就超過 8 m 深 ${deep}／${shore}`);
   }));
 
+test('主要港口的碼頭後方是港區鋪面：填平在 2 m 附近、不高於碼頭面太多', () =>
+  withWorld(() => {
+    // 碼頭後方的概略位置（經緯度）
+    for (const [name, lon, lat] of [['臺中港', 120.5245, 24.2645], ['左營', 120.262, 22.7065], ['麥寮港', 120.177, 23.788], ['布袋港', 120.139, 23.38]] as Array<[string, number, number]>) {
+      // 對齊 50 m 格點：岸邊兩格點之間的內插值會低於海面，不代表鋪面高度
+      const q = taiwanLonLatToGame(lon, lat);
+      const p = { x: Math.round(q.x / 50) * 50, z: Math.round(q.z / 50) * 50 };
+      let port = 0;
+      let flat = 0;
+      for (let dx = -400; dx <= 400; dx += 50)
+        for (let dz = -400; dz <= 400; dz += 50) {
+          if (sampleLandcover(p.x + dx, p.z + dz) !== LANDCOVER.port) continue;
+          port++;
+          const h = sampleTerrainHeight(p.x + dx, p.z + dz);
+          if (h > 0 && h < 8) flat++;
+        }
+      assert.ok(port > 15, `${name} 港區 ${port} 格`);
+      assert.ok(flat / port > 0.95, `${name} 填平 ${flat}／${port}`);
+    }
+  }));
+
 test('海岸帶由海往內陸依序為沙灘、海岸草地、農地', () =>
   withWorld(() => {
     const p = taiwanLonLatToGame(120.155, 23.46);

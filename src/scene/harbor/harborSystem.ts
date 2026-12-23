@@ -3,13 +3,14 @@ import { getWorldBaseUrl } from '../../sim/terrainData';
 import { createGlowPoints, type GlowPoints } from '../port/glowPoints';
 import { HARBOR_FILE, nearSolid, parseHarbors, setHarborData, type HarborData, type HarborSolid } from './harborData';
 import { createHarborMaterials } from './harborMaterial';
-import { armorGeometry, createHarborSink, emitHead, emitSolid, headLight, placeArmor, type ArmorChunk, type HarborSink } from './harborMesh';
+import { armorGeometry, createHarborSink, emitHead, emitLamp, emitPool, emitSolid, headLight, LAMP_H_M, placeArmor, quayLamps, type ArmorChunk, type HarborSink } from './harborMesh';
 
 /**
- * 人工岸線（第六輪補修七）：全台防波堤、突堤與碼頭岸壁。
+ * 人工岸線（第六輪補修七、八）：全台防波堤、突堤與碼頭面。
  *
- * - 資料在進入遊戲後才下載（約 0.12 MiB），不佔首次載入。
+ * - 資料在進入遊戲後才下載（約 0.23 MiB），不佔首次載入。
  * - 結構依 4 km 格合併成網格，每幀最多建一格；依畫質決定顯示距離。
+ * - 碼頭路燈的光點與地面光斑隨所在的格建立，只在夜間、LAMP_FAR_M 以內顯示。
  * - 消波塊只在相機附近繪製：三級精細度的 InstancedMesh，隨相機移動重新分配。
  */
 
@@ -36,6 +37,8 @@ const LOD_CAPACITY = [700, 3500, 14000];
 /** 消波塊重新分配：相機移動超過這個距離，或經過這段時間 */
 const REFRESH_MOVE_M = 12;
 const REFRESH_S = 0.5;
+/** 碼頭路燈光點的顯示距離（m） */
+const LAMP_FAR_M = 9000;
 /** 消波塊的原點隨相機移動，矩陣才保有足夠精度 */
 const ORIGIN_SNAP_M = 1000;
 
@@ -45,6 +48,10 @@ interface Cell {
   solids: HarborSolid[];
   heads: { x: number; z: number; color: number; crown: number; big: boolean }[];
   meshes: THREE.Mesh[] | null;
+  /** 碼頭路燈的光點 */
+  lamps: GlowPoints | null;
+  /** 碼頭路燈照在鋪面上的光斑 */
+  pools: THREE.Mesh | null;
 }
 
 function toMesh(sink: HarborSink, mat: THREE.Material, x: number, z: number): THREE.Mesh {
@@ -140,7 +147,7 @@ export class HarborSystem {
       const key = `${ix}_${iz}`;
       let c = byKey.get(key);
       if (!c) {
-        c = { x: (ix + 0.5) * CELL_M, z: (iz + 0.5) * CELL_M, solids: [], heads: [], meshes: null };
+        c = { x: (ix + 0.5) * CELL_M, z: (iz + 0.5) * CELL_M, solids: [], heads: [], meshes: null, lamps: null, pools: null };
         byKey.set(key, c);
         this.cells.push(c);
       }
@@ -164,6 +171,22 @@ export class HarborSystem {
     const [body, foam] = [createHarborSink(), createHarborSink()];
     for (const s of c.solids) emitSolid(body, foam, s, c.x, c.z);
     for (const h of c.heads) emitHead(body, h, h.crown, h.big, c.x, c.z);
+    const pools = createHarborSink();
+    const glows = c.solids.flatMap((s) =>
+      quayLamps(s).map((l) => {
+        emitLamp(body, l, s.crown, c.x, c.z);
+        emitPool(pools, l, s, c.x, c.z);
+        return { x: l.x, y: s.crown + LAMP_H_M - 0.3, z: l.z, color: l.warm ? 0xffb066 : 0xf2efe2, size: 2.6, mode: 0, phase: 0, nightOnly: 1 };
+      })
+    );
+    if (glows.length) {
+      c.lamps = createGlowPoints('HBR_QuayLamps', glows, new THREE.Vector3(c.x, 0, c.z));
+      c.pools = toMesh(pools, this.mats.pool, c.x, c.z);
+      c.pools.name = 'HBR_LampPools';
+      c.pools.renderOrder = 1;
+      c.pools.visible = false;
+      this.group.add(c.lamps.points, c.pools);
+    }
     const mesh = toMesh(body, this.mats.body, c.x, c.z);
     mesh.name = 'HBR_Works';
     mesh.castShadow = true;
@@ -197,6 +220,11 @@ export class HarborSystem {
         built = true;
       }
       c.meshes?.forEach((m) => (m.visible = d < this.settings.farM));
+      if (c.lamps) {
+        c.lamps.uniforms.uNight.value = this.night;
+        c.lamps.points.visible = this.night > 0 && d < Math.min(LAMP_FAR_M, this.settings.farM);
+        if (c.pools) c.pools.visible = c.lamps.points.visible;
+      }
     }
     this.sinceRefresh += dt;
     if (this.sinceRefresh < REFRESH_S && this.lastCam.distanceToSquared(cam) < REFRESH_MOVE_M ** 2) return;
@@ -259,7 +287,11 @@ export class HarborSystem {
   dispose(): void {
     this.disposed = true;
     setHarborData(null);
-    for (const c of this.cells) c.meshes?.forEach((m) => m.geometry.dispose());
+    for (const c of this.cells) {
+      c.meshes?.forEach((m) => m.geometry.dispose());
+      c.lamps?.dispose();
+      c.pools?.geometry.dispose();
+    }
     this.armor.forEach((m) => {
       m.geometry.dispose();
       m.dispose();
