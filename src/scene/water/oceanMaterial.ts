@@ -13,6 +13,8 @@ import { useWaterSkyLight } from '../atmosphere/skyLight';
  *   河道、港區等水面狹窄處沒有外海湧浪，依遠場離岸距離判斷後不畫碎浪。
  * - 混濁度：西部沿岸與河口泥沙多，近岸水色偏灰綠；東岸、澎湖與主題島較清（uTurbid）。
  * 遠距離時細部淡出，避免閃爍。
+ * - 波浪只改法線，海面網格保持在海平面：網格頂點間距 2.5 km，位移會讓整片海面上下起伏約 1 m，
+ *   近岸海床平緩時水邊線會來回移動數十公尺。
  */
 
 export interface OceanMaterialBundle {
@@ -30,7 +32,7 @@ export interface OceanMaterialBundle {
 export const OCEAN_DAY_COLOR = 0x0b5b7a;
 export const OCEAN_DUSK_COLOR = 0x1b3656;
 
-export function createOceanMaterial(isSoftwareGl: boolean, near: CoastField, far: CoastField): OceanMaterialBundle {
+export function createOceanMaterial(near: CoastField, far: CoastField): OceanMaterialBundle {
   const uniforms = {
     uTime: { value: 0 },
     /** 海況 0（平靜）～1（大浪）：湧浪振幅、碎浪帶寬度 */
@@ -67,19 +69,11 @@ export function createOceanMaterial(isSoftwareGl: boolean, near: CoastField, far
       .replace(
         '#include <common>',
         `#include <common>
-        uniform float uTime;
-        uniform float uSeaState;
         varying vec3 vOceanWorld;`
       )
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
-        vec3 oceanWorld = (modelMatrix * vec4(position, 1.0)).xyz;
-        ${
-          isSoftwareGl
-            ? ''
-            : 'transformed.y += (sin(oceanWorld.x * 0.015 + uTime * 1.15) * 0.42 + cos(oceanWorld.z * 0.018 - uTime * 0.92) * 0.36) * (0.55 + uSeaState) / 0.9;'
-        }
         vOceanWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;`
       );
     shader.fragmentShader = shader.fragmentShader

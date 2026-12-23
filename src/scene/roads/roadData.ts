@@ -1,6 +1,6 @@
 import { getAirports, getWorldBaseUrl, loadTilesAround, sampleTerrainHeight, type WorldRect } from '../../sim/terrainData';
 import { airfieldPlan } from '../../sim/airfield';
-import { airfieldLines } from './airfieldRoads';
+import { airfieldLines, clearPonds } from './airfieldRoads';
 import { areaMask, parseRoadTile, type RoadTile } from './roadTiles';
 
 /**
@@ -19,9 +19,9 @@ export interface RoadManifest {
 }
 
 /** 本島道路資料 */
-const MAIN_DIR = 'roads/v03';
+const MAIN_DIR = 'roads/v04';
 /** 金門縣與澎湖縣的道路資料；分塊方式與原點同本島，鍵值不重複 */
-const ISLANDS_DIR = 'roads/islands_v01';
+const ISLANDS_DIR = 'roads/islands_v02';
 
 const MAX_CACHED = 24;
 let manifestPromise: Promise<RoadManifest | null> | null = null;
@@ -71,7 +71,7 @@ export function airfieldTiles(m: RoadManifest): Array<{ key: string; rect: World
     .map((a) => ({ key: AIRFIELD_KEY + a.id, rect: { minX: a.x - h, maxX: a.x + h, minZ: a.z - h, maxZ: a.z + h } }));
 }
 
-/** 加上範圍內的機場外環、巡場與聯外道路；過河橋的高度需要該處地形，先等地形分塊載入 */
+/** 加上範圍內的機場外環、巡場與聯外道路，並去掉機場範圍內的埤塘；過河橋的高度需要該處地形，先等地形分塊載入 */
 async function withAirfield(tile: RoadTile, rect: WorldRect, outer: boolean): Promise<RoadTile> {
   const near = getAirports().filter((a) => airfieldPlan(a.id) && a.x > rect.minX - 4000 && a.x < rect.maxX + 4000 && a.z > rect.minZ - 4000 && a.z < rect.maxZ + 4000);
   if (!near.length) return tile;
@@ -80,6 +80,7 @@ async function withAirfield(tile: RoadTile, rect: WorldRect, outer: boolean): Pr
   tile.lines.push(...own.lines);
   tile.piers.push(...own.piers);
   tile.walls = own.walls;
+  tile.areas = clearPonds(tile.areas, near);
   return tile;
 }
 

@@ -1,0 +1,31 @@
+{
+ "version": 1,
+ "tiles": [
+  "-1_10",
+  "-1_9",
+  "-2_10",
+  "-2_11",
+  "-2_8",
+  "-2_9",
+  "-3_10",
+  "-3_11",
+  "-3_9",
+  "1_0",
+  "1_1",
+  "1_2",
+  "2_0",
+  "2_1",
+  "2_2",
+  "3_0",
+  "3_1",
+  "4_0",
+  "4_1"
+ ],
+ "origin_x": -70000.0,
+ "origin_z": -20000.0,
+ "tile_size_m": 10000.0,
+ "unit_m": 0.5,
+ "source": "Overture Maps Foundation release 2026-12-16.0（transportation/segment、base/water），OpenStreetMap 衍生資料；跨海橋的橋面高度與橋墩為遊戲推估",
+ "license": "ODbL-1.0",
+ "attribution": "© OpenStreetMap contributors；Overture Maps Foundation"
+}

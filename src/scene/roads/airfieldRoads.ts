@@ -1,6 +1,6 @@
 import type { WorldRect } from '../../sim/terrainData';
-import { airfieldPlan } from '../../sim/airfield';
-import { RoadKind, type BridgePier, type CulvertWall, type RoadLine } from './roadTiles';
+import { RING_OFFSET_M, airfieldPlan, insidePlan, isNearPlan } from '../../sim/airfield';
+import { RoadKind, type BridgePier, type CulvertWall, type RoadLine, type WaterArea } from './roadTiles';
 
 /**
  * 機場的外環道路、巡場道路與航廈聯外道路（純函式）：由圍界規劃（airfieldPlan.ts）轉成道路線，
@@ -123,4 +123,35 @@ export function airfieldLines(airports: readonly AirportPose[], rect: WorldRect,
     add(RoadKind.primary, sliceLine(ring, at, Infinity));
   }
   return { lines: out, piers, walls };
+}
+
+/** 埤塘、魚塭要離外環道路中心線多遠（m） */
+const POND_CLEAR_M = 10;
+
+/** 去掉碰到機場圍界或外環道路的埤塘與魚塭：機場範圍已整地，外環道路也不必為一座小池塘架橋 */
+export function clearPonds(areas: readonly WaterArea[], airports: readonly AirportPose[]): WaterArea[] {
+  const near = airports.flatMap((a) => {
+    const plan = airfieldPlan(a.id);
+    const t = (a.heading_deg * Math.PI) / 180;
+    return plan ? [{ a, plan, fx: Math.sin(t), fz: -Math.cos(t) }] : [];
+  });
+  if (!near.length) return [...areas];
+  const hit = (x: number, z: number) =>
+    near.some(({ a, plan, fx, fz }) => {
+      const [dx, dz] = [x - a.x, z - a.z];
+      const [across, along] = [-dx * fz + dz * fx, dx * fx + dz * fz];
+      return isNearPlan(plan, across, along) && insidePlan(plan, across, along, RING_OFFSET_M + POND_CLEAR_M);
+    });
+  return areas.filter((w) => {
+    if (w.kind !== RoadKind.pond) return true;
+    // 沿三角形各邊每 15 m 取樣，長條形的池塘才不會只有兩端在範圍外而被漏掉
+    for (let i = 0; i < w.index.length; i++) {
+      const p = w.index[i] * 2;
+      const q = w.index[i % 3 === 2 ? i - 2 : i + 1] * 2;
+      const [x0, z0, x1, z1] = [w.verts[p], w.verts[p + 1], w.verts[q], w.verts[q + 1]];
+      const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 15));
+      for (let k = 0; k < n; k++) if (hit(x0 + ((x1 - x0) * k) / n, z0 + ((z1 - z0) * k) / n)) return false;
+    }
+    return true;
+  });
 }

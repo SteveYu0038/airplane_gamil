@@ -14,7 +14,10 @@ export const COAST_ALBEDO_GLSL = /* glsl */ `
 {
   float tdSandN = tdNoise(vTDWorld.xz / 17.0 + 131.0) - 0.5;
   float tdSandW = smoothstep(0.30, 0.70, vTDLand.z + tdSandN * 0.55) * (1.0 - tdAir) * smoothstep(0.80, 0.94, vTDNormal.y);
-  if (tdSandW > 0.003 && vTDWorld.y > -3.0) {
+  if (tdSandW > 0.003 && vTDWorld.y <= -3.0) {
+    // 海床：與濕沙同樣深一階；否則 −3 m 等深線會透過淺水露出一條明顯的色階
+    diffuseColor.rgb *= mix(vec3(1.0), vec3(0.50, 0.49, 0.50), tdSandW);
+  } else if (tdSandW > 0.003) {
     // 雜訊座標轉向，避免與地形格線平行
     vec2 q = mat2(0.829, 0.559, -0.559, 0.829) * vTDWorld.xz;
     float fw = tdFw;
@@ -24,7 +27,7 @@ export const COAST_ALBEDO_GLSL = /* glsl */ `
     float lv = y + (n1 - 0.5) * 0.55 + (n2 - 0.5) * 0.16 * l2;
     vec3 dry = diffuseColor.rgb;
     // 地形細節已把沙灘乘上一般裸土的明暗；這裡以大小斑塊與顆粒加強
-    dry *= 1.0 + (n1 - 0.5) * 0.22 + (n2 - 0.5) * 0.16 * l2 + (n3 - 0.5) * 0.20 * l3 + (n4 - 0.5) * 0.30 * l4;
+    dry *= 1.0 + ((n1 - 0.5) * 0.22 + (n2 - 0.5) * 0.16 * l2 + (n3 - 0.5) * 0.20 * l3 + (n4 - 0.5) * 0.30 * l4) * smoothstep(-3.0, -1.5, y);
     // 風吹沙紋：波長約 0.35 m，走向隨位置彎曲
     float rp = sin((q.x + (n1 - 0.5) * 6.0 + (n2 - 0.5) * 0.9) / 0.35 * 6.2831853) * tdLod(0.55, fw) * smoothstep(1.2, 1.9, lv);
     dry *= 1.0 + rp * 0.05;

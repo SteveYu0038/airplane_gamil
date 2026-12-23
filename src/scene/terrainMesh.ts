@@ -128,7 +128,7 @@ export function buildIslandWorld(
   const coastFar = new CoastField({ size: 256, cellM: 400, recenterM: 20000, sample: sampleTerrainHeight });
   terrain.onSurfaceChanged((r) => coastNear.markDirty(r));
   disposables.push(coastNear, coastFar);
-  const ocean = createOceanMaterial(isSoftwareGl, coastNear, coastFar);
+  const ocean = createOceanMaterial(coastNear, coastFar);
   const oceanUniforms = ocean.uniforms;
   const oceanMat = ocean.material;
   // 海況隨風改變時約 4 秒平滑過渡（玩家改風速是瞬間的）

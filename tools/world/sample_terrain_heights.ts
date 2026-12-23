@@ -1,6 +1,6 @@
 /**
  * 道路建置用：以遊戲本身的地形函式取樣高度（含細部起伏、機場與地標場地壓平），
- * 讓離線算出的橋面高度與執行期的地面一致。由 build_roads_v03.py 呼叫。
+ * 讓離線算出的橋面高度與執行期的地面一致。由 build_roads_v04.py 呼叫。
  *
  * 用法：node --import tsx tools/world/sample_terrain_heights.ts <輸入.f64> <輸出.f64>
  * 輸入為 x, z 交錯的 Float64；輸出每點三個 Float64：
