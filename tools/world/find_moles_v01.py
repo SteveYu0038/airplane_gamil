@@ -36,7 +36,8 @@ cls = t['class'].to_pylist()
 known = [shapely.transform(shapely.from_wkb(b), to_m) for b in t['geometry'].to_pylist()]
 works = [(c, g) for c, g in zip(cls, known) if c in ('breakwater', 'pier', 'quay') and g.geom_type != 'Point']
 near = shapely.union_all([g.buffer(HARBOUR_M).simplify(100) for _, g in works])
-drawn = shapely.union_all([g.buffer(25) for c, g in works if c == 'breakwater'])
+known_bw = shapely.union_all([g.buffer(3) for c, g in works if c == 'breakwater'])
+drawn = known_bw.buffer(22)
 basins = []
 w = pq.read_table(WATER, columns=['class', 'geometry'])
 hit = prep(near)
@@ -80,8 +81,7 @@ for b in land['geometry'].to_pylist():
                     continue
                 if s.boundary.intersection(coast.buffer(2)).length < 0.3 * s.length:
                     continue
-                rest = s.difference(drawn)
-                if rest.area < 0.6 * s.area:
+                if s.difference(drawn).area < 0.6 * s.area:
                     continue
                 # 兩側都要是海：緊貼寬闊陸地的長度不能超過兩端
                 if s.boundary.intersection(core.buffer(2)).length > max(3 * w, 0.15 * s.length):
@@ -91,8 +91,9 @@ for b in land['geometry'].to_pylist():
                     continue
                 if sum(lines[i].intersection(s).length for i in lanes.query(s, 'intersects')) > 0.12 * L:
                     continue
-                # 輪廓含堤腳的消波塊，往內縮成堤頂
-                for r in parts(rest.buffer(-min(8.0, w * 0.2), join_style='mitre')):
+                # 輪廓含堤腳的消波塊，往內縮成堤頂；接到已標示的防波堤為止，並去掉兩者之間的細條
+                top = s.buffer(-min(8.0, w * 0.2), join_style='mitre').difference(known_bw)
+                for r in parts(top.buffer(-2.5, join_style='mitre').buffer(2.6, join_style='mitre')):
                     if r.area > 400:
                         found.append(r)
 u = parts(shapely.union_all(found)) if found else []
