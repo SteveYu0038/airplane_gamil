@@ -70,7 +70,7 @@ airplane_gamil/
 | A350-1000 | `airbus_a350_1000` | `Airbus_A350_1000` | `SLX_` |
 | 機場套件 | `airport_kit` | `AirportKit` | `APT_`；場站根節點 `APT_Site_<機場代碼>` |
 | 台北101 | `landmark_taipei_101` | `Taipei101` | `LM_101_`、`Landmark_` |
-| 各地特色建築（分區套件） | `landmarks_<分區>`（遠景檔）、`landmarks_<分區>_near`（近景檔）；分區：`north` | `Landmarks<分區>`（例：`LandmarksNorth`） | `LM_<代號>`、`LM_<代號>_LOD0`／`_LOD1`；轉動零件 `_Wheel`；材質 `M_LMK_*`、貼圖 `T_LMK_*` |
+| 各地特色建築（分區套件） | `landmarks_base`（共用材質與貼圖）、`landmarks_<分區>`（遠景檔）、`landmarks_<分區>_near`（近景檔）；分區：`north`、`central`、`south`、`kaohsiung`、`island` | `Landmarks<分區>`（`LandmarksNorth`；其餘四區合併為 `LandmarksSouth`） | `LM_<代號>`、`LM_<代號>_LOD0`／`_LOD1`；轉動零件 `_Wheel`；材質 `M_LMK_*`、貼圖 `T_LMK_*` |
 | 主題島建築套件 | `island_kit` | `IslandKit` | `ISL_<主題>_`（主題代碼見 `docs/island-kit.md`） |
 | 城市建築 | `city_kit` | `CityKit` | `TW_` |
 | 世界地形 | `world`（北台灣：`world_<類型>_v<NN>`）、`region_<區域>`（例：`region_kinmen_<類型>_v<NN>`） | 無（Python 產生） | — |

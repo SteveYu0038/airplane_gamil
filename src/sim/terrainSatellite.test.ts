@@ -5,7 +5,7 @@ import type { WorldLayout } from './terrainData';
 
 // Q4 衛星地表色彩（world_layout_v07）：資料版面與檔案一致性
 const base = new URL('../../public/world/', import.meta.url);
-const layout = JSON.parse(readFileSync(new URL('world_layout_v09.json', base), 'utf8')) as WorldLayout;
+const layout = JSON.parse(readFileSync(new URL('world_layout_v10.json', base), 'utf8')) as WorldLayout;
 const sat = layout.terrain!.satellite!;
 const tiles = layout.terrain!.tiles;
 

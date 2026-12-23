@@ -6,9 +6,10 @@ import { applyFloodLight, applyWindowLights } from '../night/windowLights';
 /**
  * 各地特色建築（第四輪）：依世界資料 landmarks[].model 放置 landmarks_<套件>.glb 的精細模型。
  *
- * - 套件分兩檔延後下載：landmarks_<套件>.glb（LOD1＋全部貼圖）在相機進入任一地標 KIT_LOAD_M 內時下載；
- *   landmarks_<套件>_near.glb（LOD0，無貼圖、依材質名稱共用）在接近到 LOD0 切換距離的 NEAR_AHEAD 倍時才下載。
- *   近景檔尚未就緒時先顯示 LOD1。
+ * - 貼圖集中在 landmarks_base.glb（每個材質一個小三角形），各套件依材質名稱共用，只下載一次；
+ *   第一次進入任一地標 KIT_LOAD_M 內時下載，下載失敗則改用無貼圖的材質（只有頂點色）。
+ * - 每個套件分兩檔延後下載：landmarks_<套件>.glb（LOD1）在相機進入該套件任一地標 KIT_LOAD_M 內時下載；
+ *   landmarks_<套件>_near.glb（LOD0）在接近到 LOD0 切換距離的 NEAR_AHEAD 倍時才下載，尚未就緒時先顯示 LOD1。
  * - 每個地標有 LOD0／LOD1，切換距離與隱藏距離依畫質（qualityProfiles.landmarks），並隨建物高度放大。
  * - 套件內同材質的所有地標放進同一個 BatchedMesh（逐實例視錐剔除），支援 WEBGL_multi_draw 時
  *   每檔的繪製呼叫不超過材質數（16），不隨地標數增加。
@@ -80,7 +81,7 @@ interface Placed {
   wheelBase: THREE.Matrix4;
   level: -1 | 0 | 1;
 }
-/** 套件的一個檔案（遠景或近景）的下載狀態 */
+/** 一個檔案（共用材質、套件遠景或近景）的下載狀態 */
 interface KitFile {
   url: string;
   state: 'idle' | 'loading' | 'ready' | 'failed';
@@ -94,6 +95,8 @@ interface Kit {
   placed: Placed[];
   origin: THREE.Vector3;
 }
+/** 共用材質檔：全部地標材質與貼圖 */
+export const BASE_URL = '/models/landmarks_base.glb';
 const kitFile = (url: string): KitFile => ({ url, state: 'idle', tries: 0, retryAt: 0 });
 
 /** 統一屬性型別（套件為 Meshopt 量化、交錯屬性），同材質的網格才能放進同一個 BatchedMesh */
@@ -143,6 +146,7 @@ export function buildLandmarkSystem(): LandmarkSystemBundle {
   let disposed = false;
   let nextCheck = 0;
 
+  const base = kitFile(BASE_URL);
   const kits = new Map<string, Kit>();
   for (const l of getWorldLayout()?.landmarks ?? []) {
     const md = l.model;
@@ -241,18 +245,18 @@ export function buildLandmarkSystem(): LandmarkSystemBundle {
     // 重新套用目前層級（近景檔就緒後由 LOD1 換成 LOD0）
     for (const p of kit.placed) p.level = -1;
     applyNight();
-    nextCheck = 0;
   };
 
-  const load = (kit: Kit, file: KitFile, now: number): void => {
+  const load = (file: KitFile, now: number, onReady: (scene: THREE.Object3D) => void): void => {
     file.state = 'loading';
     file.tries++;
     createGltfLoader()
       .loadAsync(file.url)
       .then((gltf) => {
         if (disposed) return;
-        mount(kit, gltf.scene, file === kit.far);
+        onReady(gltf.scene);
         file.state = 'ready';
+        nextCheck = 0;
       })
       .catch((err) => {
         if (disposed) return;
@@ -261,6 +265,14 @@ export function buildLandmarkSystem(): LandmarkSystemBundle {
         file.retryAt = now + RETRY_S;
       });
   };
+  /** 登記共用材質（小三角形本身不顯示） */
+  const mountBase = (scene: THREE.Object3D): void =>
+    scene.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      sharedMaterial(mesh.material as THREE.MeshStandardMaterial);
+      mesh.geometry.dispose();
+    });
 
   const show = (parts: Part[], v: boolean): void => {
     for (const p of parts) p.batch.setVisibleAt(p.id, v);
@@ -291,10 +303,13 @@ export function buildLandmarkSystem(): LandmarkSystemBundle {
       if (t < nextCheck && t > nextCheck - 1) return;
       nextCheck = t + 0.25;
       for (const kit of kits.values()) {
-        if (kit.far.state === 'idle' && t >= kit.far.retryAt && kit.placed.some((p) => cam.distanceTo(p.pos) < KIT_LOAD_M)) load(kit, kit.far, t);
-        // 近景檔沿用遠景檔的材質與貼圖，所以等遠景檔就緒後才下載
+        if (kit.far.state === 'idle' && t >= kit.far.retryAt && kit.placed.some((p) => cam.distanceTo(p.pos) < KIT_LOAD_M)) {
+          // 先備妥共用材質；重試用盡仍失敗時照樣載入模型（無貼圖），不讓地標整個消失
+          if (base.state === 'idle' && t >= base.retryAt) load(base, t, mountBase);
+          if (base.state === 'ready' || base.state === 'failed') load(kit.far, t, (scene) => mount(kit, scene, true));
+        }
         if (kit.far.state !== 'ready') continue;
-        if (kit.near.state === 'idle' && t >= kit.near.retryAt && kit.placed.some((p) => cam.distanceTo(p.pos) < nearDistance(p.height, range) * NEAR_AHEAD)) load(kit, kit.near, t);
+        if (kit.near.state === 'idle' && t >= kit.near.retryAt && kit.placed.some((p) => cam.distanceTo(p.pos) < nearDistance(p.height, range) * NEAR_AHEAD)) load(kit.near, t, (scene) => mount(kit, scene, false));
         for (const p of kit.placed) {
           const level = pickLevel(cam.distanceTo(p.pos), p.height, range, p.level);
           if (level === p.level) continue;

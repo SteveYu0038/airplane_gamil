@@ -26,6 +26,25 @@ SITES = {
         'lanyang': (121.8325, 24.8690, [('main', 'bldg', '蘭陽博物館')]),
         'cks': (121.5218, 25.0357, [('hall', 'bldg', '中正紀念堂'), ('theater', 'bldg', '國家戲劇院'), ('concert', 'bldg', '國家音樂廳')]),
     },
+    # 中南部：第四個值為錨點平移（東, 北；公尺），篩選點仍以平移前的座標表示
+    'south': {
+        'ntt': (120.6404, 24.1628, [('main', 'bldg', '臺中國家歌劇院')], (12, 14)),
+        'buddha': (120.5486, 24.0785, [('hall', 'bldg', '大雄寶殿'), ('wingn1', 'bldg', (17, 33)), ('wings1', 'bldg', (42, -17)), ('wingn2', 'bldg', (69, 56)), ('wings2', 'bldg', (92, 7))], (20, 6)),
+        'chungtai2': (120.9446, 24.0091, [('main', 'bldg', '中台禪寺'), ('hall', 'bldg', 'Perfect Illumination Hall')], (-12, 14)),
+        'cien': (120.9208, 23.8419, [('tower', 'bldg', '慈恩塔'), ('hall', 'bldg', (0, -70))], (0, 8)),
+        'k85': (120.3003, 22.6117, [('main', 'bldg', '高雄八五大樓'), ('expo', 'bldg', '高雄展覽館')], (-14, -9)),
+        'kpop': (120.2870, 22.6185, [('hall', 'bldg', '高雄流行音樂中心-高低塔'), ('reef', 'bldg', '高雄流行音樂中心-礁群'), ('d1', 'bldg', '海豚01館'), ('d2', 'bldg', '海豚02館'), ('d3', 'bldg', '海豚03館'), ('d4', 'bldg', '海豚04館')], (300, -10)),
+        'weiwuying': (120.3425, 22.6230, [('main', 'bldg', '衛武營國家藝術文化中心')], (-11, -9)),
+        'stadium': (120.2950, 22.7028, [('main', 'bldg', '高雄國家體育場')], (-44, 20)),
+        'dragon': (120.2870, 22.6800, [('dragon', 'bldg', '龍塔'), ('tiger', 'bldg', '虎塔')], (562, 53)),
+        'fgs': (120.4405, 22.7540, [('main', 'bldg', '本館'), ('statue', 'bldg', '佛光大佛'), ('deck', 'bldg', '大佛平台'), ('front', 'bldg', '禮敬大廳'), *[(f'p{i}', 'bldg', n) for i, n in enumerate(['一教塔', '二眾塔', '三好塔', '四給塔', '五和塔', '六度塔', '七誡塔', '八道塔'], 1)],
+                                    ('s1', 'bldg', '文殊塔'), ('s2', 'bldg', '觀音塔'), ('s3', 'bldg', '普賢塔'), ('s4', 'bldg', '地藏塔')], (170, 310)),
+        'chimei': (120.2265, 22.9346, [('main', 'bldg', '奇美博物館')], (-21, -23)),
+        'chihkan': (120.2025, 22.9975, [('haishen', 'bldg', '海神廟'), ('wenchang', 'bldg', '文昌閣'), ('gate', 'bldg', (14, -36))], (12, 0)),
+        'anping': (120.1605, 23.0015, [('base', 'bldg', (80, 5)), ('house', 'bldg', '安平古堡文物陳列館')], (43, 5)),
+        'eluanbi': (120.8524, 21.9022, [('tower', 'bldg', '鵝鑾鼻燈塔'), ('b1', 'bldg', (43, 0)), ('b2', 'bldg', (13, -22)), ('b3', 'bldg', (38, -19))], (27, 4)),
+        'juguang': (118.3195, 24.4265, [('main', 'bldg', '莒光樓')], (-46, -167)),
+    },
 }
 
 def ring(r): return [[round(x, 1), round(y, 1)] for x, y in list(r.coords)[:-1]]
@@ -33,8 +52,11 @@ def ring(r): return [[round(x, 1), round(y, 1)] for x, y in list(r.coords)[:-1]]
 def main(region, cache, out):
     doc = {'source': 'OpenStreetMap contributors (ODbL 1.0), via Overture Maps release 2026-12-16.0; sources.dataset = OpenStreetMap only',
            'frame': 'local metres from anchor: x east, y north', 'sites': {}}
-    for key, (lon, lat, want) in SITES[region].items():
+    for key, (lon, lat, want, *shift) in SITES[region].items():
         mx, my = 111320 * math.cos(math.radians(lat)), 110574
+        if shift:                                                       # 錨點移到建物中心
+            (dx, dy), = shift; lon, lat = round(lon + dx / mx, 6), round(lat + dy / my, 6)
+            want = [(n, l, s if isinstance(s, str) else (s[0] - dx, s[1] - dy)) for n, l, s in want]
         feats = {}
         for layer in ('bldg', 'part'):
             fs = []
@@ -55,7 +77,7 @@ def main(region, cache, out):
             site['parts'][name] = [{'outer': ring(p.simplify(0.25).exterior), **({'holes': [ring(h) for h in p.simplify(0.25).interiors]} if p.interiors else {}),
                                     **({'h': h} if h else {}), **({'floors': fl} if fl else {})} for _, p, h, fl in items]
         doc['sites'][key] = site
-        print(key, {k: (len(v), round(sum(len(q['outer']) for q in v))) for k, v in site['parts'].items()})
+        print(key, lon, lat, {k: (len(v), round(sum(len(q['outer']) for q in v))) for k, v in site['parts'].items()})
     json.dump(doc, open(out, 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
 
 if __name__ == '__main__': main(*sys.argv[1:4])

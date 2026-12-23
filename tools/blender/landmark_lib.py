@@ -504,3 +504,28 @@ def steps(k, cx, y0, z0, y1, z1, w, mat=STONE, color='#e9e5da', cheek=True):
 def plinth(k, P, top=0.35, skirt=14.0, mat=STONE, color='#cfcabf', topm=PAVE, topc='#d8d2c6', holes=()):
     """場地基座：頂面高 top，側裙向下延伸 skirt 以容納地形起伏"""
     k.prism(P, -skirt, top, mat, color, topm, topc, holes=holes)
+
+# ---------------------------------------------------------------------------
+# 共用色彩與植栽
+# ---------------------------------------------------------------------------
+def local(P, x, y, deg):
+    a = math.radians(-deg); c, s = math.cos(a), math.sin(a); return [((px - x) * c - (py - y) * s, (px - x) * s + (py - y) * c) for px, py in P]
+
+GOLD, GRIDGE = '#d8981c', '#e3b440'
+RED, WHITE, MARBLE = '#a3261b', '#f3f1ea', '#ece8de'
+TREE = ['#c3d3a0', '#d2dba6', '#b3c794', '#dbe0ae']                       # 乘上草地貼圖後才是樹色，所以取淺色
+def grove(k, pts, h=8, r=3.2):
+    for i, (x, y) in enumerate(pts):
+        if k.lod and i % 3: continue
+        j = ((x * 7.3 + y * 3.1) % 1 + 1) % 1; k.tree(x, y, 0.3, h * (0.8 + 0.45 * j), r * (0.8 + 0.4 * j), TREE[i % 4])
+def scatter(P, step, seed, inset=3):
+    """多邊形內以抖動格點散布"""
+    from shapely.geometry import Polygon, Point
+    r = np.random.default_rng(seed); g = Polygon(P).buffer(-inset); out = []
+    if g.is_empty: return out
+    x0, y0, x1, y1 = g.bounds
+    for x in np.arange(x0, x1, step):
+        for y in np.arange(y0, y1, step):
+            q = (float(x + r.uniform(-.35, .35) * step), float(y + r.uniform(-.35, .35) * step))
+            if g.contains(Point(q)): out.append(q)
+    return out
