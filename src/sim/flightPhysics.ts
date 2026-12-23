@@ -157,6 +157,23 @@ export interface FlightControlSystemState {
   alphaIntegral: number;
 }
 
+/** 墜毀的種類 */
+export type CrashCause = 'water' | 'gear' | 'belly' | 'structure';
+
+/** 撞擊當下的狀態，供失敗說明使用（墜毀後速度歸零，之後無法再取得） */
+export interface CrashInfo {
+  cause: CrashCause;
+  /** 先觸地的部位（接觸點 id）；觸水時為 null */
+  part: string | null;
+  sinkRateFpm: number;
+  bankDeg: number;
+  pitchDeg: number;
+  indicatedKt: number;
+  gearDown: boolean;
+  /** 撞擊前處於失速 */
+  stalled: boolean;
+}
+
 export interface AircraftPhysicsState {
   /** 所屬機型設定（支援多機型動態切換） */
   config: AircraftConfig;
@@ -190,6 +207,8 @@ export interface AircraftPhysicsState {
   crashed: boolean;
   /** 墜毀原因（未墜毀為 null） */
   crashReason: string | null;
+  /** 撞擊當下的狀態（未墜毀為 null） */
+  crashInfo: CrashInfo | null;
   tailStrike: boolean;
   hardLanding: boolean;
   aoaDeg: number;
@@ -517,6 +536,7 @@ export function createInitialAircraftState(config: AircraftConfig = CONFIG): Air
     isBraking: false,
     crashed: false,
     crashReason: null,
+    crashInfo: null,
     tailStrike: false,
     hardLanding: false,
     aoaDeg: 0,
@@ -1117,6 +1137,7 @@ function updateBrakes(
  * 世界座標合力寫入 `_contactForce`，回傳機體座標力矩。
  */
 const _contactMoment = new THREE.Vector3();
+const _crashEuler = new THREE.Euler();
 /** 全濕跑道的煞車與側向摩擦損失比例【遊戲設定，需驗證】 */
 export const WET_BRAKE_LOSS = 0.45;
 export const WET_SIDE_LOSS = 0.25;
@@ -1173,16 +1194,18 @@ function applyGroundContacts(
     // 觸水或非起落架結構觸地 → 墜毀；機尾觸地只警示
     const overWater = terrainY < WORLD_CONFIG.waterLevel + 0.1;
     if (overWater || contact.kind === 'structure') {
-      crash(state, overWater ? '墜海' : `結構觸地（${cfg.contacts[contact.index].id}）`);
+      const part = cfg.contacts[contact.index].id;
+      if (overWater) crash(state, 'water', null, '墜海');
+      else crash(state, 'structure', part, `${structureName(part)}觸地`);
       return _contactMoment;
     }
     if (contact.kind === 'belly' && sinkRate > 2.2) {
-      crash(state, '機腹重落地');
+      crash(state, 'belly', cfg.contacts[contact.index].id, '機腹重擊地面');
       return _contactMoment;
     }
     if (contact.kind === 'tail') tailStrike = true;
     if (contact.kind === 'main' && !wasOnGround && sinkRate > ground.crashSinkRate) {
-      crash(state, '下沉率過大，起落架損毀');
+      crash(state, 'gear', cfg.contacts[contact.index].id, '下沉率過大，起落架損毀');
       return _contactMoment;
     }
 
@@ -1253,8 +1276,27 @@ function applyGroundContacts(
   return _contactMoment;
 }
 
-function crash(state: AircraftPhysicsState, reason: string): void {
+/** 結構接觸點的一般名稱 */
+function structureName(id: string): string {
+  if (id.startsWith('engine')) return '發動機';
+  if (id.startsWith('wingtip')) return '翼尖';
+  if (id.startsWith('nose')) return '機頭';
+  return '機身';
+}
+
+function crash(state: AircraftPhysicsState, cause: CrashCause, part: string | null, reason: string): void {
+  _crashEuler.setFromQuaternion(state.quaternion, 'YXZ');
   state.crashReason = reason;
+  state.crashInfo = {
+    cause,
+    part,
+    sinkRateFpm: Math.max(0, -state.velocity.y * PHYSICS_CONSTANTS.metersToFeet * 60),
+    bankDeg: -THREE.MathUtils.radToDeg(_crashEuler.z),
+    pitchDeg: THREE.MathUtils.radToDeg(_crashEuler.x),
+    indicatedKt: state.indicatedAirspeed * PHYSICS_CONSTANTS.msToKnots,
+    gearDown: state.gearProgress > 0.9,
+    stalled: state.isStalling,
+  };
   state.velocity.set(0, 0, 0);
   state.angularVelocity.set(0, 0, 0);
   state.throttle = 0;
@@ -1263,6 +1305,25 @@ function crash(state: AircraftPhysicsState, reason: string): void {
   state.isStalling = false;
   state.stallWarning = false;
   state.crashed = true;
+}
+
+/** 複製完整飛行狀態（檢查點用）；機型設定沿用同一份 */
+export function cloneAircraftState(s: AircraftPhysicsState): AircraftPhysicsState {
+  return {
+    ...s,
+    position: s.position.clone(),
+    velocity: s.velocity.clone(),
+    quaternion: s.quaternion.clone(),
+    angularVelocity: s.angularVelocity.clone(),
+    windWorld: s.windWorld.clone(),
+    controls: { ...s.controls },
+    fcs: { ...s.fcs },
+    surfaceSeparation: [...s.surfaceSeparation],
+    surfaceStallTarget: [...s.surfaceStallTarget],
+    contactCompression: [...s.contactCompression],
+    weather: { ...s.weather },
+    wind: { ...s.wind },
+  };
 }
 
 /** 依重心狀態計算渲染根節點的世界位置 */

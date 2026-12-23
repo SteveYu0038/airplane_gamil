@@ -11,7 +11,14 @@ export interface MissionRecord {
   /** 最佳得分那一次的用時（秒） */
   bestTimeSec: number;
   completions: number;
+  /** 由檢查點重試後完成的次數（含在 completions 內），不列入最佳成績 */
+  retryCompletions: number;
   attempts: number;
+}
+
+/** 有正式成績（至少一次未使用檢查點的完成）時回傳該紀錄，否則為 null */
+export function recordWithBest(r: MissionRecord | undefined): MissionRecord | null {
+  return r !== undefined && r.completions > r.retryCompletions ? r : null;
 }
 
 export type MissionRecords = Record<string, MissionRecord>;
@@ -37,10 +44,11 @@ export function sanitizeRecords(raw: unknown): MissionRecords {
     const bestScore = num(rec.bestScore);
     const bestTimeSec = num(rec.bestTimeSec);
     const completions = num(rec.completions);
+    const retryCompletions = num(rec.retryCompletions) ?? 0; // 舊紀錄沒有此欄位
     const attempts = num(rec.attempts);
     const bestGrade = GRADES.includes(rec.bestGrade as MissionGrade) ? (rec.bestGrade as MissionGrade) : null;
     if (bestScore === null || bestTimeSec === null || completions === null || attempts === null || !bestGrade) continue;
-    out[id] = { bestScore: Math.min(100, bestScore), bestGrade, bestTimeSec, completions, attempts };
+    out[id] = { bestScore: Math.min(100, bestScore), bestGrade, bestTimeSec, completions, retryCompletions: Math.min(completions, retryCompletions), attempts };
   }
   return out;
 }
@@ -72,11 +80,14 @@ export function mergeMissionResult(
   const prev = records[result.missionId];
   const next: MissionRecord = prev
     ? { ...prev, attempts: prev.attempts + 1 }
-    : { bestScore: 0, bestGrade: 'D', bestTimeSec: 0, completions: 0, attempts: 1 };
+    : { bestScore: 0, bestGrade: 'D', bestTimeSec: 0, completions: 0, retryCompletions: 0, attempts: 1 };
+  const best = recordWithBest(prev);
   let isNewBest = false;
   if (result.success) {
     next.completions += 1;
-    if (!prev || prev.completions === 0 || result.score > prev.bestScore) {
+    if (result.retries > 0) {
+      next.retryCompletions += 1;
+    } else if (!best || result.score > best.bestScore) {
       isNewBest = true;
       next.bestScore = result.score;
       next.bestGrade = result.grade;

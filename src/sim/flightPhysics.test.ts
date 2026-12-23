@@ -311,6 +311,8 @@ test('收輪機腹重落地與觸水都會墜毀，並回報原因', () => {
   simulate(belly, 5, () => {});
   assert.equal(belly.crashed, true);
   assert.ok(belly.crashReason);
+  assert.equal(belly.crashInfo?.gearDown, false);
+  assert.ok((belly.crashInfo?.sinkRateFpm ?? 0) > 400, '保留撞擊當下的下沉率');
 
   const sea = airborneState({ altitude: 6, speedMs: 70, throttle: 0 });
   sea.position.set(0, 6, -390); // 海灣水道上空
@@ -318,6 +320,7 @@ test('收輪機腹重落地與觸水都會墜毀，並回報原因', () => {
   simulate(sea, 5, () => {});
   assert.equal(sea.crashed, true);
   assert.equal(sea.crashReason, '墜海');
+  assert.equal(sea.crashInfo?.cause, 'water');
 });
 
 // ---------------------------------------------------------------------------

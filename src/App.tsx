@@ -7,6 +7,7 @@ import { GuidanceOverlay } from './components/GuidanceOverlay';
 import { MissionLayer } from './components/MissionLayer';
 import { PerfOverlay } from './components/PerfOverlay';
 import { SettingsPanel } from './components/SettingsPanel';
+import { FailureLayer } from './components/FailureLayer';
 import { describePlan, FlightSetup, type FlightSetupDraft } from './components/setup/FlightSetup';
 import { MainMenu } from './components/shell/MainMenu';
 import { PauseMenu } from './components/shell/PauseMenu';
@@ -239,6 +240,8 @@ export default function App() {
   const panel = topPanel(shell);
   const paused = isPaused(shell);
   const audioPaused = isAudioPaused(shell);
+  /** 任務失敗（飛機完好）的說明畫面開啟中 */
+  const [failureHold, setFailureHold] = useState(false);
   const [busy, setBusy] = useState(false);
   const [onboarded, setOnboarded] = useState(initialSettings.onboarded);
   const [hasFlown, setHasFlown] = useState(initialSettings.hasFlown);
@@ -405,10 +408,10 @@ export default function App() {
     };
   }, []);
 
-  // 外殼狀態變更時暫停或繼續；主選單期間隱藏 AR 指引
+  // 外殼狀態變更時暫停或繼續；任務失敗畫面開啟時也暫停。主選單期間隱藏 AR 指引
   useEffect(() => {
-    engineRef.current?.setPaused(paused, { audio: audioPaused });
-  }, [paused, audioPaused]);
+    engineRef.current?.setPaused(paused || failureHold, { audio: audioPaused || failureHold });
+  }, [paused, audioPaused, failureHold]);
   useEffect(() => {
     engineRef.current?.setMenuBackdrop(shell.base !== 'flight');
     document.body.dataset.shell = panel ? `${shell.base}:${panel}` : shell.base;
@@ -784,7 +787,6 @@ export default function App() {
           <LiveAvionicsHUD
             live={live}
             cameraMode={cameraMode}
-            onReset={handleResetAircraft}
             aircraftName={customModelInfo ? customModelInfo.name : currentAircraft.shortName}
             flapLabels={currentFlapLabels}
           />
@@ -833,6 +835,20 @@ export default function App() {
         onOpenMenu={() => dispatchShell({ type: 'open', panel: 'missions' })}
         onCloseMenu={closePanel}
         onStartMission={handleStartMission}
+      />
+
+      {/* 墜毀與任務失敗：原因、下次作法、由檢查點重試 */}
+      <FailureLayer
+        engineRef={engineRef}
+        hidden={!inFlight || panel !== null}
+        startLabel={SCENARIO_LABELS[launchPlan.scenario]}
+        onHold={setFailureHold}
+        onRestart={() => {
+          if (engineRef.current?.missions.getStatus() === 'failed') handleResetAircraft();
+          else void launchFlight(launchPlan, pilotMode);
+        }}
+        onMissions={() => dispatchShell({ type: 'open', panel: 'missions' })}
+        onMainMenu={() => dispatchShell({ type: 'toMenu' })}
       />
 
       {/* 主選單、首次遊玩、暫停選單與起飛前設定（同一時間只顯示一個） */}
