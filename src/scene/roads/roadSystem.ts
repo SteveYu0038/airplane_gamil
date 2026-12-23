@@ -19,6 +19,7 @@ import {
   RoadKind,
   buildRibbon,
   createSink,
+  cutArea,
   type RibbonSink,
   type RoadTier,
   type RoadTile,
@@ -554,14 +555,16 @@ export class RoadSystem {
         const z0 = a.verts[1];
         // W2 已鋪日月潭等湖面的範圍不重複
         if (lakes.some((l) => Math.hypot(x0 - l.x, z0 - l.z) < (l.water_radius_m ?? 0))) continue;
-        this.emitArea(job.water, a.verts, a.index, a.kind, height);
+        // 機場場站內不鋪水面（與河道線一致；例如高雄場站東側的水道多邊形會蓋在停車場與道路上）
+        const cut = skip ? cutArea(a.verts, a.index, skip) : a;
+        this.emitArea(job.water, cut.verts, cut.index, a.kind, height);
         if ((job.area & 7) === 0 && performance.now() - t0 > budgetMs) return false;
       }
     }
     return true;
   }
 
-  private emitArea(sink: RibbonSink, verts: Float32Array, index: Uint16Array, kind: number, height: (x: number, z: number) => number): void {
+  private emitArea(sink: RibbonSink, verts: ArrayLike<number>, index: ArrayLike<number>, kind: number, height: (x: number, z: number) => number): void {
     const n = verts.length / 2;
     const base = sink.pos.length / 3;
     const hs = new Float64Array(n);
