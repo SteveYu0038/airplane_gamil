@@ -62,8 +62,8 @@ test('離島道路：都在金門縣與澎湖縣範圍內，沒有平面道路�
   }
   assert.ok(total.kinmen > 700_000 && total.penghu > 500_000, JSON.stringify(total));
   assert.equal(ramps, 4);
-  // 4 段大橋引道，加上岸線之間實際隔著水道的跨海橋（中正橋、永安橋等）
-  assert.ok(bridges >= 8 && bridges < 60, `跨海橋 ${bridges}`);
+  // 4 段大橋引道，加上岸線之間實際隔著水道的跨海橋（中正橋、永安橋等；相接的短橋會合併成一座）
+  assert.ok(bridges >= 7 && bridges < 60, `跨海橋 ${bridges}`);
   setWorldDataForTesting(null);
 });
 

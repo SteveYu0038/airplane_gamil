@@ -8,6 +8,7 @@ import {
   isInAirfield,
   hasLandmarkSiteNear,
   isInLandmarkSite,
+  isLandmarkFill,
   isWorldDataLoaded,
   sampleTerrainHeight,
 } from '../../sim/terrainData';
@@ -557,10 +558,11 @@ export class RoadSystem implements TreeObstacles {
 
   /** 不鋪路的範圍：機場場站（nearAirport）與地標、港區場地（nearLandmark） */
   private skipOf(t: TileState): { water?: (x: number, z: number) => boolean; road?: (x: number, z: number) => boolean } {
-    const water = t.nearAirport ? (x: number, z: number) => isAirfieldGround(x, z) : undefined;
+    const { nearAirport, nearLandmark } = t;
+    const water = nearAirport || nearLandmark ? (x: number, z: number) => (nearAirport && isAirfieldGround(x, z)) || (nearLandmark && isLandmarkFill(x, z)) : undefined;
     // 世界道路接到外環道路為止（剛過中心線，端面藏在外環道路下）
-    const field = t.nearAirport ? (x: number, z: number) => isInAirfield(x, z, RING_OFFSET_M + 1.5) || isAirfieldGround(x, z) : undefined;
-    const road = t.nearLandmark ? (x: number, z: number) => isInLandmarkSite(x, z) || isInPortYard(x, z) || (field?.(x, z) ?? false) : field;
+    const field = nearAirport ? (x: number, z: number) => isInAirfield(x, z, RING_OFFSET_M + 1.5) || isAirfieldGround(x, z) : undefined;
+    const road = nearLandmark ? (x: number, z: number) => isInLandmarkSite(x, z) || isInPortYard(x, z) || (field?.(x, z) ?? false) : field;
     return { water, road };
   }
 

@@ -36,6 +36,14 @@ interface Site {
 export const PAD_MARGIN_M = 45;
 /** 壓平範圍外緣到原始地形的過渡寬度 */
 export const PAD_BLEND_M = 140;
+/**
+ * 原始地形是海面時的外擴距離（負值＝往場地圓內縮）與過渡寬度：在水邊快速降回海床，
+ * 場地外圍才不會多出一圈淺灘，也不會伸到碼頭線外
+ */
+const PAD_MARGIN_SEA_M = -20;
+const PAD_BLEND_SEA_M = 25;
+/** 海面被場地墊高的範圍（離場地圓的距離，m；含一格地形的斜面） */
+const PAD_FILL_M = PAD_MARGIN_SEA_M + PAD_BLEND_SEA_M + 30;
 const CELL_M = 2048;
 const REACH_M = PAD_MARGIN_M + PAD_BLEND_M;
 
@@ -89,13 +97,21 @@ export class LandmarkSiteIndex {
     return sites.some((s) => LandmarkSiteIndex.distance(s, x, z) <= m);
   }
 
+  /** 是否在會壓平的場地內、海面被墊高的範圍（沒有 pad 的場地如橋梁不壓平，不算） */
+  fillsSea(x: number, z: number): boolean {
+    return this.at(x, z)?.some((s) => s.pad !== undefined && LandmarkSiteIndex.distance(s, x, z) <= PAD_FILL_M) ?? false;
+  }
+
   /** 套用場地壓平後的高度 */
   flatten(x: number, z: number, h: number): number {
     const sites = this.at(x, z);
     if (!sites) return h;
     for (const s of sites) {
       if (s.pad === undefined) continue;
-      const f = smooth((LandmarkSiteIndex.distance(s, x, z) - PAD_MARGIN_M) / PAD_BLEND_M);
+      const land = smooth((h + 1.5) / 1.5);
+      const margin = PAD_MARGIN_SEA_M + (PAD_MARGIN_M - PAD_MARGIN_SEA_M) * land;
+      const blend = PAD_BLEND_SEA_M + (PAD_BLEND_M - PAD_BLEND_SEA_M) * land;
+      const f = smooth((LandmarkSiteIndex.distance(s, x, z) - margin) / blend);
       if (f < 1) h = s.pad * (1 - f) + h * f;
     }
     return h;

@@ -51,6 +51,7 @@ const COVER_COLORS: Record<number, RGB> = {
   [LANDCOVER.forest]: [78, 116, 70],
   [LANDCOVER.alpine]: [150, 140, 118],
   [LANDCOVER.airport]: [140, 146, 150],
+  [LANDCOVER.port]: [152, 150, 146],
 };
 
 const SEA_SHALLOW: RGB = [38, 86, 112];

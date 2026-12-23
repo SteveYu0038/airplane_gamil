@@ -22,13 +22,13 @@
       "models/landmark_taipei_101.glb",
       "models/landmarks_base.glb",
       "models/landmarks_north.glb",
-      "world/world_layout_v12.json",
-      "world/overview_v04.bin",
+      "world/world_layout_v13.json",
+      "world/overview_v05.bin",
       "world/sat/v01/overview.webp",
-      "world/region_kinmen_height_v03.bin",
-      "world/region_kinmen_landcover_v04.bin",
-      "world/region_penghu_height_v02.bin",
-      "world/region_penghu_landcover_v03.bin",
+      "world/region_kinmen_height_v04.bin",
+      "world/region_kinmen_landcover_v05.bin",
+      "world/region_penghu_height_v03.bin",
+      "world/region_penghu_landcover_v04.bin",
       "world/region_isl_windmill_height_v01.bin",
       "world/region_isl_windmill_landcover_v01.bin",
       "world/region_isl_bluebay_height_v01.bin",
@@ -56,7 +56,7 @@
     "sources": [
       {
         "name": "地形",
-        "dir": "world/v04/tiles",
+        "dir": "world/v05/tiles",
         "pattern": "^t_(\\d+_\\d+)\\.bin$"
       },
       {

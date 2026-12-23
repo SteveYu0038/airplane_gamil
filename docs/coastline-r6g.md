@@ -14,6 +14,8 @@
 | 魚塭近景（修正後）：水色、塘堤、放乾的塘底與水車泡沫 | ![](previews/coastline_r6g/ponds_near.jpg) |
 | 澎湖淺海：−3 m 等深線的色階 | ![](previews/coastline_r6g/penghu_seabed.jpg) |
 
+> 補修八（`port-ground-r6i.md`）已把地形升為 `v05/tiles/`、`overview_v05.bin` 與 `world_layout_v13.json`，腳本升為 `build_coast_v02.py`，並加入港區地面。以下數字為補修六當時的版本。
+
 ## 1. 問題與原因
 
 | 現象 | 原因 | 處理 |
@@ -98,6 +100,5 @@
 
 ## 7. 尚未處理
 
-- 港區岸線除有標示的防波堤、突堤與岸壁外（`harbor-works-r6h.md`），仍畫成沙灘。
 - 虛構主題島沿用原本的岸線。
 - 兩個水道相接處的轉角受 50 m 格距限制，近看仍有直線轉折。

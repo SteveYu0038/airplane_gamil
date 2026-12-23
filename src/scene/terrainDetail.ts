@@ -64,7 +64,7 @@ export function setTerrainDetail(s: Partial<TerrainDetailSettings>): void {
 }
 
 export const TERRAIN_DETAIL_VERTEX_PARS = /* glsl */ `
-attribute vec4 aLand; // x 農地、y 市街、z 沙灘與海床、w 離島旱地（1 澎湖、0.5 金門）
+attribute vec4 aLand; // x 農地、y 市街（兩者皆為 1 是港區）、z 沙灘與海床、w 離島旱地（1 澎湖、0.5 金門）
 varying vec4 vTDLand;
 varying vec3 vTDWorld;
 varying vec3 vTDNormal;

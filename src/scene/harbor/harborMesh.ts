@@ -1,12 +1,12 @@
-import { HarborKind, forEachEdge, type HarborHead, type HarborSolid } from './harborData';
+import { HarborKind, forEachEdge, nearSolid, type HarborHead, type HarborSolid } from './harborData';
 
 /**
- * 人工岸線的立體結構（純函式，可單元測試）：堤頂、岸壁、胸牆、消波塊護坡、堤頭燈塔與消波塊的擺放。
+ * 人工岸線的立體結構（純函式，可單元測試）：堤頂、岸壁、胸牆、消波塊護坡、碼頭車擋與路燈、堤頭燈塔與消波塊的擺放。
  * 斷面依一般沉箱堤與拋石護坡的比例推估，是遊戲設定，不是實測值。
  */
 
 /** 部位代碼，與 harborMaterial.ts 的著色器一致 */
-export const Part = { deck: 0, wall: 1, rubble: 2, parapet: 3, pier: 4, quay: 5, red: 6, green: 7, lantern: 8, foam: 9 } as const;
+export const Part = { deck: 0, wall: 1, rubble: 2, parapet: 3, pier: 4, quay: 5, red: 6, green: 7, lantern: 8, foam: 9, berth: 10, curb: 11, steel: 12, poolWhite: 13, poolWarm: 14 } as const;
 
 /** 岸壁往水下延伸的深度（m）：海面近岸略透明，牆腳要埋在看不到的深度 */
 const FOOT_Y = -5;
@@ -77,6 +77,12 @@ export function sectionOf(s: HarborSolid): { rubble: number; parapetH: number; p
   return { rubble: s.big ? 9 : 6, parapetH: s.big ? 1.7 : 1.0, parapetW: Math.min(s.big ? 1.6 : 1.0, meanWidth(s) * 0.35), unit: s.big ? 2.9 : 2.1 };
 }
 
+/** exposed 的靠船側代碼，與車擋的內縮、寬度、高度（m） */
+const BERTH = 2;
+const CURB_IN_M = 0.3;
+const CURB_W_M = 0.3;
+const CURB_H_M = 0.25;
+
 /** 碎浪帶：由護坡水線往內、往外的寬度與離水面高度（m） */
 const FOAM_IN_M = 1.2;
 const FOAM_OUT_M = 6;
@@ -111,8 +117,17 @@ export function emitSolid(sink: HarborSink, foam: HarborSink, s: HarborSolid, ox
     const [s0, s1] = [along, along + len];
     along = s1;
     const sea = s.exposed[i] === 1;
+    const berth = s.exposed[i] === BERTH;
     const wallTop = sea ? top + sec.parapetH : top;
-    quad(sink, Part.wall, [bx, FOOT_Y, bz], [ax, FOOT_Y, az], [ax, wallTop, az], [bx, wallTop, bz], [s1, wallTop - FOOT_Y, s0, wallTop - FOOT_Y, s0, 0, s1, 0]);
+    quad(sink, berth ? Part.berth : Part.wall, [bx, FOOT_Y, bz], [ax, FOOT_Y, az], [ax, wallTop, az], [bx, wallTop, bz], [s1, wallTop - FOOT_Y, s0, wallTop - FOOT_Y, s0, 0, s1, 0]);
+    if (berth) {
+      const at = (m: readonly [number, number], x: number, z: number, d: number, y: number): P3 => [x - m[0] * d, y, z - m[1] * d];
+      const [ca, cb] = [s.exposed[p] === BERTH ? miter(v, p, i, j) : ([(bz - az) / len, -(bx - ax) / len] as const), s.exposed[j] === BERTH ? miter(v, i, j, q) : ([(bz - az) / len, -(bx - ax) / len] as const)];
+      const [c0, c1, cy] = [CURB_IN_M, CURB_IN_M + CURB_W_M, top + CURB_H_M];
+      quad(sink, Part.curb, at(cb, bx, bz, c0, top), at(ca, ax, az, c0, top), at(ca, ax, az, c0, cy), at(cb, bx, bz, c0, cy), [s1, 1, s0, 1, s0, 1, s1, 1]);
+      quad(sink, Part.curb, at(ca, ax, az, c0, cy), at(ca, ax, az, c1, cy), at(cb, bx, bz, c1, cy), at(cb, bx, bz, c0, cy), [s0, 0, s0, 0, s1, 0, s1, 0]);
+      quad(sink, Part.curb, at(ca, ax, az, c1, top), at(cb, bx, bz, c1, top), at(cb, bx, bz, c1, cy), at(ca, ax, az, c1, cy), [s0, 1, s1, 1, s1, 1, s0, 1]);
+    }
     if (!sea) return;
     const [ma, mb] = [miter(v, p, i, j), miter(v, i, j, q)];
     const before = s.exposed[p] === 1;
@@ -142,6 +157,81 @@ export function emitSolid(sink: HarborSink, foam: HarborSink, s: HarborSolid, ox
     if (!before) quad(sink, Part.rubble, fa, [ax, RUBBLE_FOOT_Y, az], [ax, y0, az], [ax, y0, az], [s0, r, s0, 0, s0, 0, s0, 0]);
     if (!after) quad(sink, Part.rubble, [bx, RUBBLE_FOOT_Y, bz], fb, [bx, y0, bz], [bx, y0, bz], [s1, 0, s1, r, s1, 0, s1, 0]);
   });
+}
+
+/** 碼頭路燈：間距、離靠船側的距離與燈桿高度（m，遊戲設定） */
+const LAMP_STEP_M = 45;
+const LAMP_IN_M = 7;
+export const LAMP_H_M = 11;
+
+export interface QuayLamp {
+  x: number;
+  z: number;
+  /** 指向水面的單位向量 */
+  nx: number;
+  nz: number;
+  /** 暖色鈉燈（其餘為白光） */
+  warm: boolean;
+}
+
+/** 沿靠船側每 LAMP_STEP_M 一盞；碼頭面太窄放不下時略過 */
+export function quayLamps(s: HarborSolid): QuayLamp[] {
+  const out: QuayLamp[] = [];
+  const v = s.verts;
+  let left = LAMP_STEP_M / 2;
+  forEachEdge(s, (i, j) => {
+    if (s.exposed[i] !== BERTH) return;
+    const [ax, az, dx, dz] = [v[i * 2], v[i * 2 + 1], v[j * 2] - v[i * 2], v[j * 2 + 1] - v[i * 2 + 1]];
+    const len = Math.hypot(dx, dz);
+    if (len < 1e-3) return;
+    const [nx, nz] = [dz / len, -dx / len];
+    for (; left < len; left += LAMP_STEP_M) {
+      const t = left / len;
+      const [x, z] = [ax + dx * t - nx * LAMP_IN_M, az + dz * t - nz * LAMP_IN_M];
+      if (nearSolid(s, x, z, 0) && nearSolid(s, x - nx * 1.5, z - nz * 1.5, 0) && out.every((l) => Math.hypot(l.x - x, l.z - z) > LAMP_STEP_M * 0.6)) {
+        // 新舊燈具混用：三成為暖色（遊戲設定）
+        out.push({ x, z, nx, nz, warm: Math.abs(Math.sin(x * 12.9 + z * 78.2)) < 0.3 });
+      }
+    }
+    left -= len;
+  });
+  return out;
+}
+
+/** 燈桿與兩側燈具 */
+export function emitLamp(sink: HarborSink, l: QuayLamp, ground: number, ox: number, oz: number): void {
+  const [cx, cz] = [l.x - ox, l.z - oz];
+  const top = ground + LAMP_H_M;
+  for (let k = 0; k < 4; k++) {
+    const at = (a: number, r: number, y: number): P3 => [cx + Math.cos((a * Math.PI) / 2) * r, y, cz + Math.sin((a * Math.PI) / 2) * r];
+    quad(sink, Part.steel, at(k + 1, 0.16, ground), at(k, 0.16, ground), at(k, 0.09, top), at(k + 1, 0.09, top), [0, 0, 0, 0, 0, 0, 0, 0]);
+  }
+  // 橫桿與燈具合成一片扁盒：上面、兩側與發亮的底面
+  const [hw, hl, y0, y1] = [0.17, 1.5, top - 0.12, top + 0.06];
+  const p = (a: number, b: number, y: number): P3 => [cx + l.nx * a - l.nz * b, y, cz + l.nz * a + l.nx * b];
+  quad(sink, Part.steel, p(-hl, -hw, y1), p(-hl, hw, y1), p(hl, hw, y1), p(hl, -hw, y1), [0, 0, 0, 0, 0, 0, 0, 0]);
+  quad(sink, Part.lantern, p(-hl, hw, y0), p(-hl, -hw, y0), p(hl, -hw, y0), p(hl, hw, y0), [0, 0, 0, 0, 0, 0, 0, 0]);
+  quad(sink, Part.steel, p(hl, hw, y0), p(-hl, hw, y0), p(-hl, hw, y1), p(hl, hw, y1), [0, 0, 0, 0, 0, 0, 0, 0]);
+  quad(sink, Part.steel, p(-hl, -hw, y0), p(hl, -hw, y0), p(hl, -hw, y1), p(-hl, -hw, y1), [0, 0, 0, 0, 0, 0, 0, 0]);
+}
+
+/** 路燈照在鋪面上的範圍：半徑、離鋪面的高度（m） */
+export const POOL_R_M = 24;
+const POOL_LIFT_M = 0.06;
+
+/**
+ * 路燈的地面光斑：平貼在碼頭面上的四邊形，第二、三個屬性為沿岸與離岸的距離，亮度由著色器計算。
+ * 向海側止於車擋，沿岸兩側遇到碼頭面盡頭就截短，燈光才不會浮在水面上。
+ */
+export function emitPool(sink: HarborSink, l: QuayLamp, s: HarborSolid, ox: number, oz: number): void {
+  const reach = (dir: number): number => {
+    let r = 0;
+    for (; r < POOL_R_M; r += 3) if (!nearSolid(s, l.x - l.nz * dir * (r + 3) + l.nx * 5, l.z + l.nx * dir * (r + 3) + l.nz * 5, 0.5)) break;
+    return dir * r;
+  };
+  const [a0, a1, b0, b1] = [reach(-1), reach(1), -POOL_R_M, LAMP_IN_M - 0.6];
+  const p = (a: number, b: number): P3 => [l.x - ox - l.nz * a + l.nx * b, s.crown + POOL_LIFT_M, l.z - oz + l.nx * a + l.nz * b];
+  quad(sink, l.warm ? Part.poolWarm : Part.poolWhite, p(a1, b0), p(a1, b1), p(a0, b1), p(a0, b0), [a1, b0, a1, b1, a0, b1, a0, b0]);
 }
 
 /** 堤頭燈塔的光源高出堤頂多少（m）。主要港口的塔高約 11～21 m、漁港多為 5～9 m 燈杆，取中間值 */

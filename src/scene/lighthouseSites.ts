@@ -31,7 +31,7 @@ export const LIGHTHOUSES: ReadonlyArray<LighthouseSite & { lon: number; lat: num
   { id: 'fugui_cape', lon: 121.5365, lat: 25.2975, x: 15510, z: -10250 },
   { id: 'bitou_cape', lon: 121.9225, lat: 25.1285, x: 34790, z: -1280 },
   { id: 'sandiao_cape', lon: 121.9962, lat: 25.0097, x: 38550, z: 5310 },
-  { id: 'qihou', lon: 120.2695, lat: 22.6145, x: -48820, z: 137140 },
+  { id: 'qihou', lon: 120.2695, lat: 22.6145, x: -48830, z: 137080 },
 ];
 
 /** 院落半徑（公尺）：圍牆外緣到塔心 */

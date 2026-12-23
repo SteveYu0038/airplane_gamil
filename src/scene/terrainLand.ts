@@ -6,6 +6,7 @@
  * - 農地：約 600 m 的田區各有方向，切成長約 58 m、寬 15～29 m 的田塊；作物分為稻田（青綠、嫩綠、金黃）、
  *   灌水田（低粗糙度，會反射天空）、收割後、菜畦、休耕、翻土；田埂與每隔一列的農路。
  * - 離島旱地（第六輪；aLand.w）：澎湖多為休耕的乾草地、灌叢與石牆圍起的小塊旱作，金門為高粱與小麥；沒有灌水田。
+ * - 港區（第六輪補修八；x、y 皆為 1）：分塊澆置的混凝土與柏油堆場，有伸縮縫、油漬、輪胎痕與褪色標線。
  * - 市街：近處為混凝土、柏油、雜草、泥土拼成的地坪；超過市郊房屋繪製距離（uTDTown）後改畫屋頂。
  * - 衛星影像的大範圍明暗保留；偏白的色調在所有距離都往作物與鋪面的平均色收斂，遠近才不會有色環。
  *
@@ -182,6 +183,51 @@ vec3 tdTownGround(vec2 pos, float fw, float green, out float h) {
   return mix(mix(vec3(0.132, 0.129, 0.120), vec3(0.092, 0.110, 0.050), wild), c, tdLod(15.0, fw));
 }
 
+// 港區鋪面：混凝土板（6 m 一塊）與柏油堆場相間，油漬、輪胎痕與褪色標線；沒有貨物的空場
+vec3 tdPortGround(vec2 pos, float fw, vec4 grad, out float h) {
+  vec2 id, dir;
+  vec2 q = tdZone(pos, 520.0, id, dir);
+  vec2 fq = tdAxisFw(dir, grad);
+  float n1 = tdNoise(q / 13.0 + 6.0), n2 = tdNoise(q / 1.7 + 15.0), n3 = tdNoise(q / 0.24 + 3.0);
+  float l1 = tdLod(13.0, fw), l2 = tdLod(1.7, fw), l3 = tdLod(0.24, fw);
+  // 堆場分區：列高 64 m，每列寬度不同（44～104 m）並錯開；各區的鋪面與新舊不同
+  float row = floor(q.y / 64.0);
+  float wid = 44.0 + 60.0 * tdHash(vec2(row, id.x * 7.0 + id.y));
+  float qx = q.x + tdHash(vec2(row + 3.0, id.y)) * 90.0;
+  vec2 lot = vec2(floor(qx / wid), row);
+  vec2 fl = vec2(qx - lot.x * wid, q.y - row * 64.0);
+  vec2 el = vec2(min(fl.x, wid - fl.x), min(fl.y, 64.0 - fl.y));
+  float r = tdHash(lot + id * 17.0), r2 = tdHash(lot + id * 17.0 + 33.0);
+  float asph = step(r, 0.36);
+  vec2 slab = floor(q / 6.0);
+  float tone = tdHash(slab + id * 5.0);
+  vec3 conc = mix(vec3(0.205, 0.197, 0.178), vec3(0.268, 0.258, 0.236), r2) * (1.0 + (tone - 0.5) * 0.16 * tdLod(6.0, fw));
+  vec3 tar = mix(vec3(0.112, 0.111, 0.108), vec3(0.160, 0.156, 0.146), r2);
+  vec3 c = mix(conc, tar, asph);
+  // 伸縮縫與填縫膠
+  vec2 e = abs(fract(q / 6.0 + 0.5) - 0.5) * 6.0;
+  float joint = max(tdBand(e.x, 0.035, fq.x), tdBand(e.y, 0.035, fq.y)) * (1.0 - asph);
+  c = mix(c, vec3(0.060, 0.056, 0.050), joint * 0.8);
+  // 車道的輪胎痕：沿區內 x 軸
+  float lane = smoothstep(0.52, 0.80, tdNoise(vec2(q.x / 90.0, q.y / 5.5) + 40.0)) * tdLod(5.5, fq.y);
+  c *= 1.0 - 0.13 * lane;
+  // 油漬與積水痕
+  float stain = smoothstep(0.55, 0.85, mix(0.5, n1, l1) * 0.65 + mix(0.5, n2, l2) * 0.35);
+  c *= 1.0 - 0.30 * stain;
+  // 分區邊的白線與格位線
+  float line = max(tdBand(el.x - 1.2, 0.09, fq.x), tdBand(el.y - 1.2, 0.09, fq.y));
+  float bay = tdBand(abs(fract(fl.x / 4.0 + 0.5) - 0.5) * 4.0, 0.06, fq.x) * step(abs(fl.y - 32.0), 9.0) * step(0.55, r2);
+  c = mix(c, vec3(0.42, 0.40, 0.34), max(line, bay) * smoothstep(0.25, 0.65, n2 * l2 + 0.5 * (1.0 - l2)) * 0.55);
+  // 分區交界的雜草與積塵
+  float weed = (1.0 - smoothstep(0.4, 3.2, min(el.x, el.y) + (n1 - 0.5) * 3.0)) * smoothstep(0.35, 0.65, n1 * 0.6 + n2 * 0.4) * tdLod(5.0, fw);
+  c = mix(c, vec3(0.098, 0.112, 0.052), weed * 0.7);
+  // 大尺度的深淺：遠看才不會是一整片同色
+  c *= 0.90 + 0.20 * tdNoise(q / 160.0 + 23.0);
+  c *= 1.0 + (n2 - 0.5) * 0.14 * l2 + (n3 - 0.5) * 0.22 * l3;
+  h = (n3 - 0.5) * 0.012 * l3 - joint * 0.01;
+  return mix(vec3(0.178, 0.172, 0.158), c, tdLod(40.0, fw));
+}
+
 // 遠處斜看市街時，屋頂與街道大半被外牆擋住：回傳外牆相對於水平面的平均明暗（順光較亮、逆光較暗）。
 // 迎風面積比 0.30、天空光 0.25、街道反射光 0.24（相對於日光）為遊戲設定（需驗證）；實際畫出的建築已佔去一部分，故只取七成
 float tdWallTone(vec3 v) {
@@ -219,8 +265,11 @@ export const LAND_ALBEDO_GLSL = /* glsl */ `
 {
   float tdLandN = tdNoise(vTDWorld.xz / 21.0 + 77.0) - 0.5;
   // 分類格為 50 m：以雜訊擾動門檻，邊界才不會是直線與階梯
-  float tdFarmW = smoothstep(0.35, 0.65, vTDLand.x + tdLandN * 0.45);
-  float tdTownW = smoothstep(0.35, 0.65, vTDLand.y + tdLandN * 0.45) * (1.0 - tdFarmW);
+  // 港區的農地與市街權重皆為 1；其他分類相鄰時兩者之和不超過 1
+  float tdYard = clamp(vTDLand.x + vTDLand.y - 1.0, 0.0, 1.0);
+  float tdPortW = smoothstep(0.30, 0.55, tdYard + tdLandN * 0.25);
+  float tdFarmW = smoothstep(0.35, 0.65, vTDLand.x - tdYard + tdLandN * 0.45) * (1.0 - tdPortW);
+  float tdTownW = smoothstep(0.35, 0.65, vTDLand.y - tdYard + tdLandN * 0.45) * (1.0 - tdFarmW) * (1.0 - tdPortW);
   float tdFlat = smoothstep(0.90, 0.985, vTDNormal.y);
   float tdLum0 = dot(tdSat0, vec3(0.2126, 0.7152, 0.0722));
   if (tdFarmW * (1.0 - tdAir) > 0.003) {
@@ -241,6 +290,16 @@ export const LAND_ALBEDO_GLSL = /* glsl */ `
     float wn = w * f;
     tdH = mix(tdH, lh * tdFade, wn);
     tdRough = mix(mix(tdRough, 0.02, wn), -0.80, wet * smoothstep(0.42, 0.55, w));
+  }
+  if (tdPortW * (1.0 - tdAir) > 0.003) {
+    float w = tdPortW * (1.0 - tdAir);
+    float lh = 0.0;
+    // 影像只留明暗：港區影像多為貨櫃與船影，直接鋪在地上像塗鴉
+    float tone = clamp(tdLum0 / 0.16, 0.80, 1.20);
+    vec3 c = mix(vec3(0.178, 0.172, 0.158), tdPortGround(vTDWorld.xz, tdFwGrass, vec4(tdDx, tdDy), lh), tdFadeMid) * tone;
+    diffuseColor.rgb = mix(diffuseColor.rgb, c, w);
+    tdH = mix(tdH, lh * tdFade, w);
+    tdRough = mix(tdRough, -0.05, w);
   }
   if (tdTownW * (1.0 - tdAir) > 0.003) {
     float w = tdTownW * (1.0 - tdAir);
