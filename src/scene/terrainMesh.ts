@@ -14,7 +14,7 @@ import {
 import { buildAirportLights } from './airportLights';
 import { applyPavementDetail, createDesignatorTexture } from './pavementDetail';
 import { buildSecondaryAirports, type SecondaryAirportsBundle } from './secondaryAirports';
-import { buildMainAirport } from './mainAirport';
+import { buildMainAirport, type MainAirportBundle } from './mainAirport';
 import { buildKinmenScenery } from './kinmenScenery';
 import { buildSeaScenery } from './seaScenery';
 import { buildThemeIslands } from './themeIslands';
@@ -48,7 +48,7 @@ export interface IslandWorldBundle {
   /** 各地地標的分層與隱藏距離（依畫質） */
   setLandmarkRange: (range: LandmarkRange) => void;
   getLandmarkStats: () => LandmarkStats;
-  getMainAirportStats: () => { mounted: boolean; parked: number; nearVisible: boolean };
+  getMainAirportStats: MainAirportBundle['getStats'];
   /** 其他機場場站的下載與顯示狀態 */
   getAirportSiteStats: SecondaryAirportsBundle['getStats'];
   getRoadStats: () => RoadStats;
@@ -181,7 +181,7 @@ export function buildIslandWorld(
   runwayMesh.receiveShadow = true;
   group.add(runwayMesh);
 
-  // 滑行道、停機坪、航廈、塔台、棚廠由機場套件 v08 的 APT_Site_main 提供（mainAirport.ts）
+  // 滑行道、停機坪、航廈、塔台、棚廠由機場套件 v09 的 APT_Site_main 提供（mainAirport.ts）
   const mainAirport = buildMainAirport();
   group.add(mainAirport.group);
 

@@ -99,8 +99,8 @@ interface Kit {
 export const BASE_URL = '/models/landmarks_base.glb';
 const kitFile = (url: string): KitFile => ({ url, state: 'idle', tries: 0, retryAt: 0 });
 
-/** 統一屬性型別（套件為 Meshopt 量化、交錯屬性），同材質的網格才能放進同一個 BatchedMesh */
-function toUniform(src: THREE.BufferGeometry): THREE.BufferGeometry {
+/** 統一屬性型別（套件為 Meshopt 量化、交錯屬性），同材質的網格才能放進同一個 BatchedMesh；withColor＝保留頂點色 */
+export function toUniform(src: THREE.BufferGeometry, withColor = true): THREE.BufferGeometry {
   const out = new THREE.BufferGeometry();
   const n = src.getAttribute('position').count;
   const read = <T extends Float32Array | Int16Array | Uint8Array>(name: string, size: number, arr: T, scale: number, fallback: number): T => {
@@ -111,7 +111,7 @@ function toUniform(src: THREE.BufferGeometry): THREE.BufferGeometry {
   out.setAttribute('position', new THREE.BufferAttribute(read('position', 3, new Float32Array(n * 3), 1, 0), 3));
   out.setAttribute('normal', new THREE.BufferAttribute(read('normal', 3, new Int16Array(n * 3), 32767, 0), 3, true));
   out.setAttribute('uv', new THREE.BufferAttribute(read('uv', 2, new Float32Array(n * 2), 1, 0), 2));
-  out.setAttribute('color', new THREE.BufferAttribute(read('color', 3, new Uint8Array(n * 3), 255, 1), 3, true));
+  if (withColor) out.setAttribute('color', new THREE.BufferAttribute(read('color', 3, new Uint8Array(n * 3), 255, 1), 3, true));
   const idx = src.getIndex();
   out.setIndex(idx ? Array.from(idx.array) : Array.from({ length: n }, (_, i) => i));
   return out;

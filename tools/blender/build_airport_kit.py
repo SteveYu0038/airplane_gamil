@@ -1,4 +1,4 @@
-# 機場套件 v08：通用元件（航廈大／小、空橋、塔台、棚廠）、六座實際機場的場站與停放客機
+# 機場套件 v09：通用元件（航廈大／小、空橋、塔台、棚廠）、六座實際機場的場站與停放客機
 # 用法：python3 build_airport_kit.py <out_blend> <out_dir> <tex_dir> [字型檔]（pip 安裝 bpy、shapely 的環境）
 #       或 blender -b --factory-startup -P build_airport_kit.py -- <同上>（Blender 內附 Python 需另裝 shapely）
 # 輸出（<out_dir>）：
@@ -420,7 +420,7 @@ for k, o in parts.items():
     o['kit_note'] = '原點在地面中心；航廈與空橋的空側朝 -X'
     o['version'] = 'v02'
 # ===========================================================================
-# 場站共用材質與零件（停機坪、標線、照明、地勤車輛、依輪廓擠出的建物）
+# 場站共用材質與零件（停機坪、標線、照明、依輪廓擠出的建物）
 # ===========================================================================
 def apron_maps(R=512):
     """停機坪混凝土版：5 m 分割縫、粗粒雜訊、零星油漬，一格 20 m"""
@@ -533,51 +533,6 @@ def line(mb, pts, w, mi, z=0.14):
         v = [mb.bm.verts.new(q) for q in ((ax - nx, ay - ny, z), (bx - nx, by - ny, z), (bx + nx, by + ny, z), (ax + nx, ay + ny, z))]
         f = mb.bm.faces.new(v); f.material_index = mi; f.normal_update(); fs.append(f)
     mb.tri_uv(fs)
-
-def place_v(mb, kind, x, y, f=1):
-    """地勤車輛（簡化，車身沿 X 軸）：f = +1 車頭朝 +X，−1 朝 −X"""
-    def B(lx, ly, z, sx, sy, sz, mi, roty=0.0):
-        mb.box((x + f * lx, y + ly, z), (sx, sy, sz), mi, roty=f * roty)
-    def W(lx, ly, r=0.45, w=0.35):
-        mb.cyl((x + f * lx, y + ly, r), r, r, w, 6, RUBBER, rotx=math.pi / 2)
-    if kind == 'tug':                                                           # 推機車
-        B(0, 0, 0.8, 5.8, 2.6, 0.9, WARN); B(-1.6, 0, 1.8, 1.6, 2.2, 1.1, DARK); B(-1.6, 0, 2.4, 1.8, 2.4, 0.12, WARN)
-        for lx in (-1.9, 1.9):
-            for ly in (-1.25, 1.25): W(lx, ly, 0.5, 0.45)
-    elif kind == 'cart':                                                        # 行李拖車（3 節）
-        for k in range(3):
-            o = -k * 3.6
-            B(o, 0, 0.55, 3.0, 1.6, 0.15, STEEL); B(o, 0, 1.95, 3.0, 1.7, 0.08, GSEW)
-            B(o, 0.82, 1.25, 3.0, 0.05, 1.3, DARK); B(o, -0.82, 1.25, 3.0, 0.05, 1.3, DARK)
-            B(o + 1.75, 0, 0.45, 0.6, 0.12, 0.1, STEEL)
-            for lx in (-1.1, 1.1):
-                for ly in (-0.7, 0.7): W(o + lx, ly, 0.22, 0.2)
-        B(3.6, 0, 0.8, 2.4, 1.5, 1.0, ACCENT); B(3.2, 0, 1.6, 0.9, 1.3, 0.6, DARK)   # 拖車頭
-        for lx in (2.9, 4.3):
-            for ly in (-0.7, 0.7): W(lx, ly, 0.3, 0.25)
-    elif kind == 'belt':                                                        # 行李輸送帶車
-        B(0, 0, 0.75, 7.0, 2.0, 0.6, GSEW); B(-2.6, 0, 1.6, 1.4, 1.8, 1.2, DARK)
-        B(0.8, 0, 2.2, 8.0, 0.9, 0.25, DARK, roty=-0.33); B(0.8, 0.5, 2.45, 8.0, 0.08, 0.4, WARN, roty=-0.33)
-        B(0.8, -0.5, 2.45, 8.0, 0.08, 0.4, WARN, roty=-0.33)
-        for lx in (-2.4, 2.4):
-            for ly in (-0.95, 0.95): W(lx, ly, 0.4, 0.3)
-    elif kind == 'catering':                                                    # 餐勤車（剪式升降）
-        B(0, 0, 0.8, 8.0, 2.4, 0.6, GSEW); B(-3.2, 0, 1.9, 1.6, 2.4, 1.6, GSEW); B(-3.95, 0, 2.2, 0.05, 2.0, 0.8, DARK)
-        B(0.9, 0, 4.4, 6.0, 2.5, 2.6, GSEW); B(0.9, 0, 5.4, 6.05, 2.55, 0.4, ACCENT)
-        B(0.9, 0, 2.3, 4.2, 0.12, 2.6, STEEL, roty=0.55); B(0.9, 0, 2.3, 4.2, 0.12, 2.6, STEEL, roty=-0.55)
-        for lx in (-3.0, 2.6):
-            for ly in (-1.1, 1.1): W(lx, ly, 0.5, 0.35)
-    elif kind == 'stairs':                                                      # 登機梯車
-        B(0, 0, 0.75, 7.0, 2.2, 0.6, GSEW); B(-2.8, 0, 1.7, 1.4, 2.0, 1.2, DARK)
-        B(0.9, 0, 2.6, 7.2, 1.6, 0.35, STEEL, roty=-0.5); B(0.9, 0.82, 3.3, 7.2, 0.06, 1.0, GSEW, roty=-0.5)
-        B(0.9, -0.82, 3.3, 7.2, 0.06, 1.0, GSEW, roty=-0.5); B(4.4, 0, 4.1, 1.6, 1.8, 0.2, STEEL)
-        for lx in (-2.4, 2.4):
-            for ly in (-1.0, 1.0): W(lx, ly, 0.42, 0.3)
-    elif kind == 'fuel':                                                        # 加油車
-        B(-3.6, 0, 1.5, 1.8, 2.4, 1.8, GSEW); B(-4.45, 0, 1.9, 0.05, 2.0, 0.7, DARK); B(0.5, 0, 0.8, 8.5, 2.2, 0.4, DARK)
-        mb.cyl((x + f * 0.8, y, 2.15), 1.2, 1.2, 6.6, 10, GSEW, roty=math.pi / 2)
-        for lx in (-3.4, 1.6, 3.0):
-            for ly in (-1.05, 1.05): W(lx, ly, 0.5, 0.4)
 
 def flood_mast(mb, x, y, H=25.0):
     mb.box((x, y, 0.4), (1.6, 1.6, 0.8), CONC)
