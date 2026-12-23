@@ -76,6 +76,10 @@ airplane_gamil/
 | 主題島建築套件 | `island_kit` | `IslandKit` | `ISL_<主題>_`（主題代碼見 `docs/island-kit.md`） |
 | 城市建築 | `city_kit` | `CityKit` | `TW_` |
 | 浮光群島（虛構奇幻區域） | `sky_isles` | `SkyIsles` | `SKY_<名稱>_LOD<n>`；擺放資料 `SKY_Place_<名稱>`；材質 `SKY_*` |
+| 岸肩起重機 | `port_crane` | `PortCrane` | `PORT_Crane_LOD<n>`、可動件 `PORT_CraneTrolley_LOD<n>`、`PORT_CraneSpreader_LOD<n>`；材質 `M_PORT_Crane` |
+| 港口小件 | `port_props` | `PortProps` | `PORT_<名稱>_LOD<n>`、貨櫃 `PORT_Container<0-3>`；材質 `M_PORT_Props` |
+| 貨櫃輪 | `container_ship` | `ContainerShip` | `SEA_ContainerShip_LOD<n>`；材質 `M_SEA_ContainerShip` |
+| 海上套件（渡輪、漁船、燈塔、風機） | `sea_props` | `SeaProps` | `SEA_<名稱>_LOD<n>`；材質 `M_SEA_Props` |
 | 世界地形 | `world`（北台灣：`world_<類型>_v<NN>`）、`region_<區域>`（例：`region_kinmen_<類型>_v<NN>`） | 無（Python 產生） | — |
 | （封存）機場跑道、機場航廈 | `airport_runway`、`airport_terminal` | `APT_Runway`、`APT_Terminal` | 由 `airport_kit` 取代，代碼保留不再使用 |
 

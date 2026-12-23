@@ -2,6 +2,8 @@
 
 > 整合開發序列 P6 的第一批（2026-12-18）。程式在 `src/scene/seaScenery.ts`，海浪著色器在 `src/scene/terrainMesh.ts`。
 
+> 2026-12-23 起，近處船隻、風機與燈塔改用 Blender 模型，船尾浪改為水線白沫與航跡，燈塔改選臨海高處，見 [port-sea-r7.md](port-sea-r7.md)。
+
 ## 要點
 
 1. **海浪著色器**：
