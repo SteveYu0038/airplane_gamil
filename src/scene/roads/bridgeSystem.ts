@@ -24,6 +24,7 @@ interface Cell {
   builtAt: number;
 }
 interface Tile {
+  /** 橋梁，後面接著橋梁兩端的平面道路（只用來判斷護欄位置） */
   source: RoadLine[];
   /** 已索引的線數 */
   indexed: number;
@@ -87,7 +88,7 @@ export class BridgeSystem {
     this.scanTimer = 0;
   }
 
-  addTile(key: string, rect: WorldRect, data: RoadTile, skip?: (x: number, z: number) => boolean): void {
+  addTile(key: string, rect: WorldRect, data: RoadTile, approaches: readonly RoadLine[], skip?: (x: number, z: number) => boolean): void {
     const sx = (rect.maxX - rect.minX) / CELLS;
     const sz = (rect.maxZ - rect.minZ) / CELLS;
     const cells: Cell[] = [];
@@ -98,7 +99,7 @@ export class BridgeSystem {
         cells.push({ rect: { minX, maxX: minX + sx, minZ, maxZ: minZ + sz }, lines: [], piers: [], mesh: null, dirty: false, builtAt: -1e9 });
       }
     }
-    const tile: Tile = { source: data.lines.filter((l) => l.bridge), indexed: 0, decks: new DeckIndex(), cells, rect, skip };
+    const tile: Tile = { source: [...data.lines.filter((l) => l.bridge), ...approaches], indexed: 0, decks: new DeckIndex(), cells, rect, skip };
     for (const p of data.piers) this.cellOf(tile, p.x, p.z).piers.push(p);
     this.tiles.set(key, tile);
   }
@@ -155,8 +156,9 @@ export class BridgeSystem {
     for (const t of this.tiles.values()) {
       while (t.indexed < t.source.length) {
         const line = t.source[t.indexed];
-        t.decks.add(line, t.indexed);
+        t.decks.add(line, t.indexed, this.surface);
         t.indexed++;
+        if (!line.bridge) continue;
         for (const part of splitLine(line, MAX_LINE_M)) {
           const n = part.y!.length;
           const m = Math.floor(n / 2);

@@ -70,8 +70,10 @@ export function splitLine(line: RoadLine, maxM: number): RoadLine[] {
   let ys: number[] = [y[0]];
   let from = 0;
   let ends = (line.ends ?? 0) & 1;
-  const flush = (last: number) => {
-    out.push({ kind: line.kind, bridge: true, pts: new Float32Array(pts), y: new Float32Array(ys), ends: ends | last });
+  const j = line.joint;
+  const flush = (last: number, end = false) => {
+    const joint = j && new Float32Array([out.length ? 0 : j[0], out.length ? 0 : j[1], end ? j[2] : 0, end ? j[3] : 0]);
+    out.push({ kind: line.kind, bridge: true, pts: new Float32Array(pts), y: new Float32Array(ys), ends: ends | last, joint });
     ends = 0;
   };
   for (let i = 1; i < n; i++) {
@@ -94,7 +96,7 @@ export function splitLine(line: RoadLine, maxM: number): RoadLine[] {
     pts.push(line.pts[i * 2], line.pts[i * 2 + 1]);
     ys.push(y[i]);
   }
-  flush((line.ends ?? 0) & 2);
+  flush((line.ends ?? 0) & 2, true);
   return out;
 }
 
@@ -104,15 +106,16 @@ export class DeckIndex {
   /** 每段：線索引, ax, az, ay, bx, bz, by, 半寬 */
   private readonly segs: number[] = [];
 
-  /** 加入一條橋；li 為線的編號，查詢時用來排除自己 */
-  add(ln: RoadLine, li: number): void {
-    if (!ln.bridge || !ln.y) return;
+  /** 加入一條橋；li 為線的編號，查詢時用來排除自己。平面道路要給 surface（地面高度） */
+  add(ln: RoadLine, li: number, surface?: (x: number, z: number) => number): void {
     const half = (KIND_STYLE[ln.kind]?.widthM ?? 4) * 0.5;
     const p = ln.pts;
-    for (let i = 1; i < ln.y.length; i++) {
+    const y = ln.y ?? (surface && Float32Array.from({ length: p.length / 2 }, (_, i) => surface(p[i * 2], p[i * 2 + 1])));
+    if (!y) return;
+    for (let i = 1; i < y.length; i++) {
       const id = this.segs.length / 8;
       const [ax, az, bx, bz] = [p[i * 2 - 2], p[i * 2 - 1], p[i * 2], p[i * 2 + 1]];
-      this.segs.push(li, ax, az, ln.y[i - 1], bx, bz, ln.y[i], half);
+      this.segs.push(li, ax, az, y[i - 1], bx, bz, y[i], half);
       const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 20));
       let last = NaN;
       for (let s = 0; s <= steps; s++) {
@@ -205,19 +208,28 @@ export function emitDeck(
     const l = Math.hypot(x, z) || 1;
     return [x / l, z / l];
   };
-  const add = (x: number, z: number, s: number, dir: [number, number], keep: boolean) => {
+  /** 兩端與相接的道路共用端面；回傳方向與斜接倍率 */
+  const endAt = (i: number): [number, number, number] => {
+    const own = dirAt(i);
+    const j = i === 0 ? 0 : 2;
+    const [tx, tz] = [line.joint?.[j] ?? 0, line.joint?.[j + 1] ?? 0];
+    if (tx === 0 && tz === 0) return [own[0], own[1], 1];
+    return [tx, tz, 1 / Math.max(0.4, tx * own[0] + tz * own[1])];
+  };
+  const add = (x: number, z: number, s: number, dir: [number, number, number?], keep: boolean) => {
     const y = height(s);
+    const m = dir[2] ?? 1;
     const nx = -dir[1];
     const nz = dir[0];
     const e = half + 0.2;
     st.push({
-      x, z, y, nx, nz, keep,
+      x, z, y, nx: nx * m, nz: nz * m, keep,
       l: !decks.hit(x - nx * e, z - nz * e, -0.3, self, y),
       r: !decks.hit(x + nx * e, z + nz * e, -0.3, self, y),
       cut: skip?.(x, z) ?? false,
     });
   };
-  add(p[0], p[1], 0, dirAt(0), true);
+  add(p[0], p[1], 0, endAt(0), true);
   for (let i = 1; i < n0; i++) {
     const len = d[i] - d[i - 1];
     if (len < 1e-3) continue;
@@ -227,7 +239,7 @@ export function emitDeck(
       const f = s / steps;
       add(p[i * 2 - 2] + (p[i * 2] - p[i * 2 - 2]) * f, p[i * 2 - 1] + (p[i * 2 + 1] - p[i * 2 - 1]) * f, d[i - 1] + len * f, dir, false);
     }
-    add(p[i * 2], p[i * 2 + 1], d[i], dirAt(i), true);
+    add(p[i * 2], p[i * 2 + 1], d[i], i === n0 - 1 ? endAt(i) : dirAt(i), true);
   }
   const same = (a: St, b: St) => a.l === b.l && a.r === b.r && a.cut === b.cut;
   let prev = -1;

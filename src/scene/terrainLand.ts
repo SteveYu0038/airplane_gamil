@@ -13,19 +13,41 @@
  */
 
 export const LAND_PARS_GLSL = /* glsl */ `
-// 區塊方向：把平面切成邊界彎曲的大區，回傳旋轉後的區內座標，id 為區塊編號
-vec2 tdZone(vec2 p, float size, out vec2 id) {
+// 區塊方向：把平面切成邊界彎曲的大區，回傳旋轉後的區內座標，id 為區塊編號、dir 為區內 x 軸的方向
+vec2 tdZone(vec2 p, float size, out vec2 id, out vec2 dir) {
   vec2 w = p + (vec2(tdNoise(p / 260.0 + 2.7), tdNoise(p / 260.0 + 88.1)) - 0.5) * size * 0.45;
   id = floor(w / size);
   float a = (tdHash(id + 5.0) - 0.5) * 1.9;
   float c = cos(a), s = sin(a);
+  dir = vec2(c, s);
   return vec2(c * p.x + s * p.y, c * p.y - s * p.x) + tdHash(id + 9.0) * 700.0;
 }
 
-// 農地：回傳顏色；h 高度（公尺）、wet 積水程度
-vec3 tdFarmland(vec2 pos, float fw, out float h, out float wet) {
-  vec2 id;
-  vec2 q = tdZone(pos, 600.0, id);
+// 每個像素沿區內 x、y 軸各涵蓋幾公尺。低角度斜看時兩軸可相差十倍，行距與田埂要用垂直於線條的那一軸判斷
+vec2 tdAxisFw(vec2 dir, vec4 grad) {
+  vec2 perp = vec2(-dir.y, dir.x);
+  return max(vec2(length(vec2(dot(dir, grad.xy), dot(dir, grad.zw))), length(vec2(dot(perp, grad.xy), dot(perp, grad.zw)))), 1e-3);
+}
+
+// 帶狀線條（中心距 d、半寬 w）在寬 fw 的像素內所占比例；比像素細時自然變淡，不會斷成虛線
+float tdBand(float d, float w, float fw) {
+  float f = max(fw * 1.25, 0.08);
+  return clamp((min(d + 0.5 * f, w) - max(d - 0.5 * f, -w)) / f, 0.0, 1.0);
+}
+
+// 行距（週期 period 公尺）的溝：每行不到約 2.5 個像素就收斂到平均值（半波整流正弦的平均 1/π），不產生摩爾紋。
+// h 回傳高度（−1～1）；法線由高度的螢幕導數算出，需要更多像素才畫
+float tdRows(float x, float period, float fw, out float h) {
+  float s = sin(x / period * 6.2831853), f = fw / period;
+  h = s * (1.0 - smoothstep(0.08, 0.24, f));
+  return mix(0.3183, max(-s, 0.0), 1.0 - smoothstep(0.16, 0.40, f));
+}
+
+// 農地：回傳顏色；vis 可見程度（遠處淡出）、h 高度（公尺）、wet 水面程度（1＝平靜水面）
+vec3 tdFarmland(vec2 pos, float fw, vec4 grad, float vis, out float h, out float wet) {
+  vec2 id, dir;
+  vec2 q = tdZone(pos, 600.0, id, dir);
+  vec2 fq = tdAxisFw(dir, grad);
   float zone = tdHash(id + 21.0);
   // 田塊：列高 58 m，每列內切成條；相鄰兩條常種同一種作物
   float row = floor(q.y / 58.0);
@@ -46,7 +68,7 @@ vec3 tdFarmland(vec2 pos, float fw, out float h, out float wet) {
   if (k < 0.34) { c = mix(c, vec3(0.090, 0.165, 0.034), r2); lines = 0.6; }
   else if (k < 0.52) { c = mix(vec3(0.118, 0.200, 0.046), vec3(0.150, 0.215, 0.055), r2); lines = 0.6; }
   else if (k < 0.62) { c = mix(vec3(0.235, 0.215, 0.066), vec3(0.185, 0.200, 0.058), r2); }
-  else if (k < 0.71) { c = mix(vec3(0.046, 0.052, 0.036), vec3(0.060, 0.092, 0.036), r2); wet = 0.55 + 0.45 * r3; lines = 0.9; }
+  else if (k < 0.71) { c = mix(vec3(0.046, 0.052, 0.036), vec3(0.060, 0.092, 0.036), r2); wet = 1.0; lines = 0.9; }
   else if (k < 0.80) { c = mix(vec3(0.215, 0.178, 0.105), vec3(0.165, 0.150, 0.078), r2); lines = 0.6; }
   else if (k < 0.90) { c = mix(vec3(0.080, 0.150, 0.036), vec3(0.055, 0.110, 0.050), r2); lines = 1.6; }
   else if (k < 0.96) { c = mix(vec3(0.098, 0.130, 0.046), vec3(0.140, 0.142, 0.066), r2); }
@@ -58,32 +80,34 @@ vec3 tdFarmland(vec2 pos, float fw, out float h, out float wet) {
   // 行距：菜畦與插秧行
   float ln = 0.0;
   if (lines > 0.0) {
-    ln = sin((fx + (n1 - 0.5) * 0.25) / lines * 6.2831853) * tdLod(lines * 1.6, fw);
+    float furrow = tdRows(fx + (n1 - 0.5) * 0.25, lines, fq.x, ln);
     vec3 gap = wet > 0.0 ? vec3(0.048, 0.052, 0.040) : vec3(0.105, 0.080, 0.050);
-    c = mix(c, gap, clamp(-ln, 0.0, 1.0) * (lines > 1.0 ? 0.65 : 0.28));
+    c = mix(c, gap, furrow * (lines > 1.0 ? 0.65 : 0.28));
   }
   h = ln * (lines > 1.0 ? 0.10 : 0.03) + (n3 - 0.5) * 0.05 * l3 * (1.0 - wet);
   // 田埂（0.45 m 半寬）與每隔一列的農路（1.5 m 半寬，水泥）
   float dx = min(fx, wid - fx), dy = min(fy, 58.0 - fy);
   float lane = mod(fy < 29.0 ? row : row + 1.0, 2.0) < 0.5 ? 1.0 : 0.0;
-  float aa = max(fw * 0.7, 0.08);
-  float ridge = 1.0 - smoothstep(0.45 - aa * 0.5, 0.45 + aa, min(dx, dy));
-  ridge *= min(1.0, 0.9 / max(fw, 0.9));
-  float road = lane * (1.0 - smoothstep(1.5 - aa * 0.5, 1.5 + aa, dy)) * min(1.0, 3.0 / max(fw, 3.0));
+  float ridge = max(tdBand(dx, 0.45, fq.x), tdBand(dy, 0.45, fq.y));
+  float road = lane * tdBand(dy, 1.5, fq.y);
   vec3 ridgeC = mix(vec3(0.082, 0.118, 0.036), vec3(0.150, 0.128, 0.078), n1 * 0.7 + (n2 - 0.5) * 0.4 * l2);
   c = mix(c, ridgeC, ridge * 0.9);
   c = mix(c, vec3(0.215, 0.208, 0.190) * (0.85 + 0.3 * n2), road);
   float edge = max(ridge, road);
-  h = mix(h, 0.22, edge);
-  wet *= 1.0 - edge;
+  // 田埂比像素細時不再墊高：斜面只落在零星像素上，會變成一串亮點
+  h = mix(h, 0.22 * max(ridge * tdLod(1.6, max(fq.x, fq.y)), road * tdLod(4.0, fq.y)), edge);
+  // 水面不是全有就是全無，遠處逐塊失去水光（各田塊的距離不同）：粗糙度停在中間值時，逆光會整片泛白。
+  // 風吹皺的地方反射略散（0.93），平靜處接近鏡面（1）；再粗糙的話，離太陽倒影 15 度外仍會泛白
+  if (wet > 0.0) wet = step(edge, 0.5) * smoothstep(0.0, 0.12, tdLod(26.0, fw) * vis * 1.12 - r2) * mix(1.0, 0.93, smoothstep(0.35, 0.75, tdNoise(pos / 46.0 + r3 * 9.0)));
   // 看不清單一田塊時回到平均色
   return mix(vec3(0.112, 0.146, 0.050), c, tdLod(26.0, fw));
 }
 
 // 離島旱地：dry 1＝澎湖（九成休耕）、0.5＝金門（高粱、小麥、花生輪作）。回傳顏色；h 高度（公尺）
-vec3 tdDryland(vec2 pos, float fw, float dry, out float h) {
-  vec2 id;
-  vec2 q = tdZone(pos, 420.0, id);
+vec3 tdDryland(vec2 pos, float fw, vec4 grad, float dry, out float h) {
+  vec2 id, dir;
+  vec2 q = tdZone(pos, 420.0, id, dir);
+  vec2 fq = tdAxisFw(dir, grad);
   float isle = step(0.75, dry); // 1＝澎湖
   // 地塊：澎湖小（約 12～20 × 26 m），金門較大（約 20～34 × 46 m）
   float len = mix(46.0, 26.0, isle);
@@ -118,27 +142,25 @@ vec3 tdDryland(vec2 pos, float fw, float dry, out float h) {
         : r2 < 0.66 ? mix(vec3(0.255, 0.205, 0.082), vec3(0.215, 0.190, 0.070), r3) // 熟黃的小麥
         : r2 < 0.84 ? vec3(0.082, 0.146, 0.036) : vec3(0.170, 0.094, 0.056); // 幼苗、紅土
     }
-    float ln = sin((fx + (n1 - 0.5) * 0.25) / lines * 6.2831853) * tdLod(lines * 1.6, fw);
-    k = mix(k, vec3(0.135, 0.088, 0.054), clamp(-ln, 0.0, 1.0) * 0.45);
+    float ln;
+    k = mix(k, vec3(0.135, 0.088, 0.054), tdRows(fx + (n1 - 0.5) * 0.25, lines, fq.x, ln) * 0.45);
     k *= 0.88 + 0.24 * mix(0.5, n1, l1) + (n2 - 0.5) * 0.24 * l2 + (n3 - 0.5) * 0.40 * l3;
     c = k;
     h = ln * 0.06 + (n3 - 0.5) * 0.05 * l3;
   }
   // 地界：澎湖為擋風的石牆（部分倒塌），金門為草埂
-  float d = min(min(fx, wid - fx), min(fy, len - fy));
-  float aa = max(fw * 0.7, 0.08);
   float keep = mix(1.0, smoothstep(0.35, 0.55, n1 * 0.5 + r3 * 0.5), isle);
-  float wall = (1.0 - smoothstep(0.40 - aa * 0.5, 0.40 + aa, d)) * min(1.0, 0.8 / max(fw, 0.8)) * keep;
+  float wall = max(tdBand(min(fx, wid - fx), 0.40, fq.x), tdBand(min(fy, len - fy), 0.40, fq.y)) * keep;
   vec3 wallC = mix(vec3(0.092, 0.110, 0.042), vec3(0.150, 0.142, 0.124) * (0.7 + 0.6 * n3), isle);
   c = mix(c, wallC, wall * 0.85);
-  h = mix(h, mix(0.15, 0.32, isle) * tdLod(1.6, fw), wall);
+  h = mix(h, mix(0.15, 0.32, isle) * tdLod(1.6, max(fq.x, fq.y)), wall);
   return mix(mix(vec3(0.150, 0.132, 0.062), vec3(0.100, 0.108, 0.046), isle), c, tdLod(19.0, fw));
 }
 
 // 市街地坪：混凝土、柏油、雜草、泥土拼貼
 vec3 tdTownGround(vec2 pos, float fw, float green, out float h) {
-  vec2 id;
-  vec2 q = tdZone(pos, 420.0, id);
+  vec2 id, dir;
+  vec2 q = tdZone(pos, 420.0, id, dir);
   float n1 = tdNoise(q / 7.0 + 12.0), n2 = tdNoise(q / 1.1 + 5.0), n3 = tdNoise(q / 0.22 + 3.0);
   float l2 = tdLod(1.1, fw), l3 = tdLod(0.22, fw);
   // 地坪以兩種尺寸的錯位格子切分，邊緣加雜訊
@@ -173,8 +195,8 @@ float tdWallTone(vec3 v) {
 
 // 遠處的市街屋頂：混凝土頂、鐵皮加蓋與巷弄暗縫
 vec3 tdRoofs(vec2 pos, float fw, out float h) {
-  vec2 id;
-  vec2 q = tdZone(pos, 420.0, id);
+  vec2 id, dir;
+  vec2 q = tdZone(pos, 420.0, id, dir);
   vec2 s = vec2(12.0 + 8.0 * tdHash(id + 2.0), 15.0);
   q.x += tdHash(vec2(floor(q.y / s.y), id.x)) * 30.0;
   vec2 g = floor(q / s), f = q - g * s;
@@ -212,13 +234,13 @@ export const LAND_ALBEDO_GLSL = /* glsl */ `
     float lh = 0.0, wet = 0.0;
     float f = tdFadeMid * tdFlat;
     if (f > 0.002) {
-      vec3 crop = dry > 0.25 ? tdDryland(vTDWorld.xz, tdFwGrass, dry, lh) : tdFarmland(vTDWorld.xz, tdFwGrass, lh, wet);
+      vec3 crop = dry > 0.25 ? tdDryland(vTDWorld.xz, tdFwGrass, vec4(tdDx, tdDy), dry, lh) : tdFarmland(vTDWorld.xz, tdFwGrass, vec4(tdDx, tdDy), f, lh, wet);
       c = mix(far, crop * pow(tone, 0.55), 0.82 * f);
     }
     diffuseColor.rgb = mix(diffuseColor.rgb, c, w);
     float wn = w * f;
     tdH = mix(tdH, lh * tdFade, wn);
-    tdRough = mix(tdRough, mix(0.02, -0.80, wet * tdFade), wn);
+    tdRough = mix(mix(tdRough, 0.02, wn), -0.80, wet * smoothstep(0.42, 0.55, w));
   }
   if (tdTownW * (1.0 - tdAir) > 0.003) {
     float w = tdTownW * (1.0 - tdAir);

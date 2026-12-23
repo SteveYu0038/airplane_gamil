@@ -101,6 +101,9 @@ interface Cell {
   retryAt: number;
   /** 等待房屋配置的期限（遊戲時間，秒） */
   waitUntil?: number;
+  /** 產生時是否已有房屋與道路、水面的資料；沒有的話，資料到了要重新產生 */
+  hadTown: boolean;
+  hadWater: boolean;
   n: number;
   /** 前 wild 棵為依規則散布的樹（樹根隨地形重算），其餘為指定位置的樹 */
   wild: number;
@@ -610,7 +613,7 @@ export interface TreeObstacles {
   state: (x0: number, z0: number, x1: number, z1: number) => 'none' | 'wait' | 'ok';
   covers: (x: number, z: number) => boolean;
 }
-/** 等待房屋配置與水面資料的上限（秒），逾時照常種樹 */
+/** 等待房屋配置與水面資料的上限（秒），逾時先照常種樹，資料到了再重新產生 */
 const OBSTACLE_WAIT_S = 12;
 /** 市街樹木比野外矮（行道樹會修剪） */
 const TOWN_TREE_SCALE = 0.62;
@@ -902,7 +905,7 @@ export class VegetationSystem {
           this.releaseCell(c);
           this.cells.delete(key);
           this.heightQueue.delete(c);
-        }
+        } else this.recheckObstacles(c);
       }
     }
 
@@ -990,7 +993,28 @@ export class VegetationSystem {
       midLevel: -1,
       heightDirty: false,
       regen: false,
+      hadTown: false,
+      hadWater: false,
     };
+  }
+
+  private obstacleStates(c: Cell): ['none' | 'wait' | 'ok', 'none' | 'wait' | 'ok'] {
+    const x0 = c.cx * CELL_M;
+    const z0 = c.cz * CELL_M;
+    const x1 = x0 + CELL_M;
+    const z1 = z0 + CELL_M;
+    return [this.obstacles?.state(x0, z0, x1, z1) ?? 'none', this.water?.state(x0, z0, x1, z1) ?? 'none'];
+  }
+
+  /**
+   * 等待逾時（或房屋系統還沒掃描到該處）而先產生的格子，資料到齊後重新產生。
+   * 少了這一步，載入較慢時市街空地會一直沒有樹，樹也可能長在房屋或河道裡。
+   */
+  private recheckObstacles(c: Cell): void {
+    if (c.state === 'new' || c.regen || (c.hadTown && c.hadWater)) return;
+    const [town, water] = this.obstacleStates(c);
+    if (town === 'wait' || water === 'wait') return;
+    if ((town === 'ok' && !c.hadTown) || (water === 'ok' && !c.hadWater)) c.regen = true;
   }
 
   private tileKey(x: number, z: number): string | null {
@@ -1003,8 +1027,7 @@ export class VegetationSystem {
   private generate(c: Cell): void {
     const x0 = c.cx * CELL_M;
     const z0 = c.cz * CELL_M;
-    let blocked = this.obstacles?.state(x0, z0, x0 + CELL_M, z0 + CELL_M) ?? 'none';
-    let wet = this.water?.state(x0, z0, x0 + CELL_M, z0 + CELL_M) ?? 'none';
+    let [blocked, wet] = this.obstacleStates(c);
     if (blocked === 'wait' || wet === 'wait') {
       c.waitUntil ??= this.time + OBSTACLE_WAIT_S;
       if (this.time < c.waitUntil) {
@@ -1071,6 +1094,8 @@ export class VegetationSystem {
       }
     }
     c.maskLevel = maskLevel === 3 ? -1 : maskLevel;
+    c.hadTown = town;
+    c.hadWater = wet === 'ok';
     const planted = this.planted.get(`${c.cx}_${c.cz}`) ?? [];
     if (!any && !planted.length) {
       c.state = 'empty';
