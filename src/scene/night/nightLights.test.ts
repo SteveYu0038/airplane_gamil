@@ -63,3 +63,15 @@ test('地表夜間城市燈光：機場草皮、沙灘不發光，農地只留�
   const mask = fs.indexOf('urb *= (1.0 - tdAir)');
   assert.ok(mask > 0 && mask < fs.indexOf('* uNight;'));
 });
+
+test('市街近處的散射光只看地表分類，不由衛星色猜測；遠處淡出，與光點光毯銜接', () => {
+  const mat = new THREE.MeshStandardMaterial();
+  patchTerrainMaterial(mat);
+  const f = compile(mat).fragmentShader;
+  const at = f.indexOf('float street = ');
+  assert.ok(at > 0);
+  const block = f.slice(at, f.indexOf('* uNight;', at));
+  assert.ok(block.includes('vTDLand.y') && !block.includes('urb'));
+  assert.ok(block.includes('1.0 - smoothstep(reach * 0.45, reach * 0.95, tdDist)'));
+  assert.ok(f.includes('lights *= smoothstep(town * 0.45, town * 0.95, tdDist);'));
+});

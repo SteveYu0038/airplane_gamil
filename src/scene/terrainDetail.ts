@@ -293,7 +293,7 @@ if (tdFadeMid > 0.001) {
  * 光點小於約 2 個像素時改用其平均亮度（遠看成為連續的暖色光毯，不閃爍），另加一層微弱的地面散射光。
  * 顏色以暖色（鈉燈、暖白）為主，夾雜白色 LED（比例為遊戲設定）。
  * 光點只代表「還沒畫出來」的房屋與路燈：在市郊房屋的繪製範圍內（uTDTown，沒有房屋的地區以 900 m 計）
- * 已有真正的窗光與路燈，近看的光點會變成空地上憑空發亮的白點，因此由近而遠淡入。
+ * 已有真正的窗光與路燈，近看的光點會變成空地上憑空發亮的白點，因此由近而遠淡入；近處改為整片微弱的散射光。
  */
 export const TERRAIN_NIGHT_EMISSIVE = /* glsl */ `
 if (uNight > 0.001) {
@@ -324,6 +324,13 @@ if (uNight > 0.001) {
     lights *= smoothstep(town * 0.45, town * 0.95, tdDist);
     vec3 lc = mix(vec3(1.0, 0.6, 0.3), vec3(0.95, 0.9, 0.82), step(0.7, tdHash(cell + 1.7)));
     totalEmissiveRadiance += (lc * lights * 4.2 + vec3(1.0, 0.62, 0.35) * urb * 0.012) * uNight;
+  }
+  // 市街近處：路燈與窗戶照到空地的光，依地坪顏色決定（強度為遊戲設定）；只看地表分類，不由衛星色猜測，農地才不會出現亮斑。
+  // 遠處併入上面的光毯
+  float street = clamp(vTDLand.y, 0.0, 1.0) * (1.0 - tdAir);
+  if (street > 0.01) {
+    float reach = max(uTDTown, 900.0);
+    totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.79, 0.56) * street * 0.12 * (1.0 - smoothstep(reach * 0.45, reach * 0.95, tdDist)) * uNight;
   }
 }
 `;

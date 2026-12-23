@@ -238,4 +238,5 @@
 | 2026-12-23 | 海岸線重建（第六輪補修六）：依 OpenStreetMap 岸線重建本島、金門與澎湖的近岸高度與地表分類（`world/v04/tiles/` 129 塊、`overview_v04.bin`、離島區域檔、`world_layout_v12.json`），道路與水系升為 `roads/v04/`、`roads/islands_v02/` 並加入約 3.1 萬座魚塭、鹽田與埤塘；移除舊版 v03 檔案；沒有新增模型或貼圖，首次載入不變；說明見 `docs/coastline-r6g.md` | #138 |
 | 2026-12-23 | 人工岸線（第六輪補修七）：新增 `world/harbors_v01.bin`（144 KiB，延後載入；防波堤 96.5 km、突堤 44.6 km、岸壁 5.6 km、堤頭燈塔 135 座），結構、消波塊與碎浪由程式產生，沒有新增模型或貼圖，首次載入不變；說明見 `docs/harbor-works-r6h.md` | PR #140 |
 | 2026-12-23 | 港區地面與碼頭岸線（第六輪補修八）：地形升為 `world/v05/tiles/`、`overview_v05.bin`、`region_kinmen_*`、`region_penghu_*` 與 `world_layout_v13.json`（新增「港區」地表分類，共 19.3 km²）；`world/harbors_v02.bin`（237 KiB，延後載入；碼頭面 644 片、靠船側 205 km）取代 v01；護舷、車擋與路燈由程式產生，沒有新增模型或貼圖，首次載入不變；說明見 `docs/port-ground-r6i.md` | PR #142 |
-| 2026-12-23 | 港區倉庫、油槽與堆場（第六輪補修九）：新增 `world/port_yard_v01.bin`（133 KiB，延後載入；建物 4,547 棟、油槽與筒倉 548 座、堆場 456 區、高桿燈 79 盞），立面與貨櫃由程式產生，沒有新增模型或貼圖，首次載入不變；新增資料來源 East Asian buildings（CC BY 4.0，已列入致謝頁）；說明見 `docs/port-yard-r6j.md` | 本次 PR |
+| 2026-12-23 | 港區倉庫、油槽與堆場（第六輪補修九）：新增 `world/port_yard_v01.bin`（133 KiB，延後載入；建物 4,547 棟、油槽與筒倉 548 座、堆場 456 區、高桿燈 79 盞），立面與貨櫃由程式產生，沒有新增模型或貼圖，首次載入不變；新增資料來源 East Asian buildings（CC BY 4.0，已列入致謝頁）；說明見 `docs/port-yard-r6j.md` | PR #143 |
+| 2026-12-24 | 全台道路夜景（第六輪補修十）：路燈燈桿、光點與路面光斑由程式產生，依地表分類決定設燈範圍；沒有新增模型、貼圖或資料檔，首次載入不變；說明見 `docs/road-night-r6k.md` | 本次 PR |
