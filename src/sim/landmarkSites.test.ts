@@ -64,6 +64,18 @@ describe('世界資料的地標場地', () => {
     }
     assert.ok(fill > 20 && sea > 100, `墊高 ${fill}、海面 ${sea}`);
   });
+  test('橋梁場地不壓平：橋下的海面與河道維持水面', () => {
+    const l = getWorldLayout()!.landmarks.find((q) => q.id === 'danjiang_bridge')!;
+    assert.equal(l.model!.pad_m, undefined);
+    let sea = 0;
+    for (const [e, n] of l.model!.clear) {
+      assert.equal(isLandmarkFill(l.x + e, l.z - n), false);
+      if (sampleLandcover(l.x + e, l.z - n) !== LANDCOVER.sea) continue;
+      sea++;
+      assert.equal(sampleGroundCover(l.x + e, l.z - n), LANDCOVER.sea);
+    }
+    assert.ok(sea > 0, '橋下應有海面格');
+  });
   test('地標離機場跑道中心線 450 m 以上（跑道兩端外 1 km 內）', () => {
     for (const l of getWorldLayout()!.landmarks.filter((q) => q.model)) {
       for (const a of getAirports()) {

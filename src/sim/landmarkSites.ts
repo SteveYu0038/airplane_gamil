@@ -43,7 +43,7 @@ export const PAD_BLEND_M = 140;
 const PAD_MARGIN_SEA_M = -20;
 const PAD_BLEND_SEA_M = 25;
 /** 海面被場地墊高的範圍（離場地圓的距離，m；含一格地形的斜面） */
-export const PAD_FILL_M = PAD_MARGIN_SEA_M + PAD_BLEND_SEA_M + 30;
+const PAD_FILL_M = PAD_MARGIN_SEA_M + PAD_BLEND_SEA_M + 30;
 const CELL_M = 2048;
 const REACH_M = PAD_MARGIN_M + PAD_BLEND_M;
 
@@ -95,6 +95,11 @@ export class LandmarkSiteIndex {
     if (!sites) return false;
     const m = Math.min(margin, REACH_M);
     return sites.some((s) => LandmarkSiteIndex.distance(s, x, z) <= m);
+  }
+
+  /** 是否在會壓平的場地內、海面被墊高的範圍（沒有 pad 的場地如橋梁不壓平，不算） */
+  fillsSea(x: number, z: number): boolean {
+    return this.at(x, z)?.some((s) => s.pad !== undefined && LandmarkSiteIndex.distance(s, x, z) <= PAD_FILL_M) ?? false;
   }
 
   /** 套用場地壓平後的高度 */

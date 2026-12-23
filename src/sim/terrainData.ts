@@ -1,7 +1,7 @@
 import { SimplexNoise2D } from './noise';
 import { airfieldPlan, insidePlan, isNearPlan } from './airfield';
 import type { AirfieldPlan } from './airfieldPlan';
-import { LandmarkSiteIndex, PAD_FILL_M, type WorldLandmarkModel } from './landmarkSites';
+import { LandmarkSiteIndex, type WorldLandmarkModel } from './landmarkSites';
 import { SKY_ISLES, SKY_ISLES_BOUNDS_M } from './skyIslesLayout';
 
 export interface RunwayConfig {
@@ -964,7 +964,7 @@ export function isInLandmarkSite(x: number, z: number, margin = 0): boolean {
  * 這些地方視為港區鋪面，也不再鋪河道水面。
  */
 export function isLandmarkFill(x: number, z: number): boolean {
-  return landmarkSites().contains(x, z, PAD_FILL_M) && sampleWorldGrid(x, z) < 0;
+  return landmarkSites().fillsSea(x, z) && sampleWorldGrid(x, z) < 0;
 }
 /** 矩形範圍附近是否有地標場地 */
 export function hasLandmarkSiteNear(minX: number, minZ: number, maxX: number, maxZ: number): boolean {
