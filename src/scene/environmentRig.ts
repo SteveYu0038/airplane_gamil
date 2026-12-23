@@ -69,10 +69,12 @@ export const CLEAR_WEATHER_LOOK: Readonly<WeatherLook> = Object.freeze({
   deckTopM: 0,
 });
 
-/** 視距設定（北台灣 48 × 78 km 世界）：FlightEngine 的相機遠平面與對數深度緩衝讀取此值 */
+/** 天空排在所有不透明物件之後：被地形、建築或座艙遮住的部分不必計算大氣散射 */
+export const SKY_RENDER_ORDER = 1000;
+
+/** 視距設定（公尺）：FlightEngine 的相機遠平面讀取此值 */
 export const VIEW_CONFIG = {
   far: 90000,
-  logarithmicDepth: true,
 } as const;
 
 export interface EnvironmentRig {
@@ -247,6 +249,12 @@ export function createEnvironmentRig(
     void main() {
       vWorldDir = normalize( position );
       gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 );
+      // 深度固定在最遠處：天空在所有不透明物件之後才畫，只補沒有被遮住的像素
+      #ifdef USE_REVERSED_DEPTH_BUFFER
+        gl_Position.z = 0.0;
+      #else
+        gl_Position.z = gl_Position.w;
+      #endif
     }
   `;
   const skyFragment = /* glsl */ `
@@ -338,7 +346,8 @@ export function createEnvironmentRig(
   });
   const skyMesh = new THREE.Mesh(skyGeo, skyMat);
   skyMesh.frustumCulled = false;
-  skyMesh.renderOrder = -1000;
+  // 不透明物件依 renderOrder 先後繪製：地形等 0、建築 0.5、植被 1、天空最後（透明物件另行排序，不受影響）
+  skyMesh.renderOrder = SKY_RENDER_ORDER;
   // 天穹以「繪製當下的相機」為中心（含座艙、追蹤、環繞等視角），避免相機離開球心時看到天穹邊緣
   skyMesh.onBeforeRender = (_r, _s, cam) => {
     skyMesh.matrixWorld.setPosition(cam.getWorldPosition(_camPos));

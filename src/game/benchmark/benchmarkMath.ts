@@ -175,6 +175,8 @@ export interface BenchEnvironment {
   timing: BenchTiming;
   /** 量測模式（舊報告沒有此欄＝standard） */
   mode?: 'standard' | 'ablate' | 'ablate-runway';
+  /** 深度緩衝存法（舊報告沒有此欄＝對數深度） */
+  depth?: 'log' | 'reversed';
 }
 
 export interface BenchReport {
@@ -219,7 +221,7 @@ export function formatReportMarkdown(report: BenchReport): string {
   const e = report.env;
   const lines = [
     `效能基準${e.mode && e.mode !== 'standard' ? '（拆解）' : ''} ${e.startedAt}｜${e.build}`,
-    `GPU：${e.gpu}｜螢幕像素比 ${e.devicePixelRatio}｜螢幕 ${e.screen}｜視窗 ${e.viewport}${e.softwareGl ? '｜軟體繪製' : ''}`,
+    `GPU：${e.gpu}｜螢幕像素比 ${e.devicePixelRatio}｜螢幕 ${e.screen}｜視窗 ${e.viewport}${e.softwareGl ? '｜軟體繪製' : ''}${e.depth ? `｜深度 ${e.depth === 'reversed' ? '反向浮點' : '對數'}` : ''}`,
     '',
     '| 場景 | 畫質 | fps | 平均 ms | P95 ms | P99 ms | 卡頓幀 | 繪製呼叫（平均／最高） | 三角面（最高） | 顯示記憶體估算 MiB | 達標 |',
     '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',

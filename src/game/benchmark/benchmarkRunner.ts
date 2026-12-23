@@ -96,6 +96,7 @@ export interface BenchHost {
   getGpuMemoryInputs(): GpuMemoryInputs & { pixelRatio: number };
   getPerfStats(): { geometries: number; textures: number; softwareGl: boolean };
   getGpuName(): string;
+  getDepthMode(): 'log' | 'reversed';
   getCurrentAircraft(): { guideSpeeds: AircraftGuideSpeeds };
 }
 
@@ -229,6 +230,7 @@ export async function runBenchmark(
     startedAt: new Date().toISOString(),
     timing: { ...timing },
     mode,
+    depth: host.getDepthMode(),
   };
   host.setTimeOfDay('day');
   host.setWeatherMode('clear', true);

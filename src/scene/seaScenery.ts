@@ -8,7 +8,7 @@
  * - 海豚與鯨魚：花蓮、龜山島外海的海豚群會週期性躍出水面；花蓮外海的鯨魚會定時浮出並噴氣。
  * - 燈塔：北海岸、東北角與高雄港口的燈塔，夜間閃光（鵝鑾鼻燈塔在 southLandmarks.ts）。
  *
- * 燈光 Points 為自訂著色器，已支援對數深度緩衝（renderSetup 啟用 logarithmicDepthBuffer）。
+ * 燈光 Points 為自訂著色器，同時支援反向深度與對數深度（見 renderSetup 的 chooseDepthMode）。
  * 繪製呼叫：所有實體以一個 BatchedMesh 繪製（支援 WEBGL_multi_draw 時為 1 次），
  * 燈光與噴氣以一個 Points 繪製，船尾浪以一個 InstancedMesh 繪製，合計約 3 次。
  *

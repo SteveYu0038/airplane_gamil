@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 // 粒子特效：接地輪胎煙、撞擊火光與濃煙、塵土、墜海水花。
 // 全部粒子共用一個 THREE.Points（一次繪製呼叫），以環狀緩衝區循環使用固定數量的粒子，
-// 不會在遊戲中途配置記憶體。著色器支援對數深度緩衝（世界工作串啟用 logarithmicDepthBuffer）。
+// 不會在遊戲中途配置記憶體。著色器同時支援反向深度與對數深度（見 renderSetup 的 chooseDepthMode）。
 // 數量、大小、壽命為遊戲調校值。
 
 export type ParticleKind = 'tireSmoke' | 'fire' | 'smoke' | 'dust' | 'splash' | 'mist';

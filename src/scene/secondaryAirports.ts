@@ -4,7 +4,7 @@ import { mergeByMaterial } from './mergeByMaterial';
 import { applyWindowLights } from './night/windowLights';
 import { createAirportSite, REGIONAL_AIRPORTS, SITE_LOAD_M, type AirportSite } from './airportSite';
 import { getAirports, type WorldAirport } from '../sim/terrainData';
-import { applyPaintWear, applyPavementDetail, createDesignatorTexture } from './pavementDetail';
+import { applyPaintWear, applyPavementDetail, createDesignatorTexture, pavementPlane } from './pavementDetail';
 import { airportDesignators } from '../nav/core';
 
 /**
@@ -48,7 +48,7 @@ export function buildSecondaryAirports(
   const disposables: Array<{ dispose: () => void }> = [];
 
   // 停機坪與連接道鋪面（各機場共用）；跑道、道肩與滑行道依長寬各自建立
-  const apronMat = new THREE.MeshStandardMaterial({ polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  const apronMat = new THREE.MeshStandardMaterial();
   applyPavementDetail(apronMat, 'concrete');
   const concreteMat = new THREE.MeshStandardMaterial({ color: 0xd7d3cc, roughness: 0.85 });
   const glassMat = new THREE.MeshPhysicalMaterial({
@@ -68,8 +68,7 @@ export function buildSecondaryAirports(
   disposables.push(apronMat, concreteMat, glassMat, roofMat, lightMat, beaconMat);
 
   const plane = (w: number, l: number) => {
-    const g = new THREE.PlaneGeometry(w, l);
-    g.rotateX(-Math.PI / 2);
+    const g = pavementPlane(w, l);
     disposables.push(g);
     return g;
   };
@@ -94,19 +93,19 @@ export function buildSecondaryAirports(
     const side = REGIONAL_AIRPORTS[a.id]?.side ?? a.taxiway_side ?? 1;
     const taxiOff = a.taxiway_offset_m ?? W / 2 + 95;
 
-    const surface = (kind: 'runway' | 'shoulder' | 'taxiway', lengthM: number, widthM: number, offset: number, designatorMap?: THREE.Texture) => {
-      const mat = new THREE.MeshStandardMaterial({ polygonOffset: true, polygonOffsetFactor: offset, polygonOffsetUnits: offset });
+    const surface = (kind: 'runway' | 'shoulder' | 'taxiway', lengthM: number, widthM: number, designatorMap?: THREE.Texture) => {
+      const mat = new THREE.MeshStandardMaterial();
       applyPavementDetail(mat, kind, { lengthM, widthM, designatorMap });
       disposables.push(mat);
       return mat;
     };
-    const shoulder = new THREE.Mesh(plane(W + 16, L + 120), surface('shoulder', L, W, -1));
+    const shoulder = new THREE.Mesh(plane(W + 16, L + 120), surface('shoulder', L, W));
     shoulder.position.y = -0.03;
     // 各機場依自身長寬與跑道編號計算標線
     const designatorMap = createDesignatorTexture(airportDesignators(a));
     disposables.push(designatorMap);
-    const runway = new THREE.Mesh(plane(W, L), surface('runway', L, W, -2, designatorMap));
-    const taxi = new THREE.Mesh(plane(23, L - 120), surface('taxiway', L - 120, 23, -2));
+    const runway = new THREE.Mesh(plane(W, L), surface('runway', L, W, designatorMap));
+    const taxi = new THREE.Mesh(plane(23, L - 120), surface('taxiway', L - 120, 23));
     taxi.position.set(side * taxiOff, -0.01, 0);
     const apron = new THREE.Mesh(plane(180, Math.min(700, L * 0.3)), apronMat);
     apron.position.set(side * (W / 2 + 205), -0.02, L * 0.12);
@@ -116,7 +115,7 @@ export function buildSecondaryAirports(
     });
     // 滑行道連接道（長邊為 cross 方向：幾何沿 −Z 建立後轉 90°）
     const linkLen = taxiOff - W / 2;
-    const linkMat = surface('taxiway', linkLen, 22, -1);
+    const linkMat = surface('taxiway', linkLen, 22);
     const links: THREE.Mesh[] = [];
     for (let d = -L / 2 + 150; d <= L / 2 - 150; d += 520) {
       const link = new THREE.Mesh(plane(22, linkLen), linkMat);

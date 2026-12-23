@@ -679,7 +679,8 @@ try {
     else fail(`新手教學或難度異常：教學 ${steps.join(',')}（首項 ${firstItem}）、難度 ${diffSeq.join('、')}`);
   }
 
-  // 13f. V7 後處理：軟體繪製預設關閉；網址加 ?postfx=1 強制開啟，確認合成器（N8AO、泛光、色調映射）可編譯並有畫面
+  // 13f. V7 後處理：軟體繪製預設關閉；網址加 ?postfx=1 強制開啟，確認合成器（N8AO、泛光、色調映射）可編譯並有畫面。
+  // 同時以 ?depth=reversed 開啟實機使用的反向深度（軟體繪製預設為對數深度），兩種深度的著色器都會編譯到
   {
     const fxPage = await browser.newPage({ viewport: { width: 960, height: 540 } });
     const fxErrors = [];
@@ -688,7 +689,7 @@ try {
       if (msg.type() === 'error') fxErrors.push(msg.text());
     });
     const offState = await page.evaluate(() => document.body.dataset.postfx);
-    await fxPage.goto(`${BASE_URL}?postfx=1&autostart=1`, { waitUntil: 'load' });
+    await fxPage.goto(`${BASE_URL}?postfx=1&depth=reversed&autostart=1`, { waitUntil: 'load' });
     const fxOn = await fxPage
       .waitForFunction(() => document.body.dataset.postfx === 'on' && document.body.dataset.airspeed !== undefined, null, { timeout: 90_000, polling: 250 })
       .then(() => true)
@@ -696,11 +697,12 @@ try {
     await fxPage.waitForTimeout(4000);
     // 軟體繪製加上後處理時一幀可能要數秒，CI 主機忙碌時會超過預設的 30 秒
     const shot = await fxPage.screenshot({ timeout: 90_000 });
+    const fxDepth = await fxPage.evaluate(() => document.body.dataset.depth);
     await fxPage.close();
-    if (offState === 'off' && fxOn && shot.length > 40_000 && fxErrors.length === 0) {
-      pass(`後處理：軟體繪製預設關閉；強制開啟後合成器正常繪製（截圖 ${Math.round(shot.length / 1024)} KiB）`);
+    if (offState === 'off' && fxOn && fxDepth === 'reversed' && shot.length > 40_000 && fxErrors.length === 0) {
+      pass(`後處理：軟體繪製預設關閉；強制開啟後合成器以反向深度正常繪製（截圖 ${Math.round(shot.length / 1024)} KiB）`);
     } else {
-      fail(`後處理異常：預設 ${offState}、強制開啟 ${fxOn}、截圖 ${shot.length} B、錯誤 ${fxErrors.slice(0, 2).join(' | ')}`);
+      fail(`後處理異常：預設 ${offState}、強制開啟 ${fxOn}、深度 ${fxDepth}、截圖 ${shot.length} B、錯誤 ${fxErrors.slice(0, 2).join(' | ')}`);
     }
   }
 

@@ -391,9 +391,6 @@ export function buildUrbanMetropolis(
     map: textures.roadAsphaltMap,
     roughness: 0.9,
     metalness: 0.04,
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1,
   });
   disposables.push(roadGeo, roadMat);
 

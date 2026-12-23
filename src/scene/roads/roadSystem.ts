@@ -38,7 +38,7 @@ import {
  * - 橋梁與高架依資料內的橋面高度抬高；梁側、護欄與橋墩見 bridgeSystem.ts。
  * - 主要道路（國道～縣道）、鐵路、河川與水面在 farM 內顯示；巷道與小溪在 nearM 內顯示。
  * - 網格建置分幀執行（每幀限時），地形換細節層級時重建該分塊。
- * - 對數深度緩衝下 polygonOffset 無效，改在頂點著色器依距離略微抬高避免與地面互相穿插。
+ * - 不用 polygonOffset（對數深度下無效），在頂點著色器依距離略微抬高避免與地面互相穿插。
  * 資料：© OpenStreetMap contributors（ODbL-1.0），經 Overture Maps Foundation 取得。
  */
 
@@ -146,7 +146,7 @@ const COMMON_VERTEX = (lift: string) => ({
     {
       vec3 wp = (modelMatrix * vec4(transformed, 1.0)).xyz;
       vCamDist = length(cameraPosition - wp);
-      // 依距離抬高（對數深度下 polygonOffset 無效）
+      // 依距離抬高，避免與地面互相穿插
       transformed.y += ${lift};
     }`,
 });
