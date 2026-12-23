@@ -120,9 +120,9 @@ const GLASS_NORMAL = /* glsl */ `
     normal = normalize(normal + bldH2.y * bldUp + bldH2.x * cross(bldUp, normal));
   }`;
 /** 玻璃正面反射率約 0.14（清玻璃雙面約 0.08，常見的鍍膜與隔熱紙較高；遊戲設定，需驗證）：窗戶映出天空，不會是黑洞 */
-const GLASS_REFLECT = 'material.specularColor += 0.10 * (1.0 - smoothstep(0.25, 0.5, roughnessFactor));\nmaterial.specularColorBlended += 0.10 * (1.0 - smoothstep(0.25, 0.5, roughnessFactor));';
+export const GLASS_REFLECT = 'material.specularColor += 0.10 * (1.0 - smoothstep(0.25, 0.5, roughnessFactor));\nmaterial.specularColorBlended += 0.10 * (1.0 - smoothstep(0.25, 0.5, roughnessFactor));';
 /** 街道與對面受光牆面反射的日光：背光牆面不會只剩天空的藍色。反射率約 0.32 為遊戲設定（需驗證） */
-const STREET_BOUNCE = /* glsl */ `
+export const STREET_BOUNCE = /* glsl */ `
   #if NUM_DIR_LIGHTS > 0
   {
     vec3 bldUp = (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz;

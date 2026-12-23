@@ -223,10 +223,13 @@ def offset(P, d):
     if q.geom_type != 'Polygon': q = max(q.geoms, key=lambda g: g.area)
     return ccw(list(q.exterior.coords)[:-1])
 
+# 樹種代號，與 src/scene/vegetation/vegetationRules.ts 的 Species 相同
+BROADLEAF, CONIFER, PALM, BAMBOO = 0, 1, 2, 3
+
 class K:
     """網格組裝器：一個地標一個 LOD 一份；at() 推入區域座標（平移＋繞 Z 旋轉，可巢狀）"""
     def __init__(self, lod=0):
-        self.lod = lod; self.v = []; self.f = []; self.m = []; self.c = []; self.uv = []; self.s = []; self.stack = [(1.0, 0.0, 0.0, 0.0, 0.0)]
+        self.lod = lod; self.v = []; self.f = []; self.m = []; self.c = []; self.uv = []; self.s = []; self.trees = []; self.stack = [(1.0, 0.0, 0.0, 0.0, 0.0)]
     # --- 座標框 ---
     class _At:
         def __init__(s, k, fr): s.k, s.fr = k, fr
@@ -333,12 +336,10 @@ class K:
             s = np.cross(d, (0, 0, 1)); ns = np.linalg.norm(s); s = np.array([1.0, 0, 0]) if ns < 1e-3 else s / ns; t = np.cross(s, d)
             rings.append([tuple(p + r * (math.cos(a) * s + math.sin(a) * t)) for a in (k * 2 * math.pi / seg for k in range(seg))])
         self.loft(rings, mat, color)
-    def tree(self, x, y, z=0, h=8.0, r=3.0, color='#c3d3a0', trunk=True):
-        """喬木：樹幹＋兩團樹冠"""
-        if self.lod: self.lathe(x, y, [(0.1, z + h * 0.25), (r, z + h * 0.6), (0.1, z + h)], GRASS, color, 8); return
-        if trunk: self.cyl(x, y, z, 0.25, h * 0.45, PLAIN, '#5b4632', 5, cap=False)
-        j = (math.sin(x * 12.9 + y * 78.2) * 43758.5) % 1
-        self.lathe(x, y, [(0.1, z + h * 0.28), (r * 0.85, z + h * 0.42), (r, z + h * 0.62), (r * 0.62, z + h * 0.86), (0.1, z + h)], GRASS, color, 8, a0=j * 3)
+    def tree(self, x, y, z=0, h=8.0, species=BROADLEAF):
+        """喬木只記錄位置與高度（地標座標、公尺），由遊戲的植被系統種植，與周邊樹林同一套模型與遠景圖集"""
+        if self.lod: return
+        p = self.w((x, y, z)); self.trees += [round(p[0], 2), round(p[1], 2), round(p[2], 2), round(h, 2), float(species)]
     # --- 輸出 ---
     def obj(self, name, collection):
         me = bpy.data.meshes.new(name); me.from_pydata(self.v, [], self.f)
@@ -513,11 +514,10 @@ def local(P, x, y, deg):
 
 GOLD, GRIDGE = '#d8981c', '#e3b440'
 RED, WHITE, MARBLE = '#a3261b', '#f3f1ea', '#ece8de'
-TREE = ['#c3d3a0', '#d2dba6', '#b3c794', '#dbe0ae']                       # 乘上草地貼圖後才是樹色，所以取淺色
-def grove(k, pts, h=8, r=3.2):
+def grove(k, pts, h=8, species=BROADLEAF, z=0.3):
+    """樹群：高度依位置在 0.8～1.25 倍之間變化；species 可給序列，依序輪替"""
     for i, (x, y) in enumerate(pts):
-        if k.lod and i % 3: continue
-        j = ((x * 7.3 + y * 3.1) % 1 + 1) % 1; k.tree(x, y, 0.3, h * (0.8 + 0.45 * j), r * (0.8 + 0.4 * j), TREE[i % 4])
+        j = ((x * 7.3 + y * 3.1) % 1 + 1) % 1; k.tree(x, y, z, h * (0.8 + 0.45 * j), species[i % len(species)] if isinstance(species, (list, tuple)) else species)
 def scatter(P, step, seed, inset=3):
     """多邊形內以抖動格點散布"""
     from shapely.geometry import Polygon, Point

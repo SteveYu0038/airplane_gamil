@@ -14,6 +14,7 @@ import bpy
 from shapely.geometry import Point, Polygon
 import landmark_lib as L
 from landmark_lib import *
+from landmark_site import *
 
 OUT_BLEND, OUT_PREFIX, TEX = sys.argv[-3], sys.argv[-2], sys.argv[-1]
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -126,9 +127,15 @@ def theater(k):
             if lo and i > 3: continue
             k.lathe(x, y, [(rx, Z), (rx * .72, Z + h * .4), (rx * .70, Z + h * .7), (rx * .86, Z + h), (.01, Z + h)], PLAIN, WHT, 20, ell=ry / rx)
         if lo == 0:
-            for i in range(26): k.tree(-54 + (i * 37 % 108), -28 + (i * 23 % 56), Z, 3.0, 1.4, TREE[i % 4], trunk=False)
+            for i in range(26): k.tree(-54 + (i * 37 % 108), -28 + (i * 23 % 56), Z, 2.6 + (i * 7 % 5) * .3)
+            shrubs(k, [(-56 + (i * 41 % 113), -29 + (i * 19 % 59)) for i in range(70)], .8, Z)
+            for i, (x0, y0, x1, y1) in enumerate(((-52, -2, 52, -1), (-24, -24, -22, 24), (24, -22, 27, 24))): k.prism([(x0, y0), (x1, y0 + .1), (x1, y1 + 1.6), (x0, y1 + 1.6)] if i == 0 else [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], Z, Z + .08, PAVE, '#d9d2c2')
         k.poly(ellipse(46, 9, 28, 0, -52), .46, WATER, '#3f6a72')
-        grove(k, scatter([(-86, 44), (86, 44), (86, 66), (-86, 66)], 11, 71, 2) + scatter([(-90, -66), (-50, -66), (-50, -48), (-90, -48)], 11, 72, 0) + scatter([(52, -66), (90, -66), (90, -48), (52, -48)], 11, 73, 0), 7.5, 3.2)
+        if lo == 0:
+            pool_edge(k, ellipse(46, 9, 28, 0, -52), .42, .6, .2, '#dcd8cc'); lamps(k, [(x, y, a) for y, a in ((-64, 180), (41, 0)) for x in range(-78, 79, 17)], .3, 4.4); benches(k, [(x, -39, 0) for x in range(-40, 41, 16)] + [(x, 37, 0) for x in range(-60, 61, 20)], .42)
+            for sx in (-1, 1): hedge(k, [(sx * 48, -66), (sx * 48, -46)], .9, .7); bed(k, sx * 70, -44, 26, 3, .3, c=FLOWERS[0] if sx > 0 else None)
+            shrubs(k, scatter([(-86, 40), (86, 40), (86, 46), (-86, 46)], 5, 74, .5), .8)
+        grove(k, scatter([(-86, 44), (86, 44), (86, 66), (-86, 66)], 11, 71, 2) + scatter([(-90, -66), (-50, -66), (-50, -48), (-90, -48)], 11, 72, 0) + scatter([(52, -66), (90, -66), (90, -48), (52, -48)], 11, 73, 0), 7.5)
 
 # ---------------------------------------------------------------------------
 # 八卦山大佛：像高 22 m（觀光署景點頁「七丈二尺」）、基座與大佛殿；朝西南西（參道軸線方位取自 OSM 建物排列）
@@ -159,8 +166,12 @@ def buddha(k):
                 for i in range(6): k.box(s * 13, -30 - i * 11, 0, .5, .5, 3.6, STONE, WHITE); k.box(s * 13, -30 - i * 11, 3.6, .9, .9, 1.0, LIGHT, '#fff1d0'); k.box(s * 13, -30 - i * 11, 4.6, 1.3, 1.3, .3, PLAIN, '#a08a5a')
         k.lathe(0, -64, [(15, .4), (15, 1.2), (14, 1.2), (14, .7)], STONE, WHITE, 32); k.poly(ngon(32, 14.2, 0, -64), .75, WATER, '#3c6b70')     # 圓形水池
         k.lathe(0, -64, [(3.2, .7), (2.6, 2.2), (3.6, 2.7), (.01, 2.7)], STONE, MARBLE, 16)
+        if lo == 0:
+            stripes(k, 25, 100, 0, -52, .315, 12.5, .7, c='#a2978a'); benches(k, [(s * 15.6, y, 90 * s) for s in (-1, 1) for y in (-36, -47, -80, -91)], .3)
+            for s in (-1, 1): hedge(k, [(s * 17.5, -24), (s * 17.5, -98)], .9, .7); [bed(k, s * 20.5, y, 9, 2.4, .3, 90, c=FLOWERS[(i + (s > 0)) % 5]) for i, y in enumerate((-32, -48, -80, -92))]
+            k.lathe(0, -27, [(.9, .4), (.7, .9), (1.3, 1.4), (1.4, 2.2), (1.2, 2.3), (1.1, 1.9), (.01, 1.8)], METAL, '#8a6a3c', 14)      # 香爐
         steps(k, 0, -96, .3, -120, -12, 26)
-    with k.at(0, 0, 0, ax): grove(k, scatter([(-34, 31), (118, 31), (118, 47), (-34, 41)], 9, 81, 1) + scatter([(-34, -31), (118, -31), (118, -47), (-34, -41)], 9, 82, 1), 8.5, 3.6)
+    with k.at(0, 0, 0, ax): grove(k, scatter([(-34, 31), (118, 31), (118, 47), (-34, 41)], 9, 81, 1) + scatter([(-34, -31), (118, -31), (118, -47), (-34, -41)], 9, 82, 1), 8.5, (0, 0, 0, 1)); shrubs(k, scatter([(-30, 32), (116, 32), (116, 46), (-30, 40)], 8, 83, 1) + scatter([(-30, -32), (116, -32), (116, -46), (-30, -40)], 8, 84, 1), .8, .35)
 
 # ---------------------------------------------------------------------------
 # 中台禪寺：高 136 m（en.wikipedia.org/wiki/Chung_Tai_Chan_Monastery）；山字形塔樓、金色頂飾；細部配置為推估
@@ -197,7 +208,12 @@ def chungtai(k):
         with k.at(0, -46, 15.3): cn_roof(k, 98, 46, 0, 17, 'hip', CU, '#d8a94c', lift=2.6, lr=44, eave=1.0, soffit='#8a6a3a')
         steps(k, 0, -65, 1.6, -74, .4, 34)
         for x in (-46, 46): k.cyl(x, -84, .3, .5, 16, METAL, '#d9dcda', 8, r1=.25)
-        grove(k, scatter([(-148, -116), (-80, -116), (-80, -60), (-148, -60)], 13, 91, 3) + scatter([(80, -116), (148, -116), (148, -60), (80, -60)], 13, 92, 3) + scatter([(-148, 56), (148, 56), (148, 84), (-148, 84)], 13, 93, 2), 10, 4.2)
+        if lo == 0:                                                                      # 前庭：分割帶、綠籬、路燈、放生池；屋頂平台設備
+            stripes(k, 150, 46, 0, -92, .435, 15, .8, c='#aa9d88'); lamps(k, [(x, -113, 180) for x in range(-70, 71, 14)] + [(x, -70, 0) for x in range(-70, 71, 14) if abs(x) > 20], .4, 4.6, 1, '#6b5a40')
+            for s in (-1, 1):
+                hedge(k, [(s * 76.5, -115), (s * 76.5, -69)], 1.3, .9); hedge(k, [(s * 22, -68.4), (s * 74, -68.4)], 1.1, .8); Q = ellipse(11, 6, 24, s * 40, -92); pool_edge(k, Q, .42, .6, .3, '#cbbfa8'); k.poly(Q, .55, WATER, '#3c6258'); lily_pads(k, Q, .57, 40, 96 + s); benches(k, [(s * (24 + i * 11), -80, 0) for i in range(4)], .42); [bed(k, s * (28 + 15 * i), -108, 10, 2.4, .42, c=FLOWERS[i]) for i in range(3)]
+                roof_plant(k, rect(18, 60, s * 95, 12), 24, 97 + s, 9, 2, kinds=(0, 4, 4, 3))
+        grove(k, scatter([(-148, -116), (-80, -116), (-80, -60), (-148, -60)], 13, 91, 3) + scatter([(80, -116), (148, -116), (148, -60), (80, -60)], 13, 92, 3) + scatter([(-148, 56), (148, 56), (148, 84), (-148, 84)], 13, 93, 2), 10, (0, 1, 0))
     P = fp('chungtai2', 'hall'); cx, cy = mid(P)
     with k.at(cx, cy, .3, 15): k.box(0, 0, -22, 84, 50, 22, STONE, '#a59a88', top=PAVE, topc='#cfc4b2'); pavilion(k, 70, 36, 0, 11, 'xs', color='#8a5a34', tile=CU, ridge='#d8a94c', over=3.4, rh=10)
 
@@ -229,7 +245,10 @@ def cien(k):
     k.lathe(0, 0, [(.7, z), (.9, z + .4), (.35, z + .8), (.75, z + 1.2), (.3, z + 1.6), (.55, z + 2.0), (.2, z + 2.4), (.05, 46)], GLOSS, '#e6b93a', 12)
     cx, cy = mid(fp('cien', 'hall'))
     with k.at(cx, cy, .3): k.box(0, 0, 0, 27, 17, 1.2, STONE, MARBLE); pavilion(k, 23, 13, 1.2, 5.4, 'xs', tile=TI, ridge=TR, over=2.6, rh=5.2); steps(k, 0, -8.5, 1.2, -11, 0, 8)
-    grove(k, [p for p in scatter(ngon(16, 29), 7, 95, 2) if math.hypot(*p) > 17 and not (abs(p[0]) < 6 and p[1] < 0)], 8, 3.4)
+    if lo == 0:
+        lamps(k, [(s * 16.6, y, 90 * s) for s in (-1, 1) for y in range(-88, -28, 12)], .3, 4.0, 1, '#d9d4c6'); benches(k, [(18.5 * math.cos(t), 18.5 * math.sin(t), math.degrees(t) - 90) for t in (i * math.pi / 4 + .2 for i in range(8))], .3); stripes(k, 35, 66, 0, -58.5, .295, 11.7, .6, c='#a49a8b')
+        rail(k, [(-17.4, -26), (-17.4, -91), (17.4, -91), (17.4, -26)], .28, 1.05, '#e9e4d6'); rail(k, [p for p in ngon(16, 29.4) if not (abs(p[0]) < 18 and p[1] < 0)][:12], .3, 1.05, '#e9e4d6'); shrubs(k, [(23 * math.cos(t), 23 * math.sin(t)) for t in (i * .24 for i in range(26)) if not (abs(23 * math.cos(t)) < 7 and math.sin(t) < 0)], .8)
+    grove(k, [p for p in scatter(ngon(16, 29), 7, 95, 2) if math.hypot(*p) > 17 and not (abs(p[0]) < 6 and p[1] < 0)], 8, (0, 1))
 
 # ---------------------------------------------------------------------------
 # 高雄 85 大樓：屋頂 347.5 m、含尖頂 378 m，裙樓 50 m、雙塔腳至 190 m（皆為 OSM height）
@@ -263,7 +282,9 @@ def k85(k):
         if lo == 0:
             for i in range(9): k.box(-64 + i * 16, 34.6, 4, 9, 1.2, .5, PLAIN, FR); k.box(-64 + i * 16, -34.6, 4, 9, 1.2, .5, PLAIN, FR)
             for x, y, w, d in ((-20, 12, 12, 8), (22, -14, 10, 12), (62, 0, 8, 22), (-62, 6, 8, 18)): k.box(x, y, 51.2, w, d, 4, PANEL, '#b9bbb8')
-        grove(k, [(-74 + i * 12.3, s * 39) for i in range(13) for s in (-1, 1)], 7, 2.8)
+            roof_plant(k, rect(141, 66), 51.2, 105, 11, 4, keep=[rect(w, d, x, y) for x, y, w, d in ((-20, 12, 12, 8), (22, -14, 10, 12), (62, 0, 8, 22), (-62, 6, 8, 18), (36, 0, 57, 68), (-36, 0, 57, 68), (0, 0, 16, 61))], fill=.8); parapet(k, offset(P, -.2), 51.2, 1.0)
+            lamps(k, along(rect(153, 79), 19, True), .3, 5.5, 2); bollards(k, along(rect(157, 83), 5, True), .3); [bed(k, -66 + i * 12, s * 37.6, 7, 1.8, .3, c=FLOWERS[i % 5] if i % 2 else None) for i in range(12) for s in (-1, 1)]
+        grove(k, [(-74 + i * 12.3, s * 39.5) for i in range(13) for s in (-1, 1)], 8, 2)
 
 # ---------------------------------------------------------------------------
 # 高雄展覽館：高 27 m（OSM height）、海浪造形連續波浪屋面（波數為推估）
@@ -292,7 +313,11 @@ def expo(k):
             for j, s in ((0, 1), (m, -1)):
                 a, b = B[i][j], B[i + 1][j]; q = [(a[0], a[1] + s * 7, 11), (b[0], b[1] + s * 7, 11), (b[0], b[1] + s * 7, b[2] + .8), (a[0], a[1] + s * 7, a[2] + .8)]; k.quad(*(q if s > 0 else q[::-1]), GLASS, '#c4d2d4', [(p[0] / 12, p[2] / 8) for p in (q if s > 0 else q[::-1])])
     if lo == 0:
-        for i in range(12): k.box(-66 + i * 12, -78 + i * 4.1, .3, 3, 1.0, .6, STONE, MARBLE)
+        E_ = offset(P, 13); lamps(k, along(E_, 19, True), .3, 5.0, 2, '#d9dcda'); benches(k, along(offset(P, 10), 17, True), .3); bollards(k, along(offset(P, 15.2), 5, True), .3); grove(k, [q[:2] for q in along(E_, 12, True, start=.95)], 8, 2)
+        with k.at(0, 0, 0, 19):                                                             # 屋脊排煙天窗與檢修步道
+            for i in range(4, n - 3, 4): x, y, z = T[i][4]; k.box(x, y, z - .1, 1.6, 7.0, .55, METAL, '#cfd5d5'); k.box(x, y, z + .4, 1.2, 6.4, .12, GLASS, '#8fa3a8')
+            for i in range(n):
+                for j in (2, 6): a, b = T[i][j], T[i + 1][j]; k.beam((a[0], a[1], a[2] + .1), (b[0], b[1], b[2] + .1), .5, .35, METAL, '#b9bfbf')
 
 # ---------------------------------------------------------------------------
 # 高雄流行音樂中心：海音館與高低塔、礁群展覽區、海豚建築群（en.wikipedia.org/wiki/Kaohsiung_Music_Center）；塔高為推估
@@ -344,7 +369,12 @@ def kpop(k):
             for i in range(n + 1):
                 u = i / n; w = max(.35, 7.4 * math.sin(math.pi * min(1, u * .86 + .07)) ** .8); h = max(.3, 9.5 * math.sin(math.pi * u ** .8)); rs.append([(lerp(-LL / 2, LL / 2, u), y * w, z * h) for y, z in ((-1, 0), (-.98, .62), (-.55, .98), (.35, 1.0), (.95, .55), (1, 0))])
             k.loft([r[1:5] for r in rs][::-1], GRASS, '#e4ecb8', closed=False, uvm=(14, 14)); k.loft([[r[0], r[1]] for r in rs][::-1], GLASS, '#c2cfcf', closed=False, uvm=(12, 8)); k.loft([[r[4], r[5]] for r in rs][::-1], PLAIN, WHITE, closed=False)
-    grove(k, scatter([(60, 105), (245, 105), (245, 138), (60, 138)], 11, 101, 2) + scatter([(-140, 60), (-20, 95), (-20, 138), (-60, 138)], 11, 102, 2), 7.5, 3.0)
+    if lo == 0:                                                                                   # 水岸：欄杆、路燈、長椅、木棧道
+        rail(k, [(-150, 60), (-198, -118), (-150, -150), (-20, -60), (40, -48), (249, -48), (249, 141), (30, 141)], .3, 1.1, '#e3e8e8', 2.5); lamps(k, along([(-146, 58), (-193, -116), (-149, -145), (-21, -56), (16, -52)], 18) + along([(54, -44), (245, -44), (245, 100)], 20), .3, 4.8, 1, '#dfe3e3'); benches(k, along([(-140, 54), (-187, -112), (-147, -139), (-24, -52)], 21) + along([(60, -40), (240, -40)], 23), .3)
+        for i in range(24): k.poly(rect(7.2, 5.2, 57.5 + i * 8, -44), .33 + (i % 2) * .004, PLAIN, ('#a58a68', '#957b5c')[i % 2])
+        for i in range(10): bed(k, 66 + i * 19, 100, 12, 3, .3, c=FLOWERS[i % 5] if i % 2 else None)
+        grove(k, [(62 + i * 14, -36.5) for i in range(13)] + [(-150 + i * 15, -132 + i * 10.6) for i in range(8)], 8, 2)
+    grove(k, scatter([(60, 105), (245, 105), (245, 138), (60, 138)], 11, 101, 2) + scatter([(-140, 60), (-20, 95), (-20, 138), (-60, 138)], 11, 102, 2), 7.5)
 
 # ---------------------------------------------------------------------------
 # 衛武營國家藝術文化中心：單一波浪大屋頂 35,000 m²（en.wikipedia.org/wiki/National_Kaohsiung_Center_for_the_Arts）；高度為推估
@@ -376,7 +406,19 @@ def weiwuying(k):
             y = -b * .97 + i * 2.5; q = [(x, y, top(x, y) + .35) for x in (lerp(-30, 48, j / 12) for j in range(13))]
             for p0, p1 in zip(q, q[1:]): k.beam(p0, p1, 1.1, .7, PLAIN, '#c9c4b6')
         k.poly(ellipse(34, 15, 24, 9, -b - 18), .5, PAVE, '#e6e0d2')
-        grove(k, scatter(rect(290, 18, 0, 104), 11, 111, 1) + scatter(rect(20, 210, -138, 0), 11, 112, 1) + scatter(rect(20, 210, 138, 0), 11, 113, 1), 8.5, 3.8)
+        if lo == 0:                                                                                        # 屋面天溝與檢修道、鋪面分割帶、草坡步道
+            for x in (-74, -37, 0, 37, 74):
+                q = [(*pos(x, y), top(x, y) + .34) for y in (lerp(-b * .3, b * .96, j / 16) for j in range(17))]
+                for p0, p1 in zip(q, q[1:]): k.beam(p0, p1, .55, .5, METAL, '#c9cecd')
+            for y in (0, 40):
+                q = [(*pos(x, y), top(x, y) + .34) for x in (lerp(-a * .97, a * .97, j / 28) for j in range(29))]
+                for p0, p1 in zip(q, q[1:]): k.beam(p0, p1, .55, .5, METAL, '#c9cecd')
+            for i in range(26): x, y = lerp(-96, 96, (i * 37 % 26) / 25), lerp(-22, 68, (i * 11 % 26) / 25); k.box(x, y, top(x, y) - .2, 1.8, 1.8, 1.0, METAL, '#cdd2d1')
+            stripes(k, 250, 14, 0, -86, .435, 17.8, .8, c='#a8a091', both=False); stripes(k, 250, 12, 0, 86.4, .435, 17.8, .8, c='#a8a091', both=False)
+            lamps(k, along(rect(240, 176), 19, True), .42, 4.8, 2, '#d9dcda'); benches(k, along(rect(232, 169), 25, True), .42); [hedge(k, [(s * 126.5, -90), (s * 126.5, 90)], 1.2, .8) for s in (-1, 1)]
+            for s in (-1, 1): Q = [(s * (134 + 7 * math.sin(v * 1.7)), -108 + v * 13.5) for v in range(17)]; [k.quad((p[0] - 1.3, p[1], .4), (p[0] + 1.3, p[1], .4), (q_[0] + 1.3, q_[1], .4), (q_[0] - 1.3, q_[1], .4), PAVE, '#d9d1c0') for p, q_ in zip(Q, Q[1:])]
+            shrubs(k, [p for p in scatter(rect(290, 12, 0, 103), 7, 114, 1) + scatter(rect(290, 10, 0, -104), 7, 115, 1) if math.hypot((p[0] - 9) / 36, (p[1] + b + 18) / 17) > 1], .9)
+        grove(k, scatter(rect(290, 18, 0, 104), 11, 111, 1) + scatter(rect(20, 210, -138, 0), 11, 112, 1) + scatter(rect(20, 210, 138, 0), 11, 113, 1), 8.5)
 
 # ---------------------------------------------------------------------------
 # 世運主場館（高雄國家體育場）：8,844 片光電板、約 14,150 m² 屋面、開口 U 形（detail.de/de_en/solar-reptile-14497）；高度為推估
@@ -397,8 +439,19 @@ def stadium(k):
         tr = [(36.5 * math.cos(t), 42.2 + 36.5 * math.sin(t)) for t in (i * math.pi / 12 for i in range(13))] + [(-36.5 * math.cos(t), -42.2 - 36.5 * math.sin(t)) for t in (i * math.pi / 12 for i in range(13))]
         k.poly(offset(tr, 9.8), .46, PLAIN, '#a8452f'); k.poly(tr, .5, GRASS, '#f4ffd8'); k.poly(rect(68, 105), .53, GRASS, '#dcf0c0')
         if lo == 0:
-            for s in (-1, 1): k.poly(rect(68, .5, 0, s * 52.4), .56, PLAIN, WHITE); k.poly(rect(.5, 105, s * 34, 0), .56, PLAIN, WHITE)
-            k.poly(rect(68, .5), .56, PLAIN, WHITE)
+            ln = lambda P, w=.12, z=.56, closed=False, c=WHITE: [k.quad(*[(x, y, z) for x, y in (lambda t, n: ((p[0] - n[0], p[1] - n[1]), (p[0] + n[0], p[1] + n[1]), (q[0] + n[0], q[1] + n[1]), (q[0] - n[0], q[1] - n[1])))(0, ((q[1] - p[1]) / math.dist(p, q) * w / 2, -(q[0] - p[0]) / math.dist(p, q) * w / 2))], PLAIN, c) for p, q in zip(P, P[1:] + (P[:1] if closed else [])) if math.dist(p, q) > 1e-3]
+            for i in range(10): k.poly(rect(68, 5.25, 0, -47.25 + i * 10.5), .545, GRASS, '#c9e4a4')           # 割草條紋
+            ln(rect(68, 105), .16, .57, True); ln([(-34, 0), (34, 0)], .16, .57); ln(ngon(36, 9.15), .16, .57, True); ln(ngon(8, .2), .2, .57, True)
+            for s in (-1, 1):                                                                                  # 罰球區、球門區、罰球弧、球門
+                ln([(-20.16, s * 52.5), (-20.16, s * 36), (20.16, s * 36), (20.16, s * 52.5)], .16, .57); ln([(-9.16, s * 52.5), (-9.16, s * 47), (9.16, s * 47), (9.16, s * 52.5)], .16, .57); ln([(9.15 * math.cos(t), s * (41.5 - 9.15 * math.sin(t))) for t in (math.radians(37 + 106 * j / 14) for j in range(15))], .16, .57)
+                for x in (-3.66, 3.66): k.beam((x, s * 52.5, .55), (x, s * 52.5, 2.99), .12, .12, PLAIN, WHITE); k.beam((x, s * 52.5, 2.99), (x, s * 54.5, .6), .05, .05, PLAIN, '#d9dcda')
+                k.beam((-3.66, s * 52.5, 2.99), (3.66, s * 52.5, 2.99), .12, .12, PLAIN, WHITE)
+                for x in (-34, 34): k.cyl(x, s * 52.5, .55, .02, 1.5, PLAIN, '#e8c33c', 4)
+            for i in range(9):                                                                                 # 八條跑道的分道線（每道 1.22 公尺）
+                r_ = 36.5 + i * 1.22; ln([(r_ * math.cos(t), 42.2 + r_ * math.sin(t)) for t in (j * math.pi / 24 for j in range(25))] + [(-r_ * math.cos(t), -42.2 - r_ * math.sin(t)) for t in (j * math.pi / 24 for j in range(25))], .09, .485, True)
+            ln([(36.5, -42.2), (46.3, -42.2)], .3, .49); [ln([(36.5, y), (46.3, y)], .1, .49) for y in (-32, -14, 10, 28)]
+            for s in (-1, 1): k.poly(ngon(20, 6, -20 if s > 0 else 20, s * 62), .53, PLAIN, '#a8452f')
+            k.poly(rect(10, 5, 0, 66), .53, PLAIN, '#3f6fae'); k.poly(rect(10, 5, 14, -66), .53, PLAIN, '#3f6fae')
     rows = [(1.0, .5), (1.06, 3.4), (1.30, 11.0), (1.32, 13.2), (1.52, 20.5)]                                       # 看台：下層、走道、上層
     reg = Polygon(P).union(Polygon([p[:2] for p in S(1.02, 1.02, 0)])).buffer(6).buffer(-10); T = [S(s, 1 + (s - 1) * .78, z) for s, z in rows]
     for r in range(2, len(rows)):
@@ -412,7 +465,13 @@ def stadium(k):
         for i in range(m):
             q = [T[r][(i + 1) % m], T[r][i], T[r + 1][i], T[r + 1][(i + 1) % m]]
             if gap(*q[0][:2]) and r > 0: continue
-            k.mesh(q, [(1, 0, 3, 2)], PLAIN, ('#d9d6cc', '#4d8fb0', '#e6e4dc', '#5a9bbb')[r]); 
+            if lo or r not in (1, 3): k.mesh(q, [(1, 0, 3, 2)], PLAIN, ('#d9d6cc', '#4d8fb0', '#e6e4dc', '#5a9bbb')[r]); continue
+            n_ = 14 if r == 1 else 12; g_ = lambda p0, p1, t: tuple(lerp(p0[c_], p1[c_], t) for c_ in range(3))                # 階梯式看台：踏面＋座椅排，每段右側一條走道
+            for j in range(n_):
+                a0, b0, a1, b1 = g_(q[1], q[2], j / n_), g_(q[0], q[3], j / n_), g_(q[1], q[2], (j + 1) / n_), g_(q[0], q[3], (j + 1) / n_); h1 = a1[2]
+                k.quad((*a0[:2], a0[2]), (*b0[:2], b0[2]), (*b0[:2], h1), (*a0[:2], h1), PLAIN, '#c4c0b4'); k.quad((*a0[:2], h1), (*b0[:2], h1), (*b1[:2], h1), (*a1[:2], h1), PLAIN, '#d5d1c5')
+                s0, s1 = g_((*a0[:2], h1), (*b0[:2], h1), .05), g_((*a0[:2], h1), (*b0[:2], h1), .86); d0, d1 = g_(s0, (*a1[:2], h1), .55), g_(s1, (*b1[:2], h1), .55); cs = ('#3f86ad', '#4f97bb', '#3a7ba3', '#d9dfe0')[3 if (i * 7 + j * 3) % 23 == 0 else (i + j) % 3]
+                k.mesh([(*s0[:2], h1 + .42), (*s1[:2], h1 + .42), (*d1[:2], h1 + .42), (*d0[:2], h1 + .42), (*d0[:2], h1 + .82), (*d1[:2], h1 + .82), (*s0[:2], h1 + .05), (*s1[:2], h1 + .05)], [(0, 1, 2, 3), (3, 2, 5, 4), (6, 7, 1, 0)], PLAIN, cs)
     for i in range(m):
         p, q = T[-1][i], T[-1][(i + 1) % m]
         if not gap(*p[:2]): k.quad((p[0], p[1], .3), (q[0], q[1], .3), q, p, WINDOW, '#cfd2cd')
@@ -433,7 +492,12 @@ def stadium(k):
         for i in range(0, N - 5, 2):
             g = [R[i + min(5, round(j * .9))][j] for j in range(w)]
             for p, q in zip(g, g[1:]): k.beam((p[0], p[1], p[2] + .45), (q[0], q[1], q[2] + .45), .35, .35, PLAIN, W)
-    grove(k, [p for p in scatter(base, 13, 121, 3) if Polygon(P).convex_hull.buffer(-8).contains(Point(p)) is False], 8, 3.4)
+    if lo == 0:
+        bowl = Polygon([p[:2] for p in S(1.54, 1.42, 0)]); ok_ = lambda q: Polygon(base).buffer(-1).contains(Point(q[:2])) and not Polygon(P).buffer(2.5).contains(Point(q[:2])) and not bowl.contains(Point(q[:2]))
+        lamps(k, [q for q in along(offset(base, -3), 18, True) if ok_(q)], .3, 5.5, 2, '#d9dcda'); benches(k, [q for q in along(offset(base, -6), 23, True) if ok_(q)], .3); bollards(k, [q for q in along(offset(base, -.8), 5, True) if not bowl.contains(Point(q[:2]))], .3)
+        for i, (x, y, g_) in enumerate(along(offset(base, -9), 27, True)):
+            if ok_((x, y)): bed(k, x, y, 8, 2.4, .3, g_, c=FLOWERS[i % 5] if i % 2 else None)
+    grove(k, [p for p in scatter(base, 13, 121, 3) if Polygon(P).convex_hull.buffer(-8).contains(Point(p)) is False], 8, (0, 0, 2))
 
 # ---------------------------------------------------------------------------
 # 龍虎塔：七層雙塔（觀光署景點頁）、九曲橋與龍虎造形入口；塔高為推估
@@ -443,7 +507,11 @@ def dragon_tiger(k):
     # 蓮池潭只做塔周邊水域：不規則岸線（示意）＋草坡與岸樹，西側為環潭步道
     W0 = Polygon([(-92, -80), (-40, -98), (8, -92), (48, -104), (84, -82), (97, -40), (86, 2), (98, 44), (84, 84), (46, 102), (4, 93), (-36, 104), (-92, 88)]).buffer(-14, 6).buffer(14, 6); SH = ccw(list(W0.exterior.coords)[:-1])
     k.prism(offset(SH, 6), -10, .35, STONE, '#8f897c', GRASS, WHITE, holes=[SH]); k.prism(SH, -10, .1, STONE, '#8f897c', WATER, '#33685f')
-    ring = [W0.exterior.interpolate(i / 40, normalized=True) for i in range(40)]; grove(k, [(c[0] + (c[0] - 0) * .035, c[1] * 1.035) for c in ((p.x, p.y) for p in ring) if c[0] > -60], 6.5, 3.0)
+    ring = [W0.exterior.interpolate(i / 40, normalized=True) for i in range(40)]; grove(k, [(c[0] + (c[0] - 0) * .035, c[1] * 1.035) for c in ((p.x, p.y) for p in ring) if c[0] > -60], 6.5)
+    if lo == 0:                                                                       # 湖岸石緣、荷葉、步道設施
+        pool_edge(k, SH, .3, .8, .25, '#b3ab9b'); rocks(k, [p for i, p in enumerate(resample([*offset(SH, 1.2), offset(SH, 1.2)[0]], 150)) if i % 5 < 3], .8, .3); shrubs(k, resample([*offset(SH, 4), offset(SH, 4)[0]], 130)[::2], .8, .35)
+        for i, Q in enumerate(([(40, 30), (84, 30), (84, 70), (40, 80)], [(30, -90), (80, -78), (84, -50), (44, -56)], [(-66, 40), (-30, 40), (-34, 66), (-66, 66)])): lily_pads(k, Q, .12, 260, 180 + i, .95)
+        lamps(k, [(-78, y, -90) for y in range(-80, 98, 14)], .5, 4.4, 1, '#7a4a30'); benches(k, [(-82, y, 90) for y in range(-73, 90, 14)], .5); rail(k, [(-74.6, -87), (-70.6, -20), (-74.4, 1)], .5, 1.0, '#d9d2c2'); rail(k, [(-74.2, 11), (-74.6, 40), (-70.6, 99)], .5, 1.0, '#d9d2c2'); stripes(k, 12, 186, -96, 6, .515, 12, .6, c='#a69c8b'); hedge(k, [(-104, -86), (-104, 98)], 1.1, .8, .5)
     k.prism([(-110, -88), (-74, -88), (-70, -20), (-74, 40), (-70, 100), (-110, 100)], -10, .5, STONE, '#b0a99b', PAVE, '#cdc6b8')
     def tower(cx, cy, z=1.6, r0=7.4, n=7, fh=4.15):
         with k.at(cx, cy, 0):
@@ -501,7 +569,7 @@ def dragon_tiger(k):
                 for x, y in ngon(8, r, a0=math.pi / 8): k.cyl(x, y, z, .2, 3.6, PLAIN, '#c8321f', 6, cap=False)
                 poly_roof(k, ngon(8, r + 1.3, a0=math.pi / 8), ngon(8, .2 if i == 2 else r - .9, a0=math.pi / 8), z + 3.55, 3.0 if i == 2 else .9, '#2f8a5a', '#e8b23c', lift=.5, eave=.18, soffit='#8f2f1c', rw=.18); z += 4.1
     k.prism([(-74, 71), (26, 71), (26, 77), (-74, 77)], .1, 1.3, STONE, '#d9d2c2', PAVE, '#d8cfba')
-    grove(k, [(-92 + (i % 2) * 6, -82 + i * 9.4) for i in range(19)], 7.5, 3.2)
+    grove(k, [(-92 + (i % 2) * 6, -82 + i * 9.4) for i in range(19)], 7.5, (0, 0, 2), .5)
 
 # ---------------------------------------------------------------------------
 # 佛陀紀念館：佛光大佛含基座 108 m、像高 40 m（gvm.com.tw/article/18819）；配置取自 OSM，八塔與本館高度為推估
@@ -559,7 +627,13 @@ def fgs(k):
         with k.at(-52, 0, .3, 90):                                                               # 照壁
             k.box(0, 0, 0, 34, 3.4, 9, STONE, SAND)
             with k.at(0, 0, 9): cn_roof(k, 40, 8, 0, 3.4, 'xs', '#8f6236', '#c8954e', lift=.8, eave=.3)
-        for s in (-1, 1): grove(k, scatter(rect(290, 9, 118, s * 21), 9.5, 131 + s, .5), 5.5, 2.3); grove(k, scatter(rect(230, 18, -180, s * 81), 12, 134 + s, 1), 8.5, 3.6)
+        if lo == 0:                                                                              # 成佛大道：分割帶、路燈、綠籬、花台、長椅
+            stripes(k, 300, 30, 118, 0, .455, 25, .9, c='#b5a58c', both=False)
+            for s in (-1, 1):
+                hedge(k, [(-31, s * 16.8), (267, s * 16.8)], .8, .7, .5); hedge(k, [(-31, s * 25.2), (267, s * 25.2)], .8, .7, .5); lamps(k, [(x, s * 14.2, 180 if s > 0 else 0) for x in range(-26, 268, 21)], .44, 4.6, 1, '#8c6a44'); benches(k, [(x, s * 28.4, 0) for x in range(-20, 262, 21)], .3); globes(k, [(x, s * 73, 0) for x in range(-290, -64, 15)], .5)
+                shrubs(k, scatter(rect(228, 18, -180, s * 80), 9, 137 + s, 1), .9, .5)
+            for i, y in enumerate((12, 28, 44)): [bed(k, 388, s * y, 9, 3, .3, 90, c=FLOWERS[i]) for s in (-1, 1)]
+        for s in (-1, 1): grove(k, scatter(rect(290, 9, 118, s * 21), 9.5, 131 + s, .5), 5.5); grove(k, scatter(rect(230, 18, -180, s * 81), 12, 134 + s, 1), 8.5)
 
 # ---------------------------------------------------------------------------
 # 奇美博物館：西方古典建築、中央圓頂、西側柱廊、奧林帕斯橋與阿波羅噴泉廣場；立面與高度為推估
@@ -582,6 +656,16 @@ def chimei(k):
         k.lathe(cx, cy, [(r * .9, z + 2 + h * .40), (r * 1.12, z + 2 + h * .41), (r * 1.12, z + 2 + h * .46), (r * .98, z + 2 + h * .47)], PLAIN, WHITE, seg); zz = z + 2 + h * .46
         k.lathe(cx, cy, [(r * .98 * math.cos(a), zz + r * .98 * 1.08 * math.sin(a)) for a in (i * math.pi / 2 / 9 * .97 for i in range(10))], PANEL, '#8fa39c', seg); zt = zz + r * 1.05
         k.cyl(cx, cy, zt - .4, r * .20, r * .42, STONE, WHITE, 12); k.lathe(cx, cy, [(r * .24, zt + r * .40), (r * .18, zt + r * .56), (.05, zt + r * .72)], PANEL, '#8fa39c', 12); k.lathe(cx, cy, [(.16, zt + r * .7), (.1, zt + r * 1.0), (.01, zt + r * 1.02)], GLOSS, '#e2bd52', 6)
+    if lo == 0:                                                                                  # 屋頂：採光天窗列、設備、排水分隔帶（推估）
+        in_ = Polygon(P).buffer(-6); keep_ = [ngon(16, 18, -38, 10.5)] + [rect(15, 15, x, y) for x, y in ((-60, 80), (-60, -63), (52, 32), (88, 10))]; free = lambda x, y, r: in_.contains(Point(x, y).buffer(r)) and not any(Polygon(q).buffer(r).contains(Point(x, y)) for q in keep_)
+        x0_, y0_, x1_, y1_ = Polygon(P).bounds
+        for i in range(int((x1_ - x0_) / 13)):
+            for j in range(int((y1_ - y0_) / 17)):
+                x, y = x0_ + 8 + i * 13, y0_ + 10 + j * 17
+                if free(x, y, 4.5) and (i * 5 + j * 3) % 7 < 4: skylights(k, [(x, y)], Z, 4.2, 8.4, 1.5)
+                elif free(x, y, 4) and (i * 5 + j * 3) % 7 == 5: unit(k, x, y, Z, (0, 1, 2, 5)[(i + j) % 4], 90 * (i % 2))
+                elif free(x, y, 2): unit(k, x, y, Z, 4)
+        parapet(k, offset(P, -1.4), Z, .5, .5, '#c9c4b6')
     dome(-38, 10.5, Z, 12.5, 26)
     x0 = min(p[0] for p in P); yc = 10.5                                                          # 西側正面：雙柱柱廊與山花
     with k.at(x0, yc, .3, -90):
@@ -593,6 +677,12 @@ def chimei(k):
         k.box(x, y, Z - .2, 13, 13, 5.2, STONE, W); k.prism(offset(rect(13, 13, x, y), .7), Z + 4.8, Z + 5.8, PLAIN, WHITE, bottom=True)
         with k.at(x, y, Z + 5.8): poly_roof(k, rect(13, 13), rect(3, 3), 0, 5.0, '#7f938c', '#9db0a8', lift=0, eave=.1, rw=.25)
     pond = [(-160 + 46 * math.cos(t) * (1 + .12 * math.cos(3 * t)), yc + 78 * math.sin(t) * (1 + .06 * math.sin(4 * t))) for t in (i * 2 * math.pi / 40 for i in range(40))]; k.poly(pond, .5, WATER, '#3a6a72')
+    if lo == 0:                                                                                   # 園區：池緣、整形花園、路燈、長椅
+        pool_edge(k, pond, .4, .9, .3, '#d5cfc0'); lamps(k, along([(-108, -82), (104, -82), (109, 0), (104, 100), (-76, 100)], 20), .3, 4.8, 1, '#4a4f50'); globes(k, [(-224 + 23 * math.cos(t), yc + 23 * math.sin(t)) for t in (i * math.pi / 7 for i in range(14))], .5, 3.4); benches(k, [(-224 + 20.5 * math.cos(t), yc + 20.5 * math.sin(t), math.degrees(t) - 90) for t in (i * math.pi / 7 + .22 for i in range(14))], .5)
+        for s in (-1, 1):
+            for i in range(3):
+                x, y = -98 + i * 0, yc + s * (34 + i * 17); G_ = rect(16, 13, x, y); hedge(k, G_, .8, .7, .3, True); k.poly(rect(11, 8, x, y), .36, GRASS, FLOWERS[i]); shrubs(k, [(x, y)], 1.5, .3); shrubs(k, [(x + sx * 4.6, y + sy * 3.2) for sx in (-1, 1) for sy in (-1, 1)], .8)
+            hedge(k, [(-101, yc + s * 12.5), (-90, yc + s * 12.5)], .9, .8, .42)
     k.prism([(-206, yc - 7), (-118, yc - 7), (-118, yc + 7), (-206, yc + 7)], .3, 2.4, STONE, W2, PAVE, '#e4ded0'); balustrade(k, [(-206, yc - 6.6), (-118, yc - 6.6)], 2.4, 1.1, WHITE, closed=False); balustrade(k, [(-206, yc + 6.6), (-118, yc + 6.6)], 2.4, 1.1, WHITE, closed=False)
     for i in range(6):                                                                            # 奧林帕斯橋：兩側十二尊神像
         for s in (-1, 1):
@@ -603,7 +693,7 @@ def chimei(k):
         for i in range(4):
             y = yc - 3 + i * 2; k.loft([[(x, y + r * math.cos(a), z + r * math.sin(a)) for a in (j * math.pi / 4 for j in range(8))] for x, r, z in ((-218.4, .35, 4.6), (-219.6, .55, 3.9), (-221.6, .6, 3.2), (-222.6, .3, 3.0))][::-1], PLAIN, '#e9e5da', cap0=True, cap1=True); k.beam((-218.9, y, 4.3), (-217.6, y, 5.6), .5, .6, PLAIN, '#e9e5da')
         k.lathe(-224.4, yc, [(.8, 2.6), (.6, 4.6), (.7, 5.8), (.25, 6.2), (.36, 6.6), (.02, 7.1)], PLAIN, '#e9e5da', 8)
-    grove(k, scatter([(-110, -84), (108, -84), (108, -76), (-110, -76)], 11, 141, 0) + scatter([(-110, 94), (108, 94), (108, 103), (-110, 103)], 11, 142, 0) + scatter([(-240, -80), (-110, -80), (-110, -58), (-240, -58)], 11, 143, 1) + scatter([(-225, 62), (-85, 84), (-85, 100), (-225, 68)], 11, 144, 1) + scatter(rect(26, 30, 88, 70), 10, 145, 1), 9, 4.0)
+    grove(k, scatter([(-110, -84), (108, -84), (108, -76), (-110, -76)], 11, 141, 0) + scatter([(-110, 94), (108, 94), (108, 103), (-110, 103)], 11, 142, 0) + scatter([(-240, -80), (-110, -80), (-110, -58), (-240, -58)], 11, 143, 1) + scatter([(-225, 62), (-85, 84), (-85, 100), (-225, 68)], 11, 144, 1) + scatter(rect(26, 30, 88, 70), 10, 145, 1), 9, (0, 0, 0, 1))
 
 # ---------------------------------------------------------------------------
 # 赤崁樓：海神廟、文昌閣（重簷歇山，台基與高度為推估）
@@ -622,9 +712,10 @@ def chihkan(k):
     for i in range(9):                                                                             # 贔屭碑列
         x = (-22 + i * 2.6) if i < 4 else (-2.4 + (i - 4) * 2.6); y = -20.5 - (x + 20) * .165; k.box(x, y - .6, .4, 1.6, 2.6, .9, STONE, '#9d9a90'); k.box(x, y - .2, 1.3, 1.4, .4, 3.0, STONE, '#aeaaa0')
     k.poly(ellipse(7, 4.5, 20, -13, -38), .5, WATER, '#456a5a')
+    pool_edge(k, ellipse(7, 4.5, 20, -13, -38), .4, .5, .35, '#b9b0a0'); lily_pads(k, ellipse(7, 4.5, 20, -13, -38), .52, 26, 175, .5); lamps(k, [(-20, -48, 0), (-4, -50, 0), (12, -50, 0), (14, -24, 90), (-24, -24, -90)], .35, 3.6, 1, '#4a3f34'); benches(k, [(-3, -46, 180), (5, -46, 180), (-20.6, -30, 90), (14.4, -34, -90)], .4); hedge(k, [(-22.6, -52), (-22.6, -19)], .7, .6); hedge(k, [(16.6, -52), (16.6, -20)], .7, .6); shrubs(k, [(-28 + (i * 23 % 9), -50 + i * 5) for i in range(17)] + [(22 + (i * 17 % 8), -48 + i * 5) for i in range(16)], .7); [bed(k, x, -50.6, 6, 1.5, .4, c=FLOWERS[i]) for i, x in enumerate((-17, -9, 3, 11))]
     cx, cy = mid(fp('chihkan', 'gate'))
     with k.at(cx, cy, .3, -106): k.box(0, 0, 0, 27, 6, 3.4, WINDOW, '#e6d9c4', top=False); k.mesh([(-14, -3.8, 3.4), (14, -3.8, 3.4), (14, 0, 5.4), (-14, 0, 5.4), (-14, 3.8, 3.4), (14, 3.8, 3.4)], [(0, 1, 2, 3), (3, 2, 5, 4), (0, 3, 4), (1, 5, 2)], TILE, TI)
-    grove(k, [(-28, y) for y in range(-55, 40, 10)] + [(25, y) for y in range(-55, 34, 11)] + [(-14, 36), (-4, 37), (6, 34)], 8, 3.5)
+    grove(k, [(-28, y) for y in range(-55, 40, 10)] + [(25, y) for y in range(-55, 34, 11)] + [(-14, 36), (-4, 37), (6, 34)], 8)
 
 # ---------------------------------------------------------------------------
 # 安平古堡：紅磚階台、陳列館與白身紅尖頂瞭望塔（高度為推估）
@@ -646,7 +737,9 @@ def anping(k):
     for i in range(5):                                                                              # 古城牆殘蹟與古砲
         k.box(-34 + i * 7, -47 + (i % 2) * .6, .3, 7.4, 2.4, 3.2 + (i * 13 % 5) * .4, STONE, '#8f5442')
         if lo == 0: x, y = -13 + i * 8.4, -21.6 + i * 3.17; k.box(x, y, 9.2, 1.0, 1.6, .7, STONE, '#8f5442'); k.beam((x - .4, y + 1.1, 10.2), (x + .5, y - 1.5, 10.5), .42, .42, METAL, '#3a3d3c')
-    grove(k, [p for p in scatter(offset(P, 19), 10, 151, 1) if not Polygon(P).buffer(5).contains(Point(p))] + [(38, -20), (42, 0), (30, 22), (22, 38), (-42, -8), (-44, 8)], 9, 4.2)
+    if lo == 0:
+        lamps(k, along(offset(P, 9), 17, True), .35, 3.8, 1, '#4a3f34'); benches(k, along(offset(P, 5.4), 19, True), .42); shrubs(k, [q[:2] for q in along(offset(P, 11), 5, True)], .7); hedge(k, offset(P, -2.2), .8, .7, 4.4, True); shrubs(k, [q[:2] for q in along(offset(P, -4), 4, True)], .6, 4.4, FLOWERS[:3])
+    grove(k, [p for p in scatter(offset(P, 19), 10, 151, 1) if not Polygon(P).buffer(5).contains(Point(p))] + [(38, -20), (42, 0), (30, 22), (22, 38), (-42, -8), (-44, 8)], 9)
 
 # ---------------------------------------------------------------------------
 # 鵝鑾鼻燈塔：白色鐵造圓塔、塔高 21.4 m、圍牆有槍眼、四周壕溝（cna.com.tw/news/acul/202207160150.aspx）
@@ -672,7 +765,7 @@ def eluanbi(k):
     B = []
     for n, h in (('b1', 4.2), ('b2', 4.6), ('b3', 3.8)):                                              # 附屬平房（白牆平頂）
         P = [(x + (4 if n == 'b1' else 0), y) for x, y in fp('eluanbi', n)]; P = [(x, y - (6 if n != 'b1' else 0)) for x, y in P]; B.append(Polygon(P).buffer(5)); k.prism(P, .3, h, WINDOW, W, top=False); k.prism(offset(P, .7), h, h + .5, PLAIN, WHITE, bottom=True, top=PAVE, topc='#d9d5ca')
-    grove(k, [p for p in scatter(ngon(24, 72, 0, -4), 12, 161, 3) if math.hypot(p[0], p[1] - 4) > 34 and abs(p[0]) > 10 and not any(b.contains(Point(p)) for b in B)], 5.5, 3.2)
+    grove(k, [p for p in scatter(ngon(24, 72, 0, -4), 12, 161, 3) if math.hypot(p[0], p[1] - 4) > 34 and abs(p[0]) > 10 and not any(b.contains(Point(p)) for b in B)], 5.5, (0, 2, 0, 2, 2)); lamps(k, [(s * 7.2, y, 90 * s) for s in (-1, 1) for y in range(-68, -28, 13)], .3, 3.6, 1, '#e9e9e4'); hedge(k, [(-8.4, -70), (-7.2, -27)], .8, .6); hedge(k, [(8.4, -70), (7.2, -27)], .8, .6); benches(k, [(s * 5.0, y, 90 * s) for s in (-1, 1) for y in (-60, -46, -34)], .42); shrubs(k, [(q[0] + 1.7 * math.cos(j * 2.4 + i) * j ** .5, q[1] + 1.7 * math.sin(j * 2.4 + i) * j ** .5) for i, q in enumerate(p for p in scatter(ngon(24, 66, 0, -4), 22, 162, 4) if math.hypot(p[0], p[1] - 4) > 34 and abs(p[0]) > 15 and not any(b.buffer(4).contains(Point(p)) for b in B)) for j in range(3 + i % 4)], 1.0)
 
 # ---------------------------------------------------------------------------
 # 莒光樓：三層宮殿式樓閣（en.wikipedia.org/wiki/Juguang_Tower）；台基與高度為推估
@@ -691,7 +784,7 @@ def juguang(k):
             k.box(s * 7.5, -28, .4, 2.6, 3.4, .8, STONE, MARBLE); k.beam((s * 7.5, -26.8, 1.9), (s * 7.5, -30.0, 2.3), .55, .55, METAL, '#3a3d3c'); k.cyl(s * 7.5 - .9, -27.4, .9, .1, .1, METAL, '#3a3d3c', 6)
             if lo == 0:
                 for i in range(4): k.box(s * 14, -20 - i * 8, .4, .4, .4, 3.0, STONE, WHITE); k.box(s * 14, -20 - i * 8, 3.4, .8, .8, .8, LIGHT, '#fff1d0')
-        grove(k, scatter(rect(18, 84, -32, -10), 9, 171, 1) + scatter(rect(18, 84, 32, -10), 9, 172, 1), 7, 3.0)
+        grove(k, scatter(rect(18, 84, -32, -10), 9, 171, 1) + scatter(rect(18, 84, 32, -10), 9, 172, 1), 7, (1, 0, 1)); hedge(k, [(-22.8, -54), (-22.8, 19)], .9, .7); hedge(k, [(22.8, -54), (22.8, 19)], .9, .7); stripes(k, 26, 50, 0, -30, .435, 8.6, .5, c='#a69c8b'); [bed(k, s * 17.5, y, 7, 2, .3, 90, c=FLOWERS[i]) for s in (-1, 1) for i, y in enumerate((-24, -36, -48))]; benches(k, [(s * 11.6, y, 90 * s) for s in (-1, 1) for y in (-24, -32, -40, -48)], .42); flagpoles(k, [(0, -50)], .42, 12, ('#c33b32',))
 
 KITS = {
     'central': [('taichung_theater', theater), ('changhua_buddha', buddha), ('chungtai_monastery', chungtai), ('cien_pagoda', cien)],
@@ -707,7 +800,8 @@ for kit, items in KITS.items():
         root = bpy.data.objects.new('LM_' + name, None); COL.objects.link(root); objs[kit].append(root); row = []
         for lod in (0, 1):
             k = K(lod); fn(k); o = k.obj(f'LM_{name}_LOD{lod}', COL); o.parent = root; objs[kit].append(o); row.append(tris(o)); zs = [v.co.z for v in o.data.vertices]; rr = max(math.hypot(v.co.x, v.co.y) for v in o.data.vertices)
-        rep[name] = row + [round(row[1] / row[0], 2), round(max(zs), 1), round(rr)]
+            if k.trees: root['trees'] = k.trees                                                                 # [東, 北, 高, 樹高, 樹種] × 棵數，寫入 glTF extras
+        rep[name] = row + [round(row[1] / row[0], 2), round(max(zs), 1), round(rr), len(root.get('trees', [])) // 5]
 print('REPORT', json.dumps(rep))
 bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(OUT_BLEND), compress=True)
 for kit, group in objs.items():
