@@ -1,325 +1,546 @@
-// V4 全島植被：四種程序化樹木模型（近景 3D）與遠景 impostor 圖集烘焙。
+// 全島植被的樹木模型（近景 3D）與遠景樹圖集烘焙。第五輪第四批起改為「樹幹＋枝葉卡片」。
 //
-// - 模型以公尺為單位、樹根在原點；頂點顏色含樹種基色與環境光遮蔽（樹冠內側、下方較暗）。
-// - 樹冠法線改為「由樹冠中心向外」：低面數的樹冠受光時呈現柔和的體積感，而不是一片片硬面。
-// - 每棵約 60～160 個三角面；近景以實例化繪製，每個樹種一次繪製呼叫。
-// - 遠景圖集：同一批模型在初始化時以正交相機烘焙成側視與俯視兩列（每樹種一欄），
-//   遠景面片依視角在兩者之間混合，近、遠景外觀一致。
+// - 模型以公尺為單位、樹根在原點。樹冠由數十片枝葉卡片組成，貼圖為 foliage.webp（tools/vegetation/bake_foliage_atlas.py）。
+// - 樹冠法線以「由樹冠中心向外」為主、卡片本身的方向為輔：受光柔和，又保有葉叢的明暗變化。
+// - 頂點顏色＝樹種基色 × 環境光遮蔽（樹冠內側、下方較暗）；vegLeaf＝樹冠的遮蔽值（樹幹為 0）。
+// - 遠景圖集：同一批模型在初始化時由 4 個方位 × 3 個仰角烘焙出顏色與法線，遠景面片依視角取用，受光與近景一致。
 
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { SPECIES_COUNT, Species } from './vegetationRules';
+import { Species } from './vegetationRules';
 
 export interface TreeModel {
   geometry: THREE.BufferGeometry;
-  /** 樹高、樹冠最大寬度（公尺）與樹冠中心高度（遠景俯視面片中心） */
+  /** 樹高、樹冠最大寬度（公尺）與樹冠中心高度（樹影用） */
   height: number;
   width: number;
   crownY: number;
-  /** 樹冠基色（sRGB），圖集背景用來避免邊緣暗邊 */
+  /** 樹冠基色（線性） */
   foliage: THREE.Color;
-  doubleSided: boolean;
 }
 
-const _c = new THREE.Color();
-const _v = new THREE.Vector3();
-const _n = new THREE.Vector3();
+/** foliage.webp 的格（4 欄 × 2 列） */
+export const TILE = { broadA: 0, broadB: 1, conifer: 2, pine: 3, frond: 4, bamboo: 5, shrub: 6, bark: 7 } as const;
+/** 貼圖每格正規化後的線性平均亮度（與烘焙腳本的 MEAN 一致） */
+export const FOLIAGE_MEAN = 0.3;
 
-/** 平滑、可重現的位移雜訊：同一位置（含非索引網格中重複的頂點）結果相同 */
-function lumpNoise(x: number, y: number, z: number, seed: number): number {
-  return (
-    Math.sin(x * 1.9 + seed) * Math.cos(z * 1.7 - seed * 0.7) * 0.55 +
-    Math.sin(y * 2.3 + x * 0.8 + seed * 1.3) * 0.45
-  );
+/** 每個樹種的造型（模型索引）；同一樹種以位置雜湊選用 */
+export const SPECIES_MODELS: Readonly<Record<Species, readonly number[]>> = {
+  [Species.Broadleaf]: [0, 1, 2],
+  [Species.Conifer]: [3, 4],
+  [Species.Palm]: [5],
+  [Species.Bamboo]: [6],
+};
+export const MODEL_COUNT = 7;
+
+/** 可重現的亂數（mulberry32） */
+function random(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), a | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
-
-interface PartOpts {
-  color: THREE.ColorRepresentation;
-  /** 樹冠：法線由 center 向外，並依高度與外側程度加上遮蔽 */
-  crown?: { center: THREE.Vector3; radius: number; lump?: number; seed?: number; aoBottom?: number };
-  /** 樹幹：越低越暗 */
-  trunkAo?: number;
-}
-
-function part(geo: THREE.BufferGeometry, m: THREE.Matrix4, opts: PartOpts): THREE.BufferGeometry {
-  let g = geo.index ? geo.toNonIndexed() : geo;
-  g.deleteAttribute('uv');
-  g.applyMatrix4(m);
-  const pos = g.getAttribute('position') as THREE.BufferAttribute;
-  const nor = g.getAttribute('normal') as THREE.BufferAttribute;
-  const col = new Float32Array(pos.count * 3);
-  // vegLeaf：樹冠頂點存遮蔽值（0～1），樹幹為 0；著色器據此只把衛星色調套在樹冠
-  const leaf = new Float32Array(pos.count);
-  const base = new THREE.Color(opts.color);
-  const cr = opts.crown;
-  let minY = Infinity;
-  let maxY = -Infinity;
-  for (let i = 0; i < pos.count; i++) {
-    minY = Math.min(minY, pos.getY(i));
-    maxY = Math.max(maxY, pos.getY(i));
-  }
-  for (let i = 0; i < pos.count; i++) {
-    _v.fromBufferAttribute(pos, i);
-    let ao = 1;
-    if (cr) {
-      _n.copy(_v).sub(cr.center);
-      const r0 = _n.length() || 1;
-      if (cr.lump) {
-        const k = 1 + cr.lump * lumpNoise(_v.x, _v.y, _v.z, cr.seed ?? 0);
-        _v.copy(cr.center).addScaledVector(_n, k);
-        pos.setXYZ(i, _v.x, _v.y, _v.z);
-      }
-      _n.normalize();
-      // 稍微偏向上方：天空光主要從上方來
-      _n.y += 0.25;
-      _n.normalize();
-      nor.setXYZ(i, _n.x, _n.y, _n.z);
-      const h = (_v.y - (cr.center.y - cr.radius)) / (2 * cr.radius);
-      const outward = Math.min(1, r0 / cr.radius);
-      ao = (cr.aoBottom ?? 0.55) + (1 - (cr.aoBottom ?? 0.55)) * Math.min(1, Math.max(0, h)) ;
-      ao *= 0.72 + 0.28 * outward;
-    } else if (opts.trunkAo !== undefined) {
-      const h = (maxY - minY) > 0 ? (_v.y - minY) / (maxY - minY) : 1;
-      ao = opts.trunkAo + (1 - opts.trunkAo) * h;
-    }
-    _c.copy(base).multiplyScalar(ao);
-    if (cr) leaf[i] = Math.max(0.01, ao);
-    col[i * 3] = _c.r;
-    col[i * 3 + 1] = _c.g;
-    col[i * 3 + 2] = _c.b;
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  g.setAttribute('vegLeaf', new THREE.BufferAttribute(leaf, 1));
-  if (g !== geo) geo.dispose();
-  g = g as THREE.BufferGeometry;
-  return g;
-}
-
-const M = (x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1, rx = 0, ry = 0, rz = 0) =>
-  new THREE.Matrix4().compose(
-    new THREE.Vector3(x, y, z),
-    new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)),
-    new THREE.Vector3(sx, sy, sz)
-  );
 
 /** 色彩以 sRGB 指定，轉成線性存入頂點顏色 */
 const srgb = (hex: number) => new THREE.Color().setHex(hex, THREE.SRGBColorSpace);
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
-/** 闊葉樹（樟樹、榕樹、殼斗科等低海拔闊葉林的概括外形）：高約 14 m */
-function broadleaf(): TreeModel {
-  const bark = srgb(0x5a4a3a);
-  const leaf = srgb(0x35602a);
-  const parts: THREE.BufferGeometry[] = [];
-  parts.push(part(new THREE.CylinderGeometry(0.32, 0.5, 6.5, 6, 1, true), M(0, 3.25), { color: bark, trunkAo: 0.55 }));
-  parts.push(part(new THREE.CylinderGeometry(0.12, 0.2, 3.2, 4, 1, true), M(0.9, 6.4, 0, 1, 1, 1, 0, 0, -0.75), { color: bark }));
-  parts.push(part(new THREE.CylinderGeometry(0.12, 0.2, 3.0, 4, 1, true), M(-0.7, 6.6, 0.5, 1, 1, 1, 0.5, 0, 0.7), { color: bark }));
-  const center = new THREE.Vector3(0, 9.4, 0);
-  const blobs: Array<[number, number, number, number]> = [
-    [0, 9.8, 0, 3.6],
-    [2.3, 8.6, 0.6, 2.6],
-    [-2.0, 8.9, -0.8, 2.7],
-    [0.5, 8.4, 2.2, 2.5],
-    [-0.6, 8.2, -2.3, 2.4],
-    [0.2, 11.8, 0.1, 2.4],
-  ];
-  blobs.forEach(([x, y, z, r], i) =>
-    parts.push(
-      part(new THREE.IcosahedronGeometry(r, 0), M(x, y, z, 1, 0.82, 1, 0, i * 1.1, 0), {
-        color: leaf,
-        crown: { center, radius: 4.6, lump: 0.16, seed: i * 2.1 },
-      })
-    )
-  );
-  return { geometry: mergeGeometries(parts)!, height: 14.2, width: 10.2, crownY: 9.4, foliage: leaf, doubleSided: false };
+interface Blob {
+  c: THREE.Vector3;
+  /** 水平與垂直半徑 */
+  r: number;
+  ry: number;
 }
 
-/** 針葉樹（台灣冷杉、鐵杉、扁柏的概括外形）：高約 24 m、層層錐狀樹冠 */
-function conifer(): TreeModel {
-  const bark = srgb(0x4b3b30);
-  const leaf = srgb(0x26422e);
-  const parts: THREE.BufferGeometry[] = [];
-  parts.push(part(new THREE.CylinderGeometry(0.22, 0.55, 9, 5, 1, true), M(0, 4.5), { color: bark, trunkAo: 0.5 }));
-  const tiers: Array<[number, number, number]> = [
-    // [底部高度, 半徑, 高度]
-    [5.0, 3.6, 7.5],
-    [9.0, 3.0, 6.8],
-    [13.0, 2.3, 6.2],
-    [17.0, 1.5, 6.8],
-  ];
-  tiers.forEach(([y, r, h], i) =>
-    parts.push(
-      part(new THREE.ConeGeometry(r, h, 8, 1, false), M(0, y + h / 2, 0, 1, 1, 1, 0, i * 0.4, 0), {
-        color: leaf,
-        crown: { center: new THREE.Vector3(0, y + h * 0.3, 0), radius: Math.max(r, h * 0.5), lump: 0.08, seed: i * 1.7, aoBottom: 0.45 },
-      })
-    )
-  );
-  return { geometry: mergeGeometries(parts)!, height: 23.8, width: 7.4, crownY: 13, foliage: leaf, doubleSided: false };
-}
+class Builder {
+  private readonly pos: number[] = [];
+  private readonly nor: number[] = [];
+  private readonly uv: number[] = [];
+  private readonly col: number[] = [];
+  private readonly leaf: number[] = [];
+  private readonly idx: number[] = [];
 
-/** 檳榔（南部低海拔農地常見）：細直樹幹約 11 m、頂端一小叢羽狀葉 */
-function palm(): TreeModel {
-  const bark = srgb(0x8a8170);
-  const shaft = srgb(0x6f8a3c);
-  const leaf = srgb(0x5a7d33);
-  const parts: THREE.BufferGeometry[] = [];
-  parts.push(part(new THREE.CylinderGeometry(0.11, 0.16, 10, 5, 1, true), M(0, 5), { color: bark, trunkAo: 0.7 }));
-  parts.push(part(new THREE.CylinderGeometry(0.17, 0.13, 1.4, 5, 1, true), M(0, 10.7), { color: shaft }));
-  const crownC = new THREE.Vector3(0, 11.6, 0);
-  // 7 片下垂的羽狀葉：每片 3 節的彎曲長條
-  for (let k = 0; k < 7; k++) {
-    const a = (k / 7) * Math.PI * 2 + 0.3;
-    const pts: number[] = [];
-    const segs = 3;
-    const len = 2.8;
-    const w = 0.55;
-    for (let s = 0; s <= segs; s++) {
-      const t = s / segs;
-      const r = t * len;
-      const y = 11.5 + Math.sin(t * 2.2) * 0.9 - t * t * 1.6;
-      const cx = Math.cos(a) * r;
-      const cz = Math.sin(a) * r;
-      const px = -Math.sin(a) * w * (1 - t * 0.6);
-      const pz = Math.cos(a) * w * (1 - t * 0.6);
-      pts.push(cx - px, y, cz - pz, cx + px, y, cz + pz);
+  constructor(readonly rand: () => number) {}
+
+  between(a: number, b: number): number {
+    return a + (b - a) * this.rand();
+  }
+
+  private vert(p: THREE.Vector3, n: THREE.Vector3, tile: number, u: number, v: number, c: THREE.Color, shade: number, leaf: number): number {
+    this.pos.push(p.x, p.y, p.z);
+    this.nor.push(n.x, n.y, n.z);
+    // 內縮 3 個像素，避免 mipmap 取到相鄰格
+    const m = 3 / 512;
+    this.uv.push(((tile % 4) + m + (1 - 2 * m) * u) / 4, 1 - (Math.floor(tile / 4) + 1 - m - (1 - 2 * m) * v) / 2);
+    this.col.push(c.r * shade, c.g * shade, c.b * shade);
+    this.leaf.push(leaf);
+    return this.pos.length / 3 - 1;
+  }
+
+  /** 沿路徑的錐形樹幹或枝條；ao0 為起點的遮蔽 */
+  limb(path: THREE.Vector3[], r0: number, r1: number, sides: number, color: THREE.Color, ao0 = 0.75): void {
+    const rings: number[] = [];
+    const n = path.length;
+    let len = 0;
+    for (let i = 0; i < n; i++) {
+      const d = V().subVectors(path[Math.min(n - 1, i + 1)], path[Math.max(0, i - 1)]).normalize();
+      const a = Math.abs(d.y) > 0.95 ? V(1, 0, 0) : V(0, 1, 0);
+      const s = V().crossVectors(a, d).normalize();
+      const t = V().crossVectors(d, s);
+      if (i) len += path[i].distanceTo(path[i - 1]);
+      const k = i / (n - 1);
+      const r = r0 + (r1 - r0) * k;
+      rings.push(this.pos.length / 3);
+      for (let j = 0; j <= sides; j++) {
+        const w = (j / sides) * Math.PI * 2;
+        const o = V().addScaledVector(s, Math.cos(w)).addScaledVector(t, Math.sin(w));
+        this.vert(V().copy(path[i]).addScaledVector(o, r), o, TILE.bark, j / sides, (len / 6) % 1, color, ao0 + (1 - ao0) * Math.min(1, k * 1.6), 0);
+      }
     }
-    const idx: number[] = [];
-    for (let s = 0; s < segs; s++) {
-      const b = s * 2;
-      idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
+    for (let i = 0; i < n - 1; i++)
+      for (let j = 0; j < sides; j++) {
+        const a = rings[i] + j;
+        const b = rings[i + 1] + j;
+        this.idx.push(a, b, a + 1, a + 1, b, b + 1);
+      }
+  }
+
+  /**
+   * 枝葉卡片：o＝卡片中心、x／y＝半寬與半高向量。
+   * shadeAt 回傳某點的遮蔽，normalAt 回傳樹冠法線（與卡片法線混合）。
+   */
+  card(o: THREE.Vector3, x: THREE.Vector3, y: THREE.Vector3, tile: number, color: THREE.Color, normalAt: (p: THREE.Vector3) => THREE.Vector3, shadeAt: (p: THREE.Vector3) => number, own = 0.35): void {
+    const face = V().crossVectors(x, y).normalize();
+    const base = this.pos.length / 3;
+    for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
+      const p = V().copy(o).addScaledVector(x, u * 2 - 1).addScaledVector(y, v * 2 - 1);
+      const n = normalAt(p);
+      if (face.dot(n) < 0) face.negate();
+      const s = shadeAt(p);
+      this.vert(p, V().copy(n).addScaledVector(face, own).normalize(), tile, u, v, color, s, Math.max(0.01, s));
     }
+    this.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+
+  /** 沿曲線的帶狀葉（針葉枝條、羽狀葉）：path 為中線、side 為半寬向量；fold＞0 時左右兩半下折 */
+  ribbon(path: THREE.Vector3[], side: THREE.Vector3, half: number, tile: number, color: THREE.Color, normalAt: (p: THREE.Vector3) => THREE.Vector3, shade: (k: number) => number, fold = 0): void {
+    const n = path.length;
+    const cols = fold > 0 ? [-1, 0, 1] : [-1, 1];
+    const base = this.pos.length / 3;
+    for (let i = 0; i < n; i++) {
+      const k = i / (n - 1);
+      const d = V().subVectors(path[Math.min(n - 1, i + 1)], path[Math.max(0, i - 1)]).normalize();
+      const up = V().crossVectors(side, d).normalize();
+      if (up.y < 0) up.negate();
+      for (const c of cols) {
+        const p = V().copy(path[i]).addScaledVector(side, c * half);
+        p.addScaledVector(up, -Math.abs(c) * fold * half);
+        const s = shade(k);
+        const nn = V().copy(normalAt(p)).addScaledVector(up, 0.5).addScaledVector(side, c * fold * 0.8).normalize();
+        this.vert(p, nn, tile, c * 0.5 + 0.5, k, color, s, Math.max(0.01, s));
+      }
+    }
+    const w = cols.length;
+    for (let i = 0; i < n - 1; i++)
+      for (let c = 0; c < w - 1; c++) {
+        const a = base + i * w + c;
+        this.idx.push(a, a + 1, a + w, a + 1, a + w + 1, a + w);
+      }
+  }
+
+  build(crownY: number, foliage: THREE.Color): TreeModel {
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-    g.setIndex(idx);
-    g.computeVertexNormals();
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((pts.length / 3) * 2), 2));
-    parts.push(part(g, M(), { color: leaf, crown: { center: crownC, radius: 2.2, aoBottom: 0.6 } }));
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
+    g.setAttribute('vegLeaf', new THREE.Float32BufferAttribute(this.leaf, 1));
+    g.setIndex(this.idx);
+    g.computeBoundingBox();
+    g.computeBoundingSphere();
+    const b = g.boundingBox!;
+    return { geometry: g, height: b.max.y, width: Math.max(b.max.x - b.min.x, b.max.z - b.min.z), crownY, foliage };
   }
-  return { geometry: mergeGeometries(parts)!, height: 12.6, width: 5.6, crownY: 11.2, foliage: leaf, doubleSided: true };
 }
 
-/** 竹叢（孟宗竹、桂竹、刺竹等的概括外形）：多枝細竿向外傾、頂端下垂葉叢，高約 11 m */
-function bamboo(): TreeModel {
-  const culm = srgb(0x7d8a45);
-  const leaf = srgb(0x587f2f);
-  const parts: THREE.BufferGeometry[] = [];
-  for (let k = 0; k < 6; k++) {
-    const a = (k / 6) * Math.PI * 2;
-    const lean = 0.14 + (k % 2) * 0.08;
-    parts.push(
-      part(new THREE.CylinderGeometry(0.06, 0.09, 9.5, 4, 1, true), M(Math.cos(a) * 0.9, 4.6, Math.sin(a) * 0.9, 1, 1, 1, Math.sin(a) * lean, 0, -Math.cos(a) * lean), {
-        color: culm,
-        trunkAo: 0.6,
-      })
-    );
+/** 在樹冠團塊表面布置枝葉卡片：均勻分布（費氏球面），落在其他團塊內部的略過 */
+function foliageOnBlobs(b: Builder, blobs: Blob[], per: number, size: [number, number], tiles: readonly number[], color: THREE.Color, center: THREE.Vector3, reach: number): void {
+  const lo = Math.min(...blobs.map((k) => k.c.y - k.ry));
+  const hi = Math.max(...blobs.map((k) => k.c.y + k.ry));
+  const normalAt = (p: THREE.Vector3) => {
+    const n = V().subVectors(p, center);
+    n.y = n.y * 1.2 + reach * 0.35;
+    return n.normalize();
+  };
+  const shadeAt = (p: THREE.Vector3) => {
+    const h = THREE.MathUtils.clamp((p.y - lo) / (hi - lo), 0, 1);
+    const out = THREE.MathUtils.clamp(p.distanceTo(center) / reach, 0, 1);
+    return (0.42 + 0.58 * Math.pow(h, 0.8)) * (0.55 + 0.45 * out);
+  };
+  blobs.forEach((k, bi) => {
+    const count = Math.round(per * k.r * k.r);
+    for (let i = 0; i < count; i++) {
+      const y = 1 - (2 * (i + 0.5)) / count;
+      const a = i * 2.39996 + bi * 1.3;
+      const s = Math.sqrt(1 - y * y);
+      const dir = V(Math.cos(a) * s, y, Math.sin(a) * s);
+      // 半徑略有伸縮：輪廓才不會是光滑的球
+      const jr = b.between(0.8, 1.14);
+      const p = V(k.c.x + dir.x * k.r * jr, k.c.y + dir.y * k.ry * jr, k.c.z + dir.z * k.r * jr);
+      if (blobs.some((o, oi) => oi !== bi && Math.hypot((p.x - o.c.x) / o.r, (p.y - o.c.y) / o.ry, (p.z - o.c.z) / o.r) < 0.72)) continue;
+      // 底面的葉叢較少
+      if (dir.y < -0.55 && b.rand() < 0.5) continue;
+      const n = V(dir.x + b.between(-0.75, 0.75), dir.y * 0.8 + 0.25 + b.between(-0.6, 0.6), dir.z + b.between(-0.75, 0.75)).normalize();
+      const t = V().crossVectors(Math.abs(n.y) > 0.9 ? V(1, 0, 0) : V(0, 1, 0), n).normalize();
+      const q = V().crossVectors(n, t);
+      const w = b.rand() * Math.PI * 2;
+      const h = b.between(size[0], size[1]) / 2;
+      const x = V().addScaledVector(t, Math.cos(w)).addScaledVector(q, Math.sin(w)).multiplyScalar(h);
+      const z = V().crossVectors(n, x).normalize().multiplyScalar(h);
+      b.card(p, x, z, tiles[i % tiles.length], color, normalAt, shadeAt);
+    }
+  });
+}
+
+/** 樹基的灌木與草叢：遮住樹幹與地面的交線 */
+function undergrowth(b: Builder, count: number, radius: number, color: THREE.Color): void {
+  for (let i = 0; i < count; i++) {
+    const a = (i / count) * Math.PI * 2 + b.between(-0.4, 0.4);
+    const r = radius * b.between(0.35, 1);
+    const w = b.between(1.0, 1.7);
+    const h = b.between(0.8, 1.4);
+    const dir = a + b.between(-0.6, 0.6);
+    b.card(V(Math.cos(a) * r, h - 0.1, Math.sin(a) * r), V(-Math.sin(dir) * w, 0, Math.cos(dir) * w), V(0, h, 0), TILE.shrub, color, (p) => V(p.x * 0.4, 1.6, p.z * 0.4).normalize(), (p) => 0.45 + 0.4 * Math.min(1, Math.max(0, p.y / 2.2)), 0.2);
   }
-  const center = new THREE.Vector3(0, 8.2, 0);
-  const blobs: Array<[number, number, number, number]> = [
-    [0, 9.0, 0, 2.6],
-    [1.9, 7.6, 0.4, 2.0],
-    [-1.7, 7.8, -0.5, 2.0],
-    [0.2, 7.4, 1.9, 1.9],
-    [-0.3, 7.2, -1.9, 1.9],
+}
+
+const BARK = srgb(0x74695b);
+
+/** 闊葉樹：圓整樹冠（樟樹、殼斗科等的概括外形） */
+function broadleafRound(): TreeModel {
+  const b = new Builder(random(11));
+  const leaf = srgb(0x3a6228);
+  const blobs: Blob[] = [
+    { c: V(0, 9.2, 0), r: 3.3, ry: 3.1 },
+    { c: V(2.6, 7.6, 0.8), r: 2.5, ry: 2.1 },
+    { c: V(-2.4, 7.9, -1.0), r: 2.6, ry: 2.2 },
+    { c: V(0.6, 7.2, 2.7), r: 2.4, ry: 2.0 },
+    { c: V(-0.8, 7.0, -2.8), r: 2.3, ry: 1.9 },
+    { c: V(0.7, 11.2, -0.3), r: 2.1, ry: 1.9 },
   ];
-  blobs.forEach(([x, y, z, r], i) =>
-    parts.push(
-      part(new THREE.IcosahedronGeometry(r, 0), M(x, y, z, 0.85, 1.35, 0.85, 0, i * 0.9, 0), {
-        color: leaf,
-        crown: { center, radius: 3.6, lump: 0.2, seed: 5 + i },
-      })
-    )
-  );
-  return { geometry: mergeGeometries(parts)!, height: 11.4, width: 7.6, crownY: 8.2, foliage: leaf, doubleSided: false };
+  b.limb([V(0, -0.6, 0), V(0.05, 2.4, 0.05), V(-0.1, 5.2, 0), V(0.1, 8.4, 0)], 0.46, 0.16, 7, BARK, 0.5);
+  for (const k of blobs.slice(1, 5)) b.limb([V(0, 4.3 + b.between(0, 1.1), 0), V(k.c.x * 0.55, k.c.y - 1.3, k.c.z * 0.55), V(k.c.x, k.c.y + 0.2, k.c.z)], 0.2, 0.05, 4, BARK, 0.7);
+  foliageOnBlobs(b, blobs, 3.5, [2.3, 3.1], [TILE.broadA, TILE.broadB], leaf, V(0, 7.6, 0), 5.2);
+  undergrowth(b, 4, 2.4, leaf);
+  return b.build(8.4, leaf);
+}
+
+/** 闊葉樹：寬闊、層狀樹冠（榕樹、相思樹等的概括外形） */
+function broadleafWide(): TreeModel {
+  const b = new Builder(random(23));
+  const leaf = srgb(0x44682c);
+  const blobs: Blob[] = [
+    { c: V(0.4, 8.3, 0.2), r: 3.0, ry: 1.9 },
+    { c: V(3.6, 7.0, -0.6), r: 2.5, ry: 1.5 },
+    { c: V(-3.3, 7.3, 1.2), r: 2.6, ry: 1.5 },
+    { c: V(-1.0, 6.4, -3.4), r: 2.4, ry: 1.4 },
+    { c: V(1.2, 6.2, 3.5), r: 2.4, ry: 1.4 },
+  ];
+  b.limb([V(0, -0.6, 0), V(0.2, 1.8, 0.1), V(0.1, 3.4, 0)], 0.55, 0.36, 7, BARK, 0.5);
+  for (const k of blobs) b.limb([V(0.1, 3.1, 0), V(k.c.x * 0.45, 4.9, k.c.z * 0.45), V(k.c.x * 0.95, k.c.y - 0.2, k.c.z * 0.95)], 0.27, 0.06, 5, BARK, 0.65);
+  foliageOnBlobs(b, blobs, 3.6, [2.2, 3.0], [TILE.broadB, TILE.broadB, TILE.broadA], leaf, V(0, 5.2, 0), 6.0);
+  return b.build(7.1, leaf);
+}
+
+/** 闊葉樹：較高、較窄（楠木、烏心石、楓香等的概括外形） */
+function broadleafTall(): TreeModel {
+  const b = new Builder(random(37));
+  const leaf = srgb(0x35592b);
+  const blobs: Blob[] = [
+    { c: V(0, 12.8, 0), r: 2.3, ry: 2.4 },
+    { c: V(1.5, 10.2, 0.7), r: 2.3, ry: 2.3 },
+    { c: V(-1.5, 9.6, -0.5), r: 2.4, ry: 2.3 },
+    { c: V(0.3, 7.6, -1.7), r: 2.1, ry: 1.9 },
+    { c: V(-0.4, 7.1, 1.8), r: 2.2, ry: 1.9 },
+  ];
+  b.limb([V(0, -0.6, 0), V(-0.05, 4, 0.05), V(0.1, 8.5, 0), V(0, 12.4, 0)], 0.4, 0.1, 6, BARK, 0.5);
+  for (const k of blobs.slice(1)) b.limb([V(0, k.c.y - 2.6, 0), V(k.c.x, k.c.y, k.c.z)], 0.13, 0.04, 4, BARK, 0.7);
+  foliageOnBlobs(b, blobs, 3.8, [2.0, 2.8], [TILE.broadA, TILE.broadB], leaf, V(0, 9.4, 0), 4.6);
+  undergrowth(b, 3, 2.0, leaf);
+  return b.build(10, leaf);
+}
+
+/** 針葉樹：錐形、枝條輪生（冷杉、雲杉、柳杉的概括外形） */
+function coniferCone(): TreeModel {
+  const b = new Builder(random(41));
+  const leaf = srgb(0x2b4a33);
+  const bark = srgb(0x65523f);
+  const H = 23;
+  b.limb([V(0, -0.8, 0), V(0, 8, 0), V(0, 16, 0), V(0, H - 1.4, 0)], 0.44, 0.05, 6, bark, 0.5);
+  const levels = 18;
+  for (let i = 0; i < levels; i++) {
+    const k = i / (levels - 1);
+    const y = 4.2 + (H - 6.4) * k;
+    const R = 3.7 * Math.pow(1 - k, 0.85) + 0.65;
+    const n = k > 0.75 ? 5 : 7;
+    for (let j = 0; j < n; j++) {
+      const a = ((j + (i % 2) * 0.5) / n) * Math.PI * 2 + b.between(-0.2, 0.2);
+      const L = R * b.between(0.86, 1.12);
+      const dir = V(Math.cos(a), 0, Math.sin(a));
+      const lift = THREE.MathUtils.lerp(-0.1, 0.55, k);
+      const y0 = y + b.between(-0.35, 0.35);
+      const path = [0, 0.55, 1].map((t) => V(dir.x * L * t, y0 + L * (lift * t - 0.34 * t * t), dir.z * L * t));
+      // 枝條繞軸左右傾斜：從側面與上方看都有面積
+      const roll = (j % 2 ? 1 : -1) * b.between(0.35, 0.85);
+      const side = V(-Math.sin(a) * Math.cos(roll), Math.sin(roll), Math.cos(a) * Math.cos(roll));
+      b.ribbon(path, side, L * 0.36 + 0.1, TILE.conifer, leaf, (p) => V(p.x, 0.9, p.z).normalize(), (t) => (0.38 + 0.62 * t) * (0.62 + 0.38 * k));
+    }
+  }
+  for (const a of [0.3, 1.87]) b.card(V(0, H - 1.2, 0), V(Math.cos(a) * 0.42, 0, Math.sin(a) * 0.42), V(0, 1.4, 0), TILE.conifer, leaf, (p) => V(p.x, 1, p.z).normalize(), () => 1);
+  return b.build(11, leaf);
+}
+
+/** 針葉樹：樹冠較開展、上部成層（鐵杉、二葉松的概括外形） */
+function coniferLayered(): TreeModel {
+  const b = new Builder(random(53));
+  const leaf = srgb(0x35523a);
+  const bark = srgb(0x6b5442);
+  b.limb([V(0, -0.8, 0), V(0.3, 6, 0.1), V(0.1, 12, -0.2), V(0.2, 17.2, 0)], 0.46, 0.09, 6, bark, 0.5);
+  const crown = V(0, 11.5, 0);
+  for (let i = 0; i < 13; i++) {
+    const k = i / 12;
+    const a = i * 2.39996 + 0.5;
+    const y = 7.4 + 10.0 * k;
+    const L = THREE.MathUtils.lerp(4.4, 1.3, Math.pow(k, 1.3)) * b.between(0.8, 1.1);
+    const tip = V(Math.cos(a) * L, y + 0.5, Math.sin(a) * L);
+    b.limb([V(0.1, y - 0.7, 0), V(tip.x * 0.55, y - 0.15, tip.z * 0.55), tip], 0.11, 0.03, 3, bark, 0.7);
+    const n = k > 0.8 ? 4 : 6;
+    for (let j = 0; j < n; j++) {
+      const t = 0.42 + (0.66 * j) / (n - 1);
+      const p = V(tip.x * t + b.between(-0.75, 0.75), y + 0.35 + b.between(-0.15, 0.55), tip.z * t + b.between(-0.75, 0.75));
+      const nn = V(b.between(-0.75, 0.75), 1, b.between(-0.75, 0.75)).normalize();
+      const x = V().crossVectors(nn, V(Math.cos(j * 2.1), 0, Math.sin(j * 2.1))).normalize();
+      const z = V().crossVectors(nn, x);
+      const h = b.between(0.95, 1.35);
+      b.card(p, x.multiplyScalar(h), z.multiplyScalar(h), TILE.pine, leaf, (q) => V((q.x - crown.x) * 0.5, 2.0, (q.z - crown.z) * 0.5).normalize(), (q) => 0.5 + 0.5 * THREE.MathUtils.clamp((Math.hypot(q.x, q.z) / 4.5) * 0.6 + k * 0.5, 0, 1));
+    }
+  }
+  return b.build(12.5, leaf);
+}
+
+/** 檳榔（南部低海拔農地常見）：細直樹幹約 11 m、頂端一叢羽狀葉 */
+function palm(): TreeModel {
+  const b = new Builder(random(67));
+  const bark = srgb(0x9c9484);
+  const shaft = srgb(0x7f9a4c);
+  const leaf = srgb(0x527a30);
+  b.limb([V(0, -0.5, 0), V(0.06, 4, 0.03), V(0, 8, 0), V(0.03, 10.4, 0)], 0.15, 0.1, 6, bark, 0.65);
+  b.limb([V(0.03, 10.3, 0), V(0.03, 11.7, 0)], 0.16, 0.11, 6, shaft, 0.9);
+  for (let k = 0; k < 9; k++) {
+    const a = k * 2.39996;
+    const rise = 1 - k / 9;
+    const L = b.between(2.5, 3.0);
+    const path = [0, 0.3, 0.65, 1].map((t) => V(Math.cos(a) * L * t * (0.72 + 0.28 * (1 - rise)), 11.6 + Math.sin(t * 2.1) * (0.35 + 1.1 * rise) - t * t * (1.7 - 0.8 * rise), Math.sin(a) * L * t * (0.72 + 0.28 * (1 - rise))));
+    b.ribbon(path, V(-Math.sin(a), 0, Math.cos(a)), 0.78, TILE.frond, leaf, (p) => V(p.x * 0.5, 1.2, p.z * 0.5).normalize(), (t) => 0.62 + 0.38 * t, 0.42);
+  }
+  return b.build(11.4, leaf);
+}
+
+/** 竹叢（孟宗竹、桂竹、刺竹等的概括外形）：竿向外彎、上半部葉叢下垂 */
+function bamboo(): TreeModel {
+  const b = new Builder(random(79));
+  const culm = srgb(0x8a9a52);
+  const leaf = srgb(0x55792e);
+  const center = V(0, 6.6, 0);
+  for (let k = 0; k < 11; k++) {
+    const a = k * 2.39996;
+    const r = 0.25 + 0.85 * Math.sqrt(k / 11);
+    const lean = b.between(1.1, 3.0);
+    const H = b.between(9.2, 11.6);
+    const dir = V(Math.cos(a), 0, Math.sin(a));
+    const at = (t: number) => V(dir.x * (r + lean * t * t * t), H * (t - 0.1 * t * t * t), dir.z * (r + lean * t * t * t));
+    b.limb([at(-0.03), at(0.4), at(0.75), at(1)], 0.06, 0.015, 3, culm, 0.55);
+    for (let j = 0; j < 6; j++) {
+      const t = 0.42 + 0.115 * j;
+      const p = at(t);
+      p.x += b.between(-0.7, 0.7);
+      p.z += b.between(-0.7, 0.7);
+      const w = b.rand() * Math.PI * 2;
+      const h = b.between(0.95, 1.35);
+      // 葉叢接近直立、略向外傾，葉尖朝下
+      b.card(p, V(Math.cos(w) * h, 0, Math.sin(w) * h), V(dir.x * 0.35 * h, h * 0.95, dir.z * 0.35 * h), TILE.bamboo, leaf, (q) => V(q.x - center.x, (q.y - center.y) * 0.7 + 1.6, q.z - center.z).normalize(), (q) => 0.45 + 0.55 * THREE.MathUtils.clamp((q.y - 3.5) / 6.5, 0, 1));
+    }
+  }
+  return b.build(7.4, leaf);
 }
 
 export function buildTreeModels(): TreeModel[] {
-  const models: TreeModel[] = [];
-  models[Species.Broadleaf] = broadleaf();
-  models[Species.Conifer] = conifer();
-  models[Species.Palm] = palm();
-  models[Species.Bamboo] = bamboo();
-  for (const m of models) m.geometry.computeBoundingSphere();
-  return models;
+  return [broadleafRound(), broadleafWide(), broadleafTall(), coniferCone(), coniferLayered(), palm(), bamboo()];
 }
 
-/** 圖集：每樹種一欄、上列側視、下列俯視（v 0～0.5 側視、0.5～1 俯視） */
-export const ATLAS_CELL_PX = 512;
+/** 遠景圖集：列＝模型，欄＝仰角 × 方位 */
+export const IMPOSTOR_AZIMUTHS = 4;
+export const IMPOSTOR_ELEVATIONS = [4, 38, 80] as const;
+const COLS = IMPOSTOR_AZIMUTHS * IMPOSTOR_ELEVATIONS.length;
+export const IMPOSTOR_CELL_PX = 192;
+
+export interface ImpostorAtlas {
+  color: THREE.WebGLRenderTarget;
+  /** RGB＝模型座標系的法線、A＝是否為樹葉 */
+  normal: THREE.WebGLRenderTarget;
+  /** 每模型 × 每仰角的半寬、半高（公尺） */
+  half: THREE.Vector2[];
+  /** 每模型的取景中心高度（公尺） */
+  centerY: number[];
+}
+
+const BAKE_VERTEX = /* glsl */ `
+  attribute vec3 color;
+  attribute float vegLeaf;
+  varying vec2 vUv;
+  varying vec3 vCol;
+  varying vec3 vNor;
+  varying float vLeaf;
+  void main() {
+    vUv = uv; vCol = color; vNor = normal; vLeaf = vegLeaf;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+const BAKE_FRAGMENT = /* glsl */ `
+  uniform sampler2D uFoliage;
+  uniform float uMode;
+  varying vec2 vUv;
+  varying vec3 vCol;
+  varying vec3 vNor;
+  varying float vLeaf;
+  void main() {
+    vec4 t = texture2D(uFoliage, vUv);
+    if (t.a < 0.4) discard;
+    // 顏色存平方根（線性繪製目標只有 8 位元，暗部才有足夠階調）
+    gl_FragColor = uMode < 0.5 ? vec4(sqrt(clamp(vCol * t.rgb / ${FOLIAGE_MEAN.toFixed(2)}, 0.0, 1.0)), 1.0) : vec4(normalize(vNor) * 0.5 + 0.5, step(0.001, vLeaf));
+  }
+`;
+
+const COPY_VERTEX = /* glsl */ `
+  varying vec2 vUv;
+  void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
+`;
+const COPY_FRAGMENT = /* glsl */ `
+  uniform sampler2D uSrc;
+  varying vec2 vUv;
+  void main() { gl_FragColor = texture2D(uSrc, vUv); }
+`;
 
 /**
- * 以正交相機把模型烘焙成 impostor 圖集（直接作為繪製目標的貼圖，不讀回 CPU）。
- * 只畫反照率與頂點顏色中的遮蔽；光照在遠景面片的著色器中依太陽方向計算。
+ * 以正交相機把模型烘焙成遠景圖集（直接作為繪製目標的貼圖，不讀回 CPU）。
  * WebGL 環境遺失後須重新呼叫。
  */
-export function bakeImpostorAtlas(renderer: THREE.WebGLRenderer, models: TreeModel[], target?: THREE.WebGLRenderTarget): THREE.WebGLRenderTarget {
-  const W = ATLAS_CELL_PX * SPECIES_COUNT;
-  const H = ATLAS_CELL_PX * 2;
-  const rt =
-    target ??
+export function bakeImpostorAtlas(renderer: THREE.WebGLRenderer, models: TreeModel[], foliage: THREE.Texture, prev?: ImpostorAtlas): ImpostorAtlas {
+  const W = IMPOSTOR_CELL_PX * COLS;
+  const H = IMPOSTOR_CELL_PX * models.length;
+  const make = () =>
     new THREE.WebGLRenderTarget(W, H, {
-      depthBuffer: true,
+      depthBuffer: false,
       generateMipmaps: true,
       minFilter: THREE.LinearMipmapLinearFilter,
       magFilter: THREE.LinearFilter,
     });
+  // 每格先畫到兩倍大小、多重取樣的暫存目標，再縮小貼進圖集：
+  // 圖集本身不必多重取樣（否則顯示記憶體會長期多占約 200 MiB），用完即釋放暫存目標
+  const cell = new THREE.WebGLRenderTarget(IMPOSTOR_CELL_PX * 2, IMPOSTOR_CELL_PX * 2, { samples: 4, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+  const atlas: ImpostorAtlas = { color: prev?.color ?? make(), normal: prev?.normal ?? make(), half: [], centerY: [] };
   const scene = new THREE.Scene();
-  const mat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
-  const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 200);
+  const mat = new THREE.ShaderMaterial({ vertexShader: BAKE_VERTEX, fragmentShader: BAKE_FRAGMENT, side: THREE.DoubleSide, uniforms: { uFoliage: { value: foliage }, uMode: { value: 0 } } });
+  const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 200);
+  const copyMat = new THREE.ShaderMaterial({ vertexShader: COPY_VERTEX, fragmentShader: COPY_FRAGMENT, depthTest: false, depthWrite: false, blending: THREE.NoBlending, uniforms: { uSrc: { value: cell.texture } } });
+  const copyMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), copyMat);
+  copyMesh.frustumCulled = false;
+  const copyScene = new THREE.Scene().add(copyMesh);
 
   const prevTarget = renderer.getRenderTarget();
   const prevAutoClear = renderer.autoClear;
   const prevClear = renderer.getClearColor(new THREE.Color());
   const prevAlpha = renderer.getClearAlpha();
   const prevShadow = renderer.shadowMap.enabled;
-
   renderer.autoClear = false;
   renderer.shadowMap.enabled = false;
 
-  models.forEach((m, s) => {
+  const p = V();
+  const right = V();
+  const up = V();
+  models.forEach((m, row) => {
+    const cy = m.height / 2;
+    atlas.centerY.push(cy);
     const mesh = new THREE.Mesh(m.geometry, mat);
+    mesh.frustumCulled = false;
     scene.add(mesh);
-    for (let row = 0; row < 2; row++) {
-      const x = s * ATLAS_CELL_PX;
-      const y = row * ATLAS_CELL_PX;
-      // 繪製目標的視口與裁切以目標自身的設定為準（renderer.setViewport 會乘上螢幕像素比）
-      rt.viewport.set(x, y, ATLAS_CELL_PX, ATLAS_CELL_PX);
-      rt.scissor.set(x, y, ATLAS_CELL_PX, ATLAS_CELL_PX);
-      rt.scissorTest = true;
-      renderer.setRenderTarget(rt);
-      // 背景填樹冠色、透明度 0：mipmap 混到邊緣時不會出現黑邊
-      renderer.setClearColor(m.foliage, 0);
-      renderer.clear(true, true, true);
-      const half = m.width / 2;
-      if (row === 0) {
-        // 側視：寬 width、高 height（面片在著色器中以同樣比例還原）
-        cam.left = -half;
-        cam.right = half;
-        cam.top = m.height;
-        cam.bottom = 0;
-        cam.position.set(0, 0, 100);
-        cam.up.set(0, 1, 0);
-        cam.lookAt(0, 0, 0);
-      } else {
-        cam.left = -half;
-        cam.right = half;
-        cam.top = half;
-        cam.bottom = -half;
-        cam.position.set(0, 100, 0);
-        cam.up.set(0, 0, -1);
-        cam.lookAt(0, 0, 0);
+    const pos = m.geometry.getAttribute('position');
+    IMPOSTOR_ELEVATIONS.forEach((deg, e) => {
+      const el = THREE.MathUtils.degToRad(deg);
+      const views = Array.from({ length: IMPOSTOR_AZIMUTHS }, (_, a) => {
+        const w = (a / IMPOSTOR_AZIMUTHS) * Math.PI * 2;
+        return V(Math.sin(w) * Math.cos(el), Math.sin(el), Math.cos(w) * Math.cos(el));
+      });
+      // 四個方位共用同一取景範圍
+      const half = new THREE.Vector2();
+      for (const d of views) {
+        right.crossVectors(V(0, 1, 0), d).normalize();
+        up.crossVectors(d, right);
+        for (let i = 0; i < pos.count; i++) {
+          p.fromBufferAttribute(pos, i);
+          p.y -= cy;
+          half.set(Math.max(half.x, Math.abs(p.dot(right))), Math.max(half.y, Math.abs(p.dot(up))));
+        }
       }
+      half.multiplyScalar(1.03);
+      atlas.half.push(half);
+      cam.left = -half.x;
+      cam.right = half.x;
+      cam.top = half.y;
+      cam.bottom = -half.y;
       cam.updateProjectionMatrix();
-      renderer.render(scene, cam);
-    }
+      views.forEach((d, a) => {
+        cam.position.set(0, cy, 0).addScaledVector(d, 100);
+        cam.up.set(0, 1, 0);
+        cam.lookAt(0, cy, 0);
+        const x = (e * IMPOSTOR_AZIMUTHS + a) * IMPOSTOR_CELL_PX;
+        const y = row * IMPOSTOR_CELL_PX;
+        for (const [mode, rt] of [[0, atlas.color], [1, atlas.normal]] as const) {
+          renderer.setRenderTarget(cell);
+          // 顏色背景為全 0（取用時除以透明度還原，葉緣不會混入黑色）；法線背景為朝上
+          if (mode === 0) renderer.setClearColor(0x000000, 0);
+          else renderer.setClearColor(new THREE.Color(0.5, 0.95, 0.5), 1);
+          renderer.clear(true, true, true);
+          mat.uniforms.uMode.value = mode;
+          renderer.render(scene, cam);
+          // 視口與裁切以繪製目標自身的設定為準（renderer.setViewport 會乘上螢幕像素比）
+          rt.viewport.set(x, y, IMPOSTOR_CELL_PX, IMPOSTOR_CELL_PX);
+          rt.scissor.set(x, y, IMPOSTOR_CELL_PX, IMPOSTOR_CELL_PX);
+          rt.scissorTest = true;
+          // mipmap 只在最後一格產生一次
+          rt.texture.generateMipmaps = row === models.length - 1 && e === IMPOSTOR_ELEVATIONS.length - 1 && a === IMPOSTOR_AZIMUTHS - 1;
+          renderer.setRenderTarget(rt);
+          renderer.render(copyScene, cam);
+        }
+      });
+    });
     scene.remove(mesh);
   });
 
-  rt.viewport.set(0, 0, W, H);
-  rt.scissor.set(0, 0, W, H);
-  rt.scissorTest = false;
+  for (const rt of [atlas.color, atlas.normal]) {
+    rt.viewport.set(0, 0, W, H);
+    rt.scissor.set(0, 0, W, H);
+    rt.scissorTest = false;
+  }
   renderer.setRenderTarget(prevTarget);
   renderer.setClearColor(prevClear, prevAlpha);
   renderer.autoClear = prevAutoClear;
   renderer.shadowMap.enabled = prevShadow;
   mat.dispose();
-  return rt;
+  copyMat.dispose();
+  copyMesh.geometry.dispose();
+  cell.dispose();
+  return atlas;
 }

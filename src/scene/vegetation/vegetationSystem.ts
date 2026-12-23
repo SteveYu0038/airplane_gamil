@@ -22,8 +22,20 @@ import {
 import { applyFarShadow } from '../engine/farShadow';
 import type { TerrainStreamer } from '../terrainStreamer';
 import { SatelliteVegMask } from './satelliteVegMask';
-import { bakeImpostorAtlas, buildTreeModels, type TreeModel } from './treeModels';
-import { SPECIES_COUNT, hash2, heightFactor, packRgb, pickSpecies, treeDensity, type SiteSample } from './vegetationRules';
+import { sunState } from '../atmosphere/sunState';
+import {
+  FOLIAGE_MEAN,
+  IMPOSTOR_AZIMUTHS,
+  IMPOSTOR_CELL_PX,
+  IMPOSTOR_ELEVATIONS,
+  MODEL_COUNT,
+  SPECIES_MODELS,
+  bakeImpostorAtlas,
+  buildTreeModels,
+  type ImpostorAtlas,
+  type TreeModel,
+} from './treeModels';
+import { hash2, heightFactor, packRgb, pickSpecies, treeDensity, type SiteSample } from './vegetationRules';
 
 export interface VegetationSettings {
   enabled: boolean;
@@ -37,7 +49,7 @@ export interface VegetationSettings {
 
 export const VEGETATION_OFF: Readonly<VegetationSettings> = { enabled: false, nearM: 0, farM: 0, density: 0 };
 /** 軟體繪製（CI 煙霧測試）：保留功能但縮小範圍，避免拖慢 */
-export const VEGETATION_SOFTWARE_GL: Readonly<VegetationSettings> = { enabled: true, nearM: 200, farM: 1200, density: 0.5 };
+export const VEGETATION_SOFTWARE_GL: Readonly<VegetationSettings> = { enabled: true, nearM: 90, farM: 1200, density: 0.5 };
 
 export const CELL_M = 192;
 const CAND_M = 8;
@@ -49,7 +61,16 @@ const GEN_BUDGET_MS = 2.5;
 /** 植被在不透明物件之後繪製（透明物件 renderOrder 另行排序，不受影響） */
 export const VEGETATION_RENDER_ORDER = 1;
 const REBASE_M = 12000;
-/** 遠景疏化：保留比例 = clamp((參考距離 / 距離)^指數, 下限, 1)；參考距離 = max(nearM, 250) × 1.6 */
+/** 樹影的最遠距離（公尺）；密林的地面幾乎看不到，局部密度高於此值的樹不畫樹影 */
+const SHADE_FAR_M = 900;
+const SHADE_MAX_DENSITY = 0.8;
+/** 枝葉貼圖（進入遊戲後背景下載；載入前不顯示樹木） */
+const FOLIAGE_URL = '/textures/foliage.webp';
+const FOLIAGE_N_URL = '/textures/foliage_n.webp';
+const FOLIAGE_RETRY_S = 5;
+const FOLIAGE_MAX_TRIES = 4;
+/** 遠景疏化：保留比例 = clamp((參考距離 / 距離)^指數, 下限, 1)；參考距離＝遠景距離的 KEEP_REF 倍 */
+const KEEP_REF = 0.225;
 const KEEP_EXP = 1.45;
 const KEEP_MIN = 0.1;
 /** 遠景格子依「格子最近距離的保留比例」分級；超過該級才重寫內容 */
@@ -65,13 +86,17 @@ interface Cell {
   px: Float32Array;
   py: Float32Array;
   pz: Float32Array;
-  aux: Float32Array; // 每棵 4 個：rot、hue、bright、species + rank×0.99
+  aux: Float32Array; // 每棵 4 個：rot、hue、bright、模型索引 + rank×0.99
+  /** 樹影：每棵 2 個坡度（x、z 方向），以及是否需要樹影（周圍不是密林） */
+  slope: Float32Array;
+  open: Uint8Array;
   scale: Float32Array;
-  species: Uint8Array;
+  model: Uint8Array;
   rank: Float32Array;
   maskLevel: number;
   near: number[][] | null;
   mid: number[] | null;
+  shade: number[] | null;
   midLevel: number;
   heightDirty: boolean;
   regen: boolean;
@@ -213,33 +238,47 @@ uniform vec3 uVegCam;
 uniform float uVegTime;
 uniform vec4 uVegFade;
 varying float vVegFade;
+varying vec3 vVegTint;
 varying vec3 vTDWorld;
 varying vec3 vTDNormal;
 `;
 const COMMON_FRAGMENT_PARS = /* glsl */ `
 varying float vVegFade;
+varying vec3 vVegTint;
 varying vec3 vTDWorld;
 varying vec3 vTDNormal;
+// 葉片透光：背光面與逆光時，日光穿過葉片而偏黃亮；ao 為樹冠內部的遮蔽
+vec3 vegSoft(vec3 c) { return mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 0.74) * vec3(1.13, 1.0, 0.80); }
+vec3 vegTransmit(vec3 albedo, vec3 n, vec3 toCam, vec3 sun, vec3 sunColor, float ao) {
+  float wrap = clamp(0.35 - dot(n, sun) * 0.65, 0.0, 1.0);
+  float through = pow(max(dot(-toCam, sun), 0.0), 4.0);
+  return sunColor * albedo * vec3(1.15, 1.08, 0.55) * wrap * (0.10 + 0.20 * through) * ao * ao;
+}
 `;
 /** 交錯梯度雜訊（Jimenez 2014）：螢幕抖動淡出，不需排序透明 */
-const DITHER = /* glsl */ `
-  float vegDither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-  if (vegDither > vVegFade) discard;
+const DITHER_PARS = /* glsl */ `
+float vegIgn(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 `;
 /** 衛星色調：iAux.y 為壓縮的 sRGB（−1 = 沒有影像），樹冠顏色往影像顏色靠攏 */
 const UNPACK = /* glsl */ `
 uniform float uVegSatGain;
+uniform vec3 uVegLeaf[${MODEL_COUNT}];
 vec3 vegUnpack(float p) {
   float r = floor(p / 65536.0);
   float g = floor((p - r * 65536.0) / 256.0);
   float b = p - r * 65536.0 - g * 256.0;
   return pow(vec3(r, g, b) / 255.0, vec3(2.2));
 }
+vec3 vegTint(vec4 aux) {
+  if (aux.y < 0.0) return vec3(1.0);
+  return mix(vec3(1.0), clamp(vegUnpack(aux.y) * uVegSatGain / uVegLeaf[int(floor(aux.w))], vec3(0.45), vec3(SAT_RATIO_MAX)), SAT_MIX);
+}
 `;
 /** 樹冠向影像顏色靠攏的比例 */
 const SAT_MIX = 0.8;
 /** 色調倍率上限：影像偏白（薄霧、農地）時樹冠不至於發白 */
 const SAT_RATIO_MAX = 1.35;
+const UNPACK_GLSL = UNPACK.replace('SAT_RATIO_MAX', SAT_RATIO_MAX.toFixed(2)).replace('SAT_MIX', SAT_MIX.toFixed(2));
 
 /** 影像顏色是含陰影的樹冠平均（比受光的樹冠暗），乘上增益後再混合 */
 const SAT_GAIN = 1.9;
@@ -253,17 +292,24 @@ function vegUniforms() {
   };
 }
 
-function nearMaterial(model: TreeModel, shared: ReturnType<typeof vegUniforms>, leaf: THREE.IUniform): THREE.MeshStandardMaterial {
-  const mat = new THREE.MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 0.9,
-    metalness: 0,
-    side: model.doubleSided ? THREE.DoubleSide : THREE.FrontSide,
-  });
+/** 葉叢整體接近粗糙散射面：降低反射與掠射反光，否則朝太陽方向的樹冠會泛白 */
+const MATTE = /* glsl */ `#include <lights_physical_fragment>
+  material.specularColor *= 0.45;
+  material.specularF90 = 0.12;`;
+
+/** 透光：放在燈光計算之後（tdFarShadow 由遠距陰影片段宣告） */
+const transmit = (n: string, ao: string) => /* glsl */ `#include <lights_fragment_end>
+#if NUM_DIR_LIGHTS > 0
+  reflectedLight.directDiffuse += vegTransmit(diffuseColor.rgb, ${n}, geometryViewDir, directionalLights[0].direction, directionalLights[0].color, ${ao}) * tdFarShadow;
+#endif`;
+
+/** 近景：樹幹＋枝葉卡片。以 alpha-to-coverage 讓葉緣在多重取樣時平滑 */
+function nearMaterial(shared: ReturnType<typeof vegUniforms>, extra: Record<string, THREE.IUniform>): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0, side: THREE.DoubleSide, alphaToCoverage: true });
   mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, shared, { uVegLeaf: leaf });
+    Object.assign(shader.uniforms, shared, extra);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\n${COMMON_VERTEX_PARS}\n${UNPACK}\nattribute float vegLeaf;\nuniform vec3 uVegLeaf[${SPECIES_COUNT}];`)
+      .replace('#include <common>', `#include <common>\n${COMMON_VERTEX_PARS}\n${UNPACK_GLSL}\nattribute float vegLeaf;\nvarying vec2 vVegUv;\nvarying float vVegAo;`)
       .replace(
         '#include <beginnormal_vertex>',
         `#include <beginnormal_vertex>
@@ -275,22 +321,18 @@ function nearMaterial(model: TreeModel, shared: ReturnType<typeof vegUniforms>, 
       .replace(
         '#include <begin_vertex>',
         `vec3 transformed = vegRot * (position * iPos.w);
-        // 微風：越高擺動越大（樹根不動）
-        float vegHgt = position.y * iPos.w;
+        // 微風：越高擺動越大（樹根不動），枝葉另有較快的小幅抖動
+        float vegHgt = max(position.y, 0.0) * iPos.w;
         float vegPh = uVegTime * 1.1 + iPos.x * 0.031 + iPos.z * 0.027;
         transformed.xz += vec2(sin(vegPh), cos(vegPh * 0.83)) * 0.0008 * vegHgt * vegHgt;
+        if (vegLeaf > 0.0) transformed += vec3(sin(uVegTime * 2.7 + position.x * 1.9 + iPos.x), 0.6 * sin(uVegTime * 3.3 + position.z * 2.3 + iPos.z), cos(uVegTime * 2.9 + position.y * 1.7)) * 0.035;
         transformed += iPos.xyz;
         float vegD = distance(iPos.xyz, uVegCam);
-        vVegFade = (1.0 - smoothstep(uVegFade.x, uVegFade.y, vegD)) * step(0.001, iPos.w);`
-      )
-      .replace(
-        '#include <color_vertex>',
-        `#include <color_vertex>
-        vColor.rgb *= iAux.z;
-        if (iAux.y >= 0.0 && vegLeaf > 0.0) {
-          vec3 vegRatio = clamp(vegUnpack(iAux.y) * uVegSatGain / uVegLeaf[int(floor(iAux.w))], vec3(0.45), vec3(${SAT_RATIO_MAX.toFixed(2)}));
-          vColor.rgb *= mix(vec3(1.0), vegRatio, ${SAT_MIX.toFixed(2)});
-        }`
+        vVegFade = (1.0 - smoothstep(uVegFade.x, uVegFade.y, vegD)) * step(0.001, iPos.w);
+        if (vVegFade < 0.002) transformed = iPos.xyz;
+        vVegUv = uv;
+        vVegAo = vegLeaf;
+        vVegTint = vec3(iAux.z) * (vegLeaf > 0.0 ? vegTint(iAux) : vec3(1.0));`
       )
       .replace(
         '#include <worldpos_vertex>',
@@ -299,16 +341,50 @@ function nearMaterial(model: TreeModel, shared: ReturnType<typeof vegUniforms>, 
         vTDNormal = normalize(mat3(modelMatrix) * objectNormal);`
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${COMMON_FRAGMENT_PARS}`)
-      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\n${DITHER}`);
+      .replace('#include <common>', `#include <common>\n${COMMON_FRAGMENT_PARS}\n${DITHER_PARS}\nuniform sampler2D uFoliage;\nuniform sampler2D uFoliageN;\nvarying vec2 vVegUv;\nvarying float vVegAo;`)
+      .replace(
+        '#include <map_fragment>',
+        `vec4 vegTex = texture2D(uFoliage, vVegUv);
+        // mipmap 會讓葉緣的不透明度變低：依 mip 層級補回，遠處的樹才不會變稀疏
+        vec2 vegTexel = fwidth(vVegUv) * vec2(2048.0, 1024.0);
+        float vegMip = max(0.0, log2(max(vegTexel.x, vegTexel.y)));
+        float vegAlpha = vegTex.a * (1.0 + vegMip * 0.2);
+        diffuseColor.rgb *= vegTex.rgb * vVegTint / ${FOLIAGE_MEAN.toFixed(2)};`
+      )
+      // 樹種基色在 color_fragment 乘入，之後才降飽和：與遠景的計算順序一致
+      .replace('#include <color_fragment>', '#include <color_fragment>\n        if (vVegAo > 0.0) diffuseColor.rgb = vegSoft(diffuseColor.rgb);')
+      .replace(
+        '#include <alphatest_fragment>',
+        `vegAlpha = clamp((vegAlpha - 0.45) / max(fwidth(vegAlpha), 1e-3) + 0.5, 0.0, 1.0);
+        if (vegAlpha < 0.03 || vegIgn(gl_FragCoord.xy) > vVegFade) discard;
+        diffuseColor.a = vegAlpha;`
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `// 樹冠法線不隨正反面翻轉；葉片本身的傾斜以貼圖補上
+        normal = normalize(vNormal);
+        {
+          vec2 vegN = texture2D(uFoliageN, vVegUv).xy * 2.0 - 1.0;
+          vec3 vegQ0 = dFdx(-vViewPosition), vegQ1 = dFdy(-vViewPosition);
+          vec2 vegS0 = dFdx(vVegUv), vegS1 = dFdy(vVegUv);
+          vec3 vegT = vegQ0 * vegS1.y - vegQ1 * vegS0.y, vegB = vegQ1 * vegS0.x - vegQ0 * vegS1.x;
+          float vegLen = max(dot(vegT, vegT), dot(vegB, vegB));
+          if (vegLen > 0.0) normal = normalize(normal + (vegT * vegN.x + vegB * vegN.y) * inversesqrt(vegLen) * sign(vegS0.x * vegS1.y - vegS1.x * vegS0.y) * 0.75);
+        }`
+      )
+      .replace('#include <lights_physical_fragment>', MATTE)
+      .replace('#include <lights_fragment_end>', transmit('normal', 'vVegAo'));
     applyFarShadow(shader);
   };
-  mat.customProgramCacheKey = () => `veg-near-v3-${model.doubleSided ? 2 : 1}`;
+  mat.customProgramCacheKey = () => 'veg-near-r5';
   return mat;
 }
 
+/** 遠景：依視角（4 方位 × 3 仰角）取用烘焙好的顏色與法線；相鄰視角以螢幕抖動交接 */
 function midMaterial(shared: ReturnType<typeof vegUniforms>, extra: Record<string, THREE.IUniform>): THREE.MeshStandardMaterial {
-  const mat = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0, side: THREE.DoubleSide });
+  const mat = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
+  const E = IMPOSTOR_ELEVATIONS;
+  const cols = IMPOSTOR_AZIMUTHS * E.length;
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, shared, extra);
     shader.vertexShader = shader.vertexShader
@@ -316,52 +392,53 @@ function midMaterial(shared: ReturnType<typeof vegUniforms>, extra: Record<strin
         '#include <common>',
         `#include <common>
         ${COMMON_VERTEX_PARS}
-        ${UNPACK}
+        ${UNPACK_GLSL}
         attribute vec2 vegCorner;
-        uniform vec4 uVegDims[${SPECIES_COUNT}];
-        uniform vec3 uVegLeaf[${SPECIES_COUNT}];
+        uniform vec2 uVegHalf[${MODEL_COUNT * E.length}];
+        uniform float uVegCenter[${MODEL_COUNT}];
         uniform vec3 uVegKeep;
-        varying vec2 vVegUv;
-        varying float vVegSp;
-        varying float vVegTop;
-        varying vec3 vVegTint;`
+        varying vec2 vVegLocal;
+        varying vec4 vVegHalf;
+        varying vec3 vVegView; // 方位（0～${IMPOSTOR_AZIMUTHS}）、仰角（0～${E.length - 1}）、模型列
+        varying vec2 vVegRot;
+        varying float vVegIn;`
       )
       .replace(
         '#include <beginnormal_vertex>',
-        `int vegSp = int(floor(iAux.w));
+        `int vegM = int(floor(iAux.w));
         float vegRank = fract(iAux.w);
-        vec4 vegDim = uVegDims[vegSp];
         float vegD = distance(iPos.xyz, uVegCam);
         float vegKeep = clamp(pow(uVegKeep.x / max(vegD, 1.0), uVegKeep.y), uVegKeep.z, 1.0);
-        float vegScale = iPos.w * pow(vegKeep, -0.3);
-        vec3 vegMid = iPos.xyz + vec3(0.0, vegDim.x * 0.5 * vegScale, 0.0);
-        vec3 vegToCam = normalize(uVegCam - vegMid);
-        float vegTop = smoothstep(0.5, 0.82, vegToCam.y);
-        vec3 vegRight = normalize(cross(vec3(0.0, 1.0, 0.0), vegToCam) + vec3(1e-4, 0.0, 0.0));
-        vec3 vegUp = cross(vegToCam, vegRight);
-        // 假球面法線：面片中央朝向相機、邊緣朝外，受光近似樹冠體積
-        vec3 objectNormal = normalize(vegRight * (vegCorner.x - 0.5) * 1.4 + vegUp * (vegCorner.y - 0.5) * 1.1 + vegToCam * 0.75 + vec3(0.0, 0.25, 0.0));`
+        // 疏化與最遠端以縮小退場，不用抖動（稀疏的點狀殘影很明顯）
+        float vegThin = 1.0 - smoothstep(vegKeep * 0.86, vegKeep, vegRank);
+        float vegOut = 1.0 - smoothstep(uVegFade.z, uVegFade.w, vegD + vegRank * (uVegFade.w - uVegFade.z) * 0.4);
+        float vegScale = iPos.w * pow(vegKeep, -0.3) * vegThin * vegOut;
+        vec3 vegMid = iPos.xyz + vec3(0.0, uVegCenter[vegM] * vegScale, 0.0);
+        vec3 vegDir = normalize(uVegCam - vegMid);
+        vec3 vegRight = normalize(cross(vec3(0.0, 1.0, 0.0), vegDir) + vec3(1e-5, 0.0, 0.0));
+        vec3 vegUp = cross(vegDir, vegRight);
+        vec3 objectNormal = vegDir;`
       )
       .replace(
         '#include <begin_vertex>',
-        `float vegHalfW = vegDim.y * 0.5 * vegScale;
-        float vegH = mix(vegDim.x, vegDim.y, vegTop) * vegScale;
-        vec3 vegCenter = iPos.xyz + vec3(0.0, mix(vegDim.x * 0.5, vegDim.z, vegTop) * vegScale, 0.0);
-        vec3 transformed = vegCenter + vegRight * (vegCorner.x - 0.5) * 2.0 * vegHalfW + vegUp * (vegCorner.y - 0.5) * vegH;
-        float vegIn = smoothstep(uVegFade.x, uVegFade.y, vegD);
-        float vegOut = 1.0 - smoothstep(uVegFade.z, uVegFade.w, vegD);
-        float vegThin = 1.0 - smoothstep(vegKeep * 0.8, vegKeep, vegRank);
-        vVegFade = vegIn * vegOut * vegThin * step(0.001, iPos.w);
-        if (vVegFade < 0.002) transformed = iPos.xyz;
-        vVegUv = vegCorner;
-        vVegSp = float(vegSp);
-        vVegTop = vegTop;
-        vVegTint = vec3(iAux.z);
-        if (iAux.y >= 0.0) {
-          vec3 vegRatio = clamp(vegUnpack(iAux.y) * uVegSatGain / uVegLeaf[vegSp], vec3(0.45), vec3(${SAT_RATIO_MAX.toFixed(2)}));
-          vVegTint *= mix(vec3(1.0), vegRatio, ${SAT_MIX.toFixed(2)});
-        }`
+        `float vegC = cos(iAux.x);
+        float vegS = sin(iAux.x);
+        float vegAz = atan(vegC * vegDir.x - vegS * vegDir.z, vegS * vegDir.x + vegC * vegDir.z) / 6.2831853;
+        float vegEl = degrees(asin(clamp(vegDir.y, -1.0, 1.0)));
+        vegEl = vegEl < ${E[1].toFixed(1)} ? clamp((vegEl - ${E[0].toFixed(1)}) / ${(E[1] - E[0]).toFixed(1)}, 0.0, 1.0) : 1.0 + clamp((vegEl - ${E[1].toFixed(1)}) / ${(E[2] - E[1]).toFixed(1)}, 0.0, 0.999);
+        int vegE = int(floor(vegEl));
+        vVegHalf = vec4(uVegHalf[vegM * ${E.length} + vegE], uVegHalf[vegM * ${E.length} + min(vegE + 1, ${E.length - 1})]);
+        vVegLocal = (vegCorner * 2.0 - 1.0) * max(vVegHalf.xy, vVegHalf.zw);
+        vec3 transformed = vegMid + (vegRight * vVegLocal.x + vegUp * vVegLocal.y) * vegScale;
+        vVegView = vec3(fract(vegAz + 1.0) * ${IMPOSTOR_AZIMUTHS.toFixed(1)}, vegEl, float(vegM));
+        vVegRot = vec2(vegC, vegS);
+        vVegIn = smoothstep(uVegFade.x, uVegFade.y, vegD);
+        vVegFade = step(0.02, vegScale);
+        if (vVegFade < 0.5 || vVegIn < 0.002) transformed = iPos.xyz;
+        vVegTint = vegTint(iAux);
+        vVegBright = iAux.z;`
       )
+      .replace('varying float vVegIn;', 'varying float vVegIn;\nvarying float vVegBright;')
       .replace(
         '#include <worldpos_vertex>',
         `#include <worldpos_vertex>
@@ -373,34 +450,125 @@ function midMaterial(shared: ReturnType<typeof vegUniforms>, extra: Record<strin
         '#include <common>',
         `#include <common>
         ${COMMON_FRAGMENT_PARS}
+        ${DITHER_PARS}
         uniform sampler2D uVegAtlas;
-        varying vec2 vVegUv;
-        varying float vVegSp;
-        varying float vVegTop;
-        varying vec3 vVegTint;`
+        uniform sampler2D uVegAtlasN;
+        varying vec2 vVegLocal;
+        varying vec4 vVegHalf;
+        varying vec3 vVegView;
+        varying vec2 vVegRot;
+        varying float vVegIn;
+        varying float vVegBright;`
       )
       .replace(
         '#include <map_fragment>',
-        `{
-          // 欄內縮半個像素以上，避免取樣到相鄰樹種或另一列
-          vec2 vegIn = clamp(vVegUv, vec2(0.006), vec2(0.994));
-          vec2 vegA = vec2((vVegSp + vegIn.x) * ${(1 / SPECIES_COUNT).toFixed(6)}, vegIn.y * 0.5);
-          vec4 vegSide = texture2D(uVegAtlas, vegA);
-          vec4 vegTopC = texture2D(uVegAtlas, vegA + vec2(0.0, 0.5));
-          vec4 vegCol = mix(vegSide, vegTopC, vVegTop);
-          diffuseColor.rgb *= vegCol.rgb * vVegTint;
-          diffuseColor.a = vegCol.a;
-        }`
+        `vec2 vegPx = dFdx(vVegLocal), vegPy = dFdy(vVegLocal);
+        float vegDi = vegIgn(gl_FragCoord.xy);
+        // 近、遠景互補：近景保留抖動值較小的像素，遠景保留其餘
+        if (vegDi > vVegFade || vegDi < 1.0 - vVegIn) discard;
+        float vegE = floor(vVegView.y), vegEf = smoothstep(0.3, 0.7, vVegView.y - vegE);
+        float vegHi = step(vegIgn(gl_FragCoord.yx + 17.0), vegEf);
+        float vegA = floor(vVegView.x), vegAf = smoothstep(0.3, 0.7, vVegView.x - vegA);
+        vegA = mod(vegA + step(vegIgn(gl_FragCoord.xy + 41.0), vegAf), ${IMPOSTOR_AZIMUTHS.toFixed(1)});
+        vec2 vegH = mix(vVegHalf.xy, vVegHalf.zw, vegHi);
+        vec2 vegUv = vVegLocal / vegH * 0.5 + 0.5;
+        // 視角逐像素切換，不能用貼圖座標的自動微分：由連續的面片座標算
+        vec2 vegK = vec2(${(0.5 / cols).toFixed(8)}, ${(0.5 / MODEL_COUNT).toFixed(8)}) / vegH;
+        vec2 vegDx = vegPx * vegK, vegDy = vegPy * vegK;
+        if (vegUv.x < 0.0 || vegUv.y < 0.0 || vegUv.x > 1.0 || vegUv.y > 1.0) discard;
+        vec2 vegCell = vec2((vegE + vegHi) * ${IMPOSTOR_AZIMUTHS.toFixed(1)} + vegA + clamp(vegUv.x, 0.01, 0.99), vVegView.z + clamp(vegUv.y, 0.01, 0.99)) / vec2(${cols.toFixed(1)}, ${MODEL_COUNT.toFixed(1)});
+        vec4 vegCol = textureGrad(uVegAtlas, vegCell, vegDx, vegDy);
+        vec4 vegNor = textureGrad(uVegAtlasN, vegCell, vegDx, vegDy);
+        float vegMip = max(0.0, log2(max(length(vegDx * vec2(${(cols * IMPOSTOR_CELL_PX).toFixed(1)}, ${(MODEL_COUNT * IMPOSTOR_CELL_PX).toFixed(1)})), 1e-3)));
+        if (vegCol.a < mix(0.45, 0.22, min(vegMip / 3.0, 1.0))) discard;
+        vegCol.rgb /= max(vegCol.a, 0.1); // 圖集背景為 0：還原葉緣顏色
+        diffuseColor.rgb *= vegCol.rgb * vegCol.rgb * vVegBright * mix(vec3(1.0), vVegTint, vegNor.a);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vegSoft(diffuseColor.rgb), vegNor.a);`
       )
       .replace(
-        '#include <alphatest_fragment>',
-        `if (diffuseColor.a < 0.42) discard;
-        ${DITHER}
-        diffuseColor.a = 1.0;`
-      );
+        '#include <normal_fragment_maps>',
+        `vec3 vegN = vegNor.xyz * 2.0 - 1.0;
+        normal = normalize(mat3(viewMatrix) * vec3(vVegRot.x * vegN.x + vVegRot.y * vegN.z, vegN.y, vVegRot.x * vegN.z - vVegRot.y * vegN.x));`
+      )
+      .replace('#include <lights_physical_fragment>', MATTE)
+      .replace('#include <lights_fragment_end>', transmit('normal', '0.8'));
     applyFarShadow(shader);
   };
-  mat.customProgramCacheKey = () => 'veg-mid-v2';
+  mat.customProgramCacheKey = () => 'veg-mid-r5';
+  return mat;
+}
+
+/** 樹影：貼著坡面、沿太陽方向拉長的柔邊暗影（近距陰影圖只涵蓋飛機周圍，樹木不畫進去） */
+function shadeMaterial(shared: { uVegCam: THREE.IUniform; uShadeFar: THREE.IUniform }): THREE.ShaderMaterial {
+  const mat = new THREE.ShaderMaterial({
+    name: 'VegetationShade',
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    fog: true,
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {}]),
+    vertexShader: /* glsl */ `
+      attribute vec4 iPos;   // 樹根位置、縮放
+      attribute vec4 iAux;   // 坡度 x、坡度 z、樹冠半寬、樹冠中心高度
+      attribute vec2 vegCorner;
+      uniform vec3 uVegCam;
+      uniform vec4 uSunState;
+      uniform float uShadeFar;
+      varying vec2 vP;
+      varying vec4 vE;       // 影子中心距離、半長、半寬、直射強度
+      varying float vFar;
+      varying float vSeed;
+      #include <common>
+      #include <fog_pars_vertex>
+      #include <logdepthbuf_pars_vertex>
+      void main() {
+        float w = iAux.z * iPos.w, h = iAux.w * iPos.w;
+        float lh = length(uSunState.xz);
+        vec2 s = lh > 1e-3 ? -uSunState.xz / lh : vec2(1.0, 0.0);
+        float cot = min(lh / max(uSunState.y, 0.05), 3.0);
+        vE = vec4(h * cot, w + 0.4 * h * cot, w, uSunState.w * smoothstep(0.03, 0.12, uSunState.y));
+        float a0 = -w, a1 = vE.x + vE.y;
+        vP = vec2(mix(a0, a1, vegCorner.x), (vegCorner.y * 2.0 - 1.0) * w);
+        vec2 q = s * vP.x + vec2(-s.y, s.x) * vP.y;
+        vec3 p = iPos.xyz + vec3(q.x, 0.25 + dot(iAux.xy, q), q.y);
+        float d = distance(iPos.xyz, uVegCam);
+        vFar = (1.0 - smoothstep(uShadeFar * 0.7, uShadeFar, d)) * step(0.001, iPos.w);
+        if (vFar < 0.002) p = iPos.xyz;
+        vSeed = iPos.x * 0.37 + iPos.z * 0.23;
+        vec4 mvPosition = viewMatrix * modelMatrix * vec4(p, 1.0);
+        // 沿視線往相機移近一點：螢幕位置不變，只避開與地形三角面的交錯
+        mvPosition.xyz *= 1.0 - min(0.2, 1.5 / max(length(mvPosition.xyz), 1.0) + 0.004);
+        gl_Position = projectionMatrix * mvPosition;
+        #include <logdepthbuf_vertex>
+        #include <fog_vertex>
+      }`,
+    fragmentShader: /* glsl */ `
+      varying vec2 vP;
+      varying vec4 vE;
+      varying float vFar;
+      varying float vSeed;
+      #include <common>
+      #include <fog_pars_fragment>
+      #include <logdepthbuf_pars_fragment>
+      void main() {
+        #include <logdepthbuf_fragment>
+        vec2 e = vec2((vP.x - vE.x) / vE.y, vP.y / vE.z);
+        // 樹冠輪廓的不規則邊緣與葉隙光斑
+        float ang = atan(e.y, e.x);
+        float rim = 0.09 * sin(ang * 5.0 + vSeed) + 0.06 * sin(ang * 11.0 + vSeed * 2.3);
+        float gap = sin(vP.x * 2.3 + vSeed) * sin(vP.y * 2.7 - vSeed) * 0.5 + sin(vP.x * 5.1) * sin(vP.y * 4.3 + vSeed) * 0.5;
+        float blob = 1.0 - smoothstep(0.62, 0.98, length(e) + rim);
+        blob *= 0.86 + 0.14 * gap;
+        // 樹幹的影子
+        blob = max(blob, (1.0 - smoothstep(0.2, 0.55, abs(vP.y))) * step(0.0, vP.x) * step(vP.x, vE.x) * 0.8);
+        float ao = 0.34 * (1.0 - smoothstep(0.0, 0.95, length(vP) / vE.z));
+        float a = (1.0 - (1.0 - 0.62 * vE.w * blob) * (1.0 - ao)) * vFar;
+        gl_FragColor = vec4(0.0, 0.0, 0.0, a);
+        // 霧：黑色先混入霧色，疊在已有霧的地面上結果與「先變暗、再起霧」相同
+        #include <fog_fragment>
+      }`,
+  });
+  Object.assign(mat.uniforms, shared, { uSunState: sunState });
   return mat;
 }
 
@@ -433,10 +601,19 @@ export class VegetationSystem {
   private readonly nearPools: InstancePool[];
   private readonly midPool: InstancePool;
   private readonly nearMeshes: THREE.Mesh[] = [];
+  private readonly shadePool: InstancePool;
+  private readonly shadeFar = { value: SHADE_FAR_M };
+  private readonly foliageUniforms: Record<string, THREE.IUniform>;
+  private foliage: THREE.Texture | null = null;
+  private foliageN: THREE.Texture | null = null;
+  private loading = false;
+  private tries = 0;
+  private retryIn = 0;
+  private disposed = false;
   private readonly midMesh: THREE.Mesh;
   private readonly cells = new Map<string, Cell>();
   private settings: VegetationSettings = { ...VEGETATION_OFF };
-  private atlas: THREE.WebGLRenderTarget | null = null;
+  private atlas: ImpostorAtlas | null = null;
   private renderer: THREE.WebGLRenderer | null = null;
   private readonly anchor = new THREE.Vector3(Infinity, 0, Infinity);
   private readonly lastScan = new THREE.Vector3(Infinity, 0, Infinity);
@@ -456,16 +633,17 @@ export class VegetationSystem {
     b: new Float32Array(SUB_N * SUB_N),
   };
 
-  constructor(private readonly terrain: TerrainStreamer, nearCapacity = 49152, midCapacity = 327680) {
+  constructor(private readonly terrain: TerrainStreamer, nearCapacity = 16384, midCapacity = 393216) {
     this.group.name = 'Vegetation';
     this.group.userData.noFarShadow = true;
     this.models = buildTreeModels();
     this.nearPools = this.models.map((m) => new InstancePool(m.geometry, nearCapacity));
     const leafUniform = { value: this.models.map((m) => new THREE.Vector3(m.foliage.r, m.foliage.g, m.foliage.b)) };
-    this.models.forEach((m, s) => {
-      const mat = nearMaterial(m, this.shared, leafUniform);
-      this.materials.push(mat);
-      const mesh = new THREE.Mesh(this.nearPools[s].geo, mat);
+    this.foliageUniforms = { uFoliage: { value: null }, uFoliageN: { value: null }, uVegLeaf: leafUniform };
+    const nearMat = nearMaterial(this.shared, this.foliageUniforms);
+    this.materials.push(nearMat);
+    this.models.forEach((_, s) => {
+      const mesh = new THREE.Mesh(this.nearPools[s].geo, nearMat);
       mesh.name = `Vegetation_Near_${s}`;
       mesh.frustumCulled = false;
       // S5：樹葉片段著色器有 discard，Apple 等分塊式 GPU 無法提前剔除；排在地形與建築之後畫，
@@ -477,10 +655,11 @@ export class VegetationSystem {
       this.nearMeshes.push(mesh);
       this.group.add(mesh);
     });
-    const dims = this.models.map((m) => new THREE.Vector4(m.height, m.width, m.crownY, 0));
     this.midExtra = {
       uVegAtlas: { value: null },
-      uVegDims: { value: dims },
+      uVegAtlasN: { value: null },
+      uVegHalf: { value: Array.from({ length: MODEL_COUNT * IMPOSTOR_ELEVATIONS.length }, () => new THREE.Vector2(1, 1)) },
+      uVegCenter: { value: new Array(MODEL_COUNT).fill(1) },
       uVegLeaf: leafUniform,
       uVegKeep: { value: new THREE.Vector3(400, KEEP_EXP, KEEP_MIN) },
     };
@@ -494,6 +673,16 @@ export class VegetationSystem {
     this.midMesh.userData.noFarShadow = true;
     this.midMesh.visible = false;
     this.group.add(this.midMesh);
+    this.shadePool = new InstancePool(quadGeometry(), 32768);
+    const shadeMat = shadeMaterial({ uVegCam: this.shared.uVegCam, uShadeFar: this.shadeFar });
+    this.materials.push(shadeMat);
+    const shade = new THREE.Mesh(this.shadePool.geo, shadeMat);
+    shade.name = 'Vegetation_Shade';
+    shade.frustumCulled = false;
+    shade.userData.noFarShadow = true;
+    // 透明物件最先畫：疊在地面上，之後的水花、雲與特效才不會被它影響
+    shade.renderOrder = -1;
+    this.group.add(shade);
     this.group.visible = false;
 
     terrain.onSatelliteImage((id, image, frame) => this.mask.ingest(id, image, frame));
@@ -516,9 +705,45 @@ export class VegetationSystem {
   /** 烘焙遠景圖集（需要繪製器；WebGL 環境遺失恢復後再呼叫一次） */
   prepare(renderer: THREE.WebGLRenderer): void {
     this.renderer = renderer;
-    if (!this.settings.enabled) return;
-    this.atlas = bakeImpostorAtlas(renderer, this.models, this.atlas ?? undefined);
-    this.midExtra.uVegAtlas.value = this.atlas.texture;
+    if (!this.settings.enabled || !this.foliage) return;
+    const a = (this.atlas = bakeImpostorAtlas(renderer, this.models, this.foliage, this.atlas ?? undefined));
+    this.midExtra.uVegAtlas.value = a.color.texture;
+    this.midExtra.uVegAtlasN.value = a.normal.texture;
+    this.midExtra.uVegHalf.value = a.half;
+    this.midExtra.uVegCenter.value = a.centerY;
+  }
+
+  /** 背景下載枝葉貼圖，完成後烘焙遠景圖集；失敗時隔幾秒重試 */
+  private ensureFoliage(dt: number): boolean {
+    if (this.atlas) return true;
+    this.retryIn -= dt;
+    if (this.loading || this.retryIn > 0 || this.tries >= FOLIAGE_MAX_TRIES || !this.renderer) return false;
+    this.loading = true;
+    this.tries++;
+    const loader = new THREE.TextureLoader();
+    Promise.all([loader.loadAsync(FOLIAGE_URL), loader.loadAsync(FOLIAGE_N_URL)])
+      .then(([c, n]) => {
+        this.loading = false;
+        if (this.disposed) {
+          c.dispose();
+          n.dispose();
+          return;
+        }
+        c.colorSpace = THREE.SRGBColorSpace;
+        c.anisotropy = 4;
+        this.foliage = c;
+        this.foliageN = n;
+        this.foliageUniforms.uFoliage.value = c;
+        this.foliageUniforms.uFoliageN.value = n;
+        if (this.renderer) this.prepare(this.renderer);
+        this.group.visible = this.settings.enabled;
+      })
+      .catch((err) => {
+        this.loading = false;
+        this.retryIn = FOLIAGE_RETRY_S;
+        console.warn('[vegetation] 枝葉貼圖載入失敗：', err);
+      });
+    return false;
   }
 
   apply(settings: VegetationSettings): void {
@@ -531,16 +756,21 @@ export class VegetationSystem {
       prev.density !== settings.density;
     if (!changed) return;
     this.clearAll();
-    this.group.visible = settings.enabled;
     if (settings.enabled && !this.atlas && this.renderer) this.prepare(this.renderer);
+    this.group.visible = settings.enabled && this.atlas !== null;
     const near = Math.max(0, settings.nearM);
     // 近景在 [0.85, 1] × nearM 淡出，遠景同一區間淡入；遠景在 [0.85, 1] × farM 淡出
     this.shared.uVegFade.value.set(near * 0.85, Math.max(near, 1), 0, 0);
     if (near > 0) this.midShared.uVegFade.value.set(near * 0.85, near, settings.farM * 0.85, settings.farM);
     else this.midShared.uVegFade.value.set(-2, -1, settings.farM * 0.85, settings.farM);
-    (this.midExtra.uVegKeep.value as THREE.Vector3).set(Math.max(near, 250) * 1.6, KEEP_EXP, KEEP_MIN);
+    (this.midExtra.uVegKeep.value as THREE.Vector3).set(this.keepRef(), KEEP_EXP, KEEP_MIN);
+    this.shadeFar.value = Math.min(SHADE_FAR_M, settings.farM * 0.3);
     for (const m of this.nearMeshes) m.visible = near > 0;
     this.midMesh.visible = settings.enabled;
+  }
+
+  private keepRef(): number {
+    return Math.max(300, this.settings.farM * KEEP_REF);
   }
 
   private clearAll(): void {
@@ -548,6 +778,7 @@ export class VegetationSystem {
     this.heightQueue.clear();
     for (const p of this.nearPools) p.clearAll();
     this.midPool.clearAll();
+    this.shadePool.clearAll();
     this.anchor.set(Infinity, 0, Infinity);
     this.lastScan.set(Infinity, 0, Infinity);
   }
@@ -583,6 +814,7 @@ export class VegetationSystem {
 
   update(cam: THREE.Vector3, dt: number): void {
     if (!this.settings.enabled) return;
+    if (!this.ensureFoliage(dt)) return;
     this.time += dt;
     const { farM, nearM } = this.settings;
     // 原點：每 12 km 重設一次，讓實例座標保持小數值（浮點精度）
@@ -660,7 +892,7 @@ export class VegetationSystem {
     }
 
     // 4. 依距離把格子放進近景／遠景緩衝
-    const keepRef = Math.max(nearM, 250) * 1.6;
+    const keepRef = this.keepRef();
     for (const c of this.cells.values()) {
       if (c.state !== 'ready') continue;
       const dMin = Math.max(0, c.dist - CELL_M * 0.71);
@@ -675,10 +907,14 @@ export class VegetationSystem {
         while (level < KEEP_LEVELS.length - 1 && KEEP_LEVELS[level + 1] >= keep) level++;
         if (!c.mid || c.midLevel !== level) this.fillMid(c, level);
       } else if (c.mid) this.releaseMid(c);
+      const wantShade = dMin < this.shadeFar.value;
+      if (wantShade && !c.shade) this.fillShade(c);
+      else if (!wantShade && c.shade) this.releaseShade(c);
     }
 
     for (const p of this.nearPools) p.flush();
     this.midPool.flush();
+    this.shadePool.flush();
   }
 
   private cellDistance(cx: number, cz: number, cam: THREE.Vector3, groundY: number): number {
@@ -700,11 +936,14 @@ export class VegetationSystem {
       pz: new Float32Array(0),
       aux: new Float32Array(0),
       scale: new Float32Array(0),
-      species: new Uint8Array(0),
+      model: new Uint8Array(0),
+      slope: new Float32Array(0),
+      open: new Uint8Array(0),
       rank: new Float32Array(0),
       maskLevel: -1,
       near: null,
       mid: null,
+      shade: null,
       midLevel: -1,
       heightDirty: false,
       regen: false,
@@ -787,7 +1026,9 @@ export class VegetationSystem {
     const pz = new Float32Array(max);
     const scale = new Float32Array(max);
     const aux = new Float32Array(max * 4);
-    const species = new Uint8Array(max);
+    const model = new Uint8Array(max);
+    const slope = new Float32Array(max * 2);
+    const open = new Uint8Array(max);
     const rank = new Float32Array(max);
     let n = 0;
     const gx0 = c.cx * CAND_PER_SIDE;
@@ -823,7 +1064,12 @@ export class VegetationSystem {
         py[n] = y - 0.25;
         pz[n] = z - this.anchor.z;
         scale[n] = heightFactor(site, hash2(gx, gz, 3));
-        species[n] = sp;
+        const variants = SPECIES_MODELS[sp];
+        const mi = variants[Math.min(variants.length - 1, Math.floor(hash2(gx, gz, 8) * variants.length))];
+        model[n] = mi;
+        slope[n * 2] = ((h[k + 1] - h[k]) * (1 - tj) + (h[k + SUB_N + 1] - h[k + SUB_N]) * tj) / SUB_M;
+        slope[n * 2 + 1] = ((h[k + SUB_N] - h[k]) * (1 - ti) + (h[k + SUB_N + 1] - h[k + 1]) * ti) / SUB_M;
+        open[n] = p < SHADE_MAX_DENSITY ? 1 : 0;
         rank[n] = hash2(gx, gz, 7);
         aux[n * 4] = hash2(gx, gz, 4) * Math.PI * 2;
         // 只有影像本身是植被時才取它的顏色（灰白的路面、屋頂、裸地不拿來染樹冠）
@@ -835,7 +1081,7 @@ export class VegetationSystem {
           aux[n * 4 + 1] = packRgb(bil(sr) * (1 + hj * 0.05), bil(sg) * (1 + hj * 0.02), bil(sb) * (1 - hj * 0.08));
         } else aux[n * 4 + 1] = -1;
         aux[n * 4 + 2] = 0.8 + hash2(gx, gz, 6) * 0.35;
-        aux[n * 4 + 3] = sp + rank[n] * 0.99;
+        aux[n * 4 + 3] = mi + rank[n] * 0.99;
         n++;
       }
     }
@@ -845,7 +1091,9 @@ export class VegetationSystem {
     c.pz = pz.slice(0, n);
     c.scale = scale.slice(0, n);
     c.aux = aux.slice(0, n * 4);
-    c.species = species.slice(0, n);
+    c.model = model.slice(0, n);
+    c.slope = slope.slice(0, n * 2);
+    c.open = open.slice(0, n);
     c.rank = rank.slice(0, n);
     c.state = n > 0 ? 'ready' : 'empty';
     c.heightDirty = false;
@@ -862,13 +1110,14 @@ export class VegetationSystem {
       this.fillNear(c);
     }
     if (c.mid) this.fillMid(c, c.midLevel);
+    this.releaseShade(c);
   }
 
   private fillNear(c: Cell): void {
-    const counts = new Array(SPECIES_COUNT).fill(0);
-    for (let i = 0; i < c.n; i++) counts[c.species[i]]++;
+    const counts = new Array(MODEL_COUNT).fill(0);
+    for (let i = 0; i < c.n; i++) counts[c.model[i]]++;
     const blocks: number[][] = [];
-    for (let s = 0; s < SPECIES_COUNT; s++) {
+    for (let s = 0; s < MODEL_COUNT; s++) {
       const b = this.nearPools[s].alloc(counts[s]);
       if (!b) {
         // 緩衝已滿：放棄這格的近景（遠景仍顯示）
@@ -877,13 +1126,13 @@ export class VegetationSystem {
       }
       blocks.push(b);
     }
-    const idx = new Array(SPECIES_COUNT).fill(0);
+    const idx = new Array(MODEL_COUNT).fill(0);
     for (let i = 0; i < c.n; i++) {
-      const s = c.species[i];
+      const s = c.model[i];
       const a = i * 4;
       this.nearPools[s].write(blocks[s], idx[s]++, c.px[i], c.py[i], c.pz[i], c.scale[i], c.aux[a], c.aux[a + 1], c.aux[a + 2], c.aux[a + 3]);
     }
-    for (let s = 0; s < SPECIES_COUNT; s++) this.nearPools[s].clearTail(blocks[s], idx[s]);
+    for (let s = 0; s < MODEL_COUNT; s++) this.nearPools[s].clearTail(blocks[s], idx[s]);
     c.near = blocks;
   }
 
@@ -920,7 +1169,29 @@ export class VegetationSystem {
     c.midLevel = -1;
   }
 
+  private fillShade(c: Cell): void {
+    let count = 0;
+    for (let i = 0; i < c.n; i++) count += c.open[i];
+    const b = this.shadePool.alloc(count);
+    if (!b) return;
+    let j = 0;
+    for (let i = 0; i < c.n; i++) {
+      if (!c.open[i]) continue;
+      const m = this.models[c.model[i]];
+      this.shadePool.write(b, j++, c.px[i], c.py[i], c.pz[i], c.scale[i], c.slope[i * 2], c.slope[i * 2 + 1], m.width * 0.46, m.crownY);
+    }
+    this.shadePool.clearTail(b, j);
+    c.shade = b;
+  }
+
+  private releaseShade(c: Cell): void {
+    if (!c.shade) return;
+    this.shadePool.release(c.shade);
+    c.shade = null;
+  }
+
   private releaseCell(c: Cell): void {
+    this.releaseShade(c);
     this.releaseNear(c);
     this.releaseMid(c);
     c.state = 'new';
@@ -930,9 +1201,14 @@ export class VegetationSystem {
   dispose(): void {
     for (const p of this.nearPools) p.dispose();
     this.midPool.dispose();
+    this.shadePool.dispose();
     for (const m of this.materials) m.dispose();
     for (const m of this.models) m.geometry.dispose();
-    this.atlas?.dispose();
+    this.atlas?.color.dispose();
+    this.atlas?.normal.dispose();
+    this.foliage?.dispose();
+    this.foliageN?.dispose();
+    this.disposed = true;
   }
 }
 
