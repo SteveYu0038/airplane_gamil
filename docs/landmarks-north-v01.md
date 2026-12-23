@@ -47,14 +47,16 @@
 
 ```bash
 python3 tools/blender/build_landmarks_north.py LandmarksNorth_v01.blend north_raw.glb <貼圖資料夾>
+node tools/assets/optimize/split-lod.mjs --base north_raw.glb base.glb
 node tools/assets/optimize/split-lod.mjs north_raw.glb north_far.glb north_near.glb
+node tools/assets/optimize/optimize.mjs base.glb       public/models/landmarks_base.glb
 node tools/assets/optimize/optimize.mjs north_far.glb  public/models/landmarks_north.glb
 node tools/assets/optimize/optimize.mjs north_near.glb public/models/landmarks_north_near.glb
 ```
 
 ## 4. 遊戲端
 
-1. **分兩檔延後下載**：整套放同一檔時首次載入為 25.64 MiB，超過 24 MiB 上限。因此拆成遠景檔（LOD1＋全部貼圖，1.47 MiB，相機 42 km 內下載）與近景檔（LOD0，沒有貼圖，3.87 MiB，接近到 LOD0 切換距離的 1.35 倍才下載）。細節沒有刪減，首次載入降為 21.91 MiB（91%）。
+1. **分兩檔延後下載**：整套放同一檔時首次載入為 25.64 MiB，超過 24 MiB 上限。因此拆成遠景檔（LOD1，相機 42 km 內下載）與近景檔（LOD0，3.87 MiB，接近到 LOD0 切換距離的 1.35 倍才下載）。貼圖原本放在遠景檔（合計 1.47 MiB）；第三批起移到所有套件共用的 `landmarks_base.glb`（0.57 MiB），遠景檔減為 0.91 MiB，見 [landmarks-south-v01.md](landmarks-south-v01.md)。細節沒有刪減，首次載入降為 21.91 MiB（91%）。
 2. **分層距離**（`qualityProfiles.landmarks`，80 m 高的建築；越高越遠，倍率 0.6～2.2）：
 
    | 畫質 | LOD0 | 隱藏 |
@@ -65,7 +67,7 @@ node tools/assets/optimize/optimize.mjs north_near.glb public/models/landmarks_n
    | 低 | 1.2 km | 12 km |
 
 3. **繪製呼叫**：同材質的所有地標放進同一個 `BatchedMesh`，逐一剔除看不到的地標。每檔最多 16 次，不會隨地標數增加。
-4. **場地**（`src/sim/landmarkSites.ts`）：世界資料 `world_layout_v09.json` 的 `landmarks[].model` 記錄場地圓與壓平高度。場地內不放城市建築、樹木與道路，地形壓平後以 140 m 過渡。
+4. **場地**（`src/sim/landmarkSites.ts`）：世界資料（`world_layout_v09.json` 起）的 `landmarks[].model` 記錄場地圓與壓平高度。場地內不放城市建築、樹木與道路，地形壓平後以 140 m 過渡。
 5. **夜間**：窗光沿用逐窗亮暗，外牆與屋頂加上泛光照明（材質發光項，不新增光源），航空障礙燈閃爍。
 6. 12 處都會出現在大地圖的地標清單，可設為導航目標。
 

@@ -19,8 +19,9 @@
       "models/airport_kit.glb",
       "models/city_kit.glb",
       "models/landmark_taipei_101.glb",
+      "models/landmarks_base.glb",
       "models/landmarks_north.glb",
-      "world/world_layout_v09.json",
+      "world/world_layout_v10.json",
       "world/overview_v03.bin",
       "world/sat/v01/overview.webp",
       "world/region_kinmen_height_v02.bin",
@@ -153,6 +154,76 @@
       "groupByFallback": "共用",
       "maxTrianglesPerGroup": 120000,
       "maxFileBytes": 8388608
+    },
+    {
+      "file": "landmarks_central.glb",
+      "tier": "B",
+      "groupBy": "^LM_([a-z0-9_]+?)(?:_LOD\\d|_Wheel)?$",
+      "groupByFallback": "共用",
+      "maxTrianglesPerGroup": 60000,
+      "maxFileBytes": 8388608
+    },
+    {
+      "file": "landmarks_central_near.glb",
+      "tier": "B",
+      "groupBy": "^LM_([a-z0-9_]+?)(?:_LOD\\d|_Wheel)?$",
+      "groupByFallback": "共用",
+      "maxTrianglesPerGroup": 120000,
+      "maxFileBytes": 8388608
+    },
+    {
+      "file": "landmarks_kaohsiung.glb",
+      "tier": "B",
+      "groupBy": "^LM_([a-z0-9_]+?)(?:_LOD\\d|_Wheel)?$",
+      "groupByFallback": "共用",
+      "maxTrianglesPerGroup": 60000,
+      "maxFileBytes": 8388608
+    },
+    {
+      "file": "landmarks_kaohsiung_near.glb",
+      "tier": "B",
+      "groupBy": "^LM_([a-z0-9_]+?)(?:_LOD\\d|_Wheel)?$",
+      "groupByFallback": "共用",
+      "maxTrianglesPerGroup": 120000,
+      "maxFileBytes": 8388608
+    },
+    {
+      "file": "landmarks_south.glb",
+      "tier": "B",
+      "groupBy": "^LM_([a-z0-9_]+?)(?:_LOD\\d|_Wheel)?$",
+      "groupByFallback": "共用",
+      "maxTrianglesPerGroup": 60000,
+      "maxFileBytes": 8388608
+    },
+    {
+      "file": "landmarks_south_near.glb",
+      "tier": "B",
+      "groupBy": "^LM_([a-z0-9_]+?)(?:_LOD\\d|_Wheel)?$",
+      "groupByFallback": "共用",
+      "maxTrianglesPerGroup": 120000,
+      "maxFileBytes": 8388608
+    },
+    {
+      "file": "landmarks_island.glb",
+      "tier": "B",
+      "groupBy": "^LM_([a-z0-9_]+?)(?:_LOD\\d|_Wheel)?$",
+      "groupByFallback": "共用",
+      "maxTrianglesPerGroup": 60000,
+      "maxFileBytes": 8388608
+    },
+    {
+      "file": "landmarks_island_near.glb",
+      "tier": "B",
+      "groupBy": "^LM_([a-z0-9_]+?)(?:_LOD\\d|_Wheel)?$",
+      "groupByFallback": "共用",
+      "maxTrianglesPerGroup": 120000,
+      "maxFileBytes": 8388608
+    },
+    {
+      "file": "landmarks_base.glb",
+      "tier": "B",
+      "maxTrianglesPerNode": 4,
+      "maxFileBytes": 4194304
     }
   ]
 }

@@ -1,10 +1,11 @@
 import * as THREE from 'three';
-import { LANDCOVER, getWorldLayout, loadTilesAround, sampleLandcover, sampleTerrainHeight, type WorldLandmark } from '../sim/terrainData';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { LANDCOVER, getWorldLayout, isInLandmarkSite, loadTilesAround, sampleLandcover, sampleTerrainHeight, type WorldLandmark } from '../sim/terrainData';
 
 /**
- * 中南部地標（世界地圖計畫 W2）：高雄 85 大樓、鵝鑾鼻燈塔、高雄港貨櫃碼頭、日月潭湖面。
+ * 需要依地形現場產生的中南部地標（世界地圖計畫 W2）：高雄港貨櫃碼頭、日月潭湖面、鵝鑾鼻燈塔光束。
+ * 建築本體（高雄 85 大樓、鵝鑾鼻燈塔等）自世界資料 v10 起改用精細模型，見 landmarks/landmarkSystem.ts。
  * - 地標在台灣本島分塊範圍內，啟動時分塊尚未載入；相機接近（45 km 內）時先載入周邊分塊，再依精確地形建立。
- * - 外形為依公開照片印象的程序化簡化模型，尺寸取公開資料概略值（需驗證）；不使用受保護的設計細節。
  * - 每個地標 1～4 次繪製呼叫；同類零件以 InstancedMesh 合併。
  */
 export interface SouthLandmarksBundle {
@@ -60,40 +61,8 @@ export function buildSouthLandmarks(): SouthLandmarksBundle {
   };
 
   // ---------------------------------------------------------------------------
-  // 高雄 85 大樓：兩支塔腳在約 35 樓處合併，向上收成中央塔身與尖塔，總高約 347.5 m（公開資料概略值，需驗證）
+  // 鵝鑾鼻燈塔的旋轉光束：兩支細長圓錐，只在黃昏、夜間顯示（塔身模型在 landmarks_south.glb）
   // ---------------------------------------------------------------------------
-  const glassBlue = std({ color: 0x3b5568, roughness: 0.22, metalness: 0.6, emissive: 0xffd9a0, emissiveIntensity: 0 });
-  nightMats.push({ mat: glassBlue, day: 0, dusk: 0.28 });
-  const podiumMat = std({ color: 0xb8b2a8, roughness: 0.7, metalness: 0.1 });
-  const spireMat = std({ color: 0xdfe4e8, roughness: 0.3, metalness: 0.8 });
-  const build85 = (l: WorldLandmark) => {
-    const g = new THREE.Group();
-    g.name = 'Landmark_kaohsiung_85';
-    g.position.set(l.x, sampleTerrainHeight(l.x, l.z) - 0.3, l.z);
-    g.rotation.y = 0.35; // 主立面朝西南（港區方向，推估）
-    const tower: THREE.Matrix4[] = [
-      boxMatrix(-27, 0, 0, 26, 150, 46), // 西側塔腳
-      boxMatrix(27, 0, 0, 26, 150, 46), // 東側塔腳
-      boxMatrix(0, 150, 0, 80, 40, 46), // 合併段
-      boxMatrix(0, 190, 0, 58, 60, 42),
-      boxMatrix(0, 250, 0, 38, 55, 36),
-      boxMatrix(0, 305, 0, 24, 18, 24),
-    ];
-    g.add(instanced('LM_85_Tower', unitBox, glassBlue, tower));
-    g.add(instanced('LM_85_Podium', unitBox, podiumMat, [boxMatrix(0, 0, 0, 120, 22, 85)]));
-    const spire = new THREE.Mesh(geo(new THREE.CylinderGeometry(0.6, 2.4, 25, 8).translate(0, 335.5, 0)), spireMat);
-    spire.name = 'LM_85_Spire';
-    g.add(spire);
-    return g;
-  };
-
-  // ---------------------------------------------------------------------------
-  // 鵝鑾鼻燈塔：白色圓柱塔身約 21 m、燈籠室、黑色頂蓋；夜間燈光與旋轉光束（尺寸需驗證）
-  // ---------------------------------------------------------------------------
-  const whiteMat = std({ color: 0xf4f4f0, roughness: 0.55 });
-  const blackMat = std({ color: 0x23272b, roughness: 0.5, metalness: 0.4 });
-  const lanternMat = std({ color: 0xfff6d8, roughness: 0.1, metalness: 0.2, emissive: 0xfff0c0, emissiveIntensity: 0.1 });
-  nightMats.push({ mat: lanternMat, day: 0.1, dusk: 3.2 });
   const beamMat = new THREE.MeshBasicMaterial({
     color: 0xfff1c4,
     transparent: true,
@@ -104,27 +73,11 @@ export function buildSouthLandmarks(): SouthLandmarksBundle {
     fog: false,
   });
   disposables.push(beamMat);
-  const buildLighthouse = (l: WorldLandmark) => {
-    const g = new THREE.Group();
-    g.name = 'Landmark_eluanbi_lighthouse';
-    g.position.set(l.x, sampleTerrainHeight(l.x, l.z) - 0.2, l.z);
-    const add = (gg: THREE.BufferGeometry, m: THREE.Material, name: string) => {
-      const mesh = new THREE.Mesh(geo(gg), m);
-      mesh.name = name;
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      g.add(mesh);
-      return mesh;
-    };
-    add(new THREE.CylinderGeometry(2.7, 3.4, 21, 16).translate(0, 10.5, 0), whiteMat, 'LM_Lighthouse_Tower');
-    add(new THREE.CylinderGeometry(3.6, 3.6, 0.6, 16).translate(0, 21.3, 0), blackMat, 'LM_Lighthouse_Gallery');
-    add(new THREE.CylinderGeometry(2.1, 2.1, 3.0, 12).translate(0, 23.1, 0), lanternMat, 'LM_Lighthouse_Lantern');
-    add(new THREE.ConeGeometry(2.4, 2.2, 12).translate(0, 25.7, 0), blackMat, 'LM_Lighthouse_Cap');
-    add(new THREE.BoxGeometry(14, 4.5, 9).translate(9, 2.25, 4), whiteMat, 'LM_Lighthouse_House');
-    // 旋轉光束：兩支細長圓錐（只在黃昏、夜間顯示）
+  const buildLighthouseBeam = (l: WorldLandmark) => {
     const b = new THREE.Group();
     b.name = 'LM_Lighthouse_Beam';
-    b.position.y = 23.1;
+    // 燈籠室中心離地 19.4 m（build_landmarks_south.py 的 eluanbi）
+    b.position.set(l.x, (l.model?.pad_m ?? sampleTerrainHeight(l.x, l.z)) + 19.4, l.z);
     for (const dir of [1, -1]) {
       const cone = new THREE.Mesh(geo(new THREE.ConeGeometry(28, 900, 12, 1, true).translate(0, -450, 0).rotateZ((dir * Math.PI) / 2)), beamMat);
       cone.frustumCulled = false;
@@ -133,8 +86,7 @@ export function buildSouthLandmarks(): SouthLandmarksBundle {
     b.visible = night;
     nightOnly.push(b);
     beam = b;
-    g.add(b);
-    return g;
+    return b;
   };
 
   // ---------------------------------------------------------------------------
@@ -142,32 +94,108 @@ export function buildSouthLandmarks(): SouthLandmarksBundle {
   // ---------------------------------------------------------------------------
   const craneMat = std({ color: 0xffffff, roughness: 0.55, metalness: 0.4 });
   const boxMat = std({ color: 0xffffff, roughness: 0.75, metalness: 0.2 });
+  const craneLightMat = std({ color: 0xfff3d6, roughness: 0.4, emissive: 0xffe2ad, emissiveIntensity: 0.05 });
+  nightMats.push({ mat: craneLightMat, day: 0.05, dusk: 3 });
+  /** 由方塊與斜桿合併成一座岸肩起重機（本地 −Z 朝海、Y 向上、原點在軌道中央地面） */
+  const beams = (list: Array<{ a: [number, number, number]; b: [number, number, number]; w: number; h?: number }>) => {
+    const up = new THREE.Vector3(0, 1, 0);
+    const gs = list.map(({ a, b, w, h = w }) => {
+      const p = new THREE.Vector3(...a);
+      const q = new THREE.Vector3(...b);
+      const d = q.clone().sub(p);
+      const g = new THREE.BoxGeometry(w, h, d.length());
+      const m = new THREE.Matrix4().lookAt(q, p, Math.abs(d.y) > 0.99 * d.length() ? new THREE.Vector3(0, 0, 1) : up);
+      return g.applyMatrix4(m).translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+    });
+    const out = geo(mergeGeometries(gs));
+    gs.forEach((g) => g.dispose());
+    return out;
+  };
+  // 尺寸取大型貨櫃起重機的一般規格（需驗證）：軌距 30 m、腳架寬 18 m、大梁離地 44 m、外伸 58 m、後伸 20 m、塔頂 74 m
+  const RAIL = 15;
+  const LEG = 9;
+  const GIRDER = 44;
+  const OUT = -RAIL - 58;
+  const BACK = RAIL + 20;
+  const APEX = 74;
+  const craneFrame = () => {
+    const l: Parameters<typeof beams>[0] = [];
+    for (const x of [-LEG, LEG]) {
+      l.push({ a: [x, 1.6, -RAIL], b: [x, GIRDER, -RAIL], w: 1.6, h: 2 }, { a: [x, 1.6, RAIL], b: [x, GIRDER, RAIL], w: 1.6, h: 2 });
+      l.push({ a: [x, 15, -RAIL], b: [x, 15, RAIL], w: 1.3, h: 1.8 }, { a: [x, GIRDER, -RAIL], b: [x, GIRDER, RAIL], w: 1.3, h: 1.8 });
+      l.push({ a: [x, 15, RAIL], b: [x, GIRDER, -RAIL], w: 0.9 });
+      // 海側塔架：由海側腳頂收到塔頂
+      l.push({ a: [x, GIRDER, -RAIL], b: [x * 0.35, APEX, -RAIL + 3], w: 1.2 }, { a: [x * 0.35, APEX, -RAIL + 3], b: [x, GIRDER, RAIL], w: 0.8 });
+    }
+    for (const z of [-RAIL, RAIL]) {
+      l.push({ a: [-LEG - 4, 1.6, z], b: [LEG + 4, 1.6, z], w: 1.6, h: 1.8 }, { a: [-LEG, 15, z], b: [LEG, 15, z], w: 1.3, h: 1.6 }, { a: [-LEG, GIRDER, z], b: [LEG, GIRDER, z], w: 1.5, h: 2 });
+      for (const x of [-LEG - 2.5, LEG + 2.5]) l.push({ a: [x - 2.5, 0.5, z], b: [x + 2.5, 0.5, z], w: 1, h: 1 });
+    }
+    l.push({ a: [-3.6, APEX, -RAIL + 3], b: [3.6, APEX, -RAIL + 3], w: 1.3 });
+    // 雙箱梁大梁與橫隔、前後拉桿
+    for (const x of [-3, 3]) {
+      l.push({ a: [x, GIRDER + 2, BACK], b: [x, GIRDER + 2, OUT], w: 1.1, h: 2.2 });
+      for (const z of [OUT + 4, OUT + 30]) l.push({ a: [x, APEX, -RAIL + 3], b: [x, GIRDER + 3, z], w: 0.45 });
+      l.push({ a: [x, APEX, -RAIL + 3], b: [x, GIRDER + 3, BACK - 2], w: 0.45 });
+    }
+    for (let z = OUT; z <= BACK + 0.1; z += 13.3) l.push({ a: [-3, GIRDER + 2, z], b: [3, GIRDER + 2, z], w: 0.7, h: 1.4 });
+    return beams(l);
+  };
+  /** 白色附件：機房、駕駛室、小車、吊具與鋼索 */
+  const craneExtras = () =>
+    beams([
+      { a: [0, GIRDER + 6.2, RAIL - 6], b: [0, GIRDER + 6.2, BACK - 4], w: 8, h: 6 },
+      { a: [0, GIRDER + 0.2, OUT + 24], b: [0, GIRDER + 0.2, OUT + 30], w: 5, h: 1.4 },
+      { a: [2.6, GIRDER - 2.4, OUT + 31], b: [2.6, GIRDER - 2.4, OUT + 34], w: 2.4, h: 2.8 },
+      { a: [0, 21, OUT + 21], b: [0, 21, OUT + 33.2], w: 2.4, h: 0.7 },
+      ...[-1, 1].flatMap((x) => [OUT + 25, OUT + 29].map((z) => ({ a: [x, 21, z] as [number, number, number], b: [x, GIRDER, z] as [number, number, number], w: 0.12 }))),
+      ...[-RAIL + 6, 0, RAIL - 6].map((z) => ({ a: [LEG + 1.2, 15 + ((z + RAIL) / (2 * RAIL)) * 4, z - 3] as [number, number, number], b: [LEG + 1.2, 17 + ((z + RAIL) / (2 * RAIL)) * 4, z + 3] as [number, number, number], w: 1, h: 0.2 })),
+    ]);
+  /** 投光燈：大梁下緣與橫梁，夜間發亮 */
+  const craneLamps = () => beams([-1, 1].flatMap((x) => [OUT + 8, OUT + 26, OUT + 44, -RAIL, 0, RAIL].map((z) => ({ a: [x * 3, GIRDER + 0.7, z - 0.7] as [number, number, number], b: [x * 3, GIRDER + 0.7, z + 0.7] as [number, number, number], w: 0.9, h: 0.35 }))));
+  const quayMat = std({ color: 0x9b9a94, roughness: 0.9 });
+  /** 碼頭面最低標高（公尺，推估） */
+  const QUAY_TOP_M = 2.2;
   const buildPort = (l: WorldLandmark) => {
     const g = new THREE.Group();
     g.name = 'Landmark_kaohsiung_port';
-    // 找岸線：陸地點，且朝某方向 50 m 內為海
-    const sites: Array<{ x: number; z: number; yaw: number }> = [];
+    // 找船席：岸線陸地點，朝某方向 50～90 m 為海、背後 60 m 為平緩陸地。
+    // 只取港區南側（北側岸邊是展覽館與流行音樂中心），並避開跑道延伸線兩側 650 m 的障礙物限制範圍（起重機高 74 m）。
+    const sites: Array<{ x: number; z: number; yaw: number; top: number }> = [];
     const dirs = Array.from({ length: 8 }, (_, k) => (k * Math.PI) / 4);
-    for (let r = 0; r <= 3000 && sites.length < 10; r += 60) {
-      const steps = Math.max(1, Math.round((2 * Math.PI * r) / 60));
-      for (let s = 0; s < steps && sites.length < 10; s++) {
+    const sea = (x: number, z: number) => sampleLandcover(x, z) === LANDCOVER.sea;
+    const nearRunway = (x: number, z: number) =>
+      (layout?.airports ?? []).some((a) => {
+        const h = (a.heading_deg * Math.PI) / 180;
+        const along = (x - a.x) * Math.sin(h) - (z - a.z) * Math.cos(h);
+        const across = (x - a.x) * Math.cos(h) + (z - a.z) * Math.sin(h);
+        return Math.abs(along) < a.length_m / 2 + 3000 && Math.abs(across) < 650;
+      });
+    for (let r = 0; r <= 3600 && sites.length < 14; r += 40) {
+      const steps = Math.max(1, Math.round((2 * Math.PI * r) / 40));
+      for (let s = 0; s < steps && sites.length < 14; s++) {
         const a = (s / steps) * Math.PI * 2;
         const x = l.x + Math.cos(a) * r;
         const z = l.z + Math.sin(a) * r;
-        if (sampleLandcover(x, z) === LANDCOVER.sea) continue;
+        if (z < l.z - 200 || sea(x, z) || nearRunway(x, z) || isInLandmarkSite(x, z, 120)) continue;
+        if (sites.some((p) => Math.hypot(p.x - x, p.z - z) < 96)) continue;
         const h = sampleTerrainHeight(x, z);
-        if (h < 0.8 || h > 12) continue;
-        const sea = dirs.find((d) => sampleLandcover(x + Math.sin(d) * 50, z - Math.cos(d) * 50) === LANDCOVER.sea);
-        if (sea === undefined) continue;
-        if (sites.some((p) => Math.hypot(p.x - x, p.z - z) < 140)) continue;
-        sites.push({ x, z, yaw: -sea }); // 本地 −Z 指向海
+        if (h < 0 || h > 6) continue;
+        for (const d of dirs) {
+          const at = (q: number): [number, number] => [x + Math.sin(d) * q, z - Math.cos(d) * q];
+          if (![50, 90].every((q) => sea(...at(q)))) continue;
+          const back = [-25, -60].map((q) => (sea(...at(q)) ? Infinity : sampleTerrainHeight(...at(q))));
+          if (Math.max(...back) > 7) continue;
+          sites.push({ x, z, yaw: -d, top: Math.max(QUAY_TOP_M, h, ...back) + 0.2 }); // 本地 −Z 指向海
+          break;
+        }
       }
     }
-    const parts: THREE.Matrix4[] = [];
-    const partColors: THREE.Color[] = [];
-    const red = new THREE.Color(0xc0392b);
-    const white = new THREE.Color(0xeeeeea);
-    const tmp = new THREE.Matrix4();
+    const cranes: THREE.Matrix4[] = [];
+    const craneColors: THREE.Color[] = [];
+    const quays: THREE.Matrix4[] = [];
+    // 塗裝色分兩組，依碼頭位置交替
+    const paint = [new THREE.Color(0xb8392d), new THREE.Color(0x2f5f8f)];
     const containers: THREE.Matrix4[] = [];
     const containerColors: THREE.Color[] = [];
     const palette = [0xb03a2e, 0x1f618d, 0x117a65, 0xd4ac0d, 0x7b7d7d, 0xca6f1e, 0x5b2c6f].map((c) => new THREE.Color(c));
@@ -177,18 +205,11 @@ export function buildSouthLandmarks(): SouthLandmarksBundle {
       return (seed - 1) / 2147483646;
     };
     for (const p of sites) {
-      const y = sampleTerrainHeight(p.x, p.z);
-      const base = new THREE.Matrix4().compose(new THREE.Vector3(p.x, y, p.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.yaw), new THREE.Vector3(1, 1, 1));
-      const push = (m: THREE.Matrix4, c: THREE.Color) => {
-        parts.push(tmp.multiplyMatrices(base, m).clone());
-        partColors.push(c);
-      };
-      // 四支腳（跨距 30 m、軌距 16 m）、門架橫梁、向海伸出的吊臂與後伸臂、機房（尺寸推估，需驗證）
-      for (const sx of [-15, 15]) for (const sz of [-8, 8]) push(boxMatrix(sx, 0, sz, 2.2, 44, 2.2), red);
-      push(boxMatrix(0, 44, 0, 34, 3, 18), white);
-      push(boxMatrix(0, 50, -40, 4, 3, 64), red);
-      push(boxMatrix(0, 50, 26, 4, 3, 36), red);
-      push(boxMatrix(0, 47, 6, 10, 6, 10), white);
+      const base = new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.top, p.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.yaw), new THREE.Vector3(1, 1, 1));
+      cranes.push(base);
+      // 船席：混凝土岸壁與後線場地，向下伸到海床附近，蓋住岸坡
+      quays.push(new THREE.Matrix4().multiplyMatrices(base, boxMatrix(0, -9, 18, 96, 9, 84)));
+      craneColors.push(paint[Math.floor(cranes.length / 4) % 2]);
       // 後方貨櫃堆（12.2 × 2.6 m，1～4 層）
       for (let row = 0; row < 3; row++) {
         for (let col = -3; col <= 3; col++) {
@@ -201,7 +222,12 @@ export function buildSouthLandmarks(): SouthLandmarksBundle {
         }
       }
     }
-    if (parts.length) g.add(instanced('LM_Port_Cranes', unitBox, craneMat, parts, partColors));
+    if (cranes.length) {
+      g.add(instanced('LM_Port_Cranes', craneFrame(), craneMat, cranes, craneColors));
+      g.add(instanced('LM_Port_CraneExtras', craneExtras(), boxMat, cranes));
+      g.add(instanced('LM_Port_Quays', unitBox, quayMat, quays));
+      g.add(instanced('LM_Port_CraneLights', craneLamps(), craneLightMat, cranes));
+    }
     if (containers.length) g.add(instanced('LM_Port_Containers', unitBox, boxMat, containers, containerColors));
     return g;
   };
@@ -255,8 +281,7 @@ export function buildSouthLandmarks(): SouthLandmarksBundle {
   };
 
   const builders: Record<string, (l: WorldLandmark) => THREE.Object3D> = {
-    kaohsiung_85: build85,
-    eluanbi_lighthouse: buildLighthouse,
+    eluanbi_lighthouse: buildLighthouseBeam,
     kaohsiung_port: buildPort,
     sun_moon_lake: buildLake,
   };

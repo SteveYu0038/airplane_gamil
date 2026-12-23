@@ -9,7 +9,7 @@ import { reserveLabel, type LabelBox } from '../../components/map/mapDraw';
 const range: LandmarkRange = { lod0M: 3600, farM: 26000 };
 
 const root = new URL('../../../public/', import.meta.url);
-const layout = JSON.parse(readFileSync(new URL('world/world_layout_v09.json', root), 'utf8')) as WorldLayout;
+const layout = JSON.parse(readFileSync(new URL('world/world_layout_v10.json', root), 'utf8')) as WorldLayout;
 
 describe('地標分層', () => {
   test('近景 LOD0、遠景 LOD1、再遠隱藏；越高越遠才隱藏', () => {
@@ -42,16 +42,30 @@ describe('地標分層', () => {
 });
 
 describe('地標套件', () => {
-  const nodesOf = (kit: string): Set<string> => {
+  interface Gltf {
+    nodes: Array<{ name: string }>;
+    materials: Array<{ name: string }>;
+    images?: unknown[];
+  }
+  const read = (kit: string): Gltf => {
     const file = new URL(`models/landmarks_${kit}.glb`, root);
-    assert.ok(existsSync(file));
+    assert.ok(existsSync(file), kit);
     const b = readFileSync(file);
-    const json = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString('utf8')) as { nodes: Array<{ name: string }>; materials: Array<{ name: string }>; images?: unknown[] };
-    assert.ok(json.materials.every((m) => m.name.startsWith('M_LMK_')));
-    // 近景檔不含貼圖，貼圖只在遠景檔下載一次
-    assert.equal((json.images?.length ?? 0) > 0, !kit.endsWith('_near'));
+    return JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString('utf8')) as Gltf;
+  };
+  const base = read('base');
+  const shared = new Set(base.materials.map((m) => m.name));
+  const nodesOf = (kit: string): Set<string> => {
+    const json = read(kit);
+    // 套件不含貼圖，材質都能在共用材質檔找到（貼圖只下載一次）
+    for (const m of json.materials) assert.ok(shared.has(m.name), `${kit}：共用材質檔缺少 ${m.name}`);
+    assert.equal(json.images?.length ?? 0, 0, kit);
     return new Set(json.nodes.map((n) => n.name));
   };
+  test('共用材質檔含全部貼圖', () => {
+    assert.equal(shared.size, 16);
+    assert.ok((base.images?.length ?? 0) >= 20);
+  });
   test('世界資料引用的套件與節點都存在：遠景檔有 LOD1、近景檔有 LOD0', () => {
     const cache = new Map<string, Set<string>>();
     const get = (k: string) => cache.get(k) ?? cache.set(k, nodesOf(k)).get(k)!;
@@ -61,6 +75,21 @@ describe('地標套件', () => {
       assert.ok(get(`${l.model.kit}_near`).has(`${l.model.node}_LOD0`), l.id);
     }
     assert.ok(get('north_near').has('LM_miramar_Wheel'));
+  });
+  test('地標場地互不重疊，也不壓到跑道', () => {
+    const sites = layout.landmarks.filter((l) => l.model).map((l) => ({ id: l.id, discs: l.model!.clear.map(([e, n, r]) => [l.x + e, l.z - n, r]) }));
+    assert.equal(sites.length, 28);
+    for (const [i, a] of sites.entries()) {
+      for (const b of sites.slice(i + 1)) for (const p of a.discs) for (const q of b.discs) assert.ok(Math.hypot(p[0] - q[0], p[1] - q[1]) > p[2] + q[2], `${a.id} 與 ${b.id} 重疊`);
+      for (const ap of layout.airports) {
+        const h = (ap.heading_deg * Math.PI) / 180;
+        for (const [x, z, r] of a.discs) {
+          const along = (x - ap.x) * Math.sin(h) - (z - ap.z) * Math.cos(h);
+          const cross = (x - ap.x) * Math.cos(h) + (z - ap.z) * Math.sin(h);
+          assert.ok(Math.abs(along) > ap.length_m / 2 + 300 + r || Math.abs(cross) > 200 + r, `${a.id} 太靠近 ${ap.id} 跑道`);
+        }
+      }
+    }
   });
 });
 
