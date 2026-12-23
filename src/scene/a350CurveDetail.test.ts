@@ -1,0 +1,23 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readGlbPoints, type Point } from './glbTestPoints';
+
+// 曲面加密（v37）。模型座標：機頭朝 −Z、上為 +Y，左側在 −X
+const model = readGlbPoints('public/models/airbus_a350_1000.glb');
+const distinct = (list: Point[]) => new Set(list.map((p) => p.map((c) => c.toFixed(3)).join(','))).size;
+
+test('垂直尾翼前緣半公尺內至少 9 點，近看不成折面', async () => {
+  const points = (await model)('SLX_A350_Vertical_Tail');
+  const foot = points.filter((p) => Math.abs(p[1] - 8.58) < 0.02);
+  const nose = Math.min(...foot.map((p) => p[2]));
+  const near = distinct(foot.filter((p) => p[2] < nose + 0.5));
+  assert.ok(near >= 9, `前緣 ${near} 點`);
+});
+
+test('水平尾翼剖面每圈至少 45 點（v36 為 31 點），左右相同', async () => {
+  const read = await model;
+  const count = (side: 'L' | 'R') =>
+    distinct(read(`SLX_A350_Horizontal_Tail_${side}`).filter((p) => Math.abs(Math.abs(p[0]) - 3.06) < 0.01));
+  assert.ok(count('L') >= 45, `左 ${count('L')} 點`);
+  assert.equal(count('L'), count('R'));
+});
