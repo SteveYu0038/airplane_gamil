@@ -78,6 +78,10 @@ export interface FlightTelemetry {
   headingDeg: number;
   pitchDeg: number;
   rollDeg: number;
+  /** 擾流板位置（0..1；空中減速板全開為 0.5） */
+  spoilerPosition: number;
+  /** 滾轉率（度／秒，正值向右） */
+  rollRateDps: number;
   aoaDeg: number;
   verticalSpeedFpm: number;
   flaps: FlapSetting;
@@ -314,6 +318,8 @@ const CONTROL_EFFECTIVENESS = 0.6;
 const FLAP_EFFECTIVENESS = 0.5;
 /** 失速攻角隨操縱面偏轉的增量比例（CLmax 增量小於 CL0 增量）【調校】 */
 const STALL_SHIFT_FROM_CONTROL = 0.6;
+/** 攻角保護迴路待命時，積分項追蹤配平舵量的時間常數（秒） */
+const ALPHA_TRIM_FOLLOW_SEC = 1.5;
 
 /** 薄翼理論操縱面效率：θf = acos(2cf − 1)，τ = 1 − (θf − sin θf) / π */
 function thinAirfoilFlapTau(chordFraction: number): number {
@@ -738,10 +744,13 @@ function computeControlCommands(
       // 攻角迴路接手：積分並同步 C* 積分項，避免積分飽和
       elevator = elevatorAlpha;
       fcs.alphaIntegral = THREE.MathUtils.clamp(fcs.alphaIntegral - 1.5 * alphaErr * dt, -elevUpMax, elevDownMax);
-      fcs.pitchIntegral = -elevator - kp * err;
+      // 同步時以「放開桿」的誤差計算：若把拉桿量也算進去，放開桿的瞬間 C* 迴路會多出一段低頭指令，
+      // 造成進場速度下短拉桿反而低頭
+      fcs.pitchIntegral = -elevator + kp * cStarMeas;
     } else {
-      // C* 迴路主導時，攻角迴路積分追蹤目前輸出（無擾動切換）
-      fcs.alphaIntegral = elevator + 3.0 * alphaErr - 3.0 * qDeg;
+      // C* 迴路主導時，攻角迴路積分以低通緩慢追蹤配平舵量。若每一步都追蹤到與目前輸出相同，
+      // 兩迴路取較低頭者就等於不准再拉桿，正常進場攻角下會吃掉短拉桿的指令
+      fcs.alphaIntegral += (elevator - fcs.alphaIntegral) * Math.min(1, dt / ALPHA_TRIM_FOLLOW_SEC);
     }
   }
 
@@ -1301,6 +1310,7 @@ export function computeFlightTelemetry(
     headingDeg,
     pitchDeg: pitch / DEG,
     rollDeg: bank / DEG,
+    rollRateDps: -state.angularVelocity.z / DEG,
     aoaDeg: state.aoaDeg,
     verticalSpeedFpm: state.velocity.y * PHYSICS_CONSTANTS.metersToFeet * 60,
     flaps: state.flaps,
@@ -1323,6 +1333,7 @@ export function computeFlightTelemetry(
     hardLanding: state.hardLanding,
     groundSpeedKnots: Math.hypot(state.velocity.x, state.velocity.z) * PHYSICS_CONSTANTS.msToKnots,
     ...horizontalWind(state.windWorld),
+    spoilerPosition: state.controls.spoiler,
     reverserPosition: state.reverserPosition,
     reverserDeployed: state.reverserPosition >= 0.9,
     autobrake: state.autobrake,

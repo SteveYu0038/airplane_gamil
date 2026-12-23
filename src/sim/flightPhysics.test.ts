@@ -233,6 +233,24 @@ test('襟翼放下：同速度下維持平飛所需攻角較小', () => {
   assert.ok(full.aoaDeg < clean.aoaDeg - 2, `FULL 攻角 ${full.aoaDeg} vs 收起 ${clean.aoaDeg}`);
 });
 
+test('進場速度短拉桿：放開後不會低頭，下降率應減緩（攻角保護不可吃掉正常進場的拉桿）', () => {
+  const run = (pullSec: number) => {
+    const s = airborneState({ altitude: 900, speedMs: 75, flaps: 3, throttle: 0.4 });
+    s.gearDeployed = true;
+    s.gearProgress = 1;
+    settle(s, 15);
+    const before = s.velocity.y;
+    simulate(s, pullSec, (input) => {
+      input.pitch = 0.5;
+    });
+    settle(s, 4);
+    return s.velocity.y - before;
+  };
+  const idle = run(0);
+  assert.ok(run(0.4) - idle > 0.3, '短拉 0.4 秒後應比不拉桿少下沉');
+  assert.ok(run(1) - idle > 1.2, '拉 1 秒後效果應更明顯');
+});
+
 test('進場落地：3° 下滑、輕觸地、地面擾流板與煞車在跑道內停住', () => {
   const s = createInitialAircraftState();
   const gs = 3 * THREE.MathUtils.DEG2RAD;
@@ -264,7 +282,9 @@ test('進場落地：3° 下滑、輕觸地、地面擾流板與煞車在跑道�
           input.throttleDelta = THREE.MathUtils.clamp((137 - tel.airspeedKnots) * 0.3, -1, 1);
         } else {
           input.throttleDelta = -1;
-          input.pitch = THREE.MathUtils.clamp(0.0015 * (-tel.verticalSpeedFpm - 150), 0, 0.6);
+          // 目標下沉率隨高度遞減（指數拉平）；固定以 150 fpm 為目標會在 20 呎改平，之後減速下墜
+          const targetSinkFpm = 100 + 14 * tel.aglFeet;
+          input.pitch = THREE.MathUtils.clamp(0.002 * (-tel.verticalSpeedFpm - targetSinkFpm), 0, 0.6);
         }
       } else {
         input.pitch = 0;

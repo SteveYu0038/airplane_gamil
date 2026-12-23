@@ -26,6 +26,11 @@ export interface AircraftGuideSpeeds {
   flaps2: number;
   /** 放全襟翼前減速目標（kt） */
   flapsFull: number;
+  /**
+   * 開始拉平的主輪離地高度（呎）。Airbus《Safety First》建議 A320 約 30 呎、A330／A350 約 40 呎；
+   * 支線噴射機與輕型雙發為依進場速度推估的遊戲值，需驗證。
+   */
+  flareStartFt: number;
 }
 
 export interface AircraftCameraProfile {
@@ -93,6 +98,7 @@ export const AIRCRAFT_CATALOG: readonly AircraftCatalogEntry[] = [
       flaps1: 220,
       flaps2: 195,
       flapsFull: 170,
+      flareStartFt: 30,
     },
     camera: {
       chaseDist: 47,
@@ -134,6 +140,7 @@ export const AIRCRAFT_CATALOG: readonly AircraftCatalogEntry[] = [
       flaps1: 230,
       flaps2: 205,
       flapsFull: 180,
+      flareStartFt: 40,
     },
     camera: {
       chaseDist: 78,
@@ -175,6 +182,7 @@ export const AIRCRAFT_CATALOG: readonly AircraftCatalogEntry[] = [
       flaps1: 205,
       flaps2: 180,
       flapsFull: 155,
+      flareStartFt: 28,
     },
     camera: {
       chaseDist: 38,
@@ -216,6 +224,7 @@ export const AIRCRAFT_CATALOG: readonly AircraftCatalogEntry[] = [
       flaps1: 140,
       flaps2: 120,
       flapsFull: 105,
+      flareStartFt: 20,
     },
     camera: {
       chaseDist: 24,

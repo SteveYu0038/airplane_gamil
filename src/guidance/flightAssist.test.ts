@@ -35,6 +35,7 @@ test('飛行輔助（autopilot）：切換至自動駕駛時輔助教練停用',
     phase: 'cruise',
     telemetry: tel,
     guideSpeeds: entry.guideSpeeds,
+    config: entry.config,
     x: s.position.x,
     z: s.position.z,
     airports: AIRPORTS,
@@ -42,6 +43,8 @@ test('飛行輔助（autopilot）：切換至自動駕駛時輔助教練停用',
     approach: null,
     navTarget: null,
     missionGuidance: null,
+    missionGoal: null,
+    hasFlown: true,
   });
   assert.equal(cue.enabled, false);
   assert.equal(cue.heading, null);
@@ -64,6 +67,7 @@ test('飛行輔助（ground takeoff）：依機型 Vr 門檻（DA-62 75 kt vs A3
     phase: 'takeoffRoll',
     telemetry: telTrainer,
     guideSpeeds: trainer.guideSpeeds,
+    config: trainer.config,
     x: sTrainer.position.x,
     z: sTrainer.position.z,
     airports: AIRPORTS,
@@ -71,6 +75,8 @@ test('飛行輔助（ground takeoff）：依機型 Vr 門檻（DA-62 75 kt vs A3
     approach: null,
     navTarget: null,
     missionGuidance: null,
+    missionGoal: null,
+    hasFlown: true,
   });
   assert.equal(cueTrainer.enabled, true);
   assert.equal(cueTrainer.controls.pitch?.key, '↓');
@@ -87,6 +93,7 @@ test('飛行輔助（ground takeoff）：依機型 Vr 門檻（DA-62 75 kt vs A3
     phase: 'takeoffRoll',
     telemetry: telA320,
     guideSpeeds: a320.guideSpeeds,
+    config: a320.config,
     x: sA320.position.x,
     z: sA320.position.z,
     airports: AIRPORTS,
@@ -94,6 +101,8 @@ test('飛行輔助（ground takeoff）：依機型 Vr 門檻（DA-62 75 kt vs A3
     approach: null,
     navTarget: null,
     missionGuidance: null,
+    missionGoal: null,
+    hasFlown: true,
   });
   assert.equal(cueA320.controls.pitch, null);
   assert.match(cueA320.controls.throttle?.label ?? '', /140/);
@@ -122,6 +131,7 @@ test('飛行輔助（cruise turn）：飛向偏右目的地時給出向右轉航
     phase: 'cruise',
     telemetry: tel,
     guideSpeeds: entry.guideSpeeds,
+    config: entry.config,
     x: s.position.x,
     z: s.position.z,
     airports: AIRPORTS,
@@ -129,6 +139,8 @@ test('飛行輔助（cruise turn）：飛向偏右目的地時給出向右轉航
     approach: null,
     navTarget: { x: 10_000, z: -5_000, label: '東方小鎮' },
     missionGuidance: null,
+    missionGoal: null,
+    hasFlown: true,
   });
   assert.ok(cue.heading);
   assert.equal(cue.heading.turnDirection, 'right');
@@ -164,6 +176,7 @@ test('飛行輔助（final approach & flare）：對正五邊走廊、更新降�
     phase: 'final',
     telemetry: tel,
     guideSpeeds: entry.guideSpeeds,
+    config: entry.config,
     x: s.position.x,
     z: s.position.z,
     airports: AIRPORTS,
@@ -171,6 +184,8 @@ test('飛行輔助（final approach & flare）：對正五邊走廊、更新降�
     approach: app,
     navTarget: null,
     missionGuidance: null,
+    missionGoal: null,
+    hasFlown: true,
   });
 
   assert.equal(cue.heading?.isApproachCorridor, true);
@@ -179,13 +194,13 @@ test('飛行輔助（final approach & flare）：對正五邊走廊、更新降�
   assert.equal(cue.checklist.find((i) => i.id === 'flaps1')?.done, true);
   assert.equal(cue.checklist.find((i) => i.id === 'gear')?.current, true);
 
-  // 全備妥進場至 25 呎 AGL，應提示收油門拉平
+  // 全備妥進場至 20 呎 AGL（A320 拉平起始高度 30 呎），應提示收油門到慢車
   const sFlare = createSpawnState(
     {
       kind: 'air',
       x: 0,
       z: 2880 + 120,
-      altitudeFt: 25,
+      altitudeFt: 20,
       headingDeg: 360,
       speedKt: 140,
       flaps: 3,
@@ -203,6 +218,7 @@ test('飛行輔助（final approach & flare）：對正五邊走廊、更新降�
     phase: 'final',
     telemetry: telFlare,
     guideSpeeds: entry.guideSpeeds,
+    config: entry.config,
     x: sFlare.position.x,
     z: sFlare.position.z,
     airports: AIRPORTS,
@@ -210,6 +226,8 @@ test('飛行輔助（final approach & flare）：對正五邊走廊、更新降�
     approach: appFlare,
     navTarget: null,
     missionGuidance: null,
+    missionGoal: null,
+    hasFlown: true,
   });
   assert.equal(cueFlare.controls.throttle?.key, 'S');
   assert.equal(cueFlare.controls.throttle?.urgent, true);

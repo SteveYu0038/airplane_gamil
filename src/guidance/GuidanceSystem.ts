@@ -1,6 +1,8 @@
 import type { EventBus } from '../game/eventBus';
 import type { GameEvent } from '../game/gameEvents';
+import type { MissionFlightGoal, MissionGuidance } from '../game/missions/missionTypes';
 import type { AircraftGuideSpeeds } from '../sim/aircraftCatalog';
+import type { AircraftConfig } from '../sim/aircraftConfig';
 import type { PilotMode } from '../sim/autopilot';
 import type { FlightTelemetry } from '../sim/flightPhysics';
 import { getAirports, type WorldAirport } from '../sim/terrainData';
@@ -20,7 +22,6 @@ import {
 import {
   airportName,
   approachGeometry,
-  bearingTo,
   detectApproachEnd,
   headingDiff,
   runwayEnds,
@@ -50,6 +51,13 @@ export interface GuidanceActions {
   setPilotMode?: (mode: PilotMode) => void;
   engageAutoland?: () => boolean;
   setFlightAssist?: (enabled: boolean) => void;
+}
+
+/** 計算飛行目標所需、由引擎提供的資料 */
+export interface FlightGoalSource {
+  config: AircraftConfig;
+  missionGuidance: MissionGuidance | null;
+  missionGoal: MissionFlightGoal | null;
 }
 
 export interface GuidanceFrame {
@@ -98,6 +106,7 @@ export class GuidanceSystem {
   private guideSpeeds: AircraftGuideSpeeds = { ...GUIDE_SPEEDS, cruiseKt: 260 };
   private pilotMode: PilotMode = 'manual';
   private flightAssist = true;
+  private goalSource: (() => FlightGoalSource) | null = null;
   private navTarget: { label: string; x: number; z: number } | null = null;
   /** 重飛後、爬升到 1,500 ft AGL 前不判定進場 */
   private goAroundHold = false;
@@ -241,6 +250,16 @@ export class GuidanceSystem {
 
   public getPhase(): FlightPhase {
     return this.phase;
+  }
+
+  /** 本次飛行（重置後）是否曾經離地 */
+  public getHasFlown(): boolean {
+    return this.hasFlown;
+  }
+
+  /** 提供機型設定與任務目標；「下一步」與教練依同一組飛行目標給提示 */
+  public setFlightGoalSource(source: (() => FlightGoalSource) | null): void {
+    this.goalSource = source;
   }
 
   public setGuideSpeeds(speeds: AircraftGuideSpeeds): void {
@@ -484,14 +503,6 @@ export class GuidanceSystem {
       if (prevPhase === 'rollout' && (this.phase === 'taxi' || this.phase === 'parked')) this.landingEnd = null;
     }
 
-    const nav = this.navTarget
-      ? {
-          label: this.navTarget.label,
-          bearingDeg: bearingTo(f.x, f.z, this.navTarget.x, this.navTarget.z),
-          distanceM: Math.hypot(this.navTarget.x - f.x, this.navTarget.z - f.z),
-        }
-      : null;
-
     const advice = adviseFlight({
       phase: this.phase,
       telemetry: t,
@@ -505,7 +516,9 @@ export class GuidanceSystem {
       guideSpeeds: this.guideSpeeds,
       pilotMode: this.pilotMode,
       flightAssist: this.flightAssist,
-      navTarget: nav,
+      navTarget: this.navTarget,
+      airports: this.getAirportList(),
+      ...this.goalSource?.(),
     });
     this.center.setNextStep(advice.nextStep);
     if (advice.nextStep?.text !== this.lastNextStepText) {
