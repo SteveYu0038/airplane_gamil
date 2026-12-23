@@ -170,7 +170,10 @@ for (const s of stats) {
 // 4b. LOD 規範（v2.1，R4）：_LOD1／_LOD2 節點對 LOD0 的三角面比例
 if (budget.lod) {
   for (const s of stats) {
-    const nodes = s.nodeTriangles ?? [];
+    // 套件拆成遠景檔與 _near 近景檔（split-lod.mjs）時，LOD0 在近景檔：合併比對，近景檔不單獨檢查
+    if (/_near\.glb$/.test(s.file)) continue;
+    const near = stats.find((q) => path.basename(q.file) === path.basename(s.file).replace(/\.glb$/, '_near.glb'));
+    const nodes = [...(s.nodeTriangles ?? []), ...(near?.nodeTriangles ?? [])];
     const base = new Map();
     for (const n of nodes) {
       const m = n.name.match(/^(.*?)(?:_LOD(\d+))?$/);

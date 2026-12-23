@@ -34,7 +34,7 @@ export const CREDITS: readonly CreditEntry[] = [
     author: 'OpenStreetMap contributors',
     license: 'ODbL 1.0',
     url: 'https://www.openstreetmap.org/copyright',
-    note: '城市、道路與機場細節參考 OpenStreetMap 資料製作。V5 起台灣本島道路、鐵路、河川與水面取自 Overture Maps（Overture Maps Foundation）release 2026-12-16.0 所發布的 OpenStreetMap 衍生資料（transportation、base/water，逐筆授權 ODbL-1.0），經投影、裁切、簡化與三角化，屬衍生資料庫，依 ODbL 以相同授權提供（public/world/roads/v01/）。V8 起高雄小港、澎湖馬公的場站配置（跑道、滑行道、停機坪、機位、航廈與場站建物輪廓）同樣取自 Overture Maps 的 OpenStreetMap 來源圖徵（base/infrastructure、buildings，只採 ODbL-1.0 來源），換算為跑道座標（tools/blender/data/airport_layout_south_osm.json）。機場套件 v06 起主機場場站（桃園國際機場 05L/23R 側的航廈與建物輪廓、登機門、滑行道、停機坪、停車場、場內道路）亦同（tools/blender/data/airport_layout_main_osm.json）。',
+    note: '城市、道路與機場細節參考 OpenStreetMap 資料製作。V5 起台灣本島道路、鐵路、河川與水面取自 Overture Maps（Overture Maps Foundation）release 2026-12-16.0 所發布的 OpenStreetMap 衍生資料（transportation、base/water，逐筆授權 ODbL-1.0），經投影、裁切、簡化與三角化，屬衍生資料庫，依 ODbL 以相同授權提供（public/world/roads/v01/）。V8 起高雄小港、澎湖馬公的場站配置（跑道、滑行道、停機坪、機位、航廈與場站建物輪廓）同樣取自 Overture Maps 的 OpenStreetMap 來源圖徵（base/infrastructure、buildings，只採 ODbL-1.0 來源），換算為跑道座標（tools/blender/data/airport_layout_south_osm.json）。機場套件 v06 起主機場場站（桃園國際機場 05L/23R 側的航廈與建物輪廓、登機門、滑行道、停機坪、停車場、場內道路）亦同（tools/blender/data/airport_layout_main_osm.json）。各地特色建築的建物輪廓與部分高度同樣取自 Overture Maps 的 OpenStreetMap 來源圖徵（tools/blender/data/landmark_footprints_*_osm.json）。',
   },
   // Copernicus DEM 授權（COP-DEM-GLO-90-F）第 6 條：經修改的資料須使用「produced using Copernicus WorldDEM-90 …」署名
   {

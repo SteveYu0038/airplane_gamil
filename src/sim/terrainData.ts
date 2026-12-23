@@ -1,4 +1,5 @@
 import { SimplexNoise2D } from './noise';
+import { LandmarkSiteIndex, type WorldLandmarkModel } from './landmarkSites';
 
 export interface RunwayConfig {
   centerX: number;
@@ -124,6 +125,8 @@ export interface WorldLandmark {
   /** 湖泊水面高度（選填，例如日月潭）：此半徑內接近水面的地形不加細部起伏，遊戲端另鋪水面 */
   water_level_m?: number;
   water_radius_m?: number;
+  /** v09 起：精細模型與場地範圍（見 landmarkSites.ts） */
+  model?: WorldLandmarkModel;
 }
 export interface WorldSoundZone {
   id: string;
@@ -247,7 +250,7 @@ interface WorldData {
 let worldData: WorldData | null = null;
 
 const WORLD_BASE_URL = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
-const WORLD_LAYOUT_FILE = 'world_layout_v08.json';
+const WORLD_LAYOUT_FILE = 'world_layout_v09.json';
 
 /** 啟動時預先載入各機場周邊多少公尺內的分塊（出發機場可任選，降落與起飛都要精確地形） */
 const AIRPORT_PRELOAD_RADIUS_M = 8000;
@@ -834,6 +837,22 @@ export function isInAirportSite(x: number, z: number, margin = 30): boolean {
   return false;
 }
 
+let landmarkCache: { data: WorldData | null; index: LandmarkSiteIndex } | null = null;
+function landmarkSites(): LandmarkSiteIndex {
+  if (!landmarkCache || landmarkCache.data !== worldData) {
+    landmarkCache = { data: worldData, index: new LandmarkSiteIndex(worldData?.layout.landmarks ?? []) };
+  }
+  return landmarkCache.index;
+}
+/** 是否在地標場地內（含 margin 外擴）：城市建築、樹木、道路不放置 */
+export function isInLandmarkSite(x: number, z: number, margin = 0): boolean {
+  return landmarkSites().contains(x, z, margin);
+}
+/** 矩形範圍附近是否有地標場地 */
+export function hasLandmarkSiteNear(minX: number, minZ: number, maxX: number, maxZ: number): boolean {
+  return landmarkSites().touchesRect(minX, minZ, maxX, maxZ);
+}
+
 /** 是否在任一機場的跑道淨空走廊內（城市、樹木不放置） */
 export function isInAnyRunwayCorridor(x: number, z: number): boolean {
   if (isInFlightCorridor(x, z)) return true;
@@ -867,6 +886,8 @@ export function sampleTerrainHeight(x: number, z: number): number {
       const c = sampleLandcover(x, z);
       if (c === LANDCOVER.forest || c === LANDCOVER.alpine) h += detailNoise.fbm(x * 0.006, z * 0.006, 3) * 6;
     }
+    // 地標場地壓平（在機場場站之前，機場高度優先）
+    h = landmarkSites().flatten(x, z, h);
     // 機場場站壓平：場站內精確平坦，外緣平滑過渡（預設 150 m）
     for (const { site, airport: a } of allSites()) {
       if (!site.flatten) continue;
