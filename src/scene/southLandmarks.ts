@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { LANDCOVER, getWorldLayout, isInLandmarkSite, loadTilesAround, sampleLandcover, sampleTerrainHeight, type WorldLandmark } from '../sim/terrainData';
+import { getWorldLayout, loadTilesAround, sampleTerrainHeight, type WorldLandmark } from '../sim/terrainData';
+import { portBerths, YARD } from './portLayout';
 
 /**
  * 需要依地形現場產生的中南部地標（世界地圖計畫 W2）：高雄港貨櫃碼頭、日月潭湖面、鵝鑾鼻燈塔光束。
@@ -154,43 +155,10 @@ export function buildSouthLandmarks(): SouthLandmarksBundle {
   /** 投光燈：大梁下緣與橫梁，夜間發亮 */
   const craneLamps = () => beams([-1, 1].flatMap((x) => [OUT + 8, OUT + 26, OUT + 44, -RAIL, 0, RAIL].map((z) => ({ a: [x * 3, GIRDER + 0.7, z - 0.7] as [number, number, number], b: [x * 3, GIRDER + 0.7, z + 0.7] as [number, number, number], w: 0.9, h: 0.35 }))));
   const quayMat = std({ color: 0x9b9a94, roughness: 0.9 });
-  /** 碼頭面最低標高（公尺，推估） */
-  const QUAY_TOP_M = 2.2;
-  const buildPort = (l: WorldLandmark) => {
+  const buildPort = () => {
     const g = new THREE.Group();
     g.name = 'Landmark_kaohsiung_port';
-    // 找船席：岸線陸地點，朝某方向 50～90 m 為海、背後 60 m 為平緩陸地。
-    // 只取港區南側（北側岸邊是展覽館與流行音樂中心），並避開跑道延伸線兩側 650 m 的障礙物限制範圍（起重機高 74 m）。
-    const sites: Array<{ x: number; z: number; yaw: number; top: number }> = [];
-    const dirs = Array.from({ length: 8 }, (_, k) => (k * Math.PI) / 4);
-    const sea = (x: number, z: number) => sampleLandcover(x, z) === LANDCOVER.sea;
-    const nearRunway = (x: number, z: number) =>
-      (layout?.airports ?? []).some((a) => {
-        const h = (a.heading_deg * Math.PI) / 180;
-        const along = (x - a.x) * Math.sin(h) - (z - a.z) * Math.cos(h);
-        const across = (x - a.x) * Math.cos(h) + (z - a.z) * Math.sin(h);
-        return Math.abs(along) < a.length_m / 2 + 3000 && Math.abs(across) < 650;
-      });
-    for (let r = 0; r <= 3600 && sites.length < 14; r += 40) {
-      const steps = Math.max(1, Math.round((2 * Math.PI * r) / 40));
-      for (let s = 0; s < steps && sites.length < 14; s++) {
-        const a = (s / steps) * Math.PI * 2;
-        const x = l.x + Math.cos(a) * r;
-        const z = l.z + Math.sin(a) * r;
-        if (z < l.z - 200 || sea(x, z) || nearRunway(x, z) || isInLandmarkSite(x, z, 120)) continue;
-        if (sites.some((p) => Math.hypot(p.x - x, p.z - z) < 96)) continue;
-        const h = sampleTerrainHeight(x, z);
-        if (h < 0 || h > 6) continue;
-        for (const d of dirs) {
-          const at = (q: number): [number, number] => [x + Math.sin(d) * q, z - Math.cos(d) * q];
-          if (![50, 90].every((q) => sea(...at(q)))) continue;
-          const back = [-25, -60].map((q) => (sea(...at(q)) ? Infinity : sampleTerrainHeight(...at(q))));
-          if (Math.max(...back) > 7) continue;
-          sites.push({ x, z, yaw: -d, top: Math.max(QUAY_TOP_M, h, ...back) + 0.2 }); // 本地 −Z 指向海
-          break;
-        }
-      }
-    }
+    const sites = portBerths();
     const cranes: THREE.Matrix4[] = [];
     const craneColors: THREE.Color[] = [];
     const quays: THREE.Matrix4[] = [];
@@ -208,7 +176,7 @@ export function buildSouthLandmarks(): SouthLandmarksBundle {
       const base = new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.top, p.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.yaw), new THREE.Vector3(1, 1, 1));
       cranes.push(base);
       // 船席：混凝土岸壁與後線場地，向下伸到海床附近，蓋住岸坡
-      quays.push(new THREE.Matrix4().multiplyMatrices(base, boxMatrix(0, -9, 18, 96, 9, 84)));
+      quays.push(new THREE.Matrix4().multiplyMatrices(base, boxMatrix(0, -9, (YARD.landward - YARD.seaward) / 2, YARD.halfW * 2, 9, YARD.landward + YARD.seaward)));
       craneColors.push(paint[Math.floor(cranes.length / 4) % 2]);
       // 後方貨櫃堆（12.2 × 2.6 m，1～4 層）
       for (let row = 0; row < 3; row++) {
@@ -300,7 +268,7 @@ export function buildSouthLandmarks(): SouthLandmarksBundle {
         if (started.has(l.id)) continue;
         if (Math.hypot(cam.x - l.x, cam.z - l.z) > BUILD_DISTANCE_M) continue;
         started.add(l.id);
-        const radius = l.water_radius_m ?? 3200;
+        const radius = l.water_radius_m ?? 4000;
         void loadTilesAround(l.x, l.z, radius).then(() => {
           if (disposed) return;
           group.add(builders[l.id](l));

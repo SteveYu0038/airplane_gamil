@@ -226,11 +226,16 @@ const HEAP_FRAGMENT = /* glsl */ `
     float toward = max(dot(viewDir, uSunDir), 0.0);
     // 透光的亮邊只出現在後方沒有其他雲體的地方
     float open = vInfo.z * vInfo.z;
-    float sun = lit(a.rgb, b.rgb, normalize(vSun), open * (1.0 + 2.6 * pow(toward, 5.0))) * vInfo.z;
-    // 雲體交疊處：薄邊不應比後方的雲亮
-    sun *= mix(smoothstep(-0.35, 0.75, alpha), 1.0, open);
+    float sun = lit(a.rgb, b.rgb, normalize(vSun), open * (1.0 + 1.1 * pow(toward, 5.0))) * vInfo.z;
+    // 雲體交疊處：薄邊不應比後方的雲亮；單獨的薄邊透光但散射量少，逆光時不會變成一圈白線
+    sun *= mix(smoothstep(-0.35, 0.75, alpha), smoothstep(-0.55, 0.60, alpha), open);
+    // 順光時每一面都直接受光，明暗只剩下凹處較少的多重散射：以六個方向的平均亮度當成凹陷程度
+    // （貼圖實測 0.26～0.50）；貼圖的正面受光沒有自我遮蔽，幾乎是定值
+    float cave = 1.0 - smoothstep(0.27, 0.50, dot(a.rgb + b.rgb, vec3(1.0 / 6.0)));
+    sun *= 1.0 - mix(0.18, 0.74, max(normalize(vSun).z, 0.0)) * cave;
     float sky = lit(a.rgb, b.rgb, vSky, 1.0) * 0.72 + dot(a.rgb + b.rgb, vec3(1.0 / 6.0)) * 0.28;
     float ground = lit(a.rgb, b.rgb, -vSky, 1.0);
+    sky *= 1.0 - 0.35 * cave;
     sun *= 1.0 + grain * close * 0.22;
     // 由下往上看：雲底只有透下來的光，厚處灰、邊緣薄處較亮
     float under = smoothstep(0.3, 0.8, viewDir.y);
@@ -238,6 +243,9 @@ const HEAP_FRAGMENT = /* glsl */ `
     float big = texture2D(uNoise, vUv * 0.55 + vInfo.w * 5.1).r;
     sun = mix(sun, (0.16 + 0.34 * thin + 0.3 * (big - 0.5)) * vInfo.z, under * 0.85);
     vec3 col = uAlbedo * (uSunColor * pow(sun, 1.35) * 1.62 + uSkyColor * sky * 1.25 * mix(0.75, 1.0, vInfo.z) + uGroundColor * ground * 0.5) + vec3(uFlash) * (0.4 + 0.6 * b.b);
+    // 亮部收斂：受光面的亮度遠高於 1，直接進色調映射會整片變成純白，看不出雲的起伏
+    float cl = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    col *= cl > 0.55 ? (0.55 + (cl - 0.55) / (1.0 + (cl - 0.55) * 0.95)) / cl : 1.0;
     gl_FragColor = vec4(col, alpha);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>

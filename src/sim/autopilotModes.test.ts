@@ -235,3 +235,37 @@ for (const id of ['a320neo', 'a350_1000'] as const) {
     assert.equal(ap.getMode(), 'hold', '起飛完成後應轉為 hold');
   });
 }
+
+test('自動降落選場：沒有指定目的地時，優先降落在正在進場的跑道', () => {
+  setWorldDataForTesting(loadWorldFixture());
+  try {
+    const airports = getAirports();
+    const songshan = airports.find((a) => a.id === 'songshan')!;
+    const [end] = runwayEnds(songshan).filter((e) => Math.abs(headingDiff(e.headingDeg, songshan.heading_deg)) < 1);
+    const rad = (end.headingDeg * Math.PI) / 180;
+    // 松山 10 五邊：離跑道頭 7.2 km；此處離主機場的直線距離比松山更近
+    const x = end.thresholdX - Math.sin(rad) * 7200;
+    const z = end.thresholdZ + Math.cos(rad) * 7200;
+    const main = airports.find((a) => a.id === 'main')!;
+    assert.ok(Math.hypot(main.x - x, main.z - z) < Math.hypot(songshan.x - x, songshan.z - z), '前提：主機場較近');
+
+    const engage = (px: number, pz: number, heading: number, windFrom: number, windKt: number, dest?: string) => {
+      const { entry, s } = airSpawn('a320neo', px, pz, 1400, heading);
+      const tel = { ...computeFlightTelemetry(s), windFromDeg: windFrom, windSpeedKt: windKt };
+      const ap = new AutopilotController();
+      assert.ok(ap.engageAutoland(s, tel, entry.guideSpeeds, airports, null, dest));
+      return ap.getStatus().statusText;
+    };
+    assert.match(engage(x, z, end.headingDeg, 0, 0), new RegExp(`${end.airportName} 跑道 ${end.runway}`));
+    // 已指定目的地：以目的地為準
+    assert.doesNotMatch(engage(x, z, end.headingDeg, 0, 0, 'main'), new RegExp(end.airportName));
+    // 順風 20 kt：仍降落松山，但改由另一端
+    const tail = engage(x, z, end.headingDeg, end.headingDeg + 180, 20);
+    assert.match(tail, new RegExp(end.airportName));
+    assert.doesNotMatch(tail, new RegExp(`跑道 ${end.runway}`));
+    // 背對松山飛行：不算進場，取最近的機場
+    assert.doesNotMatch(engage(x, z, end.headingDeg + 180, 0, 0), new RegExp(end.airportName));
+  } finally {
+    setWorldDataForTesting(null);
+  }
+});

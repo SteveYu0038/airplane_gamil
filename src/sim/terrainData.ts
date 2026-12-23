@@ -660,6 +660,15 @@ export function sampleGroundCover(x: number, z: number): number {
   return LANDCOVER.farmland;
 }
 
+/** 離島農地的旱作程度：澎湖 1（多為休耕草地）、金門 0.5（高粱、小麥輪作）；依據見 docs/world-fixes-r6.md */
+const DRYLAND: Readonly<Record<string, number>> = { penghu: 1, kinmen: 0.5 };
+/** (x, z) 的旱作程度 0～1；本島與虛構主題島為 0 */
+export function sampleDryland(x: number, z: number): number {
+  if (!worldData) return 0;
+  for (const r of worldData.regions) if (contains(r, x, z)) return DRYLAND[String(r.id)] ?? 0;
+  return 0;
+}
+
 function sampleWorldGrid(x: number, z: number): number {
   const w = gridAt(x, z);
   if (!w) return -45;
@@ -818,6 +827,13 @@ export function getLakes(): WorldLandmark[] {
   }
   return lakeCache.lakes;
 }
+/** 高度 y 的地面是否在 (x, z) 所在湖泊的水面附近或以下（岸邊 0.8 m 內不種樹，樹才不會浮在湖中） */
+export function isAtLakeLevel(x: number, z: number, y: number): boolean {
+  for (const l of getLakes()) {
+    if (y < l.water_level_m! + 0.8 && Math.hypot(x - l.x, z - l.z) <= (l.water_radius_m ?? 3000)) return true;
+  }
+  return false;
+}
 /** (x, z) 是否為湖面（在湖泊半徑內，且原始高度與水面相差 1.2 m 內） */
 function isLakeSurface(x: number, z: number, rawHeight: number): boolean {
   for (const l of getLakes()) {
@@ -907,15 +923,38 @@ export function hasLandmarkSiteNear(minX: number, minZ: number, maxX: number, ma
   return landmarkSites().touchesRect(minX, minZ, maxX, maxZ);
 }
 
-/** 是否在任一機場的跑道淨空走廊內（城市、樹木不放置） */
-export function isInAnyRunwayCorridor(x: number, z: number): boolean {
-  if (isInFlightCorridor(x, z)) return true;
+/** 跑道兩側與跑道頭外不放任何房屋、樹木的範圍（公尺） */
+const RUNWAY_CLEAR_HALF_M = 260;
+const RUNWAY_CLEAR_END_M = 400;
+/**
+ * 進場面：跑道頭外 60 m 起，以 2% 坡度往外升高，兩側各向外擴 15%，長 3 km。
+ * 數值參考 ICAO Annex 14 Vol. I 第 4 章精確進場跑道的障礙物限制面（需驗證）。
+ */
+const APPROACH_START_M = 60;
+const APPROACH_LENGTH_M = 3000;
+const APPROACH_SLOPE = 0.02;
+const APPROACH_HALF_M = 140;
+const APPROACH_SPREAD = 0.15;
+
+/** (x, z) 處障礙物頂端允許的最高海拔（公尺）；不受跑道限制的地方為 Infinity，完全淨空處為 −Infinity */
+export function approachCeiling(x: number, z: number): number {
+  if (isInFlightCorridor(x, z)) return -Infinity;
+  let top = Infinity;
   for (const a of getAirports()) {
-    if (a.id === 'main') continue;
     const { along, across } = runwayLocal(a, x, z);
-    if (Math.abs(along) < a.length_m * 0.5 + 1500 && Math.abs(across) < 260) return true;
+    const d = Math.abs(along) - a.length_m * 0.5;
+    if (d > APPROACH_START_M + APPROACH_LENGTH_M) continue;
+    if (a.id !== 'main' && d < RUNWAY_CLEAR_END_M && Math.abs(across) < RUNWAY_CLEAR_HALF_M) return -Infinity;
+    if (d < APPROACH_START_M || Math.abs(across) > APPROACH_HALF_M + (d - APPROACH_START_M) * APPROACH_SPREAD) continue;
+    top = Math.min(top, a.elevation_m + (d - APPROACH_START_M) * APPROACH_SLOPE);
   }
-  return false;
+  return top;
+}
+
+/** 高 topM 的房屋或樹木放在 (x, z) 是否會妨礙任一跑道的起降（跑道周邊淨空，或頂端超出進場面） */
+export function isInAnyRunwayCorridor(x: number, z: number, topM = 12): boolean {
+  const ceiling = approachCeiling(x, z);
+  return ceiling === -Infinity || (ceiling !== Infinity && sampleTerrainHeight(x, z) + topM > ceiling);
 }
 
 /**

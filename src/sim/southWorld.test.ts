@@ -3,10 +3,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   LANDCOVER,
+  approachCeiling,
   getAirports,
   getLakes,
   getWorldRegions,
+  isAtLakeLevel,
   isInAirportSite,
+  isInAnyRunwayCorridor,
+  sampleDryland,
   sampleGroundCover,
   sampleLandcover,
   sampleTerrainHeight,
@@ -138,5 +142,73 @@ test('畫面用地表分類：沙灘只留在海面附近，往內是防風林�
         assert.equal(sampleGroundCover(x, z), sampleLandcover(x, z), r.id);
       }
     }
+  });
+});
+
+test('進場面：跑道兩側與跑道頭外淨空；往外 2% 升高，低矮房屋可以、高樓不行；離跑道遠處不受限', () => {
+  withWorld(() => {
+    const a = airport('songshan');
+    const t = (a.heading_deg * Math.PI) / 180;
+    // 跑道頭外 d 公尺、側向 across 公尺
+    const at = (d: number, across: number): [number, number] => {
+      const along = a.length_m / 2 + d;
+      return [a.x + Math.sin(t) * along + Math.cos(t) * across, a.z - Math.cos(t) * along + Math.sin(t) * across];
+    };
+    assert.equal(approachCeiling(...at(-500, 200)), -Infinity, '跑道旁');
+    assert.equal(approachCeiling(...at(300, 0)), -Infinity, '跑道頭外 300 m');
+    const near = approachCeiling(...at(600, 0));
+    const far = approachCeiling(...at(2600, 0));
+    assert.ok(Math.abs(far - near - 40) < 0.5, `2 km 升高 40 m：${near} → ${far}`);
+    assert.equal(approachCeiling(...at(3200, 0)), Infinity);
+    assert.equal(approachCeiling(...at(1000, 600)), Infinity, '進場面外側');
+    // 跑道頭外 2 km：上限約 39 m，透天厝可以、15 層大樓不行
+    const p = at(2000, 0);
+    const room = approachCeiling(...p) - sampleTerrainHeight(...p);
+    assert.equal(isInAnyRunwayCorridor(...p, room - 1), false);
+    assert.equal(isInAnyRunwayCorridor(...p, room + 1), true);
+    assert.equal(isInAnyRunwayCorridor(...at(6000, 0), 400), false);
+  });
+});
+
+test('旱作程度：澎湖 1、金門 0.5，本島為 0', () => {
+  withWorld(() => {
+    const at = (id: string) => sampleDryland(airport(id).x, airport(id).z);
+    assert.equal(at('penghu'), 1);
+    assert.equal(at('kinmen'), 0.5);
+    assert.equal(at('kaohsiung'), 0);
+    assert.equal(at('songshan'), 0);
+  });
+});
+
+test('湖面附近：岸邊 0.8 m 以下不種樹，較高的岸坡與湖外可以', () => {
+  withWorld(() => {
+    const l = getLakes()[0];
+    const y = l.water_level_m!;
+    assert.equal(isAtLakeLevel(l.x, l.z, y - 0.5), true);
+    assert.equal(isAtLakeLevel(l.x, l.z, y + 0.5), true);
+    assert.equal(isAtLakeLevel(l.x, l.z, y + 3), false);
+    assert.equal(isAtLakeLevel(l.x + 20000, l.z, y - 5), false);
+  });
+});
+
+test('高雄港船席：碼頭朝海、彼此不重疊；場地內外判定與碼頭方向一致', async () => {
+  const { planBerths, isInPortYard, portBerths, touchesPort, YARD } = await import('../scene/portLayout');
+  withWorld(() => {
+    const port = fx.layout.landmarks.find((l) => l.id === 'kaohsiung_port')!;
+    const berths = planBerths(port);
+    assert.ok(berths.length >= 4, `船席 ${berths.length}`);
+    assert.deepEqual(portBerths(), berths);
+    for (const [i, b] of berths.entries()) {
+      // 本地 (lx, lz) → 世界座標（three 的 Y 軸旋轉）
+      const at = (lx: number, lz: number): [number, number] => [b.x + Math.cos(b.yaw) * lx + Math.sin(b.yaw) * lz, b.z - Math.sin(b.yaw) * lx + Math.cos(b.yaw) * lz];
+      assert.equal(sampleLandcover(...at(0, -50)), LANDCOVER.sea, `船席 ${i} 外側應為海`);
+      assert.notEqual(sampleLandcover(...at(0, YARD.landward)), LANDCOVER.sea, `船席 ${i} 後線應為陸地`);
+      assert.equal(isInPortYard(...at(0, YARD.landward - 2)), true);
+      assert.equal(isInPortYard(...at(YARD.halfW - 2, -YARD.seaward + 2)), true);
+      assert.ok(touchesPort(b.x, b.z, b.x, b.z));
+      for (const o of berths.slice(i + 1)) assert.ok(Math.hypot(o.x - b.x, o.z - b.z) >= 96);
+    }
+    assert.equal(isInPortYard(port.x + 9000, port.z), false);
+    assert.equal(touchesPort(port.x + 9000, port.z, port.x + 9600, port.z + 600), false);
   });
 });

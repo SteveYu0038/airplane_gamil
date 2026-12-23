@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sunGlint } from './atmosphere/sunState';
 import { DETAIL_NOISE_GLSL } from './terrainDetail';
 
 /**
@@ -185,6 +186,21 @@ const SIMPLE_ALBEDO = (fn: string) => /* glsl */ `
 }
 `;
 
+/** 鋪面濕潤度 0（乾）～1（積水膜），所有鋪面共用；由天候控制器依降雨累積設定 */
+export const pavementWet = { value: 0 };
+
+/** 濕鋪面：水膜填滿孔隙使底色變深、表面變光滑，會映出天空；低窪處先積水、較晚乾 */
+const WET_GLSL = /* glsl */ `
+if (uPvWet > 0.002) {
+  vec2 q = mat2(0.829, 0.559, -0.559, 0.829) * vPv;
+  float low = tdNoise(q / 13.0 + 5.0) * 0.55 + tdNoise(q / 3.1 + 17.0) * 0.45;
+  float film = smoothstep(0.0, 1.0, uPvWet * 1.5 - (1.0 - low) * 0.5);
+  float puddle = film * smoothstep(0.58, 0.86, low);
+  diffuseColor.rgb *= mix(vec3(1.0), vec3(0.56, 0.57, 0.59), film);
+  pvRough = mix(mix(pvRough, 0.52, film), 0.26, puddle);
+}
+`;
+
 export interface RunwaySurface {
   lengthM: number;
   widthM: number;
@@ -218,16 +234,17 @@ export function applyPavementDetail(mat: THREE.MeshStandardMaterial, kind: Pavem
           ? SIMPLE_ALBEDO('pvConcrete(vPv, f2, fw, pvRough)')
           : SIMPLE_ALBEDO('pvAsphalt(vPv, f2, fw, vec3(0.118, 0.115, 0.108), pvRough)');
   mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms);
+    Object.assign(shader.uniforms, uniforms, { uPvWet: pavementWet, uPvGlint: sunGlint });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vPv;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPv = vec2(position.x, -position.z);');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${PAVEMENT_PARS}${needsRunway ? RUNWAY_PARS : ''}${kind === 'runway' ? 'uniform sampler2D uPvDesignator;\n' : ''}`)
-      .replace('#include <color_fragment>', `#include <color_fragment>\nfloat pvRough = 0.9;\n${body}`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = pvRough;');
+      .replace('#include <common>', `#include <common>\nuniform float uPvWet;\nuniform float uPvGlint;\n${PAVEMENT_PARS}${needsRunway ? RUNWAY_PARS : ''}${kind === 'runway' ? 'uniform sampler2D uPvDesignator;\n' : ''}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\nfloat pvRough = 0.9;\n${body}${WET_GLSL}`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = pvRough;')
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directSpecular *= mix(1.0, uPvGlint, step(0.002, uPvWet));');
   };
-  mat.customProgramCacheKey = () => `pavement-${kind}-v1`;
+  mat.customProgramCacheKey = () => `pavement-${kind}-v2`;
   mat.needsUpdate = true;
 }
 

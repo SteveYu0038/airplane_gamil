@@ -6,7 +6,8 @@ import { nightUniforms } from './nightLights';
  * 以世界座標切出「樓層 × 開間」格子（樓高 3.2 m、開間 3.5 m，為一般住商大樓的常見尺度，非實測），
  * 每格依雜湊決定亮或暗、色溫（暖色燈泡／中性白／冷白日光燈）與亮度；
  * 同一樓層再加一個整層係數，模擬辦公大樓整層開燈或熄燈。
- * 格子小於約一個像素時改用平均值，避免遠處閃爍。
+ * 格子小於約一個像素時改用平均值，避免遠處閃爍；平均時仍保留「約 5 層一組」的明暗差異，
+ * 並把亮度壓低：少數亮窗與大片暗牆在畫面上的觀感比算術平均暗（色調映射會壓縮亮部），整面均勻發亮會顯得像燈箱。
  *
  * - frame: true 用於沒有窗戶貼圖的方塊建築：在格子內畫出窗框（窗洞約占開間 70%、樓高 60%）。
  * - frame: false 用於已有窗戶發光貼圖的套件建築：只乘上亮暗與色溫。
@@ -19,6 +20,8 @@ export interface WindowLightOptions {
 
 const FLOOR_M = 3.2;
 const BAY_M = 3.5;
+/** 看不清單一窗戶時的平均亮度倍率（視覺調校值） */
+const FAR_DIM = 0.42;
 
 export function windowLightChunk(frame: boolean, litRatio: number): string {
   return /* glsl */ `
@@ -53,7 +56,10 @@ export function windowLightChunk(frame: boolean, litRatio: number): string {
     }
     vec3 lit = tint * level * on * shape;
     // 平均：點燈比例 × 平均亮度 × 平均色溫 ×（窗洞面積）
-    vec3 avgCol = vec3(1.0, 0.82, 0.62) * ${litRatio.toFixed(2)} * 0.9 * ${frame ? '0.3 * (1.0 - smoothstep(0.6, 0.8, abs(wn.y)))' : '1.0'};
+    float band = wp.y / 16.0;
+    float bandK = fract(sin(dot(vec3(floor(band), face, side), vec3(17.17, 61.7, 5.39))) * 15731.743);
+    bandK = mix(0.35 + 1.3 * bandK * bandK * 1.5, 1.0, smoothstep(0.35, 1.0, fwidth(band)));
+    vec3 avgCol = vec3(1.0, 0.82, 0.62) * ${(litRatio * FAR_DIM).toFixed(3)} * bandK * 0.9 * ${frame ? '0.3 * (1.0 - smoothstep(0.6, 0.8, abs(wn.y)))' : '1.0'};
     float lodW = smoothstep(0.35, 1.0, max(fwidth(g.x), fwidth(g.y)));
     vec3 winK = mix(lit, avgCol, lodW);
     totalEmissiveRadiance *= mix(vec3(1.0), winK * 1.6, uWinNight);
@@ -93,7 +99,7 @@ export function applyWindowLights(mat: THREE.MeshStandardMaterial, opts: WindowL
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${windowLightChunk(opts.frame, litRatio)}`);
   };
   const prevKey = mat.customProgramCacheKey?.bind(mat);
-  mat.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|win${opts.frame ? 1 : 0}${litRatio}`;
+  mat.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|win2${opts.frame ? 1 : 0}${litRatio}`;
   mat.needsUpdate = true;
 }
 

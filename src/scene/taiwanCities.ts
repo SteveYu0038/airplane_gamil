@@ -6,6 +6,7 @@ import { RoadKind, type RoadLine } from './roads/roadTiles';
 import { createCitySpecials, pickKitName, type CitySpecialSite, type CityStyle } from './cityDetail';
 import { STRIDE, type BuildingField } from './buildings/buildingField';
 import { FACADE_TYPES, type FacadeType } from './buildings/facadeAtlas';
+import { isInPortYard, loadPortFor, portReadyFor } from './portLayout';
 import { RectPlacer, type Rect } from './suburb/rectPlacer';
 import { FOOTPRINT, TINTS, townTypes, valueNoise, weighted } from './suburb/suburbLayout';
 import {
@@ -165,7 +166,7 @@ export function buildTaiwanCities(field: BuildingField): TaiwanCitiesBundle {
         const sz = c.z;
         const rr = type === 'temple' ? 40 : 95;
         if (sampleLandcover(sx, sz) !== LANDCOVER.urban || sampleTerrainHeight(sx, sz) < MIN_LAND_HEIGHT_M) continue;
-        if (getAirportBlendFactor(sx, sz) < 0.95 || isInAnyRunwayCorridor(sx, sz) || isInAirportSite(sx, sz, 100) || isInLandmarkSite(sx, sz, rr)) continue;
+        if (getAirportBlendFactor(sx, sz) < 0.95 || isInAnyRunwayCorridor(sx, sz) || isInAirportSite(sx, sz, 100) || isInLandmarkSite(sx, sz, rr) || isInPortYard(sx, sz, rr)) continue;
         if (sampleTerrainSlope(sx, sz) > 0.08) continue;
         if (tower101 && Math.hypot(sx - tower101.x, sz - tower101.z) < 300) continue;
         if (reserved.some((q) => Math.hypot(q.x - sx, q.z - sz) < 300)) continue;
@@ -205,19 +206,21 @@ export function buildTaiwanCities(field: BuildingField): TaiwanCitiesBundle {
       rects.push(q);
     };
     /** 位置是否可蓋（地表分類、海面、機場、坡度、101、保留地） */
-    const siteOk = (jx: number, jz: number, slopeMax: number) => {
+    const siteOk = (jx: number, jz: number, slopeMax: number, topM: number) => {
       if (sampleLandcover(jx, jz) !== LANDCOVER.urban) return false;
       // 地表分類的都市格可能延伸到港區海面（分塊 50 m 取樣），低於海面的位置不蓋建築
       if (sampleTerrainHeight(jx, jz) < MIN_LAND_HEIGHT_M) return false;
       if (getAirportBlendFactor(jx, jz) < 0.95) return false;
-      if (isInAnyRunwayCorridor(jx, jz) || isInAirportSite(jx, jz)) return false;
+      if (isInAnyRunwayCorridor(jx, jz, topM) || isInAirportSite(jx, jz)) return false;
       // 地標場地：外擴一棟建築的半深
-      if (isInLandmarkSite(jx, jz, 20)) return false;
+      if (isInLandmarkSite(jx, jz, 20) || isInPortYard(jx, jz, 20)) return false;
       if (sampleTerrainSlope(jx, jz) > slopeMax) return false;
       if (tower101 && Math.hypot(jx - tower101.x, jz - tower101.z) < 120) return false;
       if (reserved.some((q) => Math.hypot(q.x - jx, q.z - jz) < q.r)) return false;
       return true;
     };
+    /** 判斷進場面用的建物高度（公尺）：高樓取目標高度加屋頂設施，其餘以 7 層樓估計 */
+    const topOf = (h: number) => (h > 0 ? h * 1.1 + 5 : 24);
     const highChanceAt = (jx: number, jz: number, dc: number) => {
       const near101 = tower101 ? Math.hypot(jx - tower101.x, jz - tower101.z) : 1e9;
       // 台北信義一帶（101 周邊 3 km）與市中心較多高樓
@@ -254,7 +257,7 @@ export function buildTaiwanCities(field: BuildingField): TaiwanCitiesBundle {
         const f = FOOTPRINT[type];
         const w = f.w * (h > 0 ? 0.85 + rand() * 0.35 : 0.8 + rand() * 0.3);
         const depth = h > 0 ? 0.85 + rand() * 0.3 : 1;
-        if (!siteOk(a.x + a.nx * (2 + f.d / 2), a.z + a.nz * (2 + f.d / 2), 0.18)) continue;
+        if (!siteOk(a.x + a.nx * (2 + f.d / 2), a.z + a.nz * (2 + f.d / 2), 0.18, topOf(h))) continue;
         const p = placer.tryPlace(a, w, f.d * depth) ?? placer.tryPlace(a, w * 0.85, f.d * 0.76);
         const y = p && !inWater(p.rect) ? groundOf(p.rect) : null;
         if (!p || y === null) continue;
@@ -271,7 +274,7 @@ export function buildTaiwanCities(field: BuildingField): TaiwanCitiesBundle {
         const jx = c.x + (rand() - 0.5) * (kinmen ? 6 : 22);
         const jz = c.z + (rand() - 0.5) * (kinmen ? 6 : 22);
         if (rand() < 0.25 + c.dc * 0.35) continue; // 街道與空地
-        if (!siteOk(jx, jz, 0.18)) continue;
+        if (!siteOk(jx, jz, 0.18, kinmen ? 14 : 24)) continue;
         // 同一聚落朝向相近（以 180 m 的平滑雜訊決定），偶有轉 90° 的側屋
         const rot = valueNoise(jx / 180, jz / 180, 3) * Math.PI * 2 + (rand() < 0.2 ? Math.PI / 2 : 0) + (rand() - 0.5) * 0.08;
         const rectOf = (w: number, d: number): Rect => ({ x: jx, z: jz, ux: Math.cos(rot), uz: -Math.sin(rot), hw: w / 2, hd: d / 2 });
@@ -289,6 +292,7 @@ export function buildTaiwanCities(field: BuildingField): TaiwanCitiesBundle {
         const h = rand() < chance ? 40 + rand() * (near101 < 2500 ? 110 : 50) : 0;
         // 公寓、透天厝：4–8 層；外圍較矮。金門城鎮以 2–4 層街屋為主（一般印象，需驗證）
         const floors = h > 0 ? Math.round(h / 3.3) : kinmen ? Math.max(2, Math.round(2 + rand() * 2.4 - c.dc)) : Math.max(2, Math.round(4 + rand() * 4 - c.dc * 2));
+        if (h > 0 && !siteOk(jx, jz, 0.18, topOf(h))) continue;
         const type = pickKitName({ kind: h > 0 ? 'tower' : 'low', x: jx, z: jz, w: 14 + rand() * 16, d: 12 + rand() * 18, h: h || floors * 3.2, floors, style }, () => true) as FacadeType;
         const f = FOOTPRINT[type];
         const q = rectOf(f.w * (0.75 + rand() * 0.25), f.d * (0.76 + rand() * 0.24));
@@ -332,7 +336,7 @@ export function buildTaiwanCities(field: BuildingField): TaiwanCitiesBundle {
     if (city.region) {
       // 離島區域：v01 道路資料不含離島（投影不同），沿用網格散布
       jobs.push({ city, run: buildCity(city) });
-    } else if (tilesReadyAround(city.x, city.z, city.radius_m * 1.4)) {
+    } else if (tilesReadyAround(city.x, city.z, city.radius_m * 1.4) && portReadyFor(city.x, city.z, city.radius_m * 1.4)) {
       roadReady.push(city);
     } else {
       pending.push(city);
@@ -355,7 +359,8 @@ export function buildTaiwanCities(field: BuildingField): TaiwanCitiesBundle {
       if (started.has(city.id)) continue;
       if (Math.hypot(cam.x - city.x, cam.z - city.z) > CITY_BUILD_DISTANCE_M) continue;
       started.add(city.id);
-      void loadTilesAround(city.x, city.z, city.radius_m * 1.4 + 200).then(() => {
+      const reach = city.radius_m * 1.4 + 200;
+      void Promise.all([loadTilesAround(city.x, city.z, reach), loadPortFor(city.x, city.z, reach)]).then(() => {
         if (disposed) return;
         buildWithRoads(city);
       });

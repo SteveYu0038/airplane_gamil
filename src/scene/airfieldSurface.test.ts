@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { AIRFIELD_GRASS, setMowDirection, terrainDetailUniforms } from './terrainDetail';
-import { applyPavementDetail, applyPaintWear, designatorGlyphsAvailable, thresholdStripes } from './pavementDetail';
+import { applyPavementDetail, applyPaintWear, pavementWet, designatorGlyphsAvailable, thresholdStripes } from './pavementDetail';
 import { centrelineColor, papiWhiteness, PAPI_OFFSETS_DEG } from './airportLights';
 import { createLampField, setLampLevel } from './lampField';
 import { REGIONAL_AIRPORTS, taxiLamps } from './airportSite';
 import { COCKPIT_DIFFUSE, SKY_DIFFUSE, installSkyLight, useCockpitSkyLight } from './atmosphere/skyLight';
+import { sunGlint } from './atmosphere/sunState';
 import { sunShadowNormalBias } from './environmentRig';
 
 // 第五輪：機場地面（鋪面、草皮、標線）、燈具與日照
@@ -129,4 +130,17 @@ test('太陽陰影偏移：仰角愈低、陰影解析度愈低，偏移愈大�
   assert.ok(day >= 0.04 && dusk > day && dusk < 0.3);
   assert.ok(sunShadowNormalBias(1024, 0.16) > dusk);
   assert.equal(sunShadowNormalBias(256, 0.1), 0.3);
+});
+
+test('濕跑道：所有鋪面共用濕潤度，濕潤時才依日照減弱反光帶', () => {
+  for (const kind of ['concrete', 'asphalt', 'taxiway'] as const) {
+    const mat = new THREE.MeshStandardMaterial();
+    applyPavementDetail(mat, kind, { lengthM: 3000, widthM: 45 });
+    const s = compile(mat);
+    assert.equal(s.uniforms.uPvWet, pavementWet);
+    assert.equal(s.uniforms.uPvGlint, sunGlint);
+    const fs = s.fragmentShader;
+    assert.ok(fs.indexOf('float puddle') < fs.indexOf('roughnessFactor = pvRough;'), '濕潤要在寫入粗糙度之前');
+    assert.ok(fs.includes('reflectedLight.directSpecular *= mix(1.0, uPvGlint'));
+  }
 });

@@ -9,7 +9,8 @@ import { RectPlacer, type Rect } from './rectPlacer';
  * 建築種類與比例為遊戲設定，非實際建物資料。
  */
 
-export type SiteKind = 'town' | 'farm' | null;
+/** town 市街、low 高度受限的市街（跑道進場面下，只放透天厝等低矮房屋）、farm 農地 */
+export type SiteKind = 'town' | 'low' | 'farm' | null;
 
 export interface SuburbSite {
   /** 該處可以蓋什麼；null＝不可蓋（水面、山坡、機場、地標、已有城市街廓） */
@@ -237,7 +238,7 @@ export function* layoutSuburb(cell: SuburbCell, lines: readonly RoadLine[], site
               next += 8 + rand() * 14;
               continue;
             }
-            type = industry > 0.7 && rand() < 0.6 ? 'TW_Factory_Metal' : weighted(townTypes(ln.kind, site.south, site.urbanity), rand());
+            type = industry > 0.7 && rand() < 0.6 ? 'TW_Factory_Metal' : weighted(kind === 'low' ? FARM_HOUSES(site.south) : townTypes(ln.kind, site.south, site.urbanity), rand());
             setback = type === 'TW_Factory_Metal' ? 2 + rand() * 3 : 0.8 + rand() * 0.8;
           }
           const f = FOOTPRINT[type];
@@ -257,8 +258,8 @@ export function* layoutSuburb(cell: SuburbCell, lines: readonly RoadLine[], site
           }
           next += w + (kind === 'farm' ? 6 + rand() * 20 : rand() < 0.72 ? 0.25 : 2 + rand() * 4);
           // 街廓內側第二排：隔一條防火巷，背對背
-          if (kind === 'town' && rand() < 0.8) {
-            const back = weighted(townTypes(RoadKind.residential, site.south, site.urbanity * 0.7), rand());
+          if (kind !== 'farm' && rand() < 0.8) {
+            const back = weighted(kind === 'low' ? FARM_HOUSES(site.south) : townTypes(RoadKind.residential, site.south, site.urbanity * 0.7), rand());
             const g = FOOTPRINT[back];
             const gap = 1.6 + rand() * 2;
             for (const kd of [1, 0.76]) {

@@ -24,6 +24,7 @@ import {
 import type { EventBus } from '../../game/eventBus';
 import type { GameEvent } from '../../game/gameEvents';
 import type { EnvironmentRig, LightingMode, TimeOfDay } from '../environmentRig';
+import { pavementWet } from '../pavementDetail';
 import type { IslandWorldBundle } from '../terrainMesh';
 import { WeatherEffects } from '../weatherEffects';
 
@@ -199,6 +200,7 @@ export class WeatherController {
       flash,
       dt,
     });
+    pavementWet.value = d.runwayWetness;
     this.rainAtAircraft = precipitationAt(c, f.aircraftY);
 
     this.applyTimer -= dt;

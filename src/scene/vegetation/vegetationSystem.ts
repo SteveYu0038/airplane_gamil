@@ -16,11 +16,14 @@ import {
   getTerrainTilesInfo,
   isInAirportSite,
   isInLandmarkSite,
+  isAtLakeLevel,
   isInAnyRunwayCorridor,
+  sampleDryland,
   sampleGroundCover,
 } from '../../sim/terrainData';
 import { applyFarShadow } from '../engine/farShadow';
 import type { TerrainStreamer } from '../terrainStreamer';
+import { isInPortYard } from '../portLayout';
 import { SatelliteVegMask } from './satelliteVegMask';
 import { registerShade, SHADE_ORDER, SHADE_OUTPUT } from '../atmosphere/shadeUnion';
 import { sunState } from '../atmosphere/sunState';
@@ -1040,6 +1043,7 @@ export class VegetationSystem {
       }
     }
     const site: SiteSample = { cover: 0, veg: 0, canopy: 0, elevation: 0, slope: 0, z: 0 };
+    const dryland = sampleDryland(x0 + CELL_M / 2, z0 + CELL_M / 2);
     for (let j = 0; j < SUB_N; j++) {
       for (let i = 0; i < SUB_N; i++) {
         const k = j * SUB_N + i;
@@ -1057,8 +1061,9 @@ export class VegetationSystem {
         site.elevation = h[k];
         site.slope = Math.hypot((hr - hl) / wx, (hd - hu) / wz);
         site.z = z;
+        site.dryland = dryland;
         let dens = (town && site.cover === LANDCOVER.urban ? townTreeDensity(x, z, site.veg) : treeDensity(site)) * this.settings.density;
-        if (dens > 0 && (getAirportBlendFactor(x, z) < 0.98 || isInAirportSite(x, z, 80) || isInAnyRunwayCorridor(x, z) || isInLandmarkSite(x, z, 5))) {
+        if (dens > 0 && (getAirportBlendFactor(x, z) < 0.98 || isInAirportSite(x, z, 80) || isInAnyRunwayCorridor(x, z) || isInLandmarkSite(x, z, 5) || isInPortYard(x, z, 5))) {
           dens = 0;
           excludedSome = true;
         }
@@ -1102,11 +1107,12 @@ export class VegetationSystem {
         const k = j0 * SUB_N + i0;
         const p = (d[k] * (1 - ti) + d[k + 1] * ti) * (1 - tj) + (d[k + SUB_N] * (1 - ti) + d[k + SUB_N + 1] * ti) * tj;
         if (hash2(gx, gz, 1) >= p) continue;
-        if (excludedSome && (getAirportBlendFactor(x, z) < 0.98 || isInAirportSite(x, z, 80) || isInAnyRunwayCorridor(x, z) || isInLandmarkSite(x, z, 5))) continue;
+        if (excludedSome && (getAirportBlendFactor(x, z) < 0.98 || isInAirportSite(x, z, 80) || isInAnyRunwayCorridor(x, z) || isInLandmarkSite(x, z, 5) || isInPortYard(x, z, 5))) continue;
         const y = this.terrain.surfaceHeight(x, z);
         if (y === null || y < (town ? 0.8 : 1.5)) continue;
         if (town && this.obstacles!.covers(x, z)) continue;
         if (wet === 'ok' && this.water!.covers(x, z)) continue;
+        if (isAtLakeLevel(x, z, y)) continue;
         // 樹種依最近的取樣點（地表分類不內插），高度用實際樹根高度
         const kn = Math.round(fj) * SUB_N + Math.round(fi);
         const inTown = town && cover[kn] === LANDCOVER.urban;
