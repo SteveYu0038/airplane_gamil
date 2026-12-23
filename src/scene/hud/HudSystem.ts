@@ -91,6 +91,7 @@ export class HudSystem {
   private readonly labelInputs: HudRunwayLabelInput[] = [];
   private readonly input: HudInput;
   private mode: HudMode = 'compact';
+  private suppressed = false;
   private color: HudColor = 'cyan';
   private cssW = 0;
   private cssH = 0;
@@ -190,13 +191,19 @@ export class HudSystem {
     document.body.dataset.hudMode = mode;
   }
 
+  /** 主選單背景：暫時不畫，不改變玩家選的模式 */
+  setSuppressed(on: boolean): void {
+    this.suppressed = on;
+  }
+
   setColor(color: HudColor): void {
     this.color = color;
     this.material.color.setHex(COLORS[color].hex);
   }
 
   update(u: HudUpdate): void {
-    const active = this.mode !== 'off';
+    const mode = this.suppressed ? 'off' : this.mode;
+    const active = mode !== 'off';
     // 3D 跑道外框：15 km 內才顯示
     let nLabels = 0;
     for (const r of this.runways) {
@@ -222,7 +229,7 @@ export class HudSystem {
     this.viewProj.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     cam.getWorldDirection(this.camDir);
     const inp = this.input;
-    inp.mode = this.mode;
+    inp.mode = mode;
     inp.width = this.cssW;
     inp.height = this.cssH;
     inp.velocity.copy(u.velocity);

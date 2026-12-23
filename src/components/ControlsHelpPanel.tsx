@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ChevronDown, ChevronUp, Keyboard } from 'lucide-react';
+import { ChevronDown, ChevronUp, Keyboard, X } from 'lucide-react';
 
 interface KeyRow {
   keys: string;
@@ -27,7 +27,8 @@ const KEY_MAPPINGS: KeyRow[] = [
   { keys: 'I', desc: '開關手動飛行輔助（操作按鍵提示、3D 進場廊道與航向引導）' },
   { keys: 'Y', desc: '切換 AR 飛行指引：關閉／精簡／完整（飛行路徑向量、地平線、航點、跑道外框）' },
   { keys: '= / -', desc: '時間加速 1× → 2× → 4× / 調回（離地 3,000 呎以下、距目的地 25 公里內或失速警告時自動回 1×）' },
-  { keys: 'U', desc: '開啟機庫與起飛配置選單（換機型 / 匯入 .glb 模型）' },
+  { keys: 'Esc', desc: '暫停選單 / 關閉目前的面板（面板開啟時自動暫停）' },
+  { keys: 'U', desc: '起飛前設定（機型、起飛地點、天候、時段、難度）' },
   { keys: 'J', desc: '飛行任務選單' },
   { keys: 'M', desc: '開關全景地圖（點選機場或地標設為目的地）' },
   { keys: 'N', desc: '小地圖切換北方朝上 / 航向朝上' },
@@ -44,6 +45,60 @@ const GAMEPAD_MAPPINGS: KeyRow[] = [
   { keys: 'Y / 十字下 / 十字上', desc: '襟翼放下 / 放下 / 收上' },
   { keys: '飛行搖桿', desc: '桿 = 俯仰滾轉、扭轉 = 方向舵、油門軸 = 油門桿' },
 ];
+
+/** 按鍵與手把對照表 */
+const ControlsList: React.FC = () => (
+  <>
+    {KEY_MAPPINGS.map((row) => (
+      <div
+        key={row.keys}
+        className="flex items-center justify-between gap-2 leading-snug"
+      >
+        <kbd className="px-1.5 py-0.5 bg-[#0a2630] border border-emerald-400/40 text-[11px] font-telemetry font-semibold text-cyan-200 whitespace-nowrap shrink-0">
+          {row.keys}
+        </kbd>
+        <span className="text-emerald-100/90 text-right">{row.desc}</span>
+      </div>
+    ))}
+    <p className="pt-1.5 mt-1 border-t border-emerald-500/20 text-[11px] font-semibold text-cyan-200/90">
+      遊戲手把 / 飛行搖桿
+    </p>
+    {GAMEPAD_MAPPINGS.map((row) => (
+      <div key={row.keys} className="flex items-center justify-between gap-2 leading-snug">
+        <kbd className="px-1.5 py-0.5 bg-[#0a2630] border border-emerald-400/40 text-[11px] font-telemetry font-semibold text-cyan-200 whitespace-nowrap shrink-0">
+          {row.keys}
+        </kbd>
+        <span className="text-emerald-100/90 text-right">{row.desc}</span>
+      </div>
+    ))}
+    <p className="pt-1.5 mt-1 border-t border-emerald-500/20 text-[11px] text-emerald-300/75 leading-relaxed">
+      插上手把後按任一鍵即可啟用。繞機視角可用滑鼠左鍵拖曳旋轉、滾輪縮放距離。駕駛艙視角按住滑鼠右鍵拖曳可轉頭環視（未開啟滑鼠飛行時左鍵亦可），放開後自動回正；滾輪調整視野寬窄。
+    </p>
+  </>
+);
+
+/** 主選單與暫停選單開啟的操作說明 */
+export const ControlsHelpDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => (
+  <div
+    className="fixed inset-0 z-40 flex items-center justify-center bg-[#030d12]/70 p-4 pointer-events-auto"
+    role="dialog"
+    aria-modal="true"
+    aria-label="操作說明"
+    data-testid="controls-dialog"
+  >
+    <div className="flex max-h-full w-full max-w-[560px] flex-col border border-emerald-400/50 bg-[#051419]/96 text-emerald-100 shadow-2xl">
+      <header className="flex items-center justify-between border-b border-emerald-400/30 px-4 py-2.5">
+        <h2 className="text-lg font-bold text-emerald-50">操作說明</h2>
+        <button type="button" autoFocus onClick={onClose} aria-label="關閉操作說明" className="p-1.5 text-emerald-200 hover:text-white cursor-pointer">
+          <X className="h-4 w-4" />
+        </button>
+      </header>
+      <div className="space-y-1.5 overflow-y-auto p-4 text-xs">
+        <ControlsList />
+      </div>
+    </div>
+  </div>
+);
 
 export const ControlsHelpPanel: React.FC = () => {
   // Collapsed by default to keep HUD uncluttered and guarantee zero overlap on narrow viewports
@@ -82,31 +137,7 @@ export const ControlsHelpPanel: React.FC = () => {
 
         {expanded && (
           <div className="px-3 pb-3 pt-1.5 border-t border-emerald-500/25 space-y-1.5 text-xs">
-            {KEY_MAPPINGS.map((row) => (
-              <div
-                key={row.keys}
-                className="flex items-center justify-between gap-2 leading-snug"
-              >
-                <kbd className="px-1.5 py-0.5 bg-[#0a2630] border border-emerald-400/40 text-[11px] font-telemetry font-semibold text-cyan-200 whitespace-nowrap shrink-0">
-                  {row.keys}
-                </kbd>
-                <span className="text-emerald-100/90 text-right">{row.desc}</span>
-              </div>
-            ))}
-            <p className="pt-1.5 mt-1 border-t border-emerald-500/20 text-[11px] font-semibold text-cyan-200/90">
-              遊戲手把 / 飛行搖桿
-            </p>
-            {GAMEPAD_MAPPINGS.map((row) => (
-              <div key={row.keys} className="flex items-center justify-between gap-2 leading-snug">
-                <kbd className="px-1.5 py-0.5 bg-[#0a2630] border border-emerald-400/40 text-[11px] font-telemetry font-semibold text-cyan-200 whitespace-nowrap shrink-0">
-                  {row.keys}
-                </kbd>
-                <span className="text-emerald-100/90 text-right">{row.desc}</span>
-              </div>
-            ))}
-            <p className="pt-1.5 mt-1 border-t border-emerald-500/20 text-[11px] text-emerald-300/75 leading-relaxed">
-              插上手把後按任一鍵即可啟用。繞機視角可用滑鼠左鍵拖曳旋轉、滾輪縮放距離。駕駛艙視角按住滑鼠右鍵拖曳可轉頭環視（未開啟滑鼠飛行時左鍵亦可），放開後自動回正；滾輪調整視野寬窄。
-            </p>
+            <ControlsList />
           </div>
         )}
       </div>

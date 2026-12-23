@@ -55,15 +55,17 @@ export const MAP_COLORS = {
   north: '#f87171',
 } as const;
 
-/** 依視圖畫出底圖（只取畫面附近的一塊來源影像，降低大圖縮放的成本） */
-export function drawRaster(
-  ctx: CanvasRenderingContext2D,
-  raster: MapRaster,
-  view: MapView,
-  viewRadiusPx: number,
-): void {
-  // 附加區域（金門等）各自一張底圖
-  for (const extra of raster.extras) drawRaster(ctx, extra, view, viewRadiusPx);
+/**
+ * 依視圖畫出底圖。附加區域（金門、主題島等）疊在主網格之上：主網格在這些位置只有海面，
+ * 且與地形取樣的優先順序相同。
+ */
+export function drawRaster(ctx: CanvasRenderingContext2D, raster: MapRaster, view: MapView, viewRadiusPx: number): void {
+  drawRasterLayer(ctx, raster, view, viewRadiusPx);
+  for (const extra of raster.extras) drawRasterLayer(ctx, extra, view, viewRadiusPx);
+}
+
+/** 畫單一張底圖（只取畫面附近的一塊來源影像，降低大圖縮放的成本） */
+function drawRasterLayer(ctx: CanvasRenderingContext2D, raster: MapRaster, view: MapView, viewRadiusPx: number): void {
   const radiusM = viewRadiusPx / view.pxPerM;
   const mpp = raster.metersPerPx;
   const sx0 = Math.max(0, Math.floor((view.centerX - radiusM - raster.originX) / mpp));

@@ -47,7 +47,7 @@
 
 ## 出發機場、跑道標線、音區與 WebGL 恢復（P4 其餘項目）
 
-- **出發機場選擇（D15）**：機庫面板（U）可選出發機場、跑道端與目的地；選定後立即移到該跑道的目前情境起點（跑道頭、五邊 7.5 km、巡航 12 km）。重置（R）回到出發跑道頭。程式：`src/sim/scenarioSpawn.ts`（`DepartureChoice`、`resolveDepartureEnd`）、`src/scene/engine/FlightSession.ts`（出生前以 `loadTilesAround` 載入周邊 6 km 地形分塊）。
+- **出發機場選擇（D15）**：起飛前設定（U）在地圖上選出發機場、跑道方向與目的地，按「開始飛行」後移到該跑道的情境起點（跑道頭、五邊 7.5 km、巡航 12 km），畫面說明見 [game-shell.md](game-shell.md)。重置（R）回到出發跑道頭。程式：`src/sim/scenarioSpawn.ts`（`DepartureChoice`、`resolveDepartureEnd`）、`src/scene/engine/FlightSession.ts`（出生前以 `loadTilesAround` 載入周邊 6 km 地形分塊）。
 - **跑道標線（D3）**：依各機場資料產生（第五輪起由 `src/scene/pavementDetail.ts` 在著色器內計算，取代 `createRunwayColorMap` 貼圖），編號取 `designators`，未指定時由航向推算（松山 10/28、花蓮 03/21、金門 06/24）；跑道頭斑馬線條數依寬度（30 m＝8、45 m＝12、60 m＝16，參考 ICAO Annex 14，需驗證）。
 - **環境音區（D1）**：`src/audio/soundZones.ts` 的 `buildSoundZones` 以世界資料 `sound_zones` 為主，缺音區的機場依跑道長度自動補上（半徑至少 1,800 m）。中南部城市的音區與建築群留待 W2（需配合分塊串流建置城市）。
 - **WebGL 內容恢復（D2）**：監聽 `webglcontextrestored`，重建環境反射（PMREM）並要求重繪陰影；其餘幾何與貼圖（含 KTX2）仍在記憶體，由 three 於下一幀重新上傳。煙霧測試以 `WEBGL_lose_context` 驗證。
