@@ -12,12 +12,14 @@ import { RectPlacer, type Rect } from './rectPlacer';
 /** town 市街、low 高度受限的市街（跑道進場面下，只放透天厝等低矮房屋）、farm 農地 */
 export type SiteKind = 'town' | 'low' | 'farm' | null;
 
+/** 房屋樣式：北中部、嘉義以南、金門、澎湖 */
+export type HouseStyle = 'north' | 'south' | 'kinmen' | 'penghu';
+
 export interface SuburbSite {
   /** 該處可以蓋什麼；null＝不可蓋（水面、山坡、機場、地標、已有城市街廓） */
   kindAt: (x: number, z: number) => SiteKind;
   heightAt: (x: number, z: number) => number;
-  /** 嘉義以南：南部街屋樣式較多 */
-  south: boolean;
+  style: HouseStyle;
   /** 市街程度 0–1：越高越多公寓與樓房 */
   urbanity: number;
 }
@@ -62,11 +64,38 @@ export function weighted(list: Weighted, r: number): FacadeType {
   return list[list.length - 1][0];
 }
 
-/** 街屋與公寓的種類比例（遊戲設定） */
-export function townTypes(kind: number, south: boolean, urbanity: number): Weighted {
+const isIsland = (s: HouseStyle) => s === 'kinmen' || s === 'penghu';
+/** 傳統民居：金門為紅磚閩南古厝與少量洋樓，澎湖為硓𥑮石古厝 */
+const isOldHouse = (t: FacadeType) => t === 'TW_Minnan_House' || t === 'TW_Coral_House' || t === 'TW_Yanglou';
+
+/** 街屋與公寓的種類比例（遊戲設定）；離島以 2–4 層街屋與傳統民居為主，聚落越小傳統民居越多 */
+export function townTypes(kind: number, style: HouseStyle, urbanity: number): Weighted {
   const main = kind <= RoadKind.tertiary;
   const u = urbanity;
-  const row: Weighted = south
+  if (style === 'kinmen') {
+    return [
+      ['TW_Minnan_House', (main ? 1 : 2.5) + (main ? 2.5 : 6) * (1 - u)],
+      ['TW_Yanglou', main ? 0.25 : 0.35],
+      ['TW_Townhouse_Row', main ? 2 : 3],
+      ['TW_Arcade_Row', main ? 3 : 0.5],
+      ['TW_Baroque_Row', main ? 0.8 * u : 0.1],
+      ['TW_Apartment_4F_C', 0.4 + 1.6 * u],
+      ['TW_Apartment_5F_A', 0.6 * u],
+    ];
+  }
+  if (style === 'penghu') {
+    return [
+      ['TW_Coral_House', (main ? 0.4 : 1.2) + (main ? 1.6 : 4) * (1 - u)],
+      ['TW_Townhouse_Row', main ? 2 : 3.5],
+      ['TW_South_Townhouse_Row', main ? 1 : 1.8],
+      ['TW_South_Arcade_Row', main ? 3 : 0.6],
+      ['TW_Apartment_4F_C', 0.6 + 2 * u],
+      ['TW_Apartment_5F_A', 1.8 * u],
+      ['TW_Apartment_6F_B', 0.9 * u * u],
+      ['TW_Apartment_8F_D', main ? 0.4 * u * u : 0],
+    ];
+  }
+  const row: Weighted = style === 'south'
     ? [['TW_South_Townhouse_Row', main ? 2 : 5], ['TW_South_Arcade_Row', main ? 5 : 1.5], ['TW_Townhouse_Row', 1], ['TW_Baroque_Row', main ? 0.5 : 0.1]]
     : [['TW_Townhouse_Row', main ? 2 : 4], ['TW_Arcade_Row', main ? 4 : 1], ['TW_South_Townhouse_Row', 0.6], ['TW_Baroque_Row', main ? 0.3 : 0.05]];
   return [
@@ -80,12 +109,12 @@ export function townTypes(kind: number, south: boolean, urbanity: number): Weigh
   ];
 }
 
-const FARM_HOUSES = (south: boolean): Weighted => [
-  ['TW_Sanheyuan', south ? 2.6 : 1.3],
-  ['TW_Apartment_4F_C', 1.6],
-  [south ? 'TW_South_Townhouse_Row' : 'TW_Townhouse_Row', 2],
-  ['TW_Factory_Metal', 2.2],
-];
+const FARM_HOUSES: Record<HouseStyle, Weighted> = {
+  north: [['TW_Sanheyuan', 1.3], ['TW_Apartment_4F_C', 1.6], ['TW_Townhouse_Row', 2], ['TW_Factory_Metal', 2.2]],
+  south: [['TW_Sanheyuan', 2.6], ['TW_Apartment_4F_C', 1.6], ['TW_South_Townhouse_Row', 2], ['TW_Factory_Metal', 2.2]],
+  kinmen: [['TW_Minnan_House', 3.2], ['TW_Townhouse_Row', 1.6], ['TW_Apartment_4F_C', 0.4], ['TW_Factory_Metal', 0.3]],
+  penghu: [['TW_Coral_House', 2.4], ['TW_South_Townhouse_Row', 2], ['TW_Apartment_4F_C', 0.5], ['TW_Factory_Metal', 0.3]],
+};
 
 /** 外牆底色的微調（乘在貼圖上）：洗石子、磁磚與水泥的深淺與冷暖 */
 export const TINTS: ReadonlyArray<readonly [number, number, number]> = [
@@ -156,6 +185,7 @@ export function* layoutSuburb(cell: SuburbCell, lines: readonly RoadLine[], site
   const bounds = { minX: cell.x, maxX: cell.x + cell.size, minZ: cell.z, maxZ: cell.z + cell.size };
   const rand = mulberry(Math.imul(Math.round(cell.x / 10), 73856093) ^ Math.imul(Math.round(cell.z / 10), 19349663) ^ 0x51ab);
   const placer = new RectPlacer(lines, bounds);
+  const island = isIsland(site.style);
   for (const r of occupied) placer.add(r);
   yield;
   const out: number[] = [];
@@ -217,19 +247,20 @@ export function* layoutSuburb(cell: SuburbCell, lines: readonly RoadLine[], site
             next += 8;
             continue;
           }
-          const industry = valueNoise(ex / 620, ez / 620, 5);
+          const industry = island ? 0 : valueNoise(ex / 620, ez / 620, 5);
           let type: FacadeType;
           let setback: number;
           let wScale = 0.8 + rand() * 0.3;
           if (kind === 'farm') {
             // 農地：聚落處較密，其餘零星
             const hamlet = valueNoise(ex / 260, ez / 260, 9);
-            const chance = hamlet > 0.68 ? 0.42 : hamlet > 0.5 ? 0.08 : 0.018;
+            // 離島是集村：房屋集中在聚落範圍（地表分類的市街），農地上只有零星農舍
+            const chance = (hamlet > 0.68 ? 0.42 : hamlet > 0.5 ? 0.08 : 0.018) * (island ? 0.15 : 1);
             if (rand() > chance) {
               next += 14;
               continue;
             }
-            type = industry > 0.66 && rand() < 0.7 ? 'TW_Factory_Metal' : weighted(FARM_HOUSES(site.south), rand());
+            type = industry > 0.66 && rand() < 0.7 ? 'TW_Factory_Metal' : weighted(FARM_HOUSES[site.style], rand());
             setback = 3 + rand() * 9;
             if (type.endsWith('Row')) wScale *= 0.62;
           } else {
@@ -238,7 +269,7 @@ export function* layoutSuburb(cell: SuburbCell, lines: readonly RoadLine[], site
               next += 8 + rand() * 14;
               continue;
             }
-            type = industry > 0.7 && rand() < 0.6 ? 'TW_Factory_Metal' : weighted(kind === 'low' ? FARM_HOUSES(site.south) : townTypes(ln.kind, site.south, site.urbanity), rand());
+            type = industry > 0.7 && rand() < 0.6 ? 'TW_Factory_Metal' : weighted(kind === 'low' ? FARM_HOUSES[site.style] : townTypes(ln.kind, site.style, site.urbanity), rand());
             setback = type === 'TW_Factory_Metal' ? 2 + rand() * 3 : 0.8 + rand() * 0.8;
           }
           const f = FOOTPRINT[type];
@@ -256,10 +287,11 @@ export function* layoutSuburb(cell: SuburbCell, lines: readonly RoadLine[], site
             next += 5;
             continue;
           }
-          next += w + (kind === 'farm' ? 6 + rand() * 20 : rand() < 0.72 ? 0.25 : 2 + rand() * 4);
+          // 街屋相連；古厝之間留巷道
+          next += w + (kind === 'farm' ? 6 + rand() * 20 : isOldHouse(type) ? 1.2 + rand() * 2.4 : rand() < 0.72 ? 0.25 : 2 + rand() * 4);
           // 街廓內側第二排：隔一條防火巷，背對背
           if (kind !== 'farm' && rand() < 0.8) {
-            const back = weighted(kind === 'low' ? FARM_HOUSES(site.south) : townTypes(RoadKind.residential, site.south, site.urbanity * 0.7), rand());
+            const back = weighted(kind === 'low' ? FARM_HOUSES[site.style] : townTypes(RoadKind.residential, site.style, site.urbanity * 0.7), rand());
             const g = FOOTPRINT[back];
             const gap = 1.6 + rand() * 2;
             for (const kd of [1, 0.76]) {

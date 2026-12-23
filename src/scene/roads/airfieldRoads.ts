@@ -71,7 +71,7 @@ export function clipLine(pts: ArrayLike<number>, r: WorldRect): Polyline[] {
 
 /**
  * 分塊範圍內的機場道路；groundAt 供過河橋決定橋面高度。順序即繪製順序：外環道路最後，蓋住接上來的路。
- * outer 為 false 時只鋪巡場道路：離島還沒有世界道路，外環與聯外道路沒有可以銜接的對象。
+ * outer 為 false 時只鋪巡場道路：周邊沒有世界道路（離島道路資料讀不到）時，外環與聯外道路沒有可以銜接的對象。
  */
 export function airfieldLines(airports: readonly AirportPose[], rect: WorldRect, groundAt: (x: number, z: number) => number, outer = true): { lines: RoadLine[]; piers: BridgePier[]; walls: CulvertWall[] } {
   const out: RoadLine[] = [];

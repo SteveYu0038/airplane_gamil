@@ -30,7 +30,7 @@
 | 檔案 | 說明 |
 | --- | --- |
 | `tools/world/build_region_kinmen_v01.py` | 由 GLO-30 產生區域高度圖與地表分類，並把 `regions`、`kinmen` 機場、地標、城鎮、PAPI、`bridges` 寫進 `world_layout_v02.json`（重複執行會先移除舊的金門資料）。需要 `pip install numpy tifffile imagecodecs`，不需 Blender。 |
-| `public/world/region_kinmen_height_v02.bin`／`region_kinmen_landcover_v02.bin` | 887 × 642 格、50 m 格距（v01 為 1,096 × 642，v02 裁掉東側海域），編碼與台灣本島相同。 |
+| `public/world/region_kinmen_height_v02.bin`／`region_kinmen_landcover_v03.bin` | 887 × 642 格、50 m 格距（v01 為 1,096 × 642，v02 裁掉東側海域），編碼與台灣本島相同。地表分類 v03 的聚落範圍改用實際位置，見 `docs/islands-r6e.md`。 |
 | `tools/blender/build_airport_kit.py`（v04） | 新增 `APT_Site_kinmen`（只增不改，松山、花蓮場站逐面相同）。 |
 | `src/scene/kinmenScenery.ts` | 金門大橋（橋面、護欄、墩柱、5 座矮塔與斜拉索、路燈）與防風林（獨立 InstancedMesh）。 |
 | `src/sim/worldFixture.ts` | 測試用：讀取主網格與附加區域。 |
@@ -42,7 +42,7 @@
 - `terrainStreamer.ts`：主網格與各區域各自切 2 km 區塊，區域區塊命名 `Terrain_kinmen_<cx>_<cz>`。
 - `secondaryAirports.ts`：平行滑行道、聯絡道、簡化航廈依 `taxiway_side`（金門 = −1，跑道北側）與 `taxiway_offset_m`（金門 182.5 m）擺放。
 - `airportLights.ts`：跑道外的進場燈在地面或海面低於跑道時，燈座延伸為支架（所有機場適用）。
-- `taiwanCities.ts`：金門城鎮（`region = kinmen`）改為 26 m 格距的緊密聚落，混合一層紅磚紅瓦合院（雙坡屋頂簡化燕尾脊）與 2–4 層街屋，不產生高樓。
+- `taiwanCities.ts`：金門城鎮（`region = kinmen`）沿道路配置（`docs/islands-r6e.md`）；讀不到道路資料時退回 26 m 格距的緊密聚落，混合一層紅磚紅瓦合院（雙坡屋頂簡化燕尾脊）與 2–4 層街屋，不產生高樓。
 - 地表配色：附加區域的田區改用旱作配色（高粱、花生、休耕），不出現水田與魚塭色塊。
 - 地圖：底圖加入附加區域；全景地圖按鈕「北台灣／金門／全圖」。
 

@@ -8,7 +8,7 @@ import { FOOTPRINT, layoutSuburb, type SiteKind, type SuburbSite } from './subur
 
 const line = (kind: number, pts: number[], bridge = false): RoadLine => ({ kind, bridge, pts: new Float32Array(pts) });
 const rect = (x: number, z: number, deg: number, hw: number, hd: number): Rect => ({ x, z, ux: Math.cos((deg * Math.PI) / 180), uz: Math.sin((deg * Math.PI) / 180), hw, hd });
-const flat = (kind: SiteKind, over: Partial<SuburbSite> = {}): SuburbSite => ({ kindAt: () => kind, heightAt: () => 10, south: false, urbanity: 0.8, ...over });
+const flat = (kind: SiteKind, over: Partial<SuburbSite> = {}): SuburbSite => ({ kindAt: () => kind, heightAt: () => 10, style: 'north', urbanity: 0.8, ...over });
 const CELL = { x: 960, z: -960, size: 960 };
 const STREETS = [
   line(RoadKind.secondary, [900, -500, 2000, -480]),
@@ -102,4 +102,20 @@ test('進場面下的市街只有低矮房屋，密度仍為市街', () => {
   const types = new Set(Array.from({ length: low.count }, (_, i) => FACADE_TYPES[low.data[i * STRIDE + 7]]));
   for (const t of types) assert.ok(/Row|Sanheyuan|Apartment_4F|Factory/.test(t), `不應出現 ${t}`);
   assert.ok(low.count > run(STREETS, flat('farm')).count * 2, `棟數 ${low.count}`);
+});
+
+test('離島房屋：金門以閩南古厝與矮街屋為主，澎湖為硓𥑮石古厝；沒有高樓，農地上房屋稀少', () => {
+  const names = (r: { count: number; data: Float32Array }) => Array.from({ length: r.count }, (_, i) => FACADE_TYPES[r.data[i * STRIDE + 7]]);
+  const HIGH = /12F|15F|20F|28F|30F|24F|16F|Mall/;
+  for (const [style, old] of [['kinmen', 'TW_Minnan_House'], ['penghu', 'TW_Coral_House']] as const) {
+    const village = names(run(STREETS, flat('town', { style, urbanity: 0.15 })));
+    const town = names(run(STREETS, flat('town', { style, urbanity: 1 })));
+    const share = (list: string[]) => list.filter((n) => n === old).length / list.length;
+    assert.ok(share(village) > 0.35, `${style} 村落古厝 ${share(village).toFixed(2)}`);
+    assert.ok(share(village) > share(town) + 0.1, '市區的古厝比例較低');
+    assert.ok(![...village, ...town].some((n) => HIGH.test(n)), '離島不應出現高樓');
+    assert.ok(!village.includes('TW_Sanheyuan'));
+    const farm = run(STREETS, flat('farm', { style })).count;
+    assert.ok(farm < run(STREETS, flat('farm')).count * 0.6, `農地房屋 ${farm}`);
+  }
 });
