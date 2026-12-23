@@ -180,6 +180,87 @@ export function buildRibbon(
   flush();
 }
 
+/**
+ * 挖除水面三角網落在 skip 範圍（機場場站）內的部分：跨越邊界的三角形逐次四等分到
+ * 邊長小於 minEdgeM，再沿邊界裁切。完全不碰到範圍時原樣回傳。
+ */
+export function cutArea(
+  verts: ArrayLike<number>,
+  index: ArrayLike<number>,
+  skip: (x: number, z: number) => boolean,
+  minEdgeM = 24
+): { verts: ArrayLike<number>; index: ArrayLike<number> } {
+  const outV: number[] = Array.from(verts);
+  const outI: number[] = [];
+  const mids = new Map<string, number>();
+  const mid = (a: number, b: number): number => {
+    const key = a < b ? `${a},${b}` : `${b},${a}`;
+    let m = mids.get(key);
+    if (m === undefined) {
+      m = outV.length / 2;
+      outV.push((outV[a * 2] + outV[b * 2]) / 2, (outV[a * 2 + 1] + outV[b * 2 + 1]) / 2);
+      mids.set(key, m);
+    }
+    return m;
+  };
+  let touched = false;
+  const inside = (i: number) => skip(outV[i * 2], outV[i * 2 + 1]);
+  const edge = (a: number, b: number) => Math.hypot(outV[a * 2] - outV[b * 2], outV[a * 2 + 1] - outV[b * 2 + 1]);
+  /** 邊上每隔 minEdgeM 取樣，避免長三角形跨過場站卻只看頂點 */
+  const edgeHits = (a: number, b: number): boolean => {
+    const n = Math.ceil(edge(a, b) / minEdgeM);
+    for (let s = 1; s < n; s++) {
+      const f = s / n;
+      if (skip(outV[a * 2] + (outV[b * 2] - outV[a * 2]) * f, outV[a * 2 + 1] + (outV[b * 2 + 1] - outV[a * 2 + 1]) * f)) return true;
+    }
+    return false;
+  };
+  /** 二分法求邊與場站邊界的交點（誤差小於 0.2 m），回傳外側的新頂點 */
+  const crossing = (p: number, q: number): number => {
+    const [o, n] = inside(p) ? [q, p] : [p, q];
+    let lo = 0;
+    let hi = 1;
+    for (let k = 0; k < 7; k++) {
+      const f = (lo + hi) / 2;
+      if (skip(outV[o * 2] + (outV[n * 2] - outV[o * 2]) * f, outV[o * 2 + 1] + (outV[n * 2 + 1] - outV[o * 2 + 1]) * f)) hi = f;
+      else lo = f;
+    }
+    outV.push(outV[o * 2] + (outV[n * 2] - outV[o * 2]) * lo, outV[o * 2 + 1] + (outV[n * 2 + 1] - outV[o * 2 + 1]) * lo);
+    return outV.length / 2 - 1;
+  };
+  const walk = (a: number, b: number, c: number) => {
+    const cx = (outV[a * 2] + outV[b * 2] + outV[c * 2]) / 3;
+    const cz = (outV[a * 2 + 1] + outV[b * 2 + 1] + outV[c * 2 + 1]) / 3;
+    const corners = Number(inside(a)) + Number(inside(b)) + Number(inside(c));
+    if (corners === 0 && !skip(cx, cz) && !edgeHits(a, b) && !edgeHits(b, c) && !edgeHits(c, a)) {
+      outI.push(a, b, c);
+      return;
+    }
+    touched = true;
+    // 場站是矩形（凸形），三個頂點都在內代表整片在內
+    if (corners === 3) return;
+    if (Math.max(edge(a, b), edge(b, c), edge(c, a)) < minEdgeM) {
+      // 沿邊界裁切：依序走訪三邊，保留外側頂點與邊界交點（最多四邊形）
+      const poly: number[] = [];
+      for (const [p, q] of [[a, b], [b, c], [c, a]]) {
+        if (!inside(p)) poly.push(p);
+        if (inside(p) !== inside(q)) poly.push(crossing(p, q));
+      }
+      for (let k = 2; k < poly.length; k++) outI.push(poly[0], poly[k - 1], poly[k]);
+      return;
+    }
+    const ab = mid(a, b);
+    const bc = mid(b, c);
+    const ca = mid(c, a);
+    walk(a, ab, ca);
+    walk(ab, b, bc);
+    walk(ca, bc, c);
+    walk(ab, bc, ca);
+  };
+  for (let i = 0; i < index.length; i += 3) walk(index[i], index[i + 1], index[i + 2]);
+  return touched ? { verts: outV, index: outI } : { verts, index };
+}
+
 function emitRun(
   sink: RibbonSink,
   run: number[],

@@ -1,21 +1,43 @@
 import * as THREE from 'three';
 import { createGltfLoader } from './loaders/gltf';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeByMaterial } from './mergeByMaterial';
+import { applyWindowLights } from './night/windowLights';
+import { createAirportSite, REGIONAL_AIRPORTS, SITE_LOAD_M, type AirportSite } from './airportSite';
 import { getAirports, type WorldAirport } from '../sim/terrainData';
 import { createRunwayColorMap, type ProceduralTexturePack } from './proceduralTextures';
 import { airportDesignators } from '../nav/core';
 
 /**
- * 松山、花蓮、金門機場（階段 1 簡化版）：跑道、平行滑行道、停機坪、航廈、塔台與跑道邊燈。
- * 位置、航向、長寬取自 world_layout（getAirports），主機場由 terrainMesh.ts 既有程式建立。
- * 高精細機場模型於後續階段以 Blender 資產替換，物件名稱沿用 Collider_APT_<機場代碼>_<物件> 規則。
+ * 主機場以外的機場：跑道（標線貼圖依各機場長寬與編號產生）與場站。
+ * - 松山、花蓮、金門、高雄、澎湖：依 OpenStreetMap 實際配置建模的場站（docs/airports-regional-v07.md），
+ *   每座機場一個檔案，相機接近 SITE_LOAD_M 才下載；下載前先顯示程序化的簡化航廈、塔台與滑行道。
+ * - 風車島、藍灣島：機場套件的通用航廈、空橋、塔台、棚廠。
+ * 位置、航向、長寬取自 world_layout（getAirports）；主機場見 mainAirport.ts。
  */
 export interface SecondaryAirportsBundle {
   group: THREE.Group;
-  update: (elapsedTime: number) => void;
+  update: (camera: THREE.Vector3, elapsedTime: number, dt: number) => void;
+  /** 近景細部顯示距離（公尺，依畫質） */
+  setDetailDistance: (m: number) => void;
+  /** 各機場場站的下載與顯示狀態（除錯與煙霧測試用） */
+  getStats: () => Record<string, { state: SiteLoad['state']; parked: number; nearVisible: boolean }>;
   setTimeOfDay: (mode: 'day' | 'dusk') => void;
   dispose: () => void;
 }
+
+/** 場站檔案的下載狀態 */
+interface SiteLoad {
+  url: string;
+  state: 'idle' | 'loading' | 'ready' | 'failed';
+  tries: number;
+  retryAt: number;
+  site: AirportSite;
+  /** 場站就緒後移除的簡化模型 */
+  placeholder: THREE.Object3D[];
+}
+/** 下載失敗後再試的間隔（秒）與次數上限 */
+const RETRY_S = 20;
+const MAX_TRIES = 3;
 
 export function buildSecondaryAirports(
   textures: ProceduralTexturePack,
@@ -93,6 +115,7 @@ export function buildSecondaryAirports(
   const lightGeo = new THREE.SphereGeometry(0.35, 6, 6);
   disposables.push(lightGeo);
 
+  const sites = new Map<string, SiteLoad>();
   const build = (a: WorldAirport) => {
     const ap = new THREE.Group();
     ap.name = `Airport_${a.id}`;
@@ -101,7 +124,7 @@ export function buildSecondaryAirports(
     const L = a.length_m;
     const W = a.width_m;
     // 平行滑行道、停機坪、航廈所在側：1 = 航向右側（預設）、-1 = 左側（例如金門在跑道北側）
-    const side = a.taxiway_side ?? 1;
+    const side = REGIONAL_AIRPORTS[a.id]?.side ?? a.taxiway_side ?? 1;
     const taxiOff = a.taxiway_offset_m ?? W / 2 + 95;
 
     const shoulder = new THREE.Mesh(plane(W + 16, L + 60), shoulderMat);
@@ -121,10 +144,12 @@ export function buildSecondaryAirports(
       ap.add(m);
     });
     // 滑行道連接道
+    const links: THREE.Mesh[] = [];
     for (let d = -L / 2 + 150; d <= L / 2 - 150; d += 520) {
       const link = new THREE.Mesh(plane(taxiOff - W / 2, 22), apronMat);
       link.position.set(side * (W / 2 + (taxiOff - W / 2) / 2), -0.015, d);
       ap.add(link);
+      links.push(link);
     }
 
     // 航廈與塔台
@@ -168,6 +193,17 @@ export function buildSecondaryAirports(
 
     // 跑道燈與 PAPI 由 airportLights.ts 統一建立
     group.add(ap);
+    if (REGIONAL_AIRPORTS[a.id]) {
+      sites.set(a.id, {
+        url: `/models/airport_${a.id}.glb`,
+        state: 'idle',
+        tries: 0,
+        retryAt: 0,
+        site: createAirportSite({ id: a.id, parent: ap }),
+        placeholder: [taxi, apron, ...links, terminal, tower],
+      });
+      return;
+    }
     placeholders.push({ a, ap, terminal, tower, apron, side, termX: side * (W / 2 + 325), termZ: L * 0.12, termLen, towerX: side * (W / 2 + 300), towerZ: -L * 0.08 });
   };
   const placeholders: Array<{
@@ -188,20 +224,25 @@ export function buildSecondaryAirports(
     .filter((a) => a.id !== 'main')
     .forEach(build);
 
-  // 高精細機場套件（物件/機場套件 v01）：載入後取代簡化的航廈與塔台，並加上空橋與棚廠
+  // 共用機場套件 v07：載入後取代主題島的簡化航廈與塔台，並提供各場站的材質與停放客機
   const kitEmissive: THREE.MeshStandardMaterial[] = [];
   let timeOfDay: 'day' | 'dusk' = 'day';
-  const applyKitEmissive = () => kitEmissive.forEach((m) => (m.emissiveIntensity = timeOfDay === 'day' ? 0 : 1.0));
+  /** 共用套件（材質、停放客機）；載入後才下載各機場場站 */
+  let kit: THREE.Object3D | null = null;
+  const kitMaterials = new Map<string, THREE.Material>();
+  let disposed = false;
+  // 帷幕面積大，窗光亮度取照明燈具與招牌的一半，避免整面過曝看不出窗格
+  const applyKitEmissive = () => kitEmissive.forEach((m) => (m.emissiveIntensity = timeOfDay === 'day' ? 0 : m.name === 'M_APT_Glass' ? 0.5 : 1.0));
   createGltfLoader()
     .loadAsync('/models/airport_kit.glb')
     .then((gltf) => {
+      if (disposed) return;
       const get = (n: string) => gltf.scene.getObjectByName(n) as THREE.Object3D | undefined;
-      const termL = get('APT_Terminal_L');
       const termS = get('APT_Terminal_S');
       const bridge = get('APT_JetBridge');
       const towerKit = get('APT_Tower');
       const hangar = get('APT_Hangar');
-      if (!termL || !termS || !bridge || !towerKit || !hangar) return;
+      if (!termS || !bridge || !towerKit || !hangar) return;
       gltf.scene.traverse((o) => {
         const m = o as THREE.Mesh;
         if (!m.isMesh) return;
@@ -210,7 +251,11 @@ export function buildSecondaryAirports(
         const mats = Array.isArray(m.material) ? m.material : [m.material];
         mats.forEach((mm) => {
           const sm = mm as THREE.MeshStandardMaterial;
+          if (kitMaterials.has(sm.name)) return;
+          kitMaterials.set(sm.name, sm);
           if (sm.emissiveMap) kitEmissive.push(sm);
+          // 夜間窗光逐格亮暗與色溫不同；航廈多數空間整夜開燈，點燈比例較辦公大樓高【遊戲設定】
+          if (sm.name === 'M_APT_Glass') applyWindowLights(sm, { frame: false, litRatio: 0.8 });
           disposables.push(sm);
         });
         disposables.push(m.geometry);
@@ -227,26 +272,15 @@ export function buildSecondaryAirports(
         // 套件零件先放進暫存群組，最後依材質合併（Q2：松山場站 79 → 16 次繪製呼叫）
         const kitGroup = new THREE.Group();
         kitGroup.name = `APT_${p.a.id}_Kit`;
-        // 依實際配置的場站（OSM，原點＝跑道中點、本地 −Z＝航向）：取代簡化航廈、塔台與停機坪
-        const site = get(`APT_Site_${p.a.id}`);
-        if (site) {
-          p.ap.remove(p.terminal);
-          p.ap.remove(p.tower);
-          p.apron.visible = false;
-          place(site, kitGroup, `APT_Site_${p.a.id}`, 0, 0);
-          p.ap.add(mergeByMaterial(kitGroup, disposables));
-          continue;
-        }
-        const big = p.a.id === 'songshan' || p.a.id === 'kaohsiung';
-        const tLen = big ? 300 : 160;
+        const tLen = 160;
         p.ap.remove(p.terminal);
         p.ap.remove(p.tower);
         // 套件空側朝本地 −X；航廈在左側（side = −1）時整組轉 180°
         const rot = p.side < 0 ? Math.PI : 0;
         const tx = p.termX + 10 * p.side;
-        place(big ? termL : termS, kitGroup, `Collider_APT_${p.a.id}_Terminal`, tx, p.termZ, rot);
+        place(termS, kitGroup, `Collider_APT_${p.a.id}_Terminal`, tx, p.termZ, rot);
         // 空橋：沿航廈空側等距排列，伸向停機坪
-        const gates = big ? 6 : 3;
+        const gates = 3;
         for (let g = 0; g < gates; g++) {
           const zz = p.termZ - tLen / 2 + (tLen / (gates + 1)) * (g + 1);
           place(bridge, kitGroup, `APT_${p.a.id}_JetBridge_${g + 1}`, tx - 31 * p.side, zz, rot);
@@ -255,82 +289,68 @@ export function buildSecondaryAirports(
         place(hangar, kitGroup, `Collider_APT_${p.a.id}_Hangar`, tx, p.termZ + tLen / 2 + 120, rot);
         p.ap.add(mergeByMaterial(kitGroup, disposables));
       }
+      kit = gltf.scene;
       onKitLoaded?.(gltf.scene);
       applyKitEmissive();
     })
     .catch((err) => console.warn('[secondaryAirports] 機場套件載入失敗，保留簡化模型：', err));
 
+  /** 下載一座機場的場站：場站檔不含貼圖，材質依名稱沿用共用套件 */
+  const loadSite = (s: SiteLoad, now: number): void => {
+    s.state = 'loading';
+    s.tries++;
+    createGltfLoader()
+      .loadAsync(s.url)
+      .then((gltf) => {
+        if (disposed || !kit) return;
+        const own = new Set<THREE.Material>();
+        gltf.scene.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (!m.isMesh) return;
+          const src = m.material as THREE.Material;
+          const shared = kitMaterials.get(src.name);
+          if (!shared) {
+            console.warn(`[secondaryAirports] ${s.url} 的材質 ${src.name} 不在共用套件內`);
+            disposables.push(src);
+            return;
+          }
+          own.add(src);
+          m.material = shared;
+        });
+        own.forEach((m) => m.dispose());
+        if (!s.site.mount(gltf.scene, kit)) throw new Error('缺少場站節點');
+        for (const o of s.placeholder) o.removeFromParent();
+        s.state = 'ready';
+      })
+      .catch((err) => {
+        if (disposed) return;
+        console.warn(`[secondaryAirports] ${s.url} 載入失敗，保留簡化模型：`, err);
+        s.state = s.tries < MAX_TRIES ? 'idle' : 'failed';
+        s.retryAt = now + RETRY_S;
+      });
+  };
+
   return {
     group,
-    update: (t: number) => {
+    update: (cam, t, dt) => {
       beaconMat.emissiveIntensity = 1.0 + Math.max(0, Math.sin(t * 3.0)) * 2.0;
+      for (const s of sites.values()) {
+        if (s.state === 'ready') s.site.update(cam, t, dt);
+        else if (s.state === 'idle' && kit && t >= s.retryAt && s.site.distanceTo(cam) < SITE_LOAD_M) loadSite(s, t);
+      }
     },
+    setDetailDistance: (m) => sites.forEach((s) => s.site.setDetailDistance(m)),
+    getStats: () => Object.fromEntries([...sites].map(([id, s]) => [id, { state: s.state, ...s.site.getStats() }])),
     setTimeOfDay: (mode) => {
       timeOfDay = mode;
       applyKitEmissive();
       lightMat.emissiveIntensity = mode === 'day' ? 1.5 : 3.6;
       glassMat.emissiveIntensity = mode === 'day' ? 0.06 : 1.1;
     },
-    dispose: () => disposables.forEach((d) => d.dispose()),
+    dispose: () => {
+      disposed = true;
+      sites.forEach((s) => s.site.dispose());
+      disposables.forEach((d) => d.dispose());
+    },
   };
-}
-
-/**
- * 依材質合併靜態網格（Q2）：同一材質、同一組頂點屬性的網格合併成一個，降低繪製呼叫。
- * 座標以 root 為基準（root 本身不可有父物件變換）；回傳新群組，原網格不再使用。
- */
-export function mergeByMaterial(root: THREE.Object3D, disposables: Array<{ dispose: () => void }>): THREE.Group {
-  const out = new THREE.Group();
-  out.name = root.name;
-  root.updateMatrixWorld(true);
-  const buckets = new Map<string, { mat: THREE.Material; geos: THREE.BufferGeometry[] }>();
-  const keep: THREE.Object3D[] = [];
-  root.traverse((o) => {
-    const m = o as THREE.Mesh;
-    if (!m.isMesh) return;
-    if (Array.isArray(m.material) || (m as THREE.Mesh & { isSkinnedMesh?: boolean }).isSkinnedMesh) {
-      keep.push(m);
-      return;
-    }
-    const g = m.geometry.clone();
-    // Meshopt 壓縮後的法向量為交錯屬性：先拆成一般屬性才能合併
-    for (const [name, at] of Object.entries(g.attributes)) {
-      const il = at as THREE.InterleavedBufferAttribute;
-      if (il.isInterleavedBufferAttribute) g.setAttribute(name, il.clone());
-    }
-    g.applyMatrix4(m.matrixWorld);
-    for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
-    const attrs = Object.keys(g.attributes)
-      .sort()
-      .map((n) => {
-        const at = g.attributes[n] as THREE.BufferAttribute;
-        return `${n}:${at.array.constructor.name}:${at.normalized ? 1 : 0}:${at.itemSize}`;
-      })
-      .join(',');
-    const key = `${m.material.uuid}|${g.index ? 'i' : 'n'}|${attrs}`;
-    let b = buckets.get(key);
-    if (!b) {
-      b = { mat: m.material, geos: [] };
-      buckets.set(key, b);
-    }
-    b.geos.push(g);
-  });
-  for (const { mat, geos } of buckets.values()) {
-    const merged = mergeGeometries(geos, false);
-    geos.forEach((g) => g.dispose());
-    if (!merged) continue;
-    merged.computeBoundingSphere();
-    disposables.push(merged);
-    const mesh = new THREE.Mesh(merged, mat);
-    mesh.name = `${root.name}_${mat.name || 'mat'}`;
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    out.add(mesh);
-  }
-  for (const k of keep) {
-    const c = k.clone();
-    k.matrixWorld.decompose(c.position, c.quaternion, c.scale);
-    out.add(c);
-  }
-  return out;
 }

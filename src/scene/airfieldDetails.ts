@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { getAirports, sampleTerrainHeight, type WorldAirport } from '../sim/terrainData';
+import { REGIONAL_AIRPORTS } from './airportSite';
 
 /**
  * 機場地面細節（Q2 機場升級，全部機場共用、依世界資料自動產生）：
@@ -81,11 +82,13 @@ export function buildAirfieldDetails(): AirfieldDetailsBundle {
   for (const a of getAirports()) {
     const L = a.length_m;
     const W = a.width_m;
-    const side = a.taxiway_side ?? 1;
+    const regional = REGIONAL_AIRPORTS[a.id];
+    const side = regional?.side ?? a.taxiway_side ?? 1;
     // 滑行道連接道入口（與 secondaryAirports.ts 的連接道位置一致）：跑道邊外 40 m，牌面朝滑行道
-    // 主機場連接道依實際配置，位置取自機場套件 v06 的 exits
+    // 有實際配置場站的機場：位置取自場站 GLB 的 exits；其餘（主題島）每 520 m 一組
     const exits: number[] = [];
     if (a.id === 'main') exits.push(...MAIN_AIRPORT_EXITS);
+    else if (regional) exits.push(...regional.exits);
     else for (let d = -L / 2 + 150; d <= L / 2 - 150; d += 520) exits.push(d);
     for (const d of exits) {
       for (const off of [-14, 14]) {

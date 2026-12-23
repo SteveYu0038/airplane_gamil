@@ -755,7 +755,7 @@ export function isOnRunway(x: number, z: number): boolean {
 
 /**
  * 機場場站範圍（跑道座標：cross = 航向右側、along = 沿航向，原點 = 跑道中點）。
- * 依精修工作串第二輪提案（OSM 實際配置，需驗證）：範圍內不放城市建築與樹木；flatten = true 時地形壓平到機場標高。
+ * 依 OSM 實際配置（需驗證），同一機場可有多塊矩形：範圍內不放城市建築與樹木；flatten = true 時地形壓平到機場標高。
  */
 export const AIRPORT_SITES: ReadonlyArray<{
   airport: string;
@@ -768,10 +768,13 @@ export const AIRPORT_SITES: ReadonlyArray<{
   // 主機場：航廈、停機坪、貨運與維修區在跑道東側（桃園國際機場 05L/23R 側 OSM 配置，見 docs/airport-main-v06.md）；
   // 周邊台地最高約 43 m，過渡放寬到 320 m 避免形成陡坡
   { airport: 'main', cross: [24, 1290], along: [-1520, 1500], flatten: true, blendM: 320 },
-  { airport: 'songshan', cross: [150, 780], along: [-720, 1200], flatten: true },
-  { airport: 'hualien', cross: [-540, -170], along: [-200, 250], flatten: false },
-  // 金門：平行滑行道、停機坪與航廈在跑道北側（左側）；地形已由 build_region_kinmen_v01.py 壓平（推估，需驗證）
-  { airport: 'kinmen', cross: [-560, -40], along: [-1550, 1550], flatten: false },
+  // 以下範圍依場站模型（機場套件 v07，docs/airports-regional-v07.md）的鋪面、建物與道路外緣
+  { airport: 'songshan', cross: [24, 800], along: [-1345, 1345], flatten: true },
+  { airport: 'hualien', cross: [-660, -24], along: [-1385, 1385], flatten: true },
+  { airport: 'kinmen', cross: [-640, -24], along: [-1550, 1550], flatten: true },
+  // 高雄沿用世界資料的 site 欄位；澎湖的平行滑行道往北延伸到跑道頭，分兩塊
+  { airport: 'penghu', cross: [-110, 830], along: [-1910, 200], flatten: true },
+  { airport: 'penghu', cross: [24, 380], along: [150, 1530], flatten: true },
 ];
 
 let lakeCache: { data: WorldData | null; lakes: WorldLandmark[] } | null = null;

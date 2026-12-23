@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BRIDGE_FLAG, KIND_STYLE, RoadKind, buildRibbon, createSink, parseRoadTile } from './roadTiles';
+import { BRIDGE_FLAG, KIND_STYLE, RoadKind, buildRibbon, createSink, cutArea, parseRoadTile } from './roadTiles';
 
 /** 依 tools/world/build_roads_v01.py 的格式組一個分塊 */
 function makeTile(): ArrayBuffer {
@@ -58,6 +58,24 @@ test('帶狀網格：skip 區域切斷折線（機場場站內不鋪路），直
   for (let i = 0; i < corner.pos.length; i += 3) {
     assert.ok(Math.abs(corner.pos[i]) < 70 && Math.abs(corner.pos[i + 2]) < 70, '斜接頂點不應遠離');
   }
+});
+
+test('水面多邊形：場站範圍內挖除，範圍外原樣保留', () => {
+  // 100 × 1000 m 的水道，場站佔 x 任意、z 300～600
+  const verts = [0, 0, 100, 0, 100, 1000, 0, 1000];
+  const index = [0, 1, 2, 0, 2, 3];
+  const inSite = (_x: number, z: number) => z >= 300 && z <= 600;
+  const cut = cutArea(verts, index, inSite);
+  let area = 0;
+  for (let i = 0; i < cut.index.length; i += 3) {
+    const p = [0, 1, 2].map((k) => [cut.verts[cut.index[i + k] * 2], cut.verts[cut.index[i + k] * 2 + 1]]);
+    for (const [x, z] of p) assert.ok(!inSite(x, z), `頂點 (${x}, ${z}) 仍在場站內`);
+    area += Math.abs((p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[2][0] - p[0][0]) * (p[1][1] - p[0][1])) / 2;
+  }
+  // 場站外共 70,000 m²；沿邊界裁切，誤差在 0.5% 內
+  assert.ok(area > 69650 && area <= 70000, `保留面積 ${area}`);
+  const same = cutArea(verts, index, () => false);
+  assert.equal(same.index, index);
 });
 
 test('道路類別：巷道與小溪為近景層，縣道鄉道為中景層，主要道路、鐵路、河川為遠景層', () => {

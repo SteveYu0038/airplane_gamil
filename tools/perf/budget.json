@@ -17,6 +17,7 @@
     "files": [
       "models/airbus_a320neo.glb",
       "models/airport_kit.glb",
+      "models/airport_songshan.glb",
       "models/city_kit.glb",
       "models/landmark_taipei_101.glb",
       "models/landmarks_base.glb",
@@ -109,6 +110,46 @@
       "tier": "B",
       "groupBy": "^(?:Collider_)?APT_([a-z]+)_",
       "groupByFallback": "共用套件",
+      "maxTrianglesPerGroup": 120000,
+      "maxFileBytes": 8388608
+    },
+    {
+      "file": "airport_songshan.glb",
+      "tier": "B",
+      "groupBy": "^(?:Collider_)?APT_([a-z]+)_",
+      "groupByFallback": "場站",
+      "maxTrianglesPerGroup": 120000,
+      "maxFileBytes": 8388608
+    },
+    {
+      "file": "airport_hualien.glb",
+      "tier": "B",
+      "groupBy": "^(?:Collider_)?APT_([a-z]+)_",
+      "groupByFallback": "場站",
+      "maxTrianglesPerGroup": 120000,
+      "maxFileBytes": 8388608
+    },
+    {
+      "file": "airport_kinmen.glb",
+      "tier": "B",
+      "groupBy": "^(?:Collider_)?APT_([a-z]+)_",
+      "groupByFallback": "場站",
+      "maxTrianglesPerGroup": 120000,
+      "maxFileBytes": 8388608
+    },
+    {
+      "file": "airport_kaohsiung.glb",
+      "tier": "B",
+      "groupBy": "^(?:Collider_)?APT_([a-z]+)_",
+      "groupByFallback": "場站",
+      "maxTrianglesPerGroup": 120000,
+      "maxFileBytes": 8388608
+    },
+    {
+      "file": "airport_penghu.glb",
+      "tier": "B",
+      "groupBy": "^(?:Collider_)?APT_([a-z]+)_",
+      "groupByFallback": "場站",
       "maxTrianglesPerGroup": 120000,
       "maxFileBytes": 8388608
     },

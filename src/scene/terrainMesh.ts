@@ -12,7 +12,7 @@ import {
   sampleTerrainSlope,
 } from '../sim/terrainData';
 import { buildAirportLights } from './airportLights';
-import { buildSecondaryAirports } from './secondaryAirports';
+import { buildSecondaryAirports, type SecondaryAirportsBundle } from './secondaryAirports';
 import { buildMainAirport } from './mainAirport';
 import { buildKinmenScenery } from './kinmenScenery';
 import { buildSeaScenery } from './seaScenery';
@@ -48,6 +48,8 @@ export interface IslandWorldBundle {
   setLandmarkRange: (range: LandmarkRange) => void;
   getLandmarkStats: () => LandmarkStats;
   getMainAirportStats: () => { mounted: boolean; parked: number; nearVisible: boolean };
+  /** 其他機場場站的下載與顯示狀態 */
+  getAirportSiteStats: SecondaryAirportsBundle['getStats'];
   getRoadStats: () => RoadStats;
   /** V6 海況：地面平均風速（kt）與來向（度）→ 湧浪、白浪、碎浪 */
   setSeaWind: (windSpeedKt: number, windFromDeg: number) => void;
@@ -191,7 +193,7 @@ export function buildIslandWorld(
   runwayMesh.receiveShadow = true;
   group.add(runwayMesh);
 
-  // 滑行道、停機坪、航廈、塔台、棚廠由機場套件 v06 的 APT_Site_main 提供（mainAirport.ts）
+  // 滑行道、停機坪、航廈、塔台、棚廠由機場套件 v07 的 APT_Site_main 提供（mainAirport.ts）
   const mainAirport = buildMainAirport();
   group.add(mainAirport.group);
 
@@ -222,8 +224,7 @@ export function buildIslandWorld(
   const airportLights = buildAirportLights();
   group.add(airportLights.group);
 
-  // 松山、花蓮機場（階段 1 簡化版；高精細模型於後續階段替換）
-  // 機場套件只載入一次：載入後同時掛上主機場場站
+  // 其他機場：實際配置場站靠近才下載；機場套件只載入一次，載入後同時掛上主機場場站
   const secondaryAirports = buildSecondaryAirports(textures, (kit) => {
     if (!mainAirport.mount(kit)) console.warn('[mainAirport] 機場套件缺少 APT_Site_main');
   });
@@ -278,7 +279,7 @@ export function buildIslandWorld(
     coastFar.update(seaCam.x, seaCam.z, dt, Math.max(0.5, frameMs * 0.015));
     themeIslands.update(seaCam, elapsedTime);
     landmarks.update(seaCam, elapsedTime);
-    secondaryAirports.update(elapsedTime);
+    secondaryAirports.update(seaCam, elapsedTime, dt);
     mainAirport.update(seaCam, elapsedTime, dt);
     sockMesh.rotation.y = 0.25 + Math.sin(elapsedTime * 2.4) * 0.16;
     sockMesh.rotation.z = Math.sin(elapsedTime * 3.8) * 0.07;
@@ -309,10 +310,14 @@ export function buildIslandWorld(
     prepareVegetation: (renderer) => vegetation.prepare(renderer),
     getVegetationStats: () => vegetation.getStats(),
     setRoads: (settings) => roads.apply(settings),
-    setAirportDetail: (m) => mainAirport.setDetailDistance(m),
+    setAirportDetail: (m) => {
+      mainAirport.setDetailDistance(m);
+      secondaryAirports.setDetailDistance(m);
+    },
     setLandmarkRange: (r) => landmarks.setRange(r),
     getLandmarkStats: () => landmarks.getStats(),
     getMainAirportStats: () => mainAirport.getStats(),
+    getAirportSiteStats: () => secondaryAirports.getStats(),
     getRoadStats: () => roads.getStats(),
     setSeaWind: (kt, fromDeg) => Object.assign(seaTarget, seaLookFromWind(kt, fromDeg)),
     getWaterStats: () => ({ coastReady: coastNear.ready, coastBuilds: coastNear.buildCount }),
