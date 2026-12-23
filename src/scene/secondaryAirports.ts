@@ -4,7 +4,7 @@ import { mergeByMaterial } from './mergeByMaterial';
 import { applyWindowLights } from './night/windowLights';
 import { createAirportSite, REGIONAL_AIRPORTS, SITE_LOAD_M, type AirportSite } from './airportSite';
 import { getAirports, type WorldAirport } from '../sim/terrainData';
-import { createRunwayColorMap, type ProceduralTexturePack } from './proceduralTextures';
+import { applyPaintWear, applyPavementDetail, createDesignatorTexture } from './pavementDetail';
 import { airportDesignators } from '../nav/core';
 
 /**
@@ -40,7 +40,6 @@ const RETRY_S = 20;
 const MAX_TRIES = 3;
 
 export function buildSecondaryAirports(
-  textures: ProceduralTexturePack,
   /** 機場套件載入後的回呼（主機場場站與停放客機由 mainAirport.ts 取用） */
   onKitLoaded?: (kit: THREE.Object3D) => void
 ): SecondaryAirportsBundle {
@@ -48,41 +47,9 @@ export function buildSecondaryAirports(
   group.name = 'SecondaryAirports';
   const disposables: Array<{ dispose: () => void }> = [];
 
-  const runwayMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    map: textures.runwayColorMap,
-    bumpMap: textures.runwayBumpMap,
-    bumpScale: 0.07,
-    roughness: 0.84,
-    metalness: 0.06,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
-  });
-  const taxiMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    map: textures.taxiwayColorMap,
-    roughness: 0.88,
-    metalness: 0.05,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
-  });
-  const apronMat = new THREE.MeshStandardMaterial({
-    color: 0x5c646d,
-    roughness: 0.92,
-    metalness: 0.05,
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1,
-  });
-  const shoulderMat = new THREE.MeshStandardMaterial({
-    color: 0x4a5058,
-    roughness: 0.95,
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1,
-  });
+  // 停機坪與連接道鋪面（各機場共用）；跑道、道肩與滑行道依長寬各自建立
+  const apronMat = new THREE.MeshStandardMaterial({ polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  applyPavementDetail(apronMat, 'concrete');
   const concreteMat = new THREE.MeshStandardMaterial({ color: 0xd7d3cc, roughness: 0.85 });
   const glassMat = new THREE.MeshPhysicalMaterial({
     color: 0x6f8fa8,
@@ -98,7 +65,7 @@ export function buildSecondaryAirports(
     emissiveIntensity: 1.5,
   });
   const beaconMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x22c55e, emissiveIntensity: 1.6 });
-  disposables.push(runwayMat, taxiMat, apronMat, shoulderMat, concreteMat, glassMat, roofMat, lightMat, beaconMat);
+  disposables.push(apronMat, concreteMat, glassMat, roofMat, lightMat, beaconMat);
 
   const plane = (w: number, l: number) => {
     const g = new THREE.PlaneGeometry(w, l);
@@ -127,15 +94,19 @@ export function buildSecondaryAirports(
     const side = REGIONAL_AIRPORTS[a.id]?.side ?? a.taxiway_side ?? 1;
     const taxiOff = a.taxiway_offset_m ?? W / 2 + 95;
 
-    const shoulder = new THREE.Mesh(plane(W + 16, L + 60), shoulderMat);
+    const surface = (kind: 'runway' | 'shoulder' | 'taxiway', lengthM: number, widthM: number, offset: number, designatorMap?: THREE.Texture) => {
+      const mat = new THREE.MeshStandardMaterial({ polygonOffset: true, polygonOffsetFactor: offset, polygonOffsetUnits: offset });
+      applyPavementDetail(mat, kind, { lengthM, widthM, designatorMap });
+      disposables.push(mat);
+      return mat;
+    };
+    const shoulder = new THREE.Mesh(plane(W + 16, L + 120), surface('shoulder', L, W, -1));
     shoulder.position.y = -0.03;
-    // D3：各機場依自身長寬與跑道編號產生標線貼圖（不再共用主機場 36／18）
-    const rwMap = createRunwayColorMap(L, W, airportDesignators(a), textures.runwayColorMap.anisotropy);
-    const rwMat = runwayMat.clone();
-    rwMat.map = rwMap;
-    disposables.push(rwMap, rwMat);
-    const runway = new THREE.Mesh(plane(W, L), rwMat);
-    const taxi = new THREE.Mesh(plane(23, L - 120), taxiMat);
+    // 各機場依自身長寬與跑道編號計算標線
+    const designatorMap = createDesignatorTexture(airportDesignators(a));
+    disposables.push(designatorMap);
+    const runway = new THREE.Mesh(plane(W, L), surface('runway', L, W, -2, designatorMap));
+    const taxi = new THREE.Mesh(plane(23, L - 120), surface('taxiway', L - 120, 23, -2));
     taxi.position.set(side * taxiOff, -0.01, 0);
     const apron = new THREE.Mesh(plane(180, Math.min(700, L * 0.3)), apronMat);
     apron.position.set(side * (W / 2 + 205), -0.02, L * 0.12);
@@ -143,10 +114,13 @@ export function buildSecondaryAirports(
       m.receiveShadow = true;
       ap.add(m);
     });
-    // 滑行道連接道
+    // 滑行道連接道（長邊為 cross 方向：幾何沿 −Z 建立後轉 90°）
+    const linkLen = taxiOff - W / 2;
+    const linkMat = surface('taxiway', linkLen, 22, -1);
     const links: THREE.Mesh[] = [];
     for (let d = -L / 2 + 150; d <= L / 2 - 150; d += 520) {
-      const link = new THREE.Mesh(plane(taxiOff - W / 2, 22), apronMat);
+      const link = new THREE.Mesh(plane(22, linkLen), linkMat);
+      link.rotation.y = Math.PI / 2;
       link.position.set(side * (W / 2 + (taxiOff - W / 2) / 2), -0.015, d);
       ap.add(link);
       links.push(link);
@@ -224,7 +198,7 @@ export function buildSecondaryAirports(
     .filter((a) => a.id !== 'main')
     .forEach(build);
 
-  // 共用機場套件 v07：載入後取代主題島的簡化航廈與塔台，並提供各場站的材質與停放客機
+  // 共用機場套件 v08：載入後取代主題島的簡化航廈與塔台，並提供各場站的材質與停放客機
   const kitEmissive: THREE.MeshStandardMaterial[] = [];
   let timeOfDay: 'day' | 'dusk' = 'day';
   /** 共用套件（材質、停放客機）；載入後才下載各機場場站 */
@@ -255,6 +229,9 @@ export function buildSecondaryAirports(
           kitMaterials.set(sm.name, sm);
           if (sm.emissiveMap) kitEmissive.push(sm);
           // 夜間窗光逐格亮暗與色溫不同；航廈多數空間整夜開燈，點燈比例較辦公大樓高【遊戲設定】
+          if (sm.name === 'M_APT_Apron') applyPavementDetail(sm, 'concrete');
+          if (sm.name === 'M_APT_Asphalt') applyPavementDetail(sm, 'asphalt');
+          if (sm.name.startsWith('M_APT_Paint')) applyPaintWear(sm, sm.name === 'M_APT_PaintBlack' ? 0.12 : 0.3);
           if (sm.name === 'M_APT_Glass') applyWindowLights(sm, { frame: false, litRatio: 0.8 });
           disposables.push(sm);
         });

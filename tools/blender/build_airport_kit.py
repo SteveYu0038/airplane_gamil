@@ -1,4 +1,4 @@
-# 機場套件 v07：通用元件（航廈大／小、空橋、塔台、棚廠）、六座實際機場的場站與停放客機
+# 機場套件 v08：通用元件（航廈大／小、空橋、塔台、棚廠）、六座實際機場的場站與停放客機
 # 用法：python3 build_airport_kit.py <out_blend> <out_dir> <tex_dir> [字型檔]（pip 安裝 bpy、shapely 的環境）
 #       或 blender -b --factory-startup -P build_airport_kit.py -- <同上>（Blender 內附 Python 需另裝 shapely）
 # 輸出（<out_dir>）：
@@ -642,6 +642,12 @@ for i, k in enumerate((*REGIONAL, 'main')): sites[k][0].location = (0, 4000 * (i
 acft['N'].location = (2000, 0, 0); acft['W'].location = (2100, 0, 0); swatch.location = (0, -200, 0)
 bpy.ops.wm.save_as_mainfile(filepath=OUT_BLEND, compress=True)
 for o in (*parts.values(), *acft.values(), swatch, *(r for r, _ in sites.values())): o.location = (0, 0, 0)
+
+# v08：停機坪與瀝青的表面由遊戲端著色器即時計算（src/scene/pavementDetail.ts），遊戲檔不附這兩種貼圖；.blend 已先存檔，仍保留
+for name, rgb in (('M_APT_Apron', (0.335, 0.322, 0.298)), ('M_APT_Asphalt', (0.128, 0.124, 0.116))):
+    nt = bpy.data.materials[name].node_tree
+    for n in [n for n in nt.nodes if n.type in ('TEX_IMAGE', 'NORMAL_MAP')]: nt.nodes.remove(n)
+    nt.nodes['Principled BSDF'].inputs['Base Color'].default_value = (*rgb, 1)
 
 def export(name, objs, images):
     for o in bpy.data.objects: o.select_set(False)

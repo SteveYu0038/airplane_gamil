@@ -1,12 +1,15 @@
 import * as THREE from 'three';
+import { registerAirportLamps } from './airportLights';
+import { createLampField, type Lamp } from './lampField';
 import { mergeByMaterial } from './mergeByMaterial';
 
 /**
- * 機場場站（機場套件 v07 的 APT_Site_<代碼>）：主機場與松山、花蓮、金門、高雄、澎湖共用。
+ * 機場場站（機場套件 v08 的 APT_Site_<代碼>）：主機場與松山、花蓮、金門、高雄、澎湖共用。
  * 配置取自 OpenStreetMap（資料與取捨見 docs/airport-main-v06.md、docs/airports-regional-v07.md）。
  *
  * 遠近分層：建物與鋪面在 AIRPORT_FAR_M 內顯示；空橋、地勤車、車輛、標線、燈具與立面細部（節點名稱含 _Near_）
  * 與停放客機依畫質只在近距離顯示（qualityProfiles.airportDetailM）。
+ * 滑行道燈的位置取自場站 extras（taxi_edge、taxi_centre），以 lampField 繪製，黃昏與夜間點亮（白天關閉）。
  */
 export const AIRPORT_FAR_M = 40000;
 /** 相機距場站小於此值才下載該機場的場站檔；更遠時顯示簡化模型 */
@@ -48,6 +51,20 @@ export function parkedMatrix(stand: ParkedStand, target = new THREE.Matrix4()): 
   return target.makeRotationY((-bearing * Math.PI) / 180).setPosition(cross, 0.1, -along);
 }
 
+const TAXI_BLUE = new THREE.Color(0x2f62ff);
+const TAXI_GREEN = new THREE.Color(0x25e487);
+
+/** 場站 extras 的燈位（0.1 m 整數，cross、along 交錯）轉為燈具清單（機場群組座標） */
+export function taxiLamps(edge: readonly number[], centre: readonly number[]): Lamp[] {
+  const out: Lamp[] = [];
+  const add = (v: readonly number[], y: number, radius: number, flat: number, color: THREE.Color) => {
+    for (let i = 0; i + 1 < v.length; i += 2) out.push({ x: v[i] / 10, y, z: -v[i + 1] / 10, radius, flat, forward: color, backward: color });
+  };
+  add(edge, 0.4, 0.09, 1.2, TAXI_BLUE);
+  add(centre, 0.12, 0.09, 0.2, TAXI_GREEN);
+  return out;
+}
+
 export interface AirportSite {
   /** 取出場站（src 內的 APT_Site_<代碼>）與停放客機（kit 內的 APT_acft_N／W），依材質合併後掛到機場群組 */
   mount: (src: THREE.Object3D, kit: THREE.Object3D) => boolean;
@@ -78,6 +95,7 @@ export function createAirportSite({ id, parent, radarDropM }: AirportSiteOptions
   parkedGroup.name = `APT_${id}_Parked`;
   let parked = 0;
   let detailM = 6500;
+  let taxiLights: THREE.InstancedMesh | null = null;
   /** 場站矩形 [cross0, along0, cross1, along1]；場站掛上後改用 GLB 的 extras.rect */
   let rect: readonly [number, number, number, number] = [-600, -1500, 600, 1500];
   let radar: THREE.Group | null = null;
@@ -101,6 +119,28 @@ export function createAirportSite({ id, parent, radarDropM }: AirportSiteOptions
     near.visible = false;
     parkedGroup.visible = false;
     group.add(far, near, parkedGroup);
+
+    const ints = (key: string) => JSON.parse((site.userData[key] as string | undefined) ?? '[]') as number[];
+    const edge = ints('taxi_edge');
+    const lamps = taxiLamps(edge, ints('taxi_centre'));
+    if (lamps.length) {
+      const bulb = new THREE.IcosahedronGeometry(1, 0);
+      const field = createLampField(`APT_${id}_TaxiLights`, lamps, 0, bulb);
+      registerAirportLamps(id, field.material, true);
+      taxiLights = field.mesh;
+      taxiLights.visible = false;
+      group.add(taxiLights);
+      // 邊燈燈座（中心線燈為嵌入式，不需燈座）
+      const post = new THREE.CylinderGeometry(0.035, 0.06, 0.34, 5).translate(0, 0.17, 0);
+      const postMat = new THREE.MeshStandardMaterial({ color: 0x8d8f8c, roughness: 0.6, metalness: 0.4 });
+      const posts = new THREE.InstancedMesh(post, postMat, edge.length / 2);
+      const at = new THREE.Matrix4();
+      for (let i = 0; i < edge.length / 2; i++) posts.setMatrixAt(i, at.makeTranslation(edge[i * 2] / 10, 0.05, -edge[i * 2 + 1] / 10));
+      posts.name = `APT_${id}_TaxiLight_Fixtures`;
+      posts.computeBoundingSphere();
+      near.add(posts);
+      disposables.push(bulb, field.mesh.geometry, field.mesh, field.material, post, postMat, posts);
+    }
 
     const stands = JSON.parse((site.userData.stands as string | undefined) ?? '[]') as ParkedStand[];
     const plan = planParkedAircraft(stands);
@@ -173,6 +213,7 @@ export function createAirportSite({ id, parent, radarDropM }: AirportSiteOptions
       group.visible = d < AIRPORT_FAR_M;
       near.visible = d < detailM;
       parkedGroup.visible = d < detailM * 1.6;
+      if (taxiLights) taxiLights.visible = parkedGroup.visible;
       if (radar) {
         radar.visible = near.visible;
         radar.rotation.y += dt * 1.15;

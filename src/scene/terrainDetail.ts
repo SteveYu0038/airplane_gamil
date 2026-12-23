@@ -10,6 +10,7 @@ import * as THREE from 'three';
  * - 都市：以約 11～19 m 的格子模擬屋頂明暗與邊緣，並略壓暗，修正低空偏白
  * - 岩石：坡度大於約 47° 的地方依高度做層理條紋
  * - 裸土／沙灘：細顆粒（約 1～3 m）
+ * - 機場草皮（第五輪）：不看顏色，由頂點 alpha 超過 1 的部分指定（terrainStreamer.ts）；草束、割草條紋、枯黃斑
  *
  * 另有中尺度（26／47／60 m）變化，淡出距離為近景 3 倍，從進場高度就看得到。
  * 細節依像素涵蓋的地面大小（fwidth）逐層淡出，避免遠處閃爍，再以 uTDFar 做距離上限。
@@ -30,7 +31,18 @@ export const DEFAULT_TERRAIN_DETAIL: Readonly<TerrainDetailSettings> = { strengt
 export const terrainDetailUniforms = {
   uTDStrength: { value: DEFAULT_TERRAIN_DETAIL.strength },
   uTDFar: { value: DEFAULT_TERRAIN_DETAIL.farM },
+  /** 割草條紋的橫向單位向量（世界 xz）：取離相機最近機場的跑道右側方向 */
+  uTDMow: { value: new THREE.Vector2(1, 0) },
 };
+
+/** 頂點 alpha 的機場草皮標記值：0～1 為程序化配色的權重，負的部分為草皮權重 */
+export const AIRFIELD_GRASS = -1;
+
+/** 依跑道航向設定割草條紋方向（條紋與跑道平行） */
+export function setMowDirection(headingDeg: number): void {
+  const t = (headingDeg * Math.PI) / 180;
+  terrainDetailUniforms.uTDMow.value.set(Math.cos(t), Math.sin(t));
+}
 
 export function setTerrainDetail(s: Partial<TerrainDetailSettings>): void {
   if (s.strength !== undefined) terrainDetailUniforms.uTDStrength.value = Math.max(0, Math.min(1, s.strength));
@@ -48,13 +60,8 @@ vTDWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
 vTDNormal = normalize(mat3(modelMatrix) * objectNormal);
 `;
 
-export const TERRAIN_DETAIL_FRAGMENT_PARS = /* glsl */ `
-uniform float uNight;
-uniform float uTDStrength;
-uniform float uTDFar;
-varying vec3 vTDWorld;
-varying vec3 vTDNormal;
-
+/** 雜訊與逐層淡出函式（地形與機場鋪面共用） */
+export const DETAIL_NOISE_GLSL = /* glsl */ `
 float tdHash(vec2 i) {
   vec3 p3 = fract(vec3(mod(i, 4096.0).xyx) * 0.1031);
   p3 += dot(p3, p3.yzx + 33.33);
@@ -73,6 +80,41 @@ float tdLod(float scale, float fw) {
 }
 `;
 
+export const TERRAIN_DETAIL_FRAGMENT_PARS = /* glsl */ `
+uniform float uNight;
+uniform float uTDStrength;
+uniform float uTDFar;
+uniform vec2 uTDMow;
+varying vec3 vTDWorld;
+varying vec3 vTDNormal;
+
+${DETAIL_NOISE_GLSL}
+// 機場草皮：回傳底色，h 為草束高度（公尺，給法線擾動）
+vec3 tdAirfieldGrass(vec2 pos, float fw, out float h) {
+  // 雜訊座標轉 34°：避免斑塊沿格線（與多數跑道、割草方向平行）排成馬賽克
+  vec2 xz = mat2(0.829, 0.559, -0.559, 0.829) * pos;
+  float n1 = tdNoise(xz / 88.0 + 3.0), n2 = tdNoise(xz / 23.0 + 8.0) * 0.65 + tdNoise(pos / 11.0 + 41.0) * 0.35, n3 = tdNoise(xz / 4.7 + 1.0);
+  float dry = smoothstep(0.40, 0.78, n1 * 0.45 + n2 * 0.35 + mix(0.5, n3, tdLod(4.7, fw)) * 0.20);
+  // 割草條紋：5.5 m 寬，草葉倒向不同造成的明暗
+  float s = dot(pos, uTDMow) / 5.5 + (n3 - 0.5) * 0.12;
+  float mow = clamp(sin(s * 3.14159265) * 5.0, -1.0, 1.0) * (0.45 + 0.55 * n2) * tdLod(9.0, fw);
+  float t1 = tdNoise(xz / 0.62) - 0.5, t2 = tdNoise(xz / 0.19 + 5.0) - 0.5, t3 = tdNoise(xz / 0.055 + 9.0) - 0.5;
+  float l1 = tdLod(0.62, fw), l2 = tdLod(0.19, fw), l3 = tdLod(0.055, fw);
+  float tuft = t1 * 0.55 * l1 + t2 * 0.50 * l2 + t3 * 0.45 * l3;
+  vec3 green = mix(vec3(0.068, 0.112, 0.029), vec3(0.112, 0.158, 0.043), n2);
+  vec3 c = mix(green, vec3(0.205, 0.192, 0.082), dry * 0.55);
+  // 雜草叢（較深綠）與裸土斑
+  float ragged = (t1 * l1 + t2 * l2) * 0.30;
+  float weed = smoothstep(0.50, 0.92, tdNoise(xz / 2.9 + 27.0) * 0.6 + tdNoise(xz / 9.1 + 14.0) * 0.4 + ragged) * tdLod(2.9, fw);
+  c = mix(c, vec3(0.048, 0.086, 0.022), weed * 0.55);
+  float bare = smoothstep(0.76, 0.98, tdNoise(xz / 5.1 + 71.0) * 0.55 + tdNoise(xz / 17.0 + 33.0) * 0.45 + ragged * 0.8) * tdLod(5.1, fw);
+  c = mix(c, vec3(0.195, 0.158, 0.100), bare * 0.7);
+  c *= (1.0 + mow * 0.06) * (1.0 + tuft * 0.95) * (1.0 + (n3 - 0.5) * 0.16);
+  h = (t1 * 0.10 * l1 + t2 * 0.05 * l2 + t3 * 0.016 * l3) * (1.0 - bare * 0.8);
+  return c;
+}
+`;
+
 /**
  * 放在顏色決定之後（diffuseColor 已含衛星色／程序化色）。
  * 產生：diffuseColor 乘上細節、tdH（細節高度，給法線擾動）、tdRough（粗糙度偏移）。
@@ -85,9 +127,18 @@ float tdDist = length(vTDWorld - cameraPosition);
 float tdFade = uTDStrength * (1.0 - smoothstep(uTDFar * 0.35, uTDFar, tdDist));
 // 中尺度（20～60 m：樹叢、田塊、街廓）可見距離較遠，淡出距離為近景的 3 倍
 float tdFadeMid = uTDStrength * (1.0 - smoothstep(uTDFar, uTDFar * 3.0, tdDist));
-if (tdFadeMid > 0.001) {
+#if defined( USE_COLOR_ALPHA )
+float tdAir = clamp(-vColor.a, 0.0, 1.0);
+#else
+float tdAir = 0.0;
+#endif
+float tdFw = max(length(fwidth(vTDWorld.xz)), 1e-3); // 導數須在分支外計算
+// 草皮多為低角度斜看：像素涵蓋範圍沿視線拉長、橫向仍細。取長短軸的加權幾何平均，近處才保有草紋
+vec2 tdDx = dFdx(vTDWorld.xz), tdDy = dFdy(vTDWorld.xz);
+float tdFwGrass = max(tdFw * pow(clamp(abs(tdDx.x * tdDy.y - tdDx.y * tdDy.x) / (tdFw * tdFw), 1e-4, 1.0), 0.30), 1e-3);
+if (tdFadeMid > 0.001 && tdAir < 0.999) {
   vec2 xz = vTDWorld.xz;
-  float fw = max(length(fwidth(xz)), 1e-3);
+  float fw = tdFw;
   vec3 a = diffuseColor.rgb;
   float lum = dot(a, vec3(0.2126, 0.7152, 0.0722));
   float mx = max(a.r, max(a.g, a.b));
@@ -164,6 +215,13 @@ if (tdFadeMid > 0.001) {
     + (mid * 3.0 * (wVeg + wRock)) * tdFadeMid;
   tdRough = (0.04 * wVeg - 0.10 * wUrban - 0.04 * wRock) * tdFadeMid;
 }
+if (tdAir > 0.001) {
+  float tdGrassH;
+  vec3 tdGrass = tdAirfieldGrass(vTDWorld.xz, tdFwGrass, tdGrassH);
+  diffuseColor.rgb = mix(diffuseColor.rgb, tdGrass, tdAir);
+  tdH = mix(tdH, tdGrassH * uTDStrength, tdAir);
+  tdRough = mix(tdRough, 0.06, tdAir);
+}
 `;
 
 /** 放在 #include <normal_fragment_maps> 之後：以 tdH 的螢幕空間導數擾動法線（同 three bumpMap 做法） */
@@ -221,6 +279,7 @@ export function applyTerrainDetail(shader: THREE.WebGLProgramParametersWithUnifo
   shader.uniforms.uTDStrength = terrainDetailUniforms.uTDStrength;
   shader.uniforms.uNight = nightUniforms.uNight;
   shader.uniforms.uTDFar = terrainDetailUniforms.uTDFar;
+  shader.uniforms.uTDMow = terrainDetailUniforms.uTDMow;
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', `#include <common>\n${TERRAIN_DETAIL_VERTEX_PARS}`)
     .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>\n${TERRAIN_DETAIL_VERTEX}`);

@@ -52,7 +52,7 @@ export function patchTerrainMaterial(mat: THREE.MeshStandardMaterial): void {
         `#ifdef USE_MAP
           vec4 satTexel = texture2D( map, vMapUv );
           #if defined( USE_COLOR_ALPHA )
-            diffuseColor.rgb *= mix( satTexel.rgb, vColor.rgb, vColor.a );
+            diffuseColor.rgb *= mix( satTexel.rgb, vColor.rgb, clamp( vColor.a, 0.0, 1.0 ) );
           #else
             diffuseColor.rgb *= satTexel.rgb;
           #endif
@@ -67,7 +67,7 @@ export function patchTerrainMaterial(mat: THREE.MeshStandardMaterial): void {
         #endif`
       );
   };
-  mat.customProgramCacheKey = () => 'terrain-sat-v3-farshadow';
+  mat.customProgramCacheKey = () => 'terrain-sat-v4-airfield';
 }
 
 function prepTexture(tex: THREE.Texture): THREE.Texture {

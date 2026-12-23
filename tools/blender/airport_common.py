@@ -106,10 +106,12 @@ def make(K, rng):
     MATS.extend([mat('M_APT_Stone', rough=0.55, base=I['sc'], nrm=I['sn']), mat('M_APT_Brick', rough=0.85, base=I['rc'], nrm=I['rn']),
                  mat('M_APT_Sign', (0.03, 0.12, 0.32), 0.1, 0.4, emi=I['fe'])])      # 22～24（招牌：日間深藍字，夜間由遊戲端開啟內照）
     STONE, BRICK, SIGN = 22, 23, 24
+    MATS.extend([mat('M_APT_PaintYellow', (0.74, 0.47, 0.045), 0.0, 0.6), mat('M_APT_PaintBlack', (0.022, 0.022, 0.023), 0.0, 0.75)])   # 25、26（v08：滑行道標線與黑邊）
+    PYEL, PBLK = 25, 26
     UVS.update({ASPH: (16.0, 16.0), RWHITE: (8.0, 8.0), STONE: (7.2, 7.2), BRICK: (2.4, 2.4)})
 
     # ------------------------------------------------------------------ 幾何工具
-    def tri_mesh(mb, geom, z, mi, down=False):
+    def tri_mesh(mb, geom, z, mi, down=False, min_area=1.0):
         """平面多邊形（可含洞、可多重）三角化後加入"""
         fs = []; vmap = {}
         def V(p):
@@ -117,7 +119,7 @@ def make(K, rng):
             if key not in vmap: vmap[key] = mb.bm.verts.new((*key, z))
             return vmap[key]
         for q in (geom.geoms if hasattr(geom, 'geoms') else [geom]):
-            if q.geom_type != 'Polygon' or q.area < 1.0: continue
+            if q.geom_type != 'Polygon' or q.area < min_area: continue
             for t in shapely.constrained_delaunay_triangles(q).geoms:
                 co = list(t.exterior.coords)[:3]
                 if t.exterior.is_ccw is down: co = co[::-1]
@@ -461,9 +463,9 @@ def make(K, rng):
         smooth = [f.smooth for f in mb.bm.faces]
         o = mb.obj(f'APT_acft_{key}')
         for p, s in zip(o.data.polygons, smooth): p.use_smooth = s
-        o['kit_note'] = '停放客機（虛構塗裝）：原點在機鼻投影地面點，機鼻朝 +Y（glTF −Z）'; o['version'] = 'v07'
+        o['kit_note'] = '停放客機（虛構塗裝）：原點在機鼻投影地面點，機鼻朝 +Y（glTF −Z）'; o['version'] = 'v08'
         return o
-    return SimpleNamespace(ASPH=ASPH, RWHITE=RWHITE, TLIGHT=TLIGHT, ACFT=ACFT, TINT=TINT, CARK=CARK, tri_mesh=tri_mesh, beam=beam, wall=wall,
+    return SimpleNamespace(PYEL=PYEL, PBLK=PBLK, ASPH=ASPH, RWHITE=RWHITE, TLIGHT=TLIGHT, ACFT=ACFT, TINT=TINT, CARK=CARK, tri_mesh=tri_mesh, beam=beam, wall=wall,
                            ring_walls=ring_walls, eave_roof=eave_roof, landside_deck=landside_deck, bridge_to=bridge_to, car=car, airliner=airliner,
                            STONE=STONE, BRICK=BRICK, SIGN=SIGN, elevated_road=elevated_road, polys_of=polys_of, rings_of=rings_of, extrude=extrude, facade=facade, flat_roof=flat_roof,
                            curve_roof=curve_roof, wall_to=wall_to, canopy=canopy, corridor=corridor, ctower=ctower, sign=sign, gse_at=gse_at)

@@ -831,6 +831,24 @@ function siteDistance(site: AirportSite, a: WorldAirport, x: number, z: number):
   return Math.hypot(dc, da);
 }
 
+/** 跑道地帶：中心線兩側半寬與跑道頭外延伸（公尺；ICAO Annex 14 第 3 章 4E 儀器跑道 140／60 m，含跑道端安全區取 300 m，需驗證） */
+const RUNWAY_STRIP_HALF_M = 140;
+const RUNWAY_STRIP_END_M = 300;
+/** 機場草皮範圍的場站外擴（公尺） */
+const AIRFIELD_MARGIN_M = 150;
+/**
+ * 是否為機場用地（場站、跑道地帶、土地覆蓋標為機場）：地表畫機場草皮，道路與河道不進入。
+ * 場站矩形多從跑道一側起算，跑道本身與另一側靠跑道地帶與土地覆蓋判定。
+ */
+export function isAirfieldGround(x: number, z: number): boolean {
+  if (sampleLandcover(x, z) === LANDCOVER.airport || isInAirportSite(x, z, AIRFIELD_MARGIN_M)) return true;
+  for (const a of worldData?.layout.airports ?? []) {
+    const { along, across } = runwayLocal(a, x, z);
+    if (Math.abs(across) <= RUNWAY_STRIP_HALF_M && Math.abs(along) <= a.length_m * 0.5 + RUNWAY_STRIP_END_M) return true;
+  }
+  return false;
+}
+
 /** 是否在機場場站範圍內（含 margin 外擴），城市建築、樹木不放置 */
 export function isInAirportSite(x: number, z: number, margin = 30): boolean {
   if (!worldData) return false;

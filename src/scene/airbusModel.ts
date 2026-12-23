@@ -24,6 +24,7 @@ import type { TimeOfDay } from './environmentRig';
 import { AXIS_X, AXIS_Y, AXIS_Z, DEG, HingePart, blenderLocalToGltf, extraNumber, findNode, moveToward } from './hingeParts';
 import { createCockpitControls } from './cockpitControls';
 import { nightFactorFor } from './night/nightLights';
+import { useCockpitSkyLight } from './atmosphere/skyLight';
 import { applyCockpitFlood, applyGrazingEmissiveFade } from './night/aircraftNightShading';
 import { createControlSurfaceRig, type ControlSurfaceNames } from './controlSurfaceRig';
 import { createWheelSet, gearSequence } from './gearRig';
@@ -480,6 +481,7 @@ function bindStarluxA350Model(scene: THREE.Group, config: AircraftConfig): Airbu
     }
   });
   const cockpitFlood = applyCockpitFlood(floodMats);
+  useCockpitSkyLight(floodMats);
   // 門縫與短艙接縫（v20 起）拉遠後不到一個像素，依像素大小淡出，避免斷續黑點
   ownedMaterials.push(
     ...applySeamFade(scene, ['SLX_A350_Door_Seams', 'SLX_A350_Engine6_CowlSeams_L', 'SLX_A350_Engine6_CowlSeams_R'])
