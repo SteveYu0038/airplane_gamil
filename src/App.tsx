@@ -1,19 +1,26 @@
-import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, type ComponentProps } from 'react';
 import { AvionicsHUD } from './components/AvionicsHUD';
-import { ControlsHelpPanel } from './components/ControlsHelpPanel';
+import { ControlsHelpDialog, ControlsHelpPanel } from './components/ControlsHelpPanel';
 import { FlightAssistCoach } from './components/FlightAssistCoach';
 import { FlightModeBar } from './components/FlightModeBar';
 import { GuidanceOverlay } from './components/GuidanceOverlay';
-import { LaunchSetupPanel } from './components/LaunchSetupPanel';
 import { MissionLayer } from './components/MissionLayer';
 import { PerfOverlay } from './components/PerfOverlay';
 import { SettingsPanel } from './components/SettingsPanel';
+import { describePlan, FlightSetup, type FlightSetupDraft } from './components/setup/FlightSetup';
+import { MainMenu } from './components/shell/MainMenu';
+import { PauseMenu } from './components/shell/PauseMenu';
+import { WelcomeScreen } from './components/shell/WelcomeScreen';
 import { WeatherBadge } from './components/WeatherBadge';
 import type { TimeWarpLevel } from './sim/timeWarp';
 import { MiniMap } from './components/map/MiniMap';
 import type { MapDataSource } from './components/map/mapDraw';
 import type { GuidanceSettings, GuidanceSnapshot } from './guidance/guidanceTypes';
-import { difficultyPreset, type DifficultyLevel } from './game/difficulty';
+import { difficultyPreset, matchDifficulty, type DifficultyLevel } from './game/difficulty';
+import { SCENARIO_LABELS, type LaunchPlan } from './game/launchPlan';
+import { nextTutorialMission } from './game/missions/missionCatalog';
+import { loadMissionRecords } from './game/missions/missionRecords';
+import { initialShell, isAudioPaused, isPaused, shellReducer, topPanel } from './game/shell';
 import type { FlightAssistCue } from './guidance/flightAssist';
 import { buildPois, TrackRecorder, type NavPoi } from './game/navMath';
 import type { FullPerfStats } from './game/perfMonitor';
@@ -42,7 +49,6 @@ import {
   type QualityPreset,
   type StartScenario,
 } from './scene/FlightEngine';
-import { DEFAULT_DEPARTURE } from './sim/scenarioSpawn';
 
 // 開啟時才需要的面板以動態載入分包，縮小首次載入的程式
 const WorldMapPanel = lazy(() => import('./components/map/WorldMapPanel').then((m) => ({ default: m.WorldMapPanel })));
@@ -55,6 +61,10 @@ const BENCH_MODE = (() => {
   const v = new URLSearchParams(window.location.search).get('bench');
   return v === '1' ? 'full' : v === 'fast' || v === 'ablate' || v === 'ablate-fast' || v === 'ablate-runway' ? v : null;
 })();
+
+/** 網址加 ?autostart=1 略過主選單，直接停在跑道上（自動化截圖與量測用） */
+const SKIP_MENU =
+  BENCH_MODE !== null || (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('autostart') === '1');
 
 /** 小地圖方向偏好（北方朝上／航向朝上）只存在本機瀏覽器 */
 const MINIMAP_NORTH_UP_KEY = 'airplane.minimap.northUp';
@@ -219,9 +229,20 @@ export default function App() {
   );
   const [pilotMode, setPilotMode] = useState<PilotMode>(initialSettings.pilotMode);
   const [flightAssist, setFlightAssist] = useState<boolean>(initialSettings.flightAssist);
-  const [startScenario, setStartScenario] = useState<StartScenario>('runway');
-  const [departure, setDeparture] = useState<DepartureChoice>(DEFAULT_DEPARTURE);
-  const [launchSetupOpen, setLaunchSetupOpen] = useState(true);
+  const [startScenario, setStartScenario] = useState<StartScenario>(initialSettings.launch.scenario);
+  const [departure, setDeparture] = useState<DepartureChoice>(initialSettings.launch.departure);
+
+  // 遊戲外殼：主選單、面板堆疊與暫停
+  const [shell, dispatchShell] = useReducer(shellReducer, null, () =>
+    initialShell({ onboarded: initialSettings.onboarded, skipMenu: SKIP_MENU })
+  );
+  const panel = topPanel(shell);
+  const paused = isPaused(shell);
+  const audioPaused = isAudioPaused(shell);
+  const [busy, setBusy] = useState(false);
+  const [onboarded, setOnboarded] = useState(initialSettings.onboarded);
+  const [hasFlown, setHasFlown] = useState(initialSettings.hasFlown);
+  const [nextLesson, setNextLesson] = useState<string | null>(null);
 
   const [cameraMode, setCameraMode] = useState<CameraMode>(initialSettings.cameraMode);
   const [timeOfDay, setTimeOfDay] = useState<TimeOfDay>(initialSettings.timeOfDay);
@@ -238,7 +259,6 @@ export default function App() {
   const [timeWarp, setTimeWarp] = useState<TimeWarpLevel>(1);
   const [hudColor, setHudColor] = useState<HudColor>(initialSettings.hudColor);
   const [guidanceSettings, setGuidanceSettings] = useState<GuidanceSettings>(initialSettings.guidance);
-  const [showCredits, setShowCredits] = useState(false);
   const [perfStats, setPerfStats] = useState<FullPerfStats | null>(null);
   const [customModelInfo, setCustomModelInfo] = useState<{
     name: string;
@@ -247,9 +267,7 @@ export default function App() {
   const [webglLost, setWebglLost] = useState(false);
 
   // 全景地圖與小地圖
-  const [showWorldMap, setShowWorldMap] = useState(false);
   const [miniMapNorthUp, setMiniMapNorthUp] = useState(loadNorthUp);
-  const [navTarget, setNavTarget] = useState<NavPoi | null>(null);
   const [mapSource] = useState<MapDataSource>(() => ({
     getPose: () => engineRef.current?.getNavPose() ?? null,
     getMissionOverlay: () => engineRef.current?.missions.getMapOverlay() ?? null,
@@ -258,6 +276,10 @@ export default function App() {
     // 圓形可飛行範圍（若物理改為北台灣矩形範圍、此常數不存在時，地圖不畫邊界）
     boundaryRadiusM: Number((PHYSICS_CONSTANTS as Record<string, unknown>).worldBoundary) || 0,
   }));
+
+  const [navTarget, setNavTarget] = useState<NavPoi | null>(
+    () => mapSource.pois.find((poi) => poi.id === `apt_${initialSettings.launch.destinationId}`) ?? null
+  );
 
   const currentFlapLabels = useMemo(
     () => currentAircraft.config.flapSettings.map((f) => f.label),
@@ -349,6 +371,18 @@ export default function App() {
       document.body.dataset.flightPhase = snap.phase;
     });
 
+    // 沿用上次的起飛地點與目的地，主選單背景即為出發機場
+    if (!BENCH_MODE) {
+      const { departure: dep, scenario, destinationId } = initialSettings.launch;
+      engine.setDeparture(dep);
+      void engine.startScenario(scenario);
+      const dest = mapSource.pois.find((poi) => poi.id === `apt_${destinationId}`);
+      if (dest) {
+        engine.guidance.setDestination(destinationId);
+        engine.setNavTarget({ x: dest.x, z: dest.z, label: dest.name });
+      }
+    }
+
     // 飛行航跡：每 0.25 秒取樣一次；重置飛機時清除
     const offTrackReset = engine.events.on('reset', () => mapSource.track.clear());
     const trackTimer = window.setInterval(() => {
@@ -371,6 +405,33 @@ export default function App() {
     };
   }, []);
 
+  // 外殼狀態變更時暫停或繼續；主選單期間隱藏 AR 指引
+  useEffect(() => {
+    engineRef.current?.setPaused(paused, { audio: audioPaused });
+  }, [paused, audioPaused]);
+  useEffect(() => {
+    engineRef.current?.setMenuBackdrop(shell.base !== 'flight');
+    document.body.dataset.shell = panel ? `${shell.base}:${panel}` : shell.base;
+  }, [shell.base, panel]);
+
+  // 主選單顯示下一堂教學
+  useEffect(() => {
+    if (shell.base !== 'menu') return;
+    const records = loadMissionRecords();
+    const next = nextTutorialMission(engineRef.current?.getMissionCatalog() ?? [], (id) => records[id]?.completions ?? 0);
+    setNextLesson(next ? `${next.title}（第 ${next.tutorialStep} 課）` : null);
+  }, [shell.base]);
+
+  const launchPlan = useMemo<LaunchPlan>(
+    () => ({
+      aircraftId,
+      departure,
+      scenario: startScenario,
+      destinationId: navTarget?.kind === 'airport' ? navTarget.id.replace(/^apt_/, '') : null,
+    }),
+    [aircraftId, departure, startScenario, navTarget]
+  );
+
   // 設定變更時保存
   useEffect(() => {
     saveSettings({
@@ -391,6 +452,9 @@ export default function App() {
       hudMode,
       hudColor,
       dynamicResolution,
+      launch: launchPlan,
+      hasFlown,
+      onboarded,
     });
   }, [
     cameraMode,
@@ -410,6 +474,9 @@ export default function App() {
     hudMode,
     hudColor,
     dynamicResolution,
+    launchPlan,
+    hasFlown,
+    onboarded,
   ]);
 
   // F3 切換效能面板
@@ -424,23 +491,26 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  // M 開關全景地圖、N 切換小地圖方向、U 開關機庫設定、推油門 W 或 Esc 關閉設定面板
+  // Esc 暫停或關閉面板；J 任務、M 全景地圖、U 起飛前設定（開啟時自動暫停）、N 切換小地圖方向
   useEffect(() => {
+    if (shell.base === 'welcome') return;
     const onKey = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.repeat) return;
-      if (e.code === 'KeyM') setShowWorldMap((v) => !v);
-      else if (e.code === 'KeyN') setMiniMapNorthUp((v) => !v);
-      else if (e.code === 'KeyU') setLaunchSetupOpen((v) => !v);
-      else if (e.code === 'KeyW') setLaunchSetupOpen(false);
-      else if (e.code === 'Escape') {
-        setShowWorldMap(false);
-        setLaunchSetupOpen(false);
+      // 無線電選單等已處理的 Esc 不再開啟暫停選單
+      if (e.repeat || e.defaultPrevented) return;
+      if (e.code === 'Escape') {
+        dispatchShell({ type: 'escape' });
+        return;
       }
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.code === 'KeyJ') dispatchShell({ type: 'toggle', panel: 'missions' });
+      else if (e.code === 'KeyU') dispatchShell({ type: 'toggle', panel: 'setup' });
+      else if (e.code === 'KeyM' && shell.base === 'flight') dispatchShell({ type: 'toggle', panel: 'map' });
+      else if (e.code === 'KeyN' && shell.base === 'flight') setMiniMapNorthUp((v) => !v);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [shell.base]);
 
   useEffect(() => {
     try {
@@ -577,16 +647,6 @@ export default function App() {
     setGuidanceSettings((prev) => ({ ...prev, hints: p.hints }));
   }, []);
 
-  // Esc 關閉素材致謝頁
-  useEffect(() => {
-    if (!showCredits) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.code === 'Escape') setShowCredits(false);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [showCredits]);
-
   const handleAudioMuteToggle = useCallback((muted: boolean) => {
     setAudioMuted(muted);
     engineRef.current?.setAudioMuted(muted);
@@ -613,40 +673,8 @@ export default function App() {
     setCustomModelInfo(null);
   }, []);
 
-  const handleSelectAircraft = useCallback(
-    async (id: BuiltInAircraftId, scenario: StartScenario) => {
-      if (!engineRef.current) return;
-      await engineRef.current.selectAircraft(id, scenario);
-      setCustomModelInfo(null);
-    },
-    []
-  );
-
-  const handleScenarioChange = useCallback((scenario: StartScenario) => {
-    setStartScenario(scenario);
-    void engineRef.current?.startScenario(scenario);
-  }, []);
-
-  /** 出發機場／跑道端（D15）：設定後立即把飛機移到該跑道的目前情境起點 */
-  const handleDepartureChange = useCallback(
-    (choice: DepartureChoice) => {
-      setDeparture(choice);
-      const engine = engineRef.current;
-      if (!engine) return;
-      engine.setDeparture(choice);
-      void engine.startScenario(startScenario);
-    },
-    [startScenario]
-  );
-
   const airportPois = useMemo(() => mapSource.pois.filter((p) => p.kind === 'airport'), [mapSource]);
-
-  const handleDestinationChange = useCallback(
-    (poiId: string | null) => {
-      handleSelectNavTarget(poiId ? mapSource.pois.find((p) => p.id === poiId) ?? null : null);
-    },
-    [handleSelectNavTarget, mapSource]
-  );
+  const airports = useMemo(() => getAirports(), []);
 
   const handlePilotModeChange = useCallback((mode: PilotMode) => {
     setPilotMode(mode);
@@ -658,18 +686,88 @@ export default function App() {
     engineRef.current?.setFlightAssistEnabled(enabled);
   }, []);
 
-  const handleStartFlight = useCallback(() => {
-    setLaunchSetupOpen(false);
+  /** 執行需要等待的起飛準備（載入模型與地形），期間按鈕顯示「準備中」 */
+  const prepare = useCallback(async (work: (engine: FlightEngine) => Promise<boolean>) => {
     const engine = engineRef.current;
     if (!engine) return;
-    if (pilotMode === 'autopilot') {
-      if (startScenario === 'approach') {
-        engine.engageAutoland();
-      } else {
-        engine.setPilotMode('autopilot');
+    setBusy(true);
+    try {
+      if (await work(engine)) {
+        setHasFlown(true);
+        dispatchShell({ type: 'startFlight' });
       }
+    } catch (err) {
+      console.warn('[起飛準備] 無法完成', err);
+    } finally {
+      setBusy(false);
     }
-  }, [pilotMode, startScenario]);
+  }, []);
+
+  /** 依起飛計畫開始新的飛行 */
+  const launchFlight = useCallback(
+    (plan: LaunchPlan, mode: PilotMode) =>
+      prepare(async (engine) => {
+        setDeparture(plan.departure);
+        setStartScenario(plan.scenario);
+        engine.setDeparture(plan.departure);
+        handleSelectNavTarget(mapSource.pois.find((poi) => poi.id === `apt_${plan.destinationId}`) ?? null);
+        if (plan.aircraftId !== engine.getCurrentAircraft().id) {
+          await engine.selectAircraft(plan.aircraftId, plan.scenario);
+          setCustomModelInfo(null);
+        } else {
+          await engine.startScenario(plan.scenario);
+        }
+        if (mode === 'autopilot' && plan.scenario === 'approach') engine.engageAutoland();
+        else handlePilotModeChange(mode);
+        return true;
+      }),
+    [prepare, handleSelectNavTarget, handlePilotModeChange, mapSource]
+  );
+
+  const handleLaunchDraft = useCallback(
+    (d: FlightSetupDraft) => {
+      setWeather((prev) => ({ ...prev, ...d.wind }));
+      setWeatherMode(d.weatherMode);
+      engineRef.current?.setWeatherMode(d.weatherMode, true);
+      handleTimeOfDayChange(d.timeOfDay);
+      if (d.difficulty !== 'custom') handleDifficultyChange(d.difficulty);
+      void launchFlight(d, d.pilotMode);
+    },
+    [launchFlight, handleTimeOfDayChange, handleDifficultyChange]
+  );
+
+  const handleStartMission = useCallback(
+    (id: string, missionAircraft: BuiltInAircraftId) =>
+      void prepare(async (engine) => {
+        if (missionAircraft !== engine.getCurrentAircraft().id) {
+          await engine.selectAircraft(missionAircraft);
+          setCustomModelInfo(null);
+        }
+        return engine.startMission(id);
+      }),
+    [prepare]
+  );
+
+  const handleContinue = useCallback(() => {
+    if (shell.hasFlight) dispatchShell({ type: 'resume' });
+    else void launchFlight(launchPlan, pilotMode);
+  }, [shell.hasFlight, launchFlight, launchPlan, pilotMode]);
+
+  const finishWelcome = useCallback(
+    (level: DifficultyLevel) => {
+      handleDifficultyChange(level);
+      setOnboarded(true);
+    },
+    [handleDifficultyChange]
+  );
+
+  const difficulty = matchDifficulty({ flightAssist, hudMode, hints: guidanceSettings.hints });
+  const inFlight = shell.base === 'flight';
+  const closePanel = useCallback(() => dispatchShell({ type: 'close' }), []);
+  const missionTitle = paused ? (engineRef.current?.missions.definition?.title ?? null) : null;
+  const flightSummary = missionTitle
+    ? `${currentAircraft.shortName}，任務：${missionTitle}`
+    : `${currentAircraft.shortName}，高度 ${Math.round(live.telemetry.get().altitudeFeet).toLocaleString('en-US')} 呎`;
 
   return (
     <main className="relative w-screen h-screen overflow-hidden bg-[#061016]">
@@ -680,83 +778,146 @@ export default function App() {
         aria-label="3D 飛行模擬視窗"
       />
 
-      {/* Responsive Commercial Airliner Avionics HUD */}
-      <LiveAvionicsHUD
-        live={live}
-        cameraMode={cameraMode}
-        onReset={handleResetAircraft}
-        aircraftName={customModelInfo ? customModelInfo.name : currentAircraft.shortName}
-        flapLabels={currentFlapLabels}
-      />
+      {inFlight && (
+        <>
+          {/* Responsive Commercial Airliner Avionics HUD */}
+          <LiveAvionicsHUD
+            live={live}
+            cameraMode={cameraMode}
+            onReset={handleResetAircraft}
+            aircraftName={customModelInfo ? customModelInfo.name : currentAircraft.shortName}
+            flapLabels={currentFlapLabels}
+          />
 
-      {/* 頂部中央駕駛模式與航向引導條 */}
-      <LiveFlightModeBar
-        live={live}
-        flightAssist={flightAssist}
-        onPilotModeChange={handlePilotModeChange}
-        onFlightAssistToggle={() => engineRef.current?.toggleFlightAssist()}
-        onEngageHold={() => engineRef.current?.setAutopilotHold()}
-        onEngageTakeoff={() => engineRef.current?.engageAutoTakeoff()}
-        onEngageAutoland={() => engineRef.current?.engageAutoland()}
-        onAdjustTargets={(patch) => engineRef.current?.adjustAutopilotTargets(patch)}
-      />
+          {/* 頂部中央駕駛模式與航向引導條 */}
+          <LiveFlightModeBar
+            live={live}
+            flightAssist={flightAssist}
+            onPilotModeChange={handlePilotModeChange}
+            onFlightAssistToggle={() => engineRef.current?.toggleFlightAssist()}
+            onEngageHold={() => engineRef.current?.setAutopilotHold()}
+            onEngageTakeoff={() => engineRef.current?.engageAutoTakeoff()}
+            onEngageAutoland={() => engineRef.current?.engageAutoland()}
+            onAdjustTargets={(patch) => engineRef.current?.adjustAutopilotTargets(patch)}
+          />
 
-      {/* 右下角小地圖（羅盤＋最近機場／目的地方位） */}
-      <MiniMap
-        source={mapSource}
-        target={navTarget}
-        northUp={miniMapNorthUp}
-        onToggleNorthUp={() => setMiniMapNorthUp((v) => !v)}
-        onOpenMap={() => setShowWorldMap(true)}
-      />
+          {/* 右下角小地圖（羅盤＋最近機場／目的地方位） */}
+          <MiniMap
+            source={mapSource}
+            target={navTarget}
+            northUp={miniMapNorthUp}
+            onToggleNorthUp={() => setMiniMapNorthUp((v) => !v)}
+            onOpenMap={() => dispatchShell({ type: 'open', panel: 'map' })}
+          />
 
-      {/* 飛行指引：字幕、下一步、進場偏差、塔台無線電選單 */}
-      <LiveGuidanceOverlay live={live} />
-      {/* 天候狀態小標（左上角） */}
-      <LiveWeatherBadge live={live} timeWarp={timeWarp} />
+          {/* 飛行指引：字幕、下一步、進場偏差、塔台無線電選單 */}
+          <LiveGuidanceOverlay live={live} />
+          {/* 天候狀態小標（左上角） */}
+          <LiveWeatherBadge live={live} timeWarp={timeWarp} />
 
-      {/* 手動飛行輔助操作指引與檢查表 */}
-      <LiveFlightAssistCoach live={live} hidden={launchSetupOpen} />
+          {/* 手動飛行輔助操作指引與檢查表 */}
+          <LiveFlightAssistCoach live={live} hidden={paused} />
 
-      {/* 開局機庫與起飛配置面板 */}
-      <LaunchSetupPanel
-        open={launchSetupOpen}
-        selectedAircraftId={aircraftId}
-        customModelInfo={customModelInfo}
-        pilotMode={pilotMode}
-        flightAssist={flightAssist}
-        scenario={startScenario}
-        airports={airportPois}
-        departure={departure}
-        onDepartureChange={handleDepartureChange}
-        destinationId={navTarget?.kind === 'airport' ? navTarget.id : null}
-        onDestinationChange={handleDestinationChange}
-        onScenarioChange={handleScenarioChange}
-        onSelectAircraft={handleSelectAircraft}
-        onPilotModeChange={setPilotMode}
-        onFlightAssistChange={handleFlightAssistChange}
-        onImportGlb={handleImportGlb}
-        onRestoreDefaultModel={handleRestoreDefaultModel}
-        onStartFlight={handleStartFlight}
-        onClose={() => setLaunchSetupOpen(false)}
-      />
-
-      {/* Bottom-Left Collapsible Keyboard Controls Help (Collapsed by default) */}
-      <ControlsHelpPanel />
+          {/* Bottom-Left Collapsible Keyboard Controls Help (Collapsed by default) */}
+          <ControlsHelpPanel />
+        </>
+      )}
 
       {/* 飛行任務：選單（J）、任務面板、結算畫面 */}
-      <MissionLayer engineRef={engineRef} />
+      <MissionLayer
+        engineRef={engineRef}
+        menu={panel === 'missions' || panel === 'tutorial' ? panel : null}
+        inFlight={inFlight}
+        aircraftId={aircraftId}
+        busy={busy}
+        onOpenMenu={() => dispatchShell({ type: 'open', panel: 'missions' })}
+        onCloseMenu={closePanel}
+        onStartMission={handleStartMission}
+      />
 
-      {/* Top-Right Environment, Quality & Blender (.glb) Importer */}
+      {/* 主選單、首次遊玩、暫停選單與起飛前設定（同一時間只顯示一個） */}
+      {shell.base === 'welcome' && (
+        <WelcomeScreen
+          initialLevel={initialSettings.hasFlown && difficulty !== 'custom' ? difficulty : 'beginner'}
+          busy={busy}
+          onStartTutorial={(level) => {
+            finishWelcome(level);
+            handleStartMission('takeoff-climb', 'a320neo');
+          }}
+          onSkip={(level) => {
+            finishWelcome(level);
+            dispatchShell({ type: 'toMenu' });
+          }}
+        />
+      )}
+      {shell.base === 'menu' && (panel === null || panel === 'settings') && (
+        <MainMenu
+          hasFlight={shell.hasFlight}
+          hasFlown={hasFlown}
+          planSummary={shell.hasFlight ? flightSummary : describePlan(launchPlan, airports, airportPois)}
+          nextLesson={nextLesson}
+          busy={busy}
+          onContinue={handleContinue}
+          onTutorial={() => dispatchShell({ type: 'open', panel: 'tutorial' })}
+          onMissions={() => dispatchShell({ type: 'open', panel: 'missions' })}
+          onFreeFlight={() => dispatchShell({ type: 'open', panel: 'setup' })}
+          onSettings={() => dispatchShell({ type: 'open', panel: 'settings' })}
+          onControls={() => dispatchShell({ type: 'open', panel: 'controls' })}
+          onCredits={() => dispatchShell({ type: 'open', panel: 'credits' })}
+        />
+      )}
+      {panel === 'pause' && (
+        <PauseMenu
+          missionTitle={missionTitle}
+          onResume={() => dispatchShell({ type: 'resume' })}
+          startLabel={SCENARIO_LABELS[launchPlan.scenario]}
+          onRestart={() => {
+            if (!missionTitle) return void launchFlight(launchPlan, pilotMode);
+            handleResetAircraft();
+            dispatchShell({ type: 'resume' });
+          }}
+          onMissions={() => dispatchShell({ type: 'open', panel: 'missions' })}
+          onMap={() => dispatchShell({ type: 'open', panel: 'map' })}
+          onSettings={() => dispatchShell({ type: 'open', panel: 'settings' })}
+          onControls={() => dispatchShell({ type: 'open', panel: 'controls' })}
+          onMainMenu={() => dispatchShell({ type: 'toMenu' })}
+        />
+      )}
+      {panel === 'setup' && (
+        <FlightSetup
+          initial={{
+            ...launchPlan,
+            weatherMode,
+            wind: { windFromDeg: weather.windFromDeg, windSpeedKt: weather.windSpeedKt },
+            timeOfDay,
+            difficulty,
+            pilotMode,
+          }}
+          weather={weather}
+          airports={airports}
+          airportPois={airportPois}
+          hasFlight={shell.hasFlight}
+          busy={busy}
+          customModelInfo={customModelInfo}
+          onImportGlb={handleImportGlb}
+          onRestoreDefaultModel={handleRestoreDefaultModel}
+          onLaunch={handleLaunchDraft}
+          onClose={closePanel}
+        />
+      )}
+      {panel === 'controls' && <ControlsHelpDialog onClose={closePanel} />}
+
+      {/* 右上角：環境、畫質與聲音設定 */}
       <LiveSettingsPanel
         live={live}
+        open={panel === 'settings'}
+        onOpenChange={(open) => dispatchShell(open ? { type: 'open', panel: 'settings' } : { type: 'close' })}
+        showToolbar={inFlight}
         timeOfDay={timeOfDay}
         quality={quality}
         cameraMode={cameraMode}
         mouseFlightEnabled={mouseFlightEnabled}
         audioMuted={audioMuted}
-        customModelInfo={customModelInfo}
-        aircraftId={aircraftId}
         aircraftName={customModelInfo ? customModelInfo.name : currentAircraft.shortName}
         flightAssist={flightAssist}
         onTimeOfDayChange={handleTimeOfDayChange}
@@ -768,7 +929,7 @@ export default function App() {
         onAudioMuteToggle={handleAudioMuteToggle}
         volumes={volumes}
         onVolumeChange={handleVolumeChange}
-        onOpenCredits={() => setShowCredits(true)}
+        onOpenCredits={() => dispatchShell({ type: 'open', panel: 'credits' })}
         weather={weather}
         onWeatherChange={handleWeatherChange}
         weatherMode={weatherMode}
@@ -782,25 +943,23 @@ export default function App() {
         hudColor={hudColor}
         onHudColorChange={setHudColor}
         onResetAircraft={handleResetAircraft}
-        onOpenLaunchSetup={() => setLaunchSetupOpen(true)}
+        onOpenLaunchSetup={() => dispatchShell({ type: 'open', panel: 'setup' })}
         onPilotModeChange={handlePilotModeChange}
         onFlightAssistChange={handleFlightAssistChange}
         onDifficultyChange={handleDifficultyChange}
-        onImportGlb={handleImportGlb}
-        onRestoreDefaultModel={handleRestoreDefaultModel}
         guidance={guidanceSettings}
         onGuidanceChange={handleGuidanceChange}
         getVoiceOptions={getVoiceOptions}
         onPreviewVoice={handlePreviewVoice}
       />
 
-      {showWorldMap && (
+      {panel === 'map' && (
         <Suspense fallback={null}>
           <WorldMapPanel
             source={mapSource}
             target={navTarget}
             onSelectTarget={handleSelectNavTarget}
-            onClose={() => setShowWorldMap(false)}
+            onClose={closePanel}
           />
         </Suspense>
       )}
@@ -814,9 +973,9 @@ export default function App() {
         </Suspense>
       )}
 
-      {showCredits && (
+      {panel === 'credits' && (
         <Suspense fallback={null}>
-          <CreditsPanel onClose={() => setShowCredits(false)} />
+          <CreditsPanel onClose={closePanel} />
         </Suspense>
       )}
 

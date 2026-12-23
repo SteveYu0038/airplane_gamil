@@ -59,7 +59,7 @@ export function getMapRaster(): MapRaster {
 
 function buildRaster(): MapRaster {
   const main = buildGridRaster(getWorldGrid(), '台灣');
-  main.extras = getWorldRegions().map((r) => buildGridRaster(r, r.name));
+  main.extras = getWorldRegions().map((r) => buildGridRaster(r, r.name, true));
   const all = [main, ...main.extras];
   const x0 = Math.min(...all.map((r) => r.originX));
   const z0 = Math.min(...all.map((r) => r.originZ));
@@ -79,7 +79,8 @@ type GridLike = {
   cover: Uint8Array;
 } | null;
 
-function buildGridRaster(grid: GridLike, label: string): MapRaster {
+/** @param fadeSea 海面往外框淡出，疊在主網格上時不留方框（附加區域用） */
+function buildGridRaster(grid: GridLike, label: string, fadeSea = false): MapRaster {
   let cols: number;
   let rows: number;
   let originX: number;
@@ -134,6 +135,7 @@ function buildGridRaster(grid: GridLike, label: string): MapRaster {
   const ly = Math.cos(az) * Math.cos(alt);
   const lz = Math.sin(alt);
 
+  const fadeCells = 0.2 * Math.min(cols, rows);
   for (let i = 0; i < rows; i++) {
     const iu = i > 0 ? i - 1 : i; // 北側
     const id = i < rows - 1 ? i + 1 : i; // 南側
@@ -164,7 +166,8 @@ function buildGridRaster(grid: GridLike, label: string): MapRaster {
       data[k] = rgb[0];
       data[k + 1] = rgb[1];
       data[k + 2] = rgb[2];
-      data[k + 3] = 255;
+      const edge = Math.min(i, j, rows - 1 - i, cols - 1 - j);
+      data[k + 3] = fadeSea && cover === LANDCOVER.sea ? 255 * Math.min(1, edge / fadeCells) : 255;
     }
   }
   ctx.putImageData(img, 0, 0);

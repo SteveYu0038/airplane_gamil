@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, ChevronUp, Circle, Flag, ListChecks, Navigation, Play, RotateCcw, Target, Trophy, X } from 'lucide-react';
 import type { FlightEngine } from '../scene/FlightEngine';
+import { AIRCRAFT_CATALOG, type BuiltInAircraftId } from '../sim/aircraftCatalog';
 import { formatClock } from '../game/missions/missionRunner';
 import { loadMissionRecords, saveMissionResult, type MissionRecords } from '../game/missions/missionRecords';
 import { nextTutorialMission, orderMissionsForMenu } from '../game/missions/missionCatalog';
@@ -16,9 +17,23 @@ import {
 // 任務介面：任務選單（J）、進行中的任務面板（左上角）、結算畫面。
 // 每 100 ms 向引擎讀取任務狀態快照；任務邏輯全部在 MissionRunner，這裡只負責顯示與按鈕。
 
+export type MissionMenuKind = 'missions' | 'tutorial';
+
 interface MissionLayerProps {
   engineRef: React.RefObject<FlightEngine | null>;
+  /** 開啟中的選單；由遊戲外殼控制（開啟時暫停） */
+  menu: MissionMenuKind | null;
+  /** 是否在飛行畫面（主選單時不顯示任務面板） */
+  inFlight: boolean;
+  aircraftId: BuiltInAircraftId;
+  busy: boolean;
+  onOpenMenu: () => void;
+  onCloseMenu: () => void;
+  onStartMission: (id: string, aircraftId: BuiltInAircraftId) => void;
 }
+
+/** 教學預設機型 */
+const TUTORIAL_AIRCRAFT: BuiltInAircraftId = 'a320neo';
 
 const POLL_MS = 100;
 /** 提示文字在面板上停留的秒數 */
@@ -55,13 +70,13 @@ function blurAfter(fn: () => void) {
   };
 }
 
-export const MissionLayer: React.FC<MissionLayerProps> = ({ engineRef }) => {
+export const MissionLayer: React.FC<MissionLayerProps> = ({ engineRef, menu, inFlight, aircraftId, busy, onOpenMenu, onCloseMenu, onStartMission }) => {
   const [hud, setHud] = useState<MissionHudState | null>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [catalog, setCatalog] = useState<MissionDefinition[]>([]);
   const [records, setRecords] = useState<MissionRecords>(() => loadMissionRecords());
   const [newBest, setNewBest] = useState(false);
   const savedResultRef = useRef<MissionResult | null>(null);
+
+  const getCatalog = useCallback((id: BuiltInAircraftId) => engineRef.current?.getMissionCatalog(id) ?? [], [engineRef]);
 
   // 輪詢任務狀態；引擎建立後訂閱結算事件，在結果產生當下保存紀錄
   // （若只靠輪詢，結算後 100 ms 內按 R 重新開始會清掉結果而漏存）
@@ -107,49 +122,16 @@ export const MissionLayer: React.FC<MissionLayerProps> = ({ engineRef }) => {
     };
   }, [engineRef]);
 
-  const openMenu = useCallback(() => {
-    const engine = engineRef.current;
-    if (!engine) return;
-    setCatalog(engine.getMissionCatalog());
-    setMenuOpen(true);
-  }, [engineRef]);
-
-  const startMission = useCallback(
-    (id: string) => {
-      const ok = engineRef.current?.startMission(id) ?? false;
-      if (ok) {
-        setMenuOpen(false);
-        setNewBest(false);
-      }
-    },
-    [engineRef],
-  );
-
   const status = hud?.status ?? 'idle';
-
-  // J 開關任務選單、Esc 關閉
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      if (e.code === 'KeyJ' && !e.repeat) {
-        if (menuOpen) setMenuOpen(false);
-        else openMenu();
-      } else if (e.code === 'Escape' && menuOpen) {
-        setMenuOpen(false);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [menuOpen, openMenu]);
+  const menuOpen = menu !== null;
 
   return (
     <>
-      {status === 'idle' && !menuOpen && (
+      {inFlight && status === 'idle' && !menuOpen && (
         <button
           type="button"
           tabIndex={-1}
-          onClick={blurAfter(openMenu)}
+          onClick={blurAfter(onOpenMenu)}
           data-testid="mission-open"
           className="fixed top-[92px] left-3 z-20 pointer-events-auto flex items-center gap-1.5 px-2.5 py-1 bg-[#1a0a1c]/85 border border-fuchsia-400/60 text-fuchsia-100 text-xs font-semibold tracking-wide hover:bg-fuchsia-950/70 cursor-pointer whitespace-nowrap"
         >
@@ -159,29 +141,36 @@ export const MissionLayer: React.FC<MissionLayerProps> = ({ engineRef }) => {
         </button>
       )}
 
-      {status === 'active' && hud && (
+      {inFlight && status === 'active' && hud && (
         <MissionTracker hud={hud} onAbort={() => engineRef.current?.abortMission()} onRestart={() => engineRef.current?.resetAircraft()} />
       )}
 
-      {(status === 'completed' || status === 'failed') && hud?.result && !menuOpen && (
+      {inFlight && (status === 'completed' || status === 'failed') && hud?.result && !menuOpen && (
         <MissionResultPanel
           title={hud.title}
           result={hud.result}
           record={records[hud.result.missionId]}
           newBest={newBest}
           onRetry={() => engineRef.current?.resetAircraft()}
-          onMenu={openMenu}
+          onMenu={onOpenMenu}
           onClose={() => engineRef.current?.clearMission()}
         />
       )}
 
-      {menuOpen && (
+      {menu && (
         <MissionMenu
-          catalog={catalog}
+          key={menu}
+          kind={menu}
+          getCatalog={getCatalog}
+          currentAircraftId={aircraftId}
           records={records}
           activeId={status === 'active' ? (hud?.missionId ?? null) : null}
-          onStart={startMission}
-          onClose={() => setMenuOpen(false)}
+          busy={busy}
+          onStart={(id, craft) => {
+            setNewBest(false);
+            onStartMission(id, craft);
+          }}
+          onClose={onCloseMenu}
         />
       )}
     </>
@@ -339,27 +328,32 @@ const MissionTracker: React.FC<{ hud: MissionHudState; onAbort: () => void; onRe
 // ---------------------------------------------------------------------------
 
 const MissionMenu: React.FC<{
-  catalog: MissionDefinition[];
+  kind: MissionMenuKind;
+  getCatalog: (aircraftId: BuiltInAircraftId) => MissionDefinition[];
+  currentAircraftId: BuiltInAircraftId;
   records: MissionRecords;
   activeId: string | null;
-  onStart: (id: string) => void;
+  busy: boolean;
+  onStart: (id: string, aircraftId: BuiltInAircraftId) => void;
   onClose: () => void;
-}> = ({ catalog: rawCatalog, records, activeId, onStart, onClose }) => {
+}> = ({ kind, getCatalog, currentAircraftId, records, activeId, busy, onStart, onClose }) => {
+  const [aircraftId, setAircraftId] = useState<BuiltInAircraftId>(kind === 'tutorial' ? TUTORIAL_AIRCRAFT : currentAircraftId);
   // 新手教學排最前；尚未有進行中任務時預設選取下一課
-  const catalog = useMemo(() => orderMissionsForMenu(rawCatalog), [rawCatalog]);
-  const nextLesson = useMemo(
-    () => nextTutorialMission(rawCatalog, (id) => records[id]?.completions ?? 0),
-    [rawCatalog, records]
-  );
+  const catalog = useMemo(() => {
+    const list = orderMissionsForMenu(getCatalog(aircraftId));
+    return kind === 'tutorial' ? list.filter((m) => m.tutorialStep !== undefined) : list;
+  }, [aircraftId, kind, getCatalog]);
+  const nextLesson = useMemo(() => nextTutorialMission(catalog, (id) => records[id]?.completions ?? 0), [catalog, records]);
   const [selectedId, setSelectedId] = useState<string | null>(activeId ?? nextLesson?.id ?? catalog[0]?.id ?? null);
   const selected = catalog.find((m) => m.id === selectedId) ?? null;
+  const title = kind === 'tutorial' ? '教學' : '飛行任務';
 
   return (
     <div
       className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 pointer-events-auto"
       role="dialog"
       aria-modal="true"
-      aria-label="飛行任務"
+      aria-label={title}
       data-testid="mission-menu"
       onClick={onClose}
     >
@@ -369,8 +363,10 @@ const MissionMenu: React.FC<{
       >
         <div className="flex items-center justify-between px-4 py-2.5 border-b border-fuchsia-400/30">
           <h2 className="flex items-center gap-2 text-sm font-semibold tracking-wide text-fuchsia-200">
-            <Flag className="w-4 h-4" /> 飛行任務
-            <span className="text-[11px] font-normal text-fuchsia-200/60">選擇任務後飛機會移到任務起點</span>
+            <Flag className="w-4 h-4" /> {title}
+            <span className="text-[11px] font-normal text-fuchsia-200/75">
+              {kind === 'tutorial' ? '依序練習起飛、操控、起落航線與進場' : '開始後飛機會移到任務起點'}
+            </span>
           </h2>
           <button type="button" tabIndex={-1} onClick={onClose} aria-label="關閉任務選單" className="p-1 border border-fuchsia-400/40 hover:bg-fuchsia-950/70 cursor-pointer">
             <X className="w-3.5 h-3.5" />
@@ -390,7 +386,7 @@ const MissionMenu: React.FC<{
                       type="button"
                       tabIndex={-1}
                       onClick={() => setSelectedId(m.id)}
-                      onDoubleClick={() => onStart(m.id)}
+                      onDoubleClick={() => onStart(m.id, aircraftId)}
                       data-testid={`mission-item-${m.id}`}
                       className={`w-full text-left px-3.5 py-2.5 border-b border-fuchsia-400/15 cursor-pointer transition-colors ${
                         m.id === selectedId ? 'bg-fuchsia-900/35' : 'hover:bg-fuchsia-950/50'
@@ -427,6 +423,7 @@ const MissionMenu: React.FC<{
             </ul>
 
             {selected && (
+              <div className="flex flex-1 min-h-0 flex-col">
               <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3 text-xs">
                 <div>
                   <h3 className="text-base font-semibold text-white">{selected.title}</h3>
@@ -466,15 +463,34 @@ const MissionMenu: React.FC<{
                 <p className="text-[10px] text-fuchsia-200/55 leading-relaxed">
                   評分：飛行品質（超速、失速、機尾觸地、超過標準時間扣分）與落地品質（下沉率、接地點、中心線、姿態）。任務中按 R 重新開始。
                 </p>
+              </div>
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-fuchsia-400/25 px-4 py-3">
+                <label className="flex items-center gap-2 text-xs text-fuchsia-100">
+                  使用機型
+                  <select
+                    value={aircraftId}
+                    onChange={(e) => setAircraftId(e.currentTarget.value as BuiltInAircraftId)}
+                    data-testid="mission-aircraft"
+                    className="border border-fuchsia-400/45 bg-[#12081a] px-2 py-1 text-fuchsia-50 cursor-pointer"
+                  >
+                    {AIRCRAFT_CATALOG.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.shortName}
+                        {a.id === TUTORIAL_AIRCRAFT && kind === 'tutorial' ? '（建議）' : a.id === currentAircraftId ? '（目前）' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
                 <button
                   type="button"
-                  tabIndex={-1}
-                  onClick={blurAfter(() => onStart(selected.id))}
+                  disabled={busy}
+                  onClick={blurAfter(() => onStart(selected.id, aircraftId))}
                   data-testid="mission-start"
-                  className="flex items-center gap-1.5 px-4 py-2 bg-fuchsia-500 text-[#12081a] text-sm font-semibold hover:bg-fuchsia-400 cursor-pointer"
+                  className="flex items-center gap-1.5 px-5 py-2 bg-fuchsia-400 text-[#12081a] text-sm font-bold hover:bg-fuchsia-300 cursor-pointer disabled:opacity-60"
                 >
-                  <Play className="w-4 h-4" /> {selected.id === activeId ? '重新開始任務' : '開始任務'}
+                  <Play className="w-4 h-4" /> {busy ? '準備中…' : selected.id === activeId ? '重新開始任務' : kind === 'tutorial' ? '開始這一課' : '開始任務'}
                 </button>
+              </div>
               </div>
             )}
           </div>

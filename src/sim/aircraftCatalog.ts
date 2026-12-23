@@ -31,6 +31,8 @@ export interface AircraftGuideSpeeds {
    * 支線噴射機與輕型雙發為依進場速度推估的遊戲值，需驗證。
    */
   flareStartFt: number;
+  /** 起飛所需距離（公尺）：靜止全推力、襟翼 1、無風，至離地 35 呎。遊戲物理實測後進位，非實機性能 */
+  takeoffDistanceM: number;
 }
 
 export interface AircraftCameraProfile {
@@ -99,6 +101,7 @@ export const AIRCRAFT_CATALOG: readonly AircraftCatalogEntry[] = [
       flaps2: 195,
       flapsFull: 170,
       flareStartFt: 30,
+      takeoffDistanceM: 1300,
     },
     camera: {
       chaseDist: 47,
@@ -141,6 +144,7 @@ export const AIRCRAFT_CATALOG: readonly AircraftCatalogEntry[] = [
       flaps2: 205,
       flapsFull: 180,
       flareStartFt: 40,
+      takeoffDistanceM: 1500,
     },
     camera: {
       chaseDist: 78,
@@ -183,6 +187,7 @@ export const AIRCRAFT_CATALOG: readonly AircraftCatalogEntry[] = [
       flaps2: 180,
       flapsFull: 155,
       flareStartFt: 28,
+      takeoffDistanceM: 950,
     },
     camera: {
       chaseDist: 38,
@@ -225,6 +230,7 @@ export const AIRCRAFT_CATALOG: readonly AircraftCatalogEntry[] = [
       flaps2: 120,
       flapsFull: 105,
       flareStartFt: 20,
+      takeoffDistanceM: 550,
     },
     camera: {
       chaseDist: 24,

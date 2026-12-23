@@ -1,7 +1,8 @@
 // 瀏覽器煙霧測試：啟動建置後的遊戲，確認可載入、畫布有畫面、無執行期錯誤，且推油門後飛機會加速；
-// 另涵蓋全景地圖、自動駕駛、機型切換（A350）、起飛情境與全部任務（資料驅動）。
+// 另涵蓋首次遊玩、主選單、暫停、起飛前設定、全景地圖、自動駕駛、機型切換（A350）、起飛情境與全部任務（資料驅動）。
 // 軟體繪製（無 GPU）時幀率很低，各項檢查以「等到條件成立或逾時」判定，不依賴固定秒數。
 // 用法：先執行 `npm run build`，再執行 `npm run test:smoke`。
+// 預設執行全部項目；本機可用 SMOKE_PART=game 與 SMOKE_PART=bench（搭配不同的 SMOKE_PORT）分兩個程序同時跑，縮短等待。
 // 截圖輸出到 test-results/smoke.png，CI 會上傳為成品供檢視。
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
@@ -31,12 +32,28 @@ const MIN_AIRSPEED_KT = 10;
  */
 const UI_TIMEOUT_MS = 20_000;
 
+/** 執行範圍：all＝全部、game＝遊戲流程、bench＝後處理與效能基準（各自獨立的頁面） */
+const PART = process.env.SMOKE_PART ?? 'all';
+if (!['all', 'game', 'bench'].includes(PART)) throw new Error(`SMOKE_PART 只能是 all、game 或 bench，目前為 ${PART}`);
+
 const failures = [];
 const fail = (msg) => {
   failures.push(msg);
   console.error(`✗ ${msg}`);
 };
 const pass = (msg) => console.log(`✓ ${msg}`);
+
+/** 關閉瀏覽器與預覽伺服器，依結果結束程式 */
+async function finish() {
+  await browser?.close();
+  server.kill();
+  if (failures.length > 0) {
+    console.error(`\n煙霧測試失敗：${failures.length} 項`);
+    process.exit(1);
+  }
+  console.log('\n煙霧測試全部通過');
+  process.exit(0);
+}
 
 async function waitForServer() {
   const deadline = Date.now() + SERVER_TIMEOUT_MS;
@@ -67,6 +84,11 @@ try {
     // 無 GPU 環境以軟體 WebGL 繪製；無音效卡環境以虛擬輸出播放聲音
     args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'],
   });
+  if (PART === 'bench') {
+    await checkBenchmark();
+    await checkAblation();
+    await finish();
+  }
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 
   const pageErrors = [];
@@ -100,6 +122,47 @@ try {
   const box = await canvas.boundingBox();
   if (box && box.width > 100 && box.height > 100) pass(`3D 畫布已建立（${Math.round(box.width)}×${Math.round(box.height)}）`);
   else fail('找不到有效尺寸的 3D 畫布');
+
+  // 1b. 首次遊玩：先選難度，可進教學或主選單；主選單四個入口與起飛前設定的開始按鈕不需捲動即可看到。
+  //     這段期間遊戲暫停，從載入完成到開始飛行只需 3 次點擊。
+  /** 元素完整落在視窗內 */
+  const inViewport = async (selector) => {
+    const b = await page.locator(selector).boundingBox();
+    const v = page.viewportSize();
+    return Boolean(b && v && b.x >= 0 && b.y >= 0 && b.x + b.width <= v.width && b.y + b.height <= v.height);
+  };
+  const waitShell = (want) =>
+    page
+      .waitForFunction((w) => document.body.dataset.shell === w, want, { timeout: 60_000, polling: 200 })
+      .then(() => true)
+      .catch(() => false);
+  /** 重新整理後由主選單的第一個按鈕回到飛行 */
+  const enterFlight = async () => {
+    await page.locator('[data-testid="menu-continue"]').click({ timeout: 90_000 });
+    if (!(await waitShell('flight'))) throw new Error('按下主選單的第一個按鈕後沒有進入飛行');
+  };
+  {
+    const welcome = await waitShell('welcome');
+    const pausedAtStart = await page.evaluate(() => document.body.dataset.paused === 'true');
+    await page.locator('[data-welcome-difficulty="standard"]').click();
+    await page.locator('[data-testid="welcome-skip"]').click();
+    const menu = await waitShell('menu');
+    const entries = [];
+    for (const id of ['menu-continue', 'menu-tutorial', 'menu-missions', 'menu-free-flight']) {
+      if (await inViewport(`[data-testid="${id}"]`)) entries.push(id);
+    }
+    await page.locator('[data-testid="menu-free-flight"]').click();
+    await page.locator('[data-testid="launch-setup-panel"]').waitFor({ timeout: UI_TIMEOUT_MS });
+    const startVisible = await inViewport('[data-testid="launch-start-btn"]');
+    await page.keyboard.press('Escape');
+    await waitShell('menu');
+    await enterFlight();
+    if (welcome && pausedAtStart && menu && entries.length === 4 && startVisible) {
+      pass('首次遊玩與主選單：選難度後進入主選單，四個入口與起飛前設定的開始按鈕皆在 1280×720 視窗內');
+    } else {
+      fail(`開場異常：首次遊玩 ${welcome}、開場暫停 ${pausedAtStart}、主選單 ${menu}、可見入口 ${entries.join('、')}、開始按鈕可見 ${startVisible}`);
+    }
+  }
 
   // 2. 遙測資料開始更新
   await page.waitForFunction(() => document.body.dataset.airspeed !== undefined, null, { timeout: 20_000 });
@@ -140,6 +203,32 @@ try {
   if (accelOk) pass(`飛機開始加速，空速 ${airspeed} kt`);
   else fail(`${ACCEL_TIMEOUT_MS / 1000} 秒內空速只有 ${airspeed} kt，飛機沒有加速`);
 
+  // 3c. 暫停：Esc 開啟暫停選單後空速與高度不變；回主選單再繼續，仍是同一趟飛行
+  {
+    const read = () => page.evaluate(() => `${document.body.dataset.airspeed}/${document.body.dataset.altitude}`);
+    await page.keyboard.press('Escape');
+    const opened = await waitShell('flight:pause');
+    const menuShown = (await page.locator('[data-testid="pause-menu"]').count()) === 1;
+    // 等暫停後的下一次遙測更新再取基準值
+    await sleep(1_500);
+    const before = await read();
+    await sleep(4_000);
+    const after = await read();
+    await page.locator('[data-testid="pause-main-menu"]').click();
+    const toMenu = await waitShell('menu');
+    const atMenu = await read();
+    await enterFlight();
+    const resumed = await page
+      .waitForFunction((prev) => `${document.body.dataset.airspeed}/${document.body.dataset.altitude}` !== prev, before, { timeout: UI_TIMEOUT_MS, polling: 200 })
+      .then(() => true)
+      .catch(() => false);
+    if (opened && menuShown && before === after && toMenu && atMenu === before && resumed) {
+      pass(`暫停：Esc 開啟暫停選單，空速與高度維持 ${before}；回主選單後可繼續同一趟飛行`);
+    } else {
+      fail(`暫停異常：開啟 ${opened}、選單 ${menuShown}、暫停前後 ${before} → ${after}、主選單 ${toMenu}（${atMenu}）、繼續後更新 ${resumed}`);
+    }
+  }
+
   mkdirSync('test-results', { recursive: true });
   await page.screenshot({ path: 'test-results/smoke.png' });
   pass('已輸出截圖 test-results/smoke.png');
@@ -178,6 +267,7 @@ try {
   await page.keyboard.press('KeyC');
   await page.waitForFunction(() => document.body.dataset.camera === 'cockpit', null, { timeout: UI_TIMEOUT_MS });
   await page.reload({ waitUntil: 'load' });
+  await enterFlight();
   await page.waitForFunction(() => document.body.dataset.airspeed !== undefined, null, { timeout: 20_000 });
   const cameraAfterReload = await page.evaluate(() => document.body.dataset.camera);
   if (cameraAfterReload === 'cockpit') pass('重新整理後保留上次的視角設定');
@@ -209,6 +299,7 @@ try {
   await page.keyboard.press('Escape');
   await page.locator('[data-testid="credits-panel"]').waitFor({ state: 'detached', timeout: UI_TIMEOUT_MS });
   await page.reload({ waitUntil: 'load' });
+  await enterFlight();
   await page.waitForFunction(() => document.body.dataset.airspeed !== undefined, null, { timeout: 20_000 });
   await page.getByRole('button', { name: '環境與畫質設定' }).click();
   const engineVolume = await page.locator('input[data-bus="engine"]').inputValue();
@@ -225,7 +316,7 @@ try {
     else fail('積雲異常：晴天沒有產生雲團');
   }
 
-  // 8. 天氣：設定 090° / 15 kt 正側風後 HUD 顯示風向風速，並保存到設定；K 鍵切換自動煞車
+  // 8. 天氣：設定 090° / 15 kt 正側風並保存到設定，關閉設定後 HUD 顯示風向風速；K 鍵切換自動煞車
   await page.locator('input[data-weather="windFromDeg"]').fill('90');
   await page.locator('input[data-weather="windSpeedKt"]').fill('15');
   await page.locator('[data-turbulence="light"]').click();
@@ -237,14 +328,6 @@ try {
     null,
     { timeout: UI_TIMEOUT_MS },
   );
-  const windShown = await page
-    .waitForFunction(() => /風 \d{3}\/\d+/.test(document.querySelector('[data-testid="hud-wind"]')?.textContent ?? ''), null, {
-      timeout: 15_000,
-      polling: 250,
-    })
-    .then(() => true)
-    .catch(() => false);
-  const windText = await page.locator('[data-testid="hud-wind"]').textContent();
   await page.locator('[data-testid="camera-shake-toggle"]').click();
   const shakeSaved = await page
     .waitForFunction(() => JSON.parse(localStorage.getItem('airplane-gamil.settings') ?? '{}')?.settings?.cameraShake === false, null, {
@@ -255,6 +338,15 @@ try {
   if (shakeSaved) pass('鏡頭震動開關可切換並保存');
   else fail('鏡頭震動開關沒有保存');
   await page.getByRole('button', { name: '環境與畫質設定' }).click();
+  // 設定開啟時飛行暫停，關閉後 HUD 才更新風向風速
+  const windShown = await page
+    .waitForFunction(() => /風 \d{3}\/\d+/.test(document.querySelector('[data-testid="hud-wind"]')?.textContent ?? ''), null, {
+      timeout: 15_000,
+      polling: 250,
+    })
+    .then(() => true)
+    .catch(() => false);
+  const windText = await page.locator('[data-testid="hud-wind"]').textContent();
   await page.keyboard.press('KeyK');
   const autobrakeOk = await page
     .waitForFunction(() => (document.querySelector('[data-testid="hud-autobrake"]')?.textContent ?? '').includes('LO'), null, {
@@ -359,10 +451,20 @@ try {
   if (apOn && apOff) pass('自動駕駛可啟用並切回手動');
   else fail(`自動駕駛切換異常：啟用 ${apOn}、切回手動 ${apOff}`);
 
-  // 12. 機型切換：機庫（U）選 A350-1000，模型載入後再切回 A320neo；並驗證三種起飛情境可套用
-  const switchAircraft = async (id) => {
+  // 12. 機型切換：起飛前設定（U）選 A350-1000 並開始，模型載入後再切回 A320neo；並驗證三種起飛情境可套用。
+  //     設定畫面的選擇在按「開始飛行」時才套用。
+  const openSetup = async () => {
     if ((await page.locator('[data-testid="launch-setup-panel"]').count()) === 0) await page.keyboard.press('KeyU');
+    await page.locator('[data-testid="launch-setup-panel"]').waitFor({ timeout: UI_TIMEOUT_MS });
+  };
+  const launch = async () => {
+    await page.locator('[data-testid="launch-start-btn"]').click();
+    if (!(await waitShell('flight'))) throw new Error('按下「開始飛行」後沒有進入飛行');
+  };
+  const switchAircraft = async (id) => {
+    await openSetup();
     await page.locator(`[data-aircraft-option="${id}"]`).click();
+    await launch();
     return page
       .waitForFunction((want) => document.body.dataset.aircraft === want, id, { timeout: 60_000, polling: 250 })
       .then(() => true)
@@ -375,28 +477,28 @@ try {
   }
   const scenariosOk = [];
   for (const scenario of ['approach', 'cruise', 'runway']) {
-    if ((await page.locator('[data-testid="launch-setup-panel"]').count()) === 0) await page.keyboard.press('KeyU');
+    await openSetup();
     await page.locator(`[data-scenario="${scenario}"]`).click();
+    await launch();
     // 情境套用後的高度：跑道停在地面、五邊與巡航在空中（以遙測的 onground 判定）
     const wantAir = scenario !== 'runway';
     const ok = await page
       .waitForFunction((air) => document.body.dataset.onground === String(!air), wantAir, { timeout: 15_000, polling: 250 })
       .then(() => true)
       .catch(() => false);
-    await page.locator('[data-testid="launch-start-btn"]').click();
     scenariosOk.push(`${scenario}:${ok ? '正常' : '失敗'}`);
-    await sleep(500);
   }
   // 12b. 出發機場選擇（D15）：資料驅動，逐一選每座機場與反向跑道端，確認飛機停在該跑道（地面）
   const departuresOk = [];
-  if ((await page.locator('[data-testid="launch-setup-panel"]').count()) === 0) await page.keyboard.press('KeyU');
+  await openSetup();
   const depIds = await page.$$eval('[data-departure-option]', (els) => els.map((el) => el.getAttribute('data-departure-option')));
   for (const id of depIds) {
     for (const endIdx of [0, 1]) {
-      if ((await page.locator('[data-testid="launch-setup-panel"]').count()) === 0) await page.keyboard.press('KeyU');
+      await openSetup();
       await page.locator(`[data-departure-option="${id}"]`).click();
       await page.locator(`[data-runway-end="${endIdx}"]`).click();
-      const rw = (await page.locator(`[data-runway-end="${endIdx}"]`).innerText()).replace(/\D/g, '');
+      const rw = (await page.locator(`[data-runway-end="${endIdx}"]`).getAttribute('data-runway')) ?? '';
+      await launch();
       const ok = await page
         .waitForFunction(
           (want) => document.body.dataset.departure === want && document.body.dataset.onground === 'true',
@@ -408,14 +510,15 @@ try {
       departuresOk.push(`${id}-${rw}:${ok ? '正常' : '失敗'}`);
     }
   }
+  await openSetup();
   await page.locator('[data-departure-option="main"]').click();
   await page.locator('[data-runway-end="0"]').click();
+  await launch();
   const depFail = departuresOk.length === 0 || departuresOk.some((s) => s.endsWith('失敗'));
   if (!depFail) pass(`出發機場選擇正常：${departuresOk.join('、')}`);
   else fail(`出發機場選擇異常：${departuresOk.join('、') || '找不到機場按鈕'}`);
 
   const a320Ok = await switchAircraft('a320neo');
-  if ((await page.locator('[data-testid="launch-setup-panel"]').count()) > 0) await page.keyboard.press('KeyU');
   const scenarioFail = scenariosOk.some((s) => s.endsWith('失敗'));
   if (a350Ok && a320Ok && !scenarioFail) pass(`機型切換 A350-1000 ↔ A320neo 正常；起飛情境 ${scenariosOk.join('、')}；截圖 test-results/smoke-a350.png`);
   else fail(`機型或情境異常：A350 ${a350Ok}、A320neo ${a320Ok}、情境 ${scenariosOk.join('、')}`);
@@ -486,9 +589,9 @@ try {
   // 13c. 時間加速（W5）：地面與低空（巡航情境離地不足 3,000 呎）按 = 皆不加速，並記錄限制原因。
   //      倍率切換與 4× 物理見 src/sim/timeWarp.test.ts；高空 4× 實測見 docs/time-warp.md。
   const warpTry = async (scenario) => {
-    if ((await page.locator('[data-testid="launch-setup-panel"]').count()) === 0) await page.keyboard.press('KeyU');
+    await openSetup();
     await page.locator(`[data-scenario="${scenario}"]`).click();
-    await page.locator('[data-testid="launch-start-btn"]').click();
+    await launch();
     const air = scenario !== 'runway';
     await page.waitForFunction((a) => document.body.dataset.onground === String(!a), air, { timeout: 15_000, polling: 250 });
     await page.evaluate(() => delete document.body.dataset.timeWarpBlock);
@@ -585,7 +688,7 @@ try {
       if (msg.type() === 'error') fxErrors.push(msg.text());
     });
     const offState = await page.evaluate(() => document.body.dataset.postfx);
-    await fxPage.goto(`${BASE_URL}?postfx=1`, { waitUntil: 'load' });
+    await fxPage.goto(`${BASE_URL}?postfx=1&autostart=1`, { waitUntil: 'load' });
     const fxOn = await fxPage
       .waitForFunction(() => document.body.dataset.postfx === 'on' && document.body.dataset.airspeed !== undefined, null, { timeout: 90_000, polling: 250 })
       .then(() => true)
@@ -670,7 +773,7 @@ try {
   }
 
   // 13j. S1 一鍵效能基準：?bench=fast 跑完 3 場景 × 4 畫質，產生 12 段結果與表格，結束後還原設定
-  {
+  async function checkBenchmark() {
     const benchPage = await browser.newPage({ viewport: { width: 960, height: 540 } });
     const benchErrors = [];
     benchPage.on('pageerror', (err) => benchErrors.push(err.message));
@@ -700,7 +803,7 @@ try {
   }
 
   // 13k. S5 拆解量測：?bench=ablate-fast&postfx=1 在台北進場「高」畫質逐項關閉（postfx=1 讓軟體繪製也套用覆寫），共 14 段
-  {
+  async function checkAblation() {
     const abPage = await browser.newPage({ viewport: { width: 960, height: 540 } });
     const abErrors = [];
     abPage.on('pageerror', (err) => abErrors.push(err.message));
@@ -734,18 +837,15 @@ try {
     }
   }
 
+  if (PART === 'all') {
+    await checkBenchmark();
+    await checkAblation();
+  }
+
   // 14. 全程無執行期錯誤
   if (pageErrors.length === 0) pass('全程無頁面例外、主控台錯誤或失敗請求');
   else pageErrors.forEach((e) => fail(e));
 } catch (err) {
   fail(err instanceof Error ? err.message : String(err));
-} finally {
-  await browser?.close();
-  server.kill();
 }
-
-if (failures.length > 0) {
-  console.error(`\n煙霧測試失敗：${failures.length} 項`);
-  process.exit(1);
-}
-console.log('\n煙霧測試全部通過');
+await finish();

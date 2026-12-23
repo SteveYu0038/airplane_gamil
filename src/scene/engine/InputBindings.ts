@@ -16,6 +16,8 @@ export interface InputBindingsDeps {
   audio: GameAudio;
   getCameraMode: () => CameraMode;
   isMouseFlight: () => boolean;
+  /** 暫停中不接受飛行按鍵（選單與面板自行處理鍵盤） */
+  isPaused: () => boolean;
   onAction: (action: FlightAction) => void;
   onResize: () => void;
   onContextLost: () => void;
@@ -74,6 +76,7 @@ export class InputBindings {
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
     const { deps } = this;
     deps.audio.unlock();
+    if (deps.isPaused()) return;
     const code = e.code;
 
     // 指引與無線電（T 塔台、H 重複提示、選單開啟時數字鍵）
