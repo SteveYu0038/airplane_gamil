@@ -10,6 +10,7 @@ import {
   type NavPose,
   type TrackRecorder,
 } from '../../game/navMath';
+import { SKY_ISLES } from '../../sim/skyIslesLayout';
 import type { MapRaster } from './mapRaster';
 
 /** 任務工作串提供的地圖疊加資料（engine.missions.getMapOverlay()） */
@@ -48,6 +49,10 @@ export const MAP_COLORS = {
   /** 虛構主題島與其機場 */
   fictional: '#fcd34d',
   landmark: '#fcd34d',
+  /** 浮光群島（虛構奇幻區域） */
+  skyIsle: 'rgba(126, 190, 150, 0.85)',
+  skyIsleEdge: 'rgba(216, 180, 254, 0.9)',
+  skyRing: '#fde68a',
   city: 'rgba(226, 232, 240, 0.85)',
   boundary: 'rgba(248, 113, 113, 0.75)',
   aircraft: '#fde047',
@@ -91,6 +96,41 @@ function drawRasterLayer(ctx: CanvasRenderingContext2D, raster: MapRaster, view:
     (sx1 - sx0) * mpp,
     (sy1 - sy0) * mpp,
   );
+  ctx.restore();
+}
+
+/** 浮光群島：浮空島以圓形、光環以短線表示（不屬於地形網格，另外繪製） */
+export function drawSkyIsles(ctx: CanvasRenderingContext2D, view: MapView): void {
+  const { center, isles, rings } = SKY_ISLES;
+  ctx.save();
+  for (const isle of isles) {
+    const [x, y] = worldToScreen(view, center.x + isle.x, center.z + isle.z);
+    const r = Math.max(0.8, isle.r * view.pxPerM);
+    ctx.fillStyle = MAP_COLORS.skyIsle;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+    if (r > 3) {
+      ctx.strokeStyle = MAP_COLORS.skyIsleEdge;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+  }
+  // 光環太小時不畫，避免縮小後擠成一團
+  if (view.pxPerM > 0.012) {
+    ctx.strokeStyle = MAP_COLORS.skyRing;
+    ctx.lineWidth = 2;
+    for (const ring of rings) {
+      const h = (ring.heading_deg * Math.PI) / 180;
+      const half = Math.max(ring.inner_r, 3.5 / view.pxPerM);
+      const dx = Math.cos(h) * half;
+      const dz = Math.sin(h) * half;
+      ctx.beginPath();
+      ctx.moveTo(...worldToScreen(view, center.x + ring.x - dx, center.z + ring.z - dz));
+      ctx.lineTo(...worldToScreen(view, center.x + ring.x + dx, center.z + ring.z + dz));
+      ctx.stroke();
+    }
+  }
   ctx.restore();
 }
 

@@ -23,6 +23,7 @@ import {
   drawLandmarks,
   drawMission,
   drawRaster,
+  drawSkyIsles,
   drawTargetLine,
   drawTrack,
   fitCanvas,
@@ -96,6 +97,7 @@ export const MiniMap: React.FC<MiniMapProps> = ({ source, target, northUp, onTog
       ctx.fillStyle = '#10293c';
       ctx.fillRect(0, 0, w, h);
       drawRaster(ctx, getMapRaster(), view, R * 1.5);
+      if (getMapRaster().hasSkyIsles) drawSkyIsles(ctx, view);
       // 略為壓暗，讓疊加物件更醒目
       ctx.fillStyle = 'rgba(4, 16, 22, 0.18)';
       ctx.fillRect(0, 0, w, h);

@@ -19,7 +19,8 @@ import {
   type NavPoi,
   type NavPose,
 } from '../../game/navMath';
-import { getMapRaster } from './mapRaster';
+import { SKY_ISLES } from '../../sim/skyIslesLayout';
+import { getMapRaster, SKY_ISLES_AREA } from './mapRaster';
 import {
   drawAircraft,
   drawAirports,
@@ -28,6 +29,7 @@ import {
   drawLandmarks,
   drawMission,
   drawRaster,
+  drawSkyIsles,
   drawTargetLine,
   drawTrack,
   fitCanvas,
@@ -67,7 +69,7 @@ export const WorldMapPanel: React.FC<WorldMapPanelProps> = ({ source, target, on
   const [follow, setFollow] = useState(false);
 
   /**
-   * 讓指定範圍剛好放進畫布：'main' = 台灣全島（預設）、'all' = 台灣＋金門、其他 = 附加區域 id。
+   * 讓指定範圍剛好放進畫布：'main' = 台灣全島（預設）、'all' = 台灣＋所有區域、浮光群島 id = 奇幻區域、其他 = 附加區域 id。
    * 縮小下限以「全圖」為準，任何視圖都能再縮小看到金門。
    */
   const fitTo = useCallback((which: string) => {
@@ -76,7 +78,7 @@ export const WorldMapPanel: React.FC<WorldMapPanelProps> = ({ source, target, on
     const r = getMapRaster();
     const w = canvas.clientWidth || 1;
     const h = canvas.clientHeight || 1;
-    const area = which === 'all' ? r.bounds : which === 'main' ? r : (r.extras.find((e) => e.label === which) ?? r);
+    const area = which === 'all' ? r.bounds : which === 'main' ? r : which === SKY_ISLES.id ? SKY_ISLES_AREA : (r.extras.find((e) => e.label === which) ?? r);
     const fit = Math.min(w / area.widthM, h / area.heightM) * 0.96;
     const fitAllPx = Math.min(w / r.bounds.widthM, h / r.bounds.heightM) * 0.96;
     viewRef.current = {
@@ -139,6 +141,7 @@ export const WorldMapPanel: React.FC<WorldMapPanelProps> = ({ source, target, on
       ctx.fillRect(0, 0, w, h);
       const view: MapView = { centerX: v.centerX, centerZ: v.centerZ, pxPerM: v.pxPerM, upDeg: 0, originPx: w / 2, originPy: h / 2 };
       drawRaster(ctx, getMapRaster(), view, Math.hypot(w, h) / 2 + 4);
+      if (getMapRaster().hasSkyIsles) drawSkyIsles(ctx, view);
       drawBoundary(ctx, view, source.boundaryRadiusM);
       if (source.boundaryRadiusM > 0) {
         const [bx, by] = worldToScreen(view, 0, -source.boundaryRadiusM);
@@ -308,6 +311,7 @@ export const WorldMapPanel: React.FC<WorldMapPanelProps> = ({ source, target, on
               { label: '－', title: '縮小', act: () => zoomAt(1 / 1.6) },
               { label: '台灣', title: '顯示台灣全島', act: fitAll },
               ...regionLabels.map((l) => ({ label: l, title: `顯示${l}`, act: () => fitTo(l) })),
+              ...(getMapRaster().hasSkyIsles ? [{ label: SKY_ISLES.name, title: `顯示${SKY_ISLES.name}（虛構奇幻區域）`, act: () => fitTo(SKY_ISLES.id) }] : []),
               ...(regionLabels.length ? [{ label: '全圖', title: '顯示台灣全島與所有附加區域', act: () => fitTo('all') }] : []),
             ].map((b) => (
               <button

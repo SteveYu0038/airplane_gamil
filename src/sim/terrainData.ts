@@ -1,5 +1,6 @@
 import { SimplexNoise2D } from './noise';
 import { LandmarkSiteIndex, type WorldLandmarkModel } from './landmarkSites';
+import { SKY_ISLES, SKY_ISLES_BOUNDS_M } from './skyIslesLayout';
 
 export interface RunwayConfig {
   centerX: number;
@@ -588,7 +589,8 @@ function computeWorldBounds(): WorldRect {
   return {
     minX: Math.min(WORLD_CONFIG.minX, ...rects.map((r) => r.minX)),
     maxX: Math.max(WORLD_CONFIG.maxX, ...rects.map((r) => r.maxX)),
-    minZ: Math.min(WORLD_CONFIG.minZ, ...rects.map((r) => r.minZ)),
+    // 浮光群島位於地形網格北緣之外的海上，北界另外延伸
+    minZ: Math.min(WORLD_CONFIG.minZ, SKY_ISLES.center.z - SKY_ISLES_BOUNDS_M, ...rects.map((r) => r.minZ)),
     maxZ: Math.max(WORLD_CONFIG.maxZ, ...rects.map((r) => r.maxZ)),
   };
 }

@@ -1,6 +1,7 @@
 // 全景地圖與小地圖的導航計算（純邏輯，不相依 DOM / Three.js，可單元測試）。
 // 座標慣例與遊戲相同：+X = 東、−Z = 北；航向 0° = 北、90° = 東（順時針）。
 
+import { SKY_ISLES } from '../sim/skyIslesLayout';
 import type { WorldAirport, WorldLayout } from '../sim/terrainData';
 import {
   M_PER_NM,
@@ -141,6 +142,7 @@ export function buildPois(layout: WorldLayout | null, airports: readonly WorldAi
     for (const isl of layout.islands ?? []) {
       pois.push({ id: `isl_${isl.id}`, kind: 'landmark', name: `${isl.name}（虛構主題島）`, shortName: isl.name, x: isl.x, z: isl.z, fictional: true });
     }
+    pois.push({ id: SKY_ISLES.id, kind: 'landmark', name: `${SKY_ISLES.name}（虛構奇幻區域）`, shortName: SKY_ISLES.name, x: SKY_ISLES.center.x, z: SKY_ISLES.center.z, fictional: true });
     for (const zone of layout.sound_zones) {
       if (zone.type !== 'city' || !zone.name) continue;
       pois.push({ id: `city_${zone.id}`, kind: 'city', name: zone.name, shortName: zone.name, x: zone.x, z: zone.z });

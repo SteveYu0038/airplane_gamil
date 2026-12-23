@@ -1,6 +1,7 @@
 import type { CrashInfo } from '../sim/flightPhysics';
 import type { AircraftConfig } from '../sim/aircraftConfig';
 import type { AircraftGuideSpeeds } from '../sim/aircraftCatalog';
+import { configSpeedKt } from '../guidance/flightTargets';
 import type { MissionFailCode } from './missions/missionTypes';
 
 // 失敗說明（純函式，可單元測試）：把撞擊當下的狀態或任務失敗原因，換成「發生什麼」與「下次怎麼做」。
@@ -51,6 +52,14 @@ function explainCrash(c: CrashInfo, config: AircraftConfig, guide: AircraftGuide
   const banked = Math.abs(c.bankDeg) >= BANKED_DEG;
   const side = c.bankDeg > 0 ? '右' : '左';
   if (c.stalled) advice.push(STALL_RECOVERY);
+
+  if (c.cause === 'obstacle') {
+    return {
+      title: `撞上${c.part ?? '障礙物'}`,
+      cause: `飛機以 ${Math.round(c.indicatedKt)} 節的速度撞上空中的實體。`,
+      advice: [...advice, '島嶼、石橋、尖塔與光環的環身都是實體；從光環中央通過，並與島嶼保持 300 公尺以上。', `轉彎前先減速到約 ${configSpeedKt(1, guide)} 節，轉彎半徑較小，比較容易對準。`].slice(0, 3),
+    };
+  }
 
   if (c.cause === 'water') {
     return {

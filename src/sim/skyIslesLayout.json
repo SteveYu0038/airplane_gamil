@@ -1,0 +1,49 @@
+{
+  "$comment": "浮光群島（奇幻區域）配置。x、z 為相對於 center 的遊戲座標（+X 東、+Z 南，公尺），alt 為島面海拔（公尺）。建模腳本 tools/blender/sky_isles 與遊戲端共用此檔；修改後須重新產生 sky_isles.glb。",
+  "id": "sky_isles",
+  "name": "浮光群島",
+  "fictional": true,
+  "center": { "x": -15000, "z": -25000 },
+  "radius_m": 9500,
+  "isles": [
+    { "id": "Hero", "x": 1700, "z": -2300, "alt": 1150, "r": 660, "depth": 960, "seed": 11, "cell": 9, "tris": 64000, "peaks_deg": 60,
+      "lake": { "angle": 200, "q": 0.6, "r": 150 }, "falls": [ { "angle": 200, "width": 74 } ] },
+    { "id": "Terrace", "x": -1250, "z": 3650, "alt": 1330, "r": 270, "depth": 420, "seed": 23, "cell": 5.2, "tris": 17000,
+      "lake": { "angle": 25, "q": 0.5, "r": 62 }, "falls": [ { "angle": 25, "width": 30 } ] },
+    { "id": "Mirror", "x": 420, "z": 2650, "alt": 1060, "r": 310, "depth": 460, "seed": 37, "cell": 5.8, "tris": 18000,
+      "lake": { "angle": 170, "q": 0.42, "r": 96 }, "falls": [ { "angle": 170, "width": 40 } ] },
+    { "id": "Needle", "x": -2350, "z": -640, "alt": 1500, "r": 330, "depth": 760, "seed": 41, "cell": 6.4, "tris": 20000,
+      "lake": { "angle": 10, "q": 0.52, "r": 70 }, "falls": [ { "angle": 10, "width": 34 } ] },
+    { "id": "Garden", "x": -2050, "z": -4150, "alt": 1240, "r": 290, "depth": 440, "seed": 53, "cell": 5.6, "tris": 17000,
+      "lake": { "angle": 330, "q": 0.5, "r": 66 }, "falls": [ { "angle": 330, "width": 30 } ] },
+    { "id": "Crown", "x": 2700, "z": -7650, "alt": 1580, "r": 330, "depth": 620, "seed": 67, "cell": 6.2, "tris": 19000,
+      "lake": { "angle": 255, "q": 0.5, "r": 74 }, "falls": [ { "angle": 255, "width": 36 } ] },
+    { "id": "Dawn", "x": 5300, "z": -2100, "alt": 1190, "r": 300, "depth": 480, "seed": 71, "cell": 5.8, "tris": 18000,
+      "lake": { "angle": 185, "q": 0.5, "r": 68 }, "falls": [ { "angle": 185, "width": 32 } ] },
+    { "id": "SatA", "x": 1000, "z": -1710, "alt": 1185, "r": 130, "depth": 240, "seed": 83, "cell": 3.6, "tris": 7000 },
+    { "id": "SatB", "x": 2350, "z": -1700, "alt": 1235, "r": 145, "depth": 280, "seed": 97, "cell": 3.9, "tris": 7500 },
+    { "id": "SatC", "x": 2130, "z": -3400, "alt": 1110, "r": 120, "depth": 260, "seed": 101, "cell": 3.4, "tris": 6500 },
+    { "id": "Mote1", "x": -2350, "z": 2900, "alt": 1180, "r": 95, "depth": 190, "seed": 109, "cell": 3.0, "tris": 4500 },
+    { "id": "Mote2", "x": 1120, "z": 3380, "alt": 1330, "r": 85, "depth": 160, "seed": 127, "cell": 2.8, "tris": 4500 },
+    { "id": "Mote3", "x": -2150, "z": -2050, "alt": 1720, "r": 100, "depth": 230, "seed": 131, "cell": 3.1, "tris": 4800 },
+    { "id": "Mote4", "x": 8000, "z": -4300, "alt": 1500, "r": 105, "depth": 210, "seed": 139, "cell": 3.2, "tris": 4800 },
+    { "id": "Mote5", "x": 4200, "z": -7500, "alt": 1290, "r": 90, "depth": 200, "seed": 149, "cell": 2.9, "tris": 4500 },
+    { "id": "Mote6", "x": 3500, "z": 2500, "alt": 1450, "r": 110, "depth": 240, "seed": 151, "cell": 3.3, "tris": 5000 }
+  ],
+  "bridges": [
+    { "from": "Hero", "to": "SatA" },
+    { "from": "Hero", "to": "SatB" }
+  ],
+  "tree": { "isle": "Hero", "x": 120, "z": -150, "height": 430 },
+  "sanctuary": { "isle": "Hero", "angle": 318, "q": 0.62 },
+  "rings": [
+    { "name": "晨星光環", "x": 0, "z": 5200, "alt": 1280, "heading_deg": 349, "inner_r": 120, "kind": "ring" },
+    { "name": "瀑布光環", "x": -900, "z": 2200, "alt": 1320, "heading_deg": 342, "inner_r": 120, "kind": "ring" },
+    { "name": "星環門", "x": -1300, "z": -900, "alt": 1360, "heading_deg": 359, "inner_r": 165, "kind": "gate" },
+    { "name": "晶洞光環", "x": -900, "z": -4100, "alt": 1400, "heading_deg": 14, "inner_r": 120, "kind": "ring" },
+    { "name": "王冠光環", "x": 1500, "z": -6350, "alt": 1430, "heading_deg": 67, "inner_r": 120, "kind": "ring" },
+    { "name": "蒼穹光環", "x": 4800, "z": -5950, "alt": 1420, "heading_deg": 113, "inner_r": 120, "kind": "ring" },
+    { "name": "曙光光環", "x": 6600, "z": -3200, "alt": 1370, "heading_deg": 166, "inner_r": 120, "kind": "ring" },
+    { "name": "歸途光環", "x": 6000, "z": 0, "alt": 1320, "heading_deg": 198, "inner_r": 120, "kind": "ring" }
+  ]
+}
