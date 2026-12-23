@@ -1,4 +1,4 @@
-# 機場場站共用工具：材質、幾何、空橋、地勤車、車輛、停放客機（v07 由 airport_main_site.py 抽出）
+# 機場場站共用工具：材質、幾何、空橋、車輛、停放客機（v07 由 airport_main_site.py 抽出）
 # 由 build_airport_kit.py 呼叫 make(globals(), rng) 一次；主機場（airport_main_site.py）與其他五座機場
 # （airport_regional_site.py）共用同一份材質索引與零件，遊戲端因此也共用貼圖與材質。
 # 座標：Blender (x, y) = (cross, along)；1 單位 = 1 m
@@ -14,7 +14,7 @@ BODY = {'N': dict(L=37.6, span=35.8, r=1.98, z=3.55, door=5.2, nose_gap=22.0, si
 
 def occupied(i):
     """第 i 個機位是否停放客機：與遊戲端 airportSite.ts 的 planParkedAircraft() 同一雜湊（單元測試核對 extras.vacant）。
-    空機位不放地勤車，空橋收回"""
+    空機位不放地勤設備，空橋收回"""
     return (((i + 17) * 2654435761) & 0xFFFFFFFF) % 1000 / 1000 < 0.75
 
 
@@ -352,10 +352,6 @@ def make(K, rng):
         x, y = (-n[1], n[0]), n
         mb.merge(me, k.Matrix(((x[0], 0, y[0], at[0]), (x[1], 0, y[1], at[1]), (0, 1, 0, at[2]), (0, 0, 0, 1))))
 
-    def gse_at(mb, kind, x, y, ang):
-        """任意方向的地勤車：車頭朝 ang（弧度，0＝+X）"""
-        t = MB(); k.place_v(t, kind, 0, 0, 1); mb.merge(t.raw('gse'), k.Matrix.Translation((x, y, 0)) @ k.Matrix.Rotation(ang, 4, 'Z'))
-
     # ------------------------------------------------------------------ 空橋與車輛
     def bridge_to(fb, R, C, d):
         """空橋：旋轉台 R → 機艙門頭 C（d＝指向機身的單位向量），兩節通道、驅動輪架"""
@@ -463,9 +459,9 @@ def make(K, rng):
         smooth = [f.smooth for f in mb.bm.faces]
         o = mb.obj(f'APT_acft_{key}')
         for p, s in zip(o.data.polygons, smooth): p.use_smooth = s
-        o['kit_note'] = '停放客機（虛構塗裝）：原點在機鼻投影地面點，機鼻朝 +Y（glTF −Z）'; o['version'] = 'v08'
+        o['kit_note'] = '停放客機（虛構塗裝）：原點在機鼻投影地面點，機鼻朝 +Y（glTF −Z）'; o['version'] = 'v09'
         return o
     return SimpleNamespace(PYEL=PYEL, PBLK=PBLK, ASPH=ASPH, RWHITE=RWHITE, TLIGHT=TLIGHT, ACFT=ACFT, TINT=TINT, CARK=CARK, tri_mesh=tri_mesh, beam=beam, wall=wall,
                            ring_walls=ring_walls, eave_roof=eave_roof, landside_deck=landside_deck, bridge_to=bridge_to, car=car, airliner=airliner,
                            STONE=STONE, BRICK=BRICK, SIGN=SIGN, elevated_road=elevated_road, polys_of=polys_of, rings_of=rings_of, extrude=extrude, facade=facade, flat_roof=flat_roof,
-                           curve_roof=curve_roof, wall_to=wall_to, canopy=canopy, corridor=corridor, ctower=ctower, sign=sign, gse_at=gse_at)
+                           curve_roof=curve_roof, wall_to=wall_to, canopy=canopy, corridor=corridor, ctower=ctower, sign=sign)

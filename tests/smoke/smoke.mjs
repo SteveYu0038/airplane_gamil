@@ -610,6 +610,16 @@ try {
     else fail('各地特色建築未載入');
   }
 
+  // 13l. 停放客機與地勤設備：主機場在近景範圍內，兩個模型檔應在背景下載完成並組成
+  {
+    const ok = await page
+      .waitForFunction(() => document.body.dataset.apronfleet === 'ready', null, { timeout: 60_000, polling: 500 })
+      .then(() => true)
+      .catch(() => false);
+    if (ok) pass('停放客機與地勤設備：近景與中景模型已載入');
+    else fail('停放客機與地勤設備未載入');
+  }
+
   // 13j. S1 一鍵效能基準：?bench=fast 跑完 3 場景 × 4 畫質，產生 12 段結果與表格，結束後還原設定
   {
     const benchPage = await browser.newPage({ viewport: { width: 960, height: 540 } });

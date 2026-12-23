@@ -69,6 +69,8 @@ airplane_gamil/
 | A320neo | `airbus_a320neo` | `Airbus_A320neo` | `Airbus_` |
 | A350-1000 | `airbus_a350_1000` | `Airbus_A350_1000` | `SLX_` |
 | 機場套件 | `airport_kit` | `AirportKit` | `APT_`；場站根節點 `APT_Site_<機場代碼>` |
+| 停放客機 | `parked_aircraft` | `ApronFleet` | `ACFT_N_LOD<n>`、`ACFT_W_LOD<n>`；材質 `M_ACFT_*`、貼圖 `T_ACFT_*` |
+| 地勤設備 | `gse_kit` | `GseKit` | `GSE_<種類>_LOD<n>`；材質 `M_GSE_*`、貼圖 `T_GSE_*` |
 | 台北101 | `landmark_taipei_101` | `Taipei101` | `LM_101_`、`Landmark_` |
 | 各地特色建築（分區套件） | `landmarks_base`（共用材質與貼圖）、`landmarks_<分區>`（遠景檔）、`landmarks_<分區>_near`（近景檔）；分區：`north`、`central`、`south`、`kaohsiung`、`island` | `Landmarks<分區>`（`LandmarksNorth`；其餘四區合併為 `LandmarksSouth`） | `LM_<代號>`、`LM_<代號>_LOD0`／`_LOD1`；轉動零件 `_Wheel`；材質 `M_LMK_*`、貼圖 `T_LMK_*` |
 | 主題島建築套件 | `island_kit` | `IslandKit` | `ISL_<主題>_`（主題代碼見 `docs/island-kit.md`） |

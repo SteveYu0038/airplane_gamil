@@ -198,7 +198,7 @@ export function buildSecondaryAirports(
     .filter((a) => a.id !== 'main')
     .forEach(build);
 
-  // 共用機場套件 v08：載入後取代主題島的簡化航廈與塔台，並提供各場站的材質與停放客機
+  // 共用機場套件 v09：載入後取代主題島的簡化航廈與塔台，並提供各場站的材質與停放客機
   const kitEmissive: THREE.MeshStandardMaterial[] = [];
   let timeOfDay: 'day' | 'dusk' = 'day';
   /** 共用套件（材質、停放客機）；載入後才下載各機場場站 */

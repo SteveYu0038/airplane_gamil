@@ -154,6 +154,22 @@
       "maxFileBytes": 8388608
     },
     {
+      "file": "parked_aircraft.glb",
+      "tier": "B",
+      "groupBy": "^(ACFT_[NW]_LOD\\d)",
+      "groupByFallback": "其他",
+      "maxTrianglesPerGroup": 60000,
+      "maxFileBytes": 8388608
+    },
+    {
+      "file": "gse_kit.glb",
+      "tier": "C",
+      "groupBy": "^GSE_([A-Za-z]+)_",
+      "groupByFallback": "其他",
+      "maxTrianglesPerGroup": 8000,
+      "maxFileBytes": 4194304
+    },
+    {
       "file": "landmark_taipei_101.glb",
       "tier": "B",
       "groups": [

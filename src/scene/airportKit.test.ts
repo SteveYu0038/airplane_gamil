@@ -6,7 +6,7 @@ import { planParkedAircraft, REGIONAL_AIRPORTS, type ParkedStand } from './airpo
 import { AIRPORT_SITES, getAirports, sampleTerrainHeight, setWorldDataForTesting } from '../sim/terrainData';
 import { loadWorldFixture } from '../sim/worldFixture';
 
-// 機場套件 v08：共用套件（通用元件、主機場、停放客機、全部材質）與五座機場的場站檔
+// 機場套件 v09：共用套件（通用元件、主機場、停放客機、全部材質）與五座機場的場站檔
 interface Gltf {
   nodes: Array<{ name?: string; extras?: Record<string, unknown>; children?: number[]; mesh?: number }>;
   meshes: Array<{ primitives: Array<{ indices: number; attributes: Record<string, number> }> }>;
@@ -41,9 +41,9 @@ test('五座機場的場站檔：節點齊全、不含貼圖，材質全部由�
   for (const id of regional) {
     const g = gltfJson(`airport_${id}`);
     const { root, kids } = siteOf(g, id);
-    assert.equal(root.extras?.version, 'v08');
+    assert.equal(root.extras?.version, 'v09');
     for (const n of ['Pavement', 'Terminals', 'Tower', 'Buildings']) assert.ok(kids.includes(`Collider_APT_${id}_${n}`), `${id} 缺少 ${n}`);
-    for (const n of ['JetBridges', 'Markings', 'GSE', 'Facade', 'Cars', 'Lights']) assert.ok(kids.includes(`APT_${id}_Near_${n}`), `${id} 缺少近景 ${n}`);
+    for (const n of ['JetBridges', 'Markings', 'Facade', 'Cars', 'Lights']) assert.ok(kids.includes(`APT_${id}_Near_${n}`), `${id} 缺少近景 ${n}`);
     assert.equal(g.images?.length ?? 0, 0, `${id} 不應內嵌貼圖`);
     for (const m of g.materials) assert.ok(shared.has(m.name), `${id} 的材質 ${m.name} 不在共用套件`);
     // 場站沿用有貼圖的材質，因此每個網格都要保留 UV
@@ -56,7 +56,7 @@ test('連接道標誌牌位置與場站檔 extras.exits 相同', () => {
   for (const id of regional) assert.deepEqual([...REGIONAL_AIRPORTS[id].exits], JSON.parse(siteOf(gltfJson(`airport_${id}`), id).root.extras!.exits as string), id);
 });
 
-test('空機位：模型端（地勤車、收回的空橋）與遊戲端（停放客機）判定一致', () => {
+test('空機位：模型端（收回的空橋）與遊戲端（停放客機、地勤設備）判定一致', () => {
   for (const id of ['main', ...regional]) {
     const x = siteOf(id === 'main' ? kit : gltfJson(`airport_${id}`), id).root.extras!;
     const stands = JSON.parse(x.stands as string) as ParkedStand[];
