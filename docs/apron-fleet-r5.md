@@ -18,7 +18,7 @@
 
 ### 2.1 停放客機（`parked_aircraft.glb`）
 
-`tools/blender/build_apron_fleet.py` 產生窄體（N）與廣體（W）各一型，外形為一般雙發客機，不對應特定廠牌型號。
+`tools/blender/build_apron_fleet.py` 由本專案的 A320neo 與 A350-1000 外觀模型簡化出窄體（N）與廣體（W）各一型。廣體去掉機翼前後兩段等直徑機身，長約 65.5 m，主輪改為四輪，相當於 A350-900 級；兩段的長度為推估，**需驗證**。
 
 | 層級 | 窄體三角面 | 廣體三角面 | 使用時機（高畫質） |
 | --- | ---: | ---: | --- |
@@ -94,4 +94,4 @@
 
 ## 7. 重建方式
 
-以裝有 Blender Python（bpy 5.3.1）的直譯器執行 `tools/blender/build_apron_fleet.py`、`build_gse_kit.py`、`build_airport_kit.py`，再以 `tools/assets/optimize/optimize.mjs` 壓縮（Meshopt＋KTX2）。參數見各腳本開頭說明。
+以裝有 Blender Python（bpy 5.3.1）的直譯器執行 `tools/blender/build_apron_fleet.py`、`build_gse_kit.py`、`build_airport_kit.py`，再以 `tools/assets/optimize/optimize.mjs` 壓縮（Meshopt＋KTX2）。參數見各腳本開頭說明；客機腳本需要 `Airbus_A320neo_v12.blend` 與 `Airbus_A350_1000_v23.blend` 作為輸入。
