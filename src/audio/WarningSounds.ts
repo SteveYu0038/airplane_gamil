@@ -39,7 +39,7 @@ export class WarningSounds {
   /** 蟋蟀聲：每 0.4 秒一組，每組 6 個 2.8 kHz 短脈衝 */
   private readonly stall = new RepeatingAlarm(0.4, (ctx, dest, delay) => {
     for (let i = 0; i < 6; i++) {
-      playTone(ctx, dest, { type: 'square', freq: 2800, duration: 0.018, gain: 0.07, attack: 0.002, delay: delay + i * 0.028 });
+      playTone(ctx, dest, { type: 'square', freq: 2800, duration: 0.018, gain: 0.12, attack: 0.002, delay: delay + i * 0.028 });
     }
   });
 

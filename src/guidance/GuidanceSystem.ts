@@ -116,6 +116,8 @@ export class GuidanceSystem {
   private lastZ = 0;
   private lastNextStepText: string | null = null;
   private snapshotListener: ((s: GuidanceSnapshot) => void) | null = null;
+  /** 開始／結束朗讀時呼叫（FlightEngine 接到混音器，壓低其他聲音） */
+  public onSpeakingChange: ((speaking: boolean) => void) | null = null;
 
   constructor(
     private readonly events: EventBus<GameEvent>,
@@ -126,6 +128,7 @@ export class GuidanceSystem {
     if (options.speech === undefined) {
       this.speechOut = new SpeechOutput();
       this.speechOut.onTowerSpeak = () => this.events.emit({ type: 'radioTransmission' });
+      this.speechOut.onSpeakingChange = (speaking) => this.onSpeakingChange?.(speaking);
       this.center.setSpeechSink(this.speechOut);
     } else {
       this.speechOut = null;
@@ -207,9 +210,14 @@ export class GuidanceSystem {
     this.speechOut?.preview(channel, text);
   }
 
-  /** 語音音量（總音量 × 無線電音軌；靜音傳 0） */
+  /** 語音音量 0..1（由 audioMath.speechSynthesisVolume 換算；靜音傳 0） */
   public setSpeechVolume(volume: number): void {
     this.speechOut?.setVolume(volume);
+  }
+
+  /** 遊戲暫停：停止塔台與指引語音；恢復後不補念暫停前排隊的句子 */
+  public setSpeechPaused(paused: boolean): void {
+    this.speechOut?.setPaused(paused);
   }
 
   /** 地圖選定的目的地（null = 清除） */
