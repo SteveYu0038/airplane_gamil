@@ -4,6 +4,7 @@
  * 畫布 512 × 384，第一列為螢幕上緣。畫面為遊戲用簡化示意，配置參考長程廣體客機座艙常見的資訊分區
  * （主飛行、導航、發動機與警示、系統、資訊），非 Airbus 實機顯示格式。
  */
+import type { AutopilotStatus } from '../sim/autopilot';
 import { getFlapLabel, type AircraftPhysicsState, type FlightTelemetry } from '../sim/flightPhysics';
 import {
   AMBER,
@@ -24,7 +25,27 @@ import {
 export const WIDE_W = 512;
 export const WIDE_H = 384;
 
+/** 遮光罩顯示窗畫布：四個窗各 256 × 48 */
+export const FCU_W = 1024;
+export const FCU_H = 48;
+
 const KT_PER_MS = 1.943844;
+
+/** 四個顯示窗的文字：速度、航向、高度、垂直速度。未接通自動駕駛時沒有目標值，顯示橫線。 */
+export function fcuTexts(ap: AutopilotStatus | null): [string, string, string, string] {
+  if (!ap?.enabled) return ['---', '---', '-----', '-----'];
+  const hdg = Math.round(((ap.targetHeadingDeg % 360) + 360) % 360) || 360;
+  return [
+    String(Math.round(ap.targetSpeedKt)).padStart(3, '0'),
+    String(hdg).padStart(3, '0'),
+    String(Math.round(ap.targetAltitudeFt)).padStart(5, '0'),
+    '-----', // 遊戲的自動駕駛依高度差自行決定升降率，沒有可選的垂直速度
+  ];
+}
+
+export function drawFcu(ctx: CanvasRenderingContext2D, ap: AutopilotStatus | null): void {
+  fcuTexts(ap).forEach((s, i) => text(ctx, s, (i + 0.5) * (FCU_W / 4), FCU_H / 2 + 1, AMBER, 42));
+}
 
 /** 飛航模式列（畫面頂端）：推力、襟翼、飛控律、起落架 */
 function drawModeStrip(ctx: CanvasRenderingContext2D, t: FlightTelemetry, physics: AircraftPhysicsState) {

@@ -15,6 +15,7 @@
  */
 import * as THREE from 'three';
 import { createGltfLoader } from './loaders/gltf';
+import type { AutopilotStatus } from '../sim/autopilot';
 import { A320_CONFIG, type AircraftConfig } from '../sim/aircraftConfig';
 import { type AircraftPhysicsState, type FlightControlInput, type FlightTelemetry } from '../sim/flightPhysics';
 import { A350_DISPLAY_LAYOUT, CockpitDisplays } from './cockpitDisplays';
@@ -71,6 +72,8 @@ export interface AirbusVisualFrame {
   /** 本幀駕駛輸入（側桿、減速板手柄連動用） */
   pilotInput: FlightControlInput | null;
   telemetry: FlightTelemetry | null;
+  /** 自動駕駛狀態（遮光罩顯示窗用） */
+  autopilot?: AutopilotStatus | null;
   timeOfDay: TimeOfDay;
   isCockpitView: boolean;
 }
@@ -84,6 +87,18 @@ export interface AirbusModel {
   /** 目前機外燈光開關狀態（HUD 與測試用） */
   lights: () => ExteriorLightState;
   dispose: () => void;
+}
+
+/** 機腹面板縫的最大不透明度【視覺調校值】 */
+const BELLY_SEAM_STRENGTH = 0.55;
+
+/**
+ * 陰影圖只畫背光面。模型材質都是雙面，預設會連受光面一起畫進陰影圖；太陽斜射時，
+ * 陰影像素（約 19 cm）內的深度差超過固定偏移，受光的機身頂與翼面就會出現鱗片狀或弧形的自身陰影。
+ * 機身與翼面都有厚度，改畫背光面後，落在地面與其他零件上的影子不變。
+ */
+export function useBackFaceShadow(mesh: THREE.Mesh): void {
+  for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) m.shadowSide = THREE.BackSide;
 }
 
 /** 以 GLTFLoader 下載並綁定預設 Airbus 模型 */
@@ -119,6 +134,7 @@ export function bindAirbusModel(scene: THREE.Group, config: AircraftConfig = A32
     }
     mesh.castShadow = !insideCockpit;
     mesh.receiveShadow = true;
+    if (!insideCockpit) useBackFaceShadow(mesh);
   });
 
   /** 複製材質，避免共用材質的燈光閃爍影響其他物件 */
@@ -325,6 +341,7 @@ function bindStarluxA350Model(scene: THREE.Group, config: AircraftConfig): Airbu
     }
     mesh.castShadow = !insideCockpit;
     mesh.receiveShadow = true;
+    if (!insideCockpit) useBackFaceShadow(mesh);
   });
 
   const cloneMaterialOf = (name: string): THREE.MeshStandardMaterial[] => {
@@ -489,8 +506,9 @@ function bindStarluxA350Model(scene: THREE.Group, config: AircraftConfig): Airbu
       'SLX_A350_Door_Seams',
       'SLX_A350_Engine6_CowlSeams_L',
       'SLX_A350_Engine6_CowlSeams_R',
-      'SLX_A350_Belly_Seams',
-    ])
+    ]),
+    // 機腹面板縫是密封填平的，不是開縫，近看也只比蒙皮略深
+    ...applySeamFade(scene, ['SLX_A350_Belly_Seams'], BELLY_SEAM_STRENGTH)
   );
   let lastNight = -1;
   let lastCabin = -1;
@@ -552,7 +570,7 @@ function bindStarluxA350Model(scene: THREE.Group, config: AircraftConfig): Airbu
     }
     if (frame.isCockpitView) {
       cockpitControls?.update(physics, frame.pilotInput, dt);
-      if (displays && frame.telemetry) displays.update(dt, frame.telemetry, physics);
+      if (displays && frame.telemetry) displays.update(dt, frame.telemetry, physics, frame.autopilot);
     }
 
     surfaces.update(physics.controls, physics.flaps, dt);
