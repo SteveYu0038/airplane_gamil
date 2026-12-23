@@ -465,6 +465,17 @@ function createWaterMaterial(uniforms: RoadUniforms): THREE.MeshStandardMaterial
   return mat;
 }
 
+/** 建置預算參考的幀間隔上限（ms） */
+const MAX_FRAME_MS = 5000;
+
+/**
+ * 建置預算參考的幀間隔（ms；傳入的 dt 可能是模擬步長，不能用）。軟體繪製一幀 3～7 秒，預算須隨幀間隔增加，
+ * 否則道路完成時間只看幀數，要幾十幀才會出現。取連續兩次間隔的較小值：切換分頁等單次停頓不會提高預算。
+ */
+export function steadyFrameMs(gapMs: number, prevGapMs: number): number {
+  return Math.min(gapMs, prevGapMs, MAX_FRAME_MS);
+}
+
 export class RoadSystem implements TreeObstacles {
   readonly group = new THREE.Group();
   private settings: RoadSettings = { ...ROADS_OFF };
@@ -477,6 +488,7 @@ export class RoadSystem implements TreeObstacles {
   private readonly jobs: BuildJob[] = [];
   private buildMs = 0;
   private lastUpdateMs = 0;
+  private lastGapMs = 16;
   private readonly uniforms = { uNearM: { value: 0 }, uMidM: { value: 0 }, uFarM: { value: 0 }, uTime: { value: 0 } };
   private readonly roadMat: THREE.MeshStandardMaterial;
   private readonly waterMat: THREE.MeshStandardMaterial;
@@ -579,10 +591,11 @@ export class RoadSystem implements TreeObstacles {
       this.scanTimer = 0.5;
       this.scan();
     }
-    // 幀很慢時（軟體繪製）改用實際幀間隔的 5%（傳入的 dt 可能是模擬步長），否則每秒只有幾幀時要很久才建好
     const now = performance.now();
-    const frameMs = this.lastUpdateMs > 0 ? Math.min(now - this.lastUpdateMs, 500) : 16;
+    const gap = this.lastUpdateMs > 0 ? now - this.lastUpdateMs : 16;
+    const frameMs = steadyFrameMs(gap, this.lastGapMs);
     this.lastUpdateMs = now;
+    this.lastGapMs = gap;
     this.runJobs(Math.max(BUILD_BUDGET_MS, frameMs * 0.05));
     this.bridges.update(cam, dt, Math.max(BRIDGE_BUDGET_MS, frameMs * 0.03));
   }
