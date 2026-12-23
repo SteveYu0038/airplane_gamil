@@ -1,7 +1,6 @@
 import React from 'react';
 import { Mic, Radio } from 'lucide-react';
 import { CHANNEL_LABELS, type GuidanceChannel, type GuidanceSnapshot } from '../guidance/guidanceTypes';
-import { TOWER_MENU, TOWER_REQUEST_LABELS } from '../guidance/towerController';
 
 // 指引畫面（下方中央，由上到下）：無線電選單 → 字幕 → 下一步提示與進場偏差指示。
 // 位置與其他工作串協調：左上（任務）、右下（小地圖）、右上（設定）不佔用。
@@ -10,6 +9,7 @@ const CHANNEL_STYLE: Readonly<Record<GuidanceChannel, string>> = {
   guide: 'border-emerald-400/60 text-emerald-50',
   tower: 'border-sky-400/70 text-sky-50',
   pilot: 'border-slate-400/50 text-slate-200',
+  traffic: 'border-slate-500/40 text-slate-300/90',
   callout: 'border-amber-300/70 text-amber-100',
   mission: 'border-fuchsia-400/60 text-fuchsia-50',
 };
@@ -71,16 +71,31 @@ export const GuidanceOverlay: React.FC<Props> = ({ snapshot }) => {
           </div>
           {radio.listening && radio.interim && <p className="mb-1 text-sky-100/90">「{radio.interim}」</p>}
           <ol className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-0.5">
-            {TOWER_MENU.map((req, i) => (
-              <li key={req} className="flex items-center gap-1.5">
+            {radio.menu.map((label, i) => (
+              <li key={label} className="flex items-center gap-1.5">
                 <kbd className="px-1 bg-[#0a2630] border border-sky-400/50 font-telemetry text-[10px] text-sky-200">{i + 1}</kbd>
-                <span>{TOWER_REQUEST_LABELS[req]}</span>
+                <span>{label}</span>
               </li>
             ))}
           </ol>
           {!radio.voiceInputEnabled && radio.voiceInputSupported && (
             <p className="mt-1 text-[10px] text-sky-200/60">可在設定開啟「語音指令」，改用說話與塔台通話。</p>
           )}
+        </div>
+      )}
+
+      {/* 複誦選項：不回應時由副駕駛代答 */}
+      {radio.readback && !radio.menuOpen && (
+        <div className="w-full bg-[#04141c]/92 border border-sky-400/70 px-3 py-1.5 text-xs text-sky-50" data-testid="radio-readback">
+          <ol className="flex flex-wrap gap-x-4 gap-y-0.5">
+            {radio.readback.options.map((label, i) => (
+              <li key={label} className="flex items-center gap-1.5">
+                <kbd className="px-1 bg-[#0a2630] border border-sky-400/50 font-telemetry text-[10px] text-sky-200">{i + 1}</kbd>
+                <span>{label}</span>
+              </li>
+            ))}
+          </ol>
+          <p className="mt-0.5 text-[10px] text-sky-200/60">不回應時，{Math.ceil(radio.readback.secondsLeft)} 秒後由副駕駛代答</p>
         </div>
       )}
 
@@ -92,7 +107,7 @@ export const GuidanceOverlay: React.FC<Props> = ({ snapshot }) => {
             data-channel={m.channel}
             className={`max-w-full px-2.5 py-1 border bg-[#051419]/86 text-xs leading-snug ${CHANNEL_STYLE[m.channel]} ${PRIORITY_STYLE[m.priority]}`}
           >
-            <span className="mr-1.5 text-[10px] font-semibold opacity-75">{CHANNEL_LABELS[m.channel]}</span>
+            <span className="mr-1.5 text-[10px] font-semibold opacity-75">{m.speaker ?? CHANNEL_LABELS[m.channel]}</span>
             {m.text}
           </div>
         ))}

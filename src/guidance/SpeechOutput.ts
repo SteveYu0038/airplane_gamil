@@ -22,7 +22,8 @@ interface ChannelVoice {
 const CHANNEL_VOICE: Readonly<Record<GuidanceChannel, ChannelVoice>> = {
   guide: { rate: 1.0, pitch: 1.05 },
   tower: { rate: 1.0, pitch: 0.94 },
-  pilot: { rate: 1.05, pitch: 1.0 },
+  pilot: { rate: 1.05, pitch: 1.12 },
+  traffic: { rate: 1.1, pitch: 0.82 },
   callout: { rate: 1.15, pitch: 1.0 },
   mission: { rate: 1.0, pitch: 1.05 },
 };
@@ -141,7 +142,7 @@ export class SpeechOutput implements SpeechSink {
     if (interrupt) this.cancel();
 
     const u = new SpeechSynthesisUtterance(text);
-    const v = message.channel === 'tower' && this.towerVoice ? this.towerVoice : this.voice;
+    const v = (message.channel === 'tower' || message.channel === 'traffic') && this.towerVoice ? this.towerVoice : this.voice;
     u.voice = v;
     u.lang = v.lang;
     const cv = CHANNEL_VOICE[message.channel];
@@ -150,12 +151,12 @@ export class SpeechOutput implements SpeechSink {
     u.volume = this.volume;
     const queuedAt = performance.now();
     this.trackSounding(u, text, () => {
-      // 等太久的過時訊息直接跳過
-      if (performance.now() - queuedAt > STALE_SEC * 1000 && message.channel !== 'tower') {
+      // 等太久的過時訊息直接跳過（無線電通話除外：許可與複誦要成對播完）
+      if (performance.now() - queuedAt > STALE_SEC * 1000 && message.channel !== 'tower' && message.channel !== 'pilot') {
         this.cancel();
         return false;
       }
-      if (message.channel === 'tower') this.onTowerSpeak?.();
+      if (message.channel === 'tower' || message.channel === 'traffic') this.onTowerSpeak?.();
       return true;
     });
     try {

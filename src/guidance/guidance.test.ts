@@ -125,13 +125,13 @@ test('訊息中心：去重冷卻、字幕過期、指引關閉時略過 guide �
   assert.ok(c.post({ text: '塔台', channel: 'tower' }), '塔台不受指引開關影響');
 });
 
-test('訊息中心：報高與高優先訊息中斷朗讀，玩家發話不朗讀，空字串不朗讀', () => {
+test('訊息中心：報高與高優先訊息中斷朗讀，本機發話只有提供朗讀文字才朗讀', () => {
   const c = new GuidanceCenter();
   const s = new FakeSpeech();
   c.setSpeechSink(s);
   c.post({ text: '一般提示', priority: 'advice' });
   c.post({ text: '五百', channel: 'callout', priority: 'caution' });
-  c.post({ text: '我說的話', channel: 'pilot' });
+  c.post({ text: '我說的話', channel: 'pilot', speech: '' });
   c.post({ text: '只顯示', speech: '' });
   c.post({ text: '失速', priority: 'warning' });
   assert.deepEqual(s.spoken, [
@@ -268,7 +268,7 @@ test('塔台：降落請求依目的地導向五邊定位點；已建立進場�
   const wx = handleTowerRequest('weather', towerCtx({ weatherExtra: '小雨，能見度 5 公里', windFromDeg: 90, windSpeedKt: 20 }));
   assert.match(wx.tower.text, /小雨，能見度 5 公里/);
   assert.match(wx.tower.text, /側風約 20 節/);
-  assert.match(handleTowerRequest('nearest', towerCtx({ x: 15000, z: 1800 })).tower.text, /最近機場為松山機場/);
+  assert.match(handleTowerRequest('nearest', towerCtx({ x: 11000, z: 1800, onGround: false, onRunway: false })).tower.text, /最近機場為松山機場/);
 });
 
 test('語音指令：常見說法、誤辨字與無法辨識', () => {
