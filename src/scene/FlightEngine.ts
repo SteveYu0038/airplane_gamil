@@ -122,6 +122,9 @@ function dynResConfig(quality: QualityPreset): DynamicResolutionConfig {
   return { minScale: p.dynamicScaleMin, maxScale: p.pixelRatioScale, targetP95Ms: p.dynamicTargetP95Ms };
 }
 
+/** 暫停時的鏡頭震動 */
+const NO_SHAKE = Object.freeze({ pitch: 0, yaw: 0, roll: 0, dy: 0 });
+
 export class FlightEngine {
   private readonly container: HTMLElement;
   private readonly callbacks: EngineCallbacks;
@@ -219,8 +222,12 @@ export class FlightEngine {
   // Loop & timing state
   private readonly frames: FrameScheduler;
   private disposed = false;
+  /** 暫停：物理、任務計時、指引與輸入停止，畫面照常繪製 */
+  private paused = false;
   private lastTimeMs = 0;
   private elapsedSec = 0;
+  /** 未暫停時才前進的時間（機上燈號、風扇等可動件用） */
+  private flightElapsedSec = 0;
   private lastHudEmitMs = 0;
 
   /** 鍵盤、指標與視窗事件 */
@@ -349,6 +356,7 @@ export class FlightEngine {
       audio: this.audio,
       getCameraMode: () => this.cameraMode,
       isMouseFlight: () => this.mouseFlightEnabled,
+      isPaused: () => this.paused,
       onAction: (action) => this.performAction(action),
       onResize: () => this.handleResize(),
       onContextLost: () => this.callbacks.onWebglContextLost?.(),
@@ -632,8 +640,8 @@ export class FlightEngine {
   }
 
   /** 任務清單（依目前載入的世界資料產生） */
-  public getMissionCatalog(): MissionDefinition[] {
-    return this.session.getMissionCatalog();
+  public getMissionCatalog(aircraftId?: BuiltInAircraftId): MissionDefinition[] {
+    return this.session.getMissionCatalog(aircraftId);
   }
 
   /** 把飛機放到任務起點並開始任務；找不到任務或起點時回傳 false */
@@ -665,6 +673,29 @@ export class FlightEngine {
     this.events.emit({ type: 'reset' });
     this.emitTelemetryNow();
     this.pilot.emit(computeFlightTelemetry(this.physics));
+  }
+
+  /**
+   * 暫停或繼續飛行（暫停選單、主選單與各面板開啟時）。
+   * 暫停時清除按住的按鍵，避免繼續後仍作用；環境（雲、海面、時段、天候）照常更新，設定變更可立即看到。
+   * @param options.audio 引擎與環境聲是否一併靜音；調整音量時保留聲音
+   */
+  public setPaused(paused: boolean, options: { audio?: boolean } = {}): void {
+    this.audio.setPaused(options.audio ?? paused);
+    if (this.paused === paused) return;
+    this.paused = paused;
+    this.guidance.setSpeechPaused(paused);
+    this.bindings.clear();
+    document.body.dataset.paused = String(paused);
+  }
+
+  public isPaused(): boolean {
+    return this.paused;
+  }
+
+  /** 主選單背景：隱藏 AR 指引，只留場景 */
+  public setMenuBackdrop(on: boolean): void {
+    this.hud.setSuppressed(on);
   }
 
   /** 目前效能統計（F3 效能面板與效能基準量測用） */
@@ -947,6 +978,10 @@ export class FlightEngine {
 
     const simSpan = Math.min(rawDt, 0.25);
     this.elapsedSec += simSpan;
+    const paused = this.paused;
+    /** 飛機本身（可動件、特效、鏡頭震動）的時間；暫停時停止 */
+    const flightDt = paused ? 0 : simSpan;
+    this.flightElapsedSec += flightDt;
 
     // 時間加速：以上一幀遙測判斷倍率；物理與任務計時用模擬時間，畫面效果與相機仍用實際時間
     const warp = this.timeWarp.update(this.timeWarpContext(this.prevTelemetry ?? computeFlightTelemetry(this.physics)));
@@ -959,11 +994,11 @@ export class FlightEngine {
       document.body.dataset.timeWarp = String(warp.level);
       this.callbacks.onTimeWarpChange?.(warp.level);
     }
-    const simDt = warpedFrameSeconds(simSpan, warp.level);
+    const simDt = paused ? 0 : warpedFrameSeconds(simSpan, warp.level);
 
     // 1. 輸入取樣（含遊戲手把）與單次動作
-    const { input, actions } = this.input.sample(simSpan, this.readGamepads());
-    for (const action of actions) this.performAction(action);
+    const { input, actions } = this.input.sample(simSpan, paused ? [] : this.readGamepads());
+    if (!paused) for (const action of actions) this.performAction(action);
 
     // 2. 固定步長物理（120 Hz）＋ 畫面內插（Gaffer on Games「Fix Your Timestep!」做法）
     const physicsStartMs = performance.now();
@@ -1003,7 +1038,9 @@ export class FlightEngine {
     for (const event of pendingEvents) this.events.emit(event);
     this.pilot.endFrame(telemetry, overridden, pilotEvent);
 
-    this.missions.update({ dt: simDt, x: this.physics.position.x, z: this.physics.position.z, telemetry, touchdown });
+    if (!paused) {
+      this.missions.update({ dt: simDt, x: this.physics.position.x, z: this.physics.position.z, telemetry, touchdown });
+    }
     this.interp.interpolate(this.physics, this.stepper.alpha);
 
     // 3. 同步機體、可動件、城市、光照與相機
@@ -1021,8 +1058,8 @@ export class FlightEngine {
     const aglMeters = Math.max(0, this.renderRootPos.y - activeGearHeight - terrainY);
 
     this.aircraft.updateVisuals({
-      elapsedTime: this.elapsedSec,
-      dt: simSpan,
+      elapsedTime: this.flightElapsedSec,
+      dt: flightDt,
       n1Ratio: this.physics.actualThrust,
       flaps: this.physics.flaps,
       gearProgress: this.physics.gearProgress,
@@ -1051,7 +1088,7 @@ export class FlightEngine {
     this.renderer.getDrawingBufferSize(this._drawSize);
     const shake = this.feedback.update(
       {
-        dt: simSpan,
+        dt: flightDt,
         physics: this.physics,
         onRunway: telemetry.onRunway,
         rootPosition: this.renderRootPos,
@@ -1060,7 +1097,7 @@ export class FlightEngine {
       },
       this.physics.windWorld
     );
-    this.cameraRig.setShake(shake);
+    this.cameraRig.setShake(paused ? NO_SHAKE : shake);
     this.cameraRig.update(Math.min(simSpan, 0.08), this.pose, this.physics.velocity.length());
     this.missionMarker.update(this.missions.getGuidance(), this.camera.position, this.elapsedSec);
     this.weather.update({
@@ -1083,7 +1120,7 @@ export class FlightEngine {
       rain: this.weather.rain,
       night: this.weather.lightingMode === 'dusk',
     });
-    this.guidance.update({ dt: simSpan, realDt: Math.min(rawDt, 5), telemetry, x: this.physics.position.x, z: this.physics.position.z });
+    if (!paused) this.guidance.update({ dt: simSpan, realDt: Math.min(rawDt, 5), telemetry, x: this.physics.position.x, z: this.physics.position.z });
 
     const assistCue = this.pilot.buildAssistCue(telemetry);
     this.flightAssistVisuals.update(assistCue, telemetry, this.renderPos, this.elapsedSec);

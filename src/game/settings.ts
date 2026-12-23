@@ -4,6 +4,7 @@
 import { DEFAULT_AUDIO_VOLUMES, parseVolumes, type AudioVolumes } from '../audio/audioMath';
 import { DEFAULT_GUIDANCE_SETTINGS, parseGuidanceSettings, type GuidanceSettings } from '../guidance/guidanceTypes';
 import { DEFAULT_AIRCRAFT_ID, parseAircraftId, type BuiltInAircraftId } from '../sim/aircraftCatalog';
+import { DEFAULT_LAUNCH_PLAN, parseLaunchPlan, type LaunchPlan } from './launchPlan';
 import type { PilotMode } from '../sim/autopilot';
 import { parseWeatherMode, type WeatherMode } from '../sim/weather';
 import { CALM_WEATHER, parseWeather, type WeatherSettings } from '../sim/wind';
@@ -42,6 +43,12 @@ export interface GameSettings {
   hudColor: 'cyan' | 'green';
   /** S3 動態解析度：依幀時間在畫質允許範圍內調整繪製解析度 */
   dynamicResolution: boolean;
+  /** 上次的起飛設定 */
+  launch: LaunchPlan;
+  /** 是否飛過（主選單據此顯示「繼續飛行」或「立即起飛」） */
+  hasFlown: boolean;
+  /** 是否看過首次遊玩畫面（選難度、邀請教學） */
+  onboarded: boolean;
 }
 
 export const SETTINGS_STORAGE_KEY = 'airplane-gamil.settings';
@@ -66,6 +73,9 @@ export const DEFAULT_SETTINGS: Readonly<GameSettings> = Object.freeze({
   hudMode: 'compact',
   hudColor: 'cyan',
   dynamicResolution: true,
+  launch: DEFAULT_LAUNCH_PLAN,
+  hasFlown: false,
+  onboarded: false,
 });
 
 type StorageReader = Pick<Storage, 'getItem'>;
@@ -83,6 +93,7 @@ function pickBool(value: unknown, fallback: boolean): boolean {
 export function parseSettings(raw: unknown): GameSettings {
   const src = raw !== null && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const d = DEFAULT_SETTINGS;
+  const aircraftId = parseAircraftId(src.aircraftId);
   return {
     cameraMode: pickEnum(src.cameraMode, ['chase', 'cockpit', 'orbit'] as const, d.cameraMode),
     timeOfDay: pickEnum(src.timeOfDay, ['day', 'dusk', 'night'] as const, d.timeOfDay),
@@ -95,12 +106,15 @@ export function parseSettings(raw: unknown): GameSettings {
     weatherMode: parseWeatherMode(src.weatherMode, d.weatherMode),
     cameraShake: pickBool(src.cameraShake, d.cameraShake),
     guidance: parseGuidanceSettings(src.guidance),
-    aircraftId: parseAircraftId(src.aircraftId),
+    aircraftId,
     pilotMode: pickEnum(src.pilotMode, ['manual', 'autopilot'] as const, d.pilotMode),
     flightAssist: pickBool(src.flightAssist, d.flightAssist),
     hudMode: pickEnum(src.hudMode, ['off', 'compact', 'full'] as const, d.hudMode),
     hudColor: pickEnum(src.hudColor, ['cyan', 'green'] as const, d.hudColor),
     dynamicResolution: pickBool(src.dynamicResolution, d.dynamicResolution),
+    launch: { ...parseLaunchPlan(src.launch, aircraftId), aircraftId },
+    hasFlown: pickBool(src.hasFlown, d.hasFlown),
+    onboarded: pickBool(src.onboarded, d.onboarded),
   };
 }
 

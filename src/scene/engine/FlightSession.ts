@@ -32,7 +32,8 @@ export interface FlightSessionDeps {
 }
 
 export class FlightSession {
-  private missionCatalog: { aircraftId: string; list: MissionDefinition[] } | null = null;
+  /** 依機型快取的任務清單 */
+  private readonly missionCatalogs = new Map<string, MissionDefinition[]>();
   private departure: DepartureChoice = DEFAULT_DEPARTURE;
   /** 出生請求序號：等待地形分塊期間若有新請求，舊請求放棄 */
   private spawnSeq = 0;
@@ -118,16 +119,15 @@ export class FlightSession {
     this.deps.respawn(createSpawnState(s, this.deps.getAircraft().config));
   }
 
-  /** 任務清單（依目前載入的世界資料與機型產生；速度、航線尺寸與簡報數字隨機型調整） */
-  getMissionCatalog(): MissionDefinition[] {
-    const aircraft = this.deps.getAircraft();
-    if (this.missionCatalog?.aircraftId !== aircraft.id) {
-      this.missionCatalog = {
-        aircraftId: aircraft.id,
-        list: buildMissionCatalog({ airports: getAirports(), landmarks: getWorldLayout()?.landmarks ?? [], aircraft }),
-      };
+  /** 任務清單（依目前載入的世界資料與機型產生；速度、航線尺寸與簡報數字隨機型調整）；未指定時用目前機型 */
+  getMissionCatalog(aircraftId?: BuiltInAircraftId): MissionDefinition[] {
+    const aircraft = aircraftId ? getAircraftEntry(aircraftId) : this.deps.getAircraft();
+    let list = this.missionCatalogs.get(aircraft.id);
+    if (!list) {
+      list = buildMissionCatalog({ airports: getAirports(), landmarks: getWorldLayout()?.landmarks ?? [], aircraft });
+      this.missionCatalogs.set(aircraft.id, list);
     }
-    return this.missionCatalog.list;
+    return list;
   }
 
   /** 把飛機放到任務起點並開始任務；找不到任務或起點時回傳 false */

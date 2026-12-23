@@ -30,6 +30,8 @@ export const GUIDE_SPEEDS = {
   flapsFull: 170,
   /** 開始拉平的主輪離地高度（呎） */
   flareStartFt: 30,
+  /** 起飛所需距離（公尺，遊戲物理實測） */
+  takeoffDistanceM: 1300,
 } as const;
 
 const DEFAULT_SPEEDS: AircraftGuideSpeeds = { ...GUIDE_SPEEDS, cruiseKt: 260 };
