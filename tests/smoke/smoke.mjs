@@ -493,9 +493,10 @@ try {
       .catch(() => false);
     await sleep(500);
     await page.evaluate(() => window.__loseCtx.restoreContext());
+    // 軟體繪製要重新編譯著色器並上傳貼圖，實測 3～17 秒（遊戲本身的重建只占約 0.2 秒），因此等待 30 秒
     const restored = await page
       .waitForFunction(() => document.body.dataset.webgl === 'restored' && !document.querySelector('[data-testid="webgl-lost"]'), null, {
-        timeout: 10_000,
+        timeout: 30_000,
       })
       .then(() => true)
       .catch(() => false);
