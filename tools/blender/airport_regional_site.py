@@ -1,4 +1,4 @@
-# 松山、花蓮、金門、高雄、澎湖五座機場場站（v08）：由 build_airport_kit.py 呼叫 build(globals(), C, 機場代碼)
+# 松山、花蓮、金門、高雄、澎湖五座機場場站（v09）：由 build_airport_kit.py 呼叫 build(globals(), C, 機場代碼)
 # 資料：tools/blender/data/airport_layout_regional_osm.json（© OpenStreetMap contributors，ODbL 1.0，
 #       由 tools/blender/data/make_airport_layout_regional.py 產生）；松山兩座航廈的分界與連通道、花蓮航廈輪廓
 #       沿用 airport_layout_osm.json（Overpass API 查詢，同為 OSM）。點 = [cross, along] = Blender (x, y)。
@@ -6,7 +6,7 @@
 # 節點（遊戲端 src/scene/airportSite.ts 依名稱取用；每座機場各自輸出成 airport_<代碼>.glb，不含貼圖）：
 #   APT_Site_<代碼>（空物件，extras：stands、exits 同主機場；rect＝場站矩形 [cross0, along0, cross1, along1]）
 #     Collider_APT_<代碼>_*    鋪面、航廈、其他建物、棚廠、塔台（遠近都顯示）
-#     APT_<代碼>_Near_*        空橋、標線、地勤車、立面細部、車輛、燈具（依畫質只在近距離顯示）
+#     APT_<代碼>_Near_*        空橋、標線、立面細部、車輛、燈具（依畫質只在近距離顯示）
 #
 # 資料可信度：平面輪廓、停機坪、滑行道、登機門位置、道路與停車場取自 OSM；空橋數、樓層數、建物高度依維基百科中文版
 #   各機場條目（松山 8 座空橋、高雄國際航廈 4 層 12 座空橋且國內航廈無空橋、金門 6 座登機廊道 2 座空橋、
@@ -42,14 +42,14 @@ def build(K, C, apt):
     line, clean = k.line, k.clean
     side = S['side']; air = (-side, 0)                                         # air＝空側方向（朝跑道）
     root = bpy.data.objects.new(f'APT_Site_{apt}', None); k.col.objects.link(root)
-    root['version'] = 'v08'
+    root['version'] = 'v09'
     root['source'] = '© OpenStreetMap contributors（ODbL 1.0），經 Overture Maps 2026-12-16.0 取得'
     root['kit_note'] = '原點＝跑道中點；+X＝航向右側；+Y＝航向（glTF −Z）；遊戲端放在 Airport_<代碼> 群組 (0, 0, 0)'
     objs = {}
     def add(o, loc=(0, 0, 0), rot=0.0):
-        o.location = loc; o.rotation_euler = (0, 0, rot); o.parent = root; o['version'] = 'v08'; objs[o.name] = o; return o
+        o.location = loc; o.rotation_euler = (0, 0, rot); o.parent = root; o['version'] = 'v09'; objs[o.name] = o; return o
 
-    T, N, FB, MK, GSE, LT, CARS, PAVE, OTH, HG = (MB() for _ in range(10))     # T 航廈、N 近景立面、FB 空橋、MK 標線、LT 燈具…
+    T, N, FB, MK, LT, CARS, PAVE, OTH, HG = (MB() for _ in range(9))     # T 航廈、N 近景立面、FB 空橋、MK 標線、LT 燈具…
     B = D['buildings']; polys = [Polygon(b['poly']).buffer(0) for b in B]; done = set()
     named = lambda s: [i for i, b in enumerate(B) if b['name'] and s in b['name']]
     keep = sbox(*S['keep'])
@@ -83,8 +83,8 @@ def build(K, C, apt):
             for g in C_lines(LineString([(x0, yy), (x1, yy)]).intersection(P)):
                 if g.length > 10: line(MK, list(g.coords), 0.15, PWHITE, z=0.09)
 
-    # ------------------------------------------------------------------ 機位：標線、空橋、地勤車、停放客機
-    stands, used, bad = [], [], []; nbr = 0; lane = unary_union(taxi_lines); leads = []
+    # ------------------------------------------------------------------ 機位：標線、空橋、作業方式（地勤設備由遊戲端配置）
+    stands, service, used, bad = [], [], [], []; nbr = 0; lane = unary_union(taxi_lines); leads = []
     def stand(nose, d, kind='N', R=None, stairs=False, gse=True):
         """nose＝機鼻、d＝機鼻方向單位向量；R＝空橋旋轉台位置（None＝遠端機位）"""
         nonlocal nbr
@@ -103,19 +103,9 @@ def build(K, C, apt):
         for s in (-hs, hs): line(MK, [at(-5, s), at(b['L'] + 4, s)], 0.2, PRED, z=0.13)
         line(MK, [at(-5, -hs), at(-5, hs)], 0.2, PRED, z=0.13)
         stands.append([round(nose[0], 1), round(nose[1], 1), round(math.degrees(math.atan2(d[0], d[1])), 1), kind])
-        door = at(b['door'], b['r'] + 2.75); ad = math.atan2(-port[1], -port[0])  # ad＝由左舷指向機身
-        here = occupied(len(stands) - 1)                                       # 空機位不放地勤車
-        if R is not None:
-            C.bridge_to(FB, R, retract(R, door, len(stands) - 1), (-port[0], -port[1])); nbr += 1
-        elif stairs and here:
-            C.gse_at(GSE, 'stairs', *at(b['door'], b['r'] + 5.6), ad)
-        if gse and here:                                                                # 右舷：行李輸送帶車、拖車、加油或餐勤；機鼻前推機車
-            ao = math.atan2(port[1], port[0]); ax = math.atan2(d[1], d[0]); m = len(stands) % 3
-            C.gse_at(GSE, 'belt', *at(b['L'] * 0.70, -(b['r'] + 5.0)), ao)
-            C.gse_at(GSE, 'cart', *at(b['L'] * 0.76, -(b['r'] + 8.5)), ax)
-            if R is not None: C.gse_at(GSE, 'tug', *at(-4.2, 0), ax + math.pi)
-            if m == 0: C.gse_at(GSE, 'fuel', *at(b['L'] * 0.40, -(b['r'] + 9.0)), ax)
-            elif m == 1: C.gse_at(GSE, 'catering', *at(b['door'] + 1.5, -(b['r'] + 5.4)), ao)
+        door = at(b['door'], b['r'] + 2.75)
+        service.append('b' if R is not None else 's' if stairs else 'r' if gse else 'n')     # 作業方式：b＝空橋、s＝登機梯、r＝遠端機位、n＝只停放
+        if R is not None: C.bridge_to(FB, R, retract(R, door, len(stands) - 1), (-port[0], -port[1])); nbr += 1
 
     def stairs_down(x, y, d, z=4.6, w=2.4):
         """連通道端點下到停機坪的樓梯：d＝下行方向"""
@@ -202,12 +192,12 @@ def build(K, C, apt):
     green, mark_info = airport_markings.draw(C, MK, (C.PYEL, C.PBLK), taxi_lines, leads, conc, bld_all, side, S['w'] / 2, exits)
 
     for mb, nm in ((PAVE, 'Collider_APT_{}_Pavement'), (T, 'Collider_APT_{}_Terminals'), (OTH, 'Collider_APT_{}_Buildings'), (HG, 'Collider_APT_{}_Hangars'),
-                   (FB, 'APT_{}_Near_JetBridges'), (MK, 'APT_{}_Near_Markings'), (GSE, 'APT_{}_Near_GSE'), (N, 'APT_{}_Near_Facade'), (CARS, 'APT_{}_Near_Cars'), (LT, 'APT_{}_Near_Lights')):
+                   (FB, 'APT_{}_Near_JetBridges'), (MK, 'APT_{}_Near_Markings'), (N, 'APT_{}_Near_Facade'), (CARS, 'APT_{}_Near_Cars'), (LT, 'APT_{}_Near_Lights')):
         if mb.bm.faces: add(mb.obj(nm.format(apt)))
     for o in objs.values():
         for p in o.data.polygons: p.use_smooth = False
     ext = unary_union([conc, bld_all, land]).bounds
-    root['stands'] = json.dumps(stands, separators=(',', ':')); root['exits'] = json.dumps(exits, separators=(',', ':'))
+    root['service'] = ''.join(service); root['stands'] = json.dumps(stands, separators=(',', ':')); root['exits'] = json.dumps(exits, separators=(',', ':'))
     root['vacant'] = json.dumps([i for i in range(len(stands)) if not occupied(i)], separators=(',', ':'))
     root['rect'] = json.dumps([round(v) for v in ext], separators=(',', ':'))
     root['taxi_edge'] = json.dumps(blue, separators=(',', ':')); root['taxi_centre'] = json.dumps(green, separators=(',', ':'))

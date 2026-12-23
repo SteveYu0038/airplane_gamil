@@ -1,14 +1,16 @@
 import * as THREE from 'three';
 import { registerAirportLamps } from './airportLights';
+import { createApronFleet, type ApronFleet } from './apronFleet';
+import { PARKED_LIVERIES } from './apronLivery';
 import { createLampField, type Lamp } from './lampField';
 import { mergeByMaterial } from './mergeByMaterial';
 
 /**
- * 機場場站（機場套件 v08 的 APT_Site_<代碼>）：主機場與松山、花蓮、金門、高雄、澎湖共用。
+ * 機場場站（機場套件 v09 的 APT_Site_<代碼>）：主機場與松山、花蓮、金門、高雄、澎湖共用。
  * 配置取自 OpenStreetMap（資料與取捨見 docs/airport-main-v06.md、docs/airports-regional-v07.md）。
  *
- * 遠近分層：建物與鋪面在 AIRPORT_FAR_M 內顯示；空橋、地勤車、車輛、標線、燈具與立面細部（節點名稱含 _Near_）
- * 與停放客機依畫質只在近距離顯示（qualityProfiles.airportDetailM）。
+ * 遠近分層：建物與鋪面在 AIRPORT_FAR_M 內顯示；空橋、車輛、標線、燈具與立面細部（節點名稱含 _Near_）
+ * 依畫質只在近距離顯示（qualityProfiles.airportDetailM）；停放客機與地勤設備另有自己的分層（apronFleet.ts）。
  * 滑行道燈的位置取自場站 extras（taxi_edge、taxi_centre），以 lampField 繪製，黃昏與夜間點亮（白天關閉）。
  */
 export const AIRPORT_FAR_M = 40000;
@@ -31,16 +33,23 @@ export const REGIONAL_AIRPORTS: Readonly<Record<string, { side: 1 | -1; exits: r
 /** 停放位置：[機鼻 cross, 機鼻 along, 機鼻方位（相對跑道航向，度）, 機型]（跑道座標，公尺） */
 export type ParkedStand = [number, number, number, 'N' | 'W'];
 
-/** 虛構塗裝的尾翼與發動機罩顏色（不對應任何真實航空公司） */
-export const PARKED_TINTS: readonly number[] = [0x1f4e8c, 0x9c2f3a, 0x2e7d5b, 0xd9822b, 0x5a4a8a, 0x2a9db5, 0x3a4048, 0xb58a2a];
+export interface ParkedAircraft {
+  stand: ParkedStand;
+  /** 機位序號（extras.stands 的順序） */
+  index: number;
+  /** 塗裝序號（apronLivery.ts 的 PARKED_LIVERIES） */
+  livery: number;
+}
 
 /** 停放客機配置：以固定雜湊決定哪些機位有飛機（約七成五）與塗裝，每次載入結果相同 */
-export function planParkedAircraft(stands: readonly ParkedStand[], occupancy = 0.75): Array<{ stand: ParkedStand; tint: number }> {
-  const out: Array<{ stand: ParkedStand; tint: number }> = [];
-  stands.forEach((stand, i) => {
-    const h = Math.imul(i + 17, 2654435761) >>> 0;
+export function planParkedAircraft(stands: readonly ParkedStand[], occupancy = 0.75): ParkedAircraft[] {
+  const out: ParkedAircraft[] = [];
+  stands.forEach((stand, index) => {
+    const h = Math.imul(index + 17, 2654435761) >>> 0;
     if ((h % 1000) / 1000 >= occupancy) return;
-    out.push({ stand, tint: PARKED_TINTS[(h >>> 12) % PARKED_TINTS.length] });
+    // 塗裝另外打散，避免相鄰機位連續出現同一家
+    const mix = Math.imul(h ^ (h >>> 15), 0x85ebca6b) >>> 0;
+    out.push({ stand, index, livery: (mix >>> 9) % PARKED_LIVERIES.length });
   });
   return out;
 }
@@ -73,7 +82,7 @@ export interface AirportSite {
   /** 相機到場站矩形（含停機坪與航廈）的距離（公尺） */
   distanceTo: (camera: THREE.Vector3) => number;
   update: (camera: THREE.Vector3, elapsedTime: number, dt: number) => void;
-  getStats: () => { mounted: boolean; parked: number; nearVisible: boolean };
+  getStats: () => { mounted: boolean; parked: number; nearVisible: boolean; fleet: ReturnType<ApronFleet['getStats']> | null };
   dispose: () => void;
 }
 
@@ -94,6 +103,7 @@ export function createAirportSite({ id, parent, radarDropM }: AirportSiteOptions
   const parkedGroup = new THREE.Group();
   parkedGroup.name = `APT_${id}_Parked`;
   let parked = 0;
+  let fleet: ApronFleet | null = null;
   let detailM = 6500;
   let taxiLights: THREE.InstancedMesh | null = null;
   /** 場站矩形 [cross0, along0, cross1, along1]；場站掛上後改用 GLB 的 extras.rect */
@@ -144,30 +154,15 @@ export function createAirportSite({ id, parent, radarDropM }: AirportSiteOptions
 
     const stands = JSON.parse((site.userData.stands as string | undefined) ?? '[]') as ParkedStand[];
     const plan = planParkedAircraft(stands);
-    const m4 = new THREE.Matrix4();
-    const color = new THREE.Color();
-    for (const kind of ['N', 'W'] as const) {
-      const src = kit.getObjectByName(`APT_acft_${kind}`);
-      const list = plan.filter((p) => p.stand[3] === kind);
-      if (!src || !list.length) continue;
-      src.traverse((o) => {
-        const mesh = o as THREE.Mesh;
-        if (!mesh.isMesh) return;
-        const inst = new THREE.InstancedMesh(mesh.geometry, mesh.material, list.length);
-        inst.name = `APT_${id}_Parked_${kind}`;
-        const tinted = (mesh.material as THREE.Material).name === 'M_APT_AircraftTint';
-        list.forEach((p, i) => {
-          inst.setMatrixAt(i, parkedMatrix(p.stand, m4));
-          if (tinted) inst.setColorAt(i, color.setHex(p.tint));
-        });
-        inst.castShadow = true;
-        inst.receiveShadow = true;
-        inst.computeBoundingSphere();
-        parkedGroup.add(inst);
-        disposables.push(inst);
-      });
-      parked += list.length;
-    }
+    parked = plan.length;
+    fleet = createApronFleet({
+      id,
+      group: parkedGroup,
+      parked: plan,
+      service: (site.userData.service as string | undefined) ?? '',
+      matrixOf: (p, target) => parkedMatrix(p.stand, target),
+      farModel: (kind) => kit.getObjectByName(`APT_acft_${kind}`),
+    });
 
     const tower = site.children.find((c) => c.name === `Collider_APT_${id}_Tower`);
     if (tower) {
@@ -213,6 +208,8 @@ export function createAirportSite({ id, parent, radarDropM }: AirportSiteOptions
       group.visible = d < AIRPORT_FAR_M;
       near.visible = d < detailM;
       parkedGroup.visible = d < detailM * 1.6;
+      // distanceTo 已把相機換算到機場群組座標（local）
+      if (parkedGroup.visible) fleet?.update(local, detailM, t);
       if (taxiLights) taxiLights.visible = parkedGroup.visible;
       if (radar) {
         radar.visible = near.visible;
@@ -220,7 +217,10 @@ export function createAirportSite({ id, parent, radarDropM }: AirportSiteOptions
       }
       beaconMat.emissiveIntensity = 1.2 + Math.max(0, Math.sin(t * 3.2)) * 2.2;
     },
-    getStats: () => ({ mounted: far !== null, parked, nearVisible: near?.visible ?? false }),
-    dispose: () => disposables.forEach((d) => d.dispose()),
+    getStats: () => ({ mounted: far !== null, parked, nearVisible: near?.visible ?? false, fleet: fleet?.getStats() ?? null }),
+    dispose: () => {
+      fleet?.dispose();
+      disposables.forEach((d) => d.dispose());
+    },
   };
 }

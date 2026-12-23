@@ -6,12 +6,12 @@
 # 節點（遊戲端 src/scene/airportSite.ts 依名稱取用）：
 #   APT_Site_main（空物件，extras：stands＝停放客機位置 JSON、exits＝連接道穿過跑道旁 75 m 線的 along 座標 JSON）
 #     Collider_APT_main_*      建物、塔台、棚廠、鋪面（遠近都顯示）
-#     APT_main_Near_*          空橋、地勤車、車輛、標線、燈具、立面細部（依畫質只在近距離顯示）
+#     APT_main_Near_*          空橋、車輛、標線、燈具、立面細部（依畫質只在近距離顯示）
 #   APT_acft_N、APT_acft_W     停放客機（窄體／廣體，虛構塗裝，機鼻朝 Blender +Y；尾翼與發動機罩為獨立材質供實例著色）
 #
 # 資料可信度：平面輪廓、登機門、滑行道、停機坪、道路、新塔台高度（65 m）取自 OSM；
 #   第三航廈屋頂 414 × 242 m、長邊波峰波谷、短邊雙向斜弧面取自公開報導（聯合新聞網，2026）；
-#   其餘樓高、立面分割、屋頂形式、空橋與地勤配置為依公開外觀印象推估（需驗證）。
+#   其餘樓高、立面分割、屋頂形式、空橋配置為依公開外觀印象推估（需驗證）。
 import json, math, os
 from types import SimpleNamespace
 import numpy as np
@@ -32,17 +32,17 @@ def build(K, C, rng):
     APRON, PWHITE, PRED = k.APRON, k.PWHITE, k.PRED
     ASPH, RWHITE, TLIGHT = C.ASPH, C.RWHITE, C.TLIGHT
     tri_mesh, beam, wall, ring_walls, eave_roof, landside_deck = C.tri_mesh, C.beam, C.wall, C.ring_walls, C.eave_roof, C.landside_deck
-    clean, line, place_v, flood_mast = k.clean, k.line, k.place_v, k.flood_mast
+    clean, line, flood_mast = k.clean, k.line, k.flood_mast
     building = lambda *a, **q: k.building(*a, rng_b=rng, **q)
     D = json.load(open(DATA, encoding='utf-8'))['main']
 
     root = bpy.data.objects.new('APT_Site_main', None); k.col.objects.link(root)
-    root['version'] = 'v08'
+    root['version'] = 'v09'
     root['source'] = '© OpenStreetMap contributors（ODbL 1.0），經 Overture Maps 2026-12-16.0 取得'
     root['kit_note'] = '原點＝跑道中點；+X＝航向右側；+Y＝航向（glTF −Z）；遊戲主跑道 3,000 m（實際約 3,660 m）'
     objs = {}
     def add(o, loc=(0, 0, 0), rot=0.0):
-        o.location = loc; o.rotation_euler = (0, 0, rot); o.parent = root; o['version'] = 'v08'; objs[o.name] = o; return o
+        o.location = loc; o.rotation_euler = (0, 0, rot); o.parent = root; o['version'] = 'v09'; objs[o.name] = o; return o
 
     B = D['buildings']; by_name = {b['name']: b for b in B if b['name']}
     polys = [Polygon(b['poly']).buffer(0) for b in B]
@@ -245,8 +245,8 @@ def build(K, C, rng):
         building(oth, P, bands, h - 0.6, 1, canopy=False, fin_step=1e9)
     add(oth.obj('Collider_APT_main_Buildings')); add(hg.obj('Collider_APT_main_Hangars'))
 
-    # ------------------------------------------------------------------ 登機門：空橋、機位標線、地勤車、停放客機
-    face = unary_union([polys[i] for i in CONCOURSE]); fb = MB(); gse = MB(); stands = []; used = []
+    # ------------------------------------------------------------------ 登機門：空橋、機位標線、停放客機（地勤設備由遊戲端配置）
+    face = unary_union([polys[i] for i in CONCOURSE]); fb = MB(); stands = []; service = []; used = []
     core = unary_union([polys[i] for i in (0, 1, 2)]).buffer(20)
     lane = unary_union(lines); leads = []
     G = [g['at'] for g in D['gates']]
@@ -296,15 +296,7 @@ def build(K, C, rng):
             line(mk, [(nose[0] - vx * 6 + px * s, nose[1] - vy * 6 + py * s), (nose[0] + vx * (b['L'] + 6) + px * s, nose[1] + vy * (b['L'] + 6) + py * s)], 0.25, PRED, z=0.13)
         line(mk, [(nose[0] - vx * 6 - px * hs, nose[1] - vy * 6 - py * hs), (nose[0] - vx * 6 + px * hs, nose[1] - vy * 6 + py * hs)], 0.25, PRED, z=0.13)
         stands.append([round(nose[0], 1), round(nose[1], 1), round(math.degrees(math.atan2(d[0], d[1])), 1), kind])
-        if abs(vx) > 0.75 and occupied(len(stands) - 1):                       # 地勤車（車身沿 X 軸；放在右舷）
-            f_ = 1 if vx > 0 else -1; q = -port[1]
-            at = lambda s, t: (nose[0] + vx * s, nose[1] + q * t)
-            place_v(gse, 'tug', *at(-5.0, 0.0), f_)
-            place_v(gse, 'belt', *at(b['L'] * 0.70, b['r'] + 4.6), -f_)
-            m = len(stands) % 4
-            if m == 0: place_v(gse, 'cart', *at(b['L'] * 0.70, b['r'] + 9.0), -f_)
-            elif m == 1: place_v(gse, 'catering', *at(b['L'] * 0.22, b['r'] + 6.0), f_)
-            elif m == 2: place_v(gse, 'fuel', *at(b['L'] * 0.42, b['span'] * 0.30), f_)
+        service.append('b')                                                    # 空橋機位；地勤設備由遊戲端配置（apronLayout.ts）
     # 遠端機坪（停機坪東側三塊、貨運坪）：不設空橋，只排停放位置
     for a in aprons:
         x0, y0, x1, y1 = a.bounds
@@ -313,7 +305,7 @@ def build(K, C, rng):
         elif x0 < 260 and y0 > 900:
             for yy in np.arange(y0 + 60, y1 - 40, 88.0): stands.append([round(x1 - 34, 1), round(float(yy), 1), 90.0, 'W'])
     green, mark_info = airport_markings.draw(C, mk, (C.PYEL, C.PBLK), lines, leads, conc, bld_all, 1, 22.5, exits)
-    add(fb.obj('APT_main_Near_JetBridges')); add(mk.obj('APT_main_Near_Markings')); add(gse.obj('APT_main_Near_GSE')); add(N1.obj('APT_main_Near_Facade'))
+    add(fb.obj('APT_main_Near_JetBridges')); add(mk.obj('APT_main_Near_Markings')); add(N1.obj('APT_main_Near_Facade'))
 
     # ------------------------------------------------------------------ 車輛（停車場與車道）
     cars = MB()
@@ -341,6 +333,7 @@ def build(K, C, rng):
     add(lt.obj('APT_main_Near_Lights'))
     for o in objs.values():
         for p in o.data.polygons: p.use_smooth = False
+    root['service'] = ''.join(service + ['r'] * (len(stands) - len(service)))    # 每個機位的作業方式：b＝空橋、r＝遠端機位
     root['stands'] = json.dumps(stands, separators=(',', ':')); root['exits'] = json.dumps(exits, separators=(',', ':'))
     root['vacant'] = json.dumps([i for i in range(len(stands)) if not occupied(i)], separators=(',', ':'))
     root['rect'] = json.dumps([24, -1500, 1284, 1500], separators=(',', ':'))
