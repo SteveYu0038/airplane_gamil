@@ -124,7 +124,30 @@ for (const [label, file, names] of [
   });
 }
 
-test('A350-1000 前緣裝置行程為負角（前緣向下），襟翼含滑出距離', () => {
+test('共用操縱面綁定：下垂鉸鏈襟翼沿軸補償，擾流板隨襟翼下垂、抬起時取消下垂', () => {
+  const root = new THREE.Group();
+  const flap = hinged(root, 'A_Flap_L', { travel_min_deg: 0, travel_max_deg: 40, slide_aft_m: 0, slide_axis_m: 0.2 });
+  const sp = hinged(root, 'A_Spoiler_L', { travel_min_deg: -50, travel_max_deg: 12, flap_droop_deg: 9 });
+  const panel = hinged(root, 'A_DroopPanel_L', { travel_min_deg: 0, travel_max_deg: 12, flap_droop_deg: 9 });
+  const rig = createControlSurfaceRig(
+    root,
+    { aileronsL: [], aileronsR: [], elevators: [], rudders: [], spoilersL: ['A_Spoiler_L', 'A_DroopPanel_L'], spoilersR: [], flaps: ['A_Flap_L'], slats: [] },
+    []
+  );
+  rig.update(controls({ flapDeg: 40 }), 4, 0.016);
+  assert.ok(Math.abs(flap.position.x - 0.2) < 1e-9 && flap.position.z === 0, '只沿鉸鏈軸平移');
+  assert.ok(Math.abs(angleX(sp) - 9) < 1e-6, `全放時下垂 ${angleX(sp)}`);
+  rig.update(controls({ flapDeg: 20 }), 2, 0.016);
+  assert.ok(Math.abs(angleX(sp) - 4.5) < 1e-6);
+  // 減速板全開：下垂取消，抬到 50°
+  rig.update(controls({ flapDeg: 40, spoiler: 1 }), 4, 0.016);
+  assert.ok(Math.abs(angleX(sp) + 50) < 1e-6);
+  assert.ok(Math.abs(angleX(panel) - 9) < 1e-6, '最小角 0 的下垂面板不隨減速板收回');
+  rig.update(controls(), 0, 0.016);
+  assert.ok(Math.abs(angleX(sp)) < 1e-6 && Math.abs(flap.position.x) < 1e-9, '收上時回到原位');
+});
+
+test('A350-1000 前緣裝置行程為負角（前緣向下），襟翼為下垂鉸鏈、擾流板隨襟翼下垂（v26）', () => {
   const nodes = glbNodes('public/models/airbus_a350_1000.glb');
   for (const n of A350_CONTROL_SURFACES.slats) {
     const ex = nodes.get(`${n}_Hinge`)!;
@@ -132,6 +155,13 @@ test('A350-1000 前緣裝置行程為負角（前緣向下），襟翼含滑出�
     assert.ok((ex.deploy_rot_deg as number) >= (ex.travel_min_deg as number));
   }
   for (const n of A350_CONTROL_SURFACES.flaps) {
-    assert.ok(((nodes.get(`${n}_Hinge`)!.slide_aft_m as number) ?? 0) > 0, n);
+    const ex = nodes.get(`${n}_Hinge`)!;
+    assert.equal(ex.slide_aft_m, 0, `${n} 不再另外向後平移`);
+    // 軸向補償左右對稱：右翼為正、左翼為負
+    assert.ok((ex.slide_axis_m as number) * (n.endsWith('_R') ? 1 : -1) > 0, `${n} ${ex.slide_axis_m}`);
+  }
+  for (const n of [...A350_CONTROL_SURFACES.spoilersL, ...A350_CONTROL_SURFACES.spoilersR]) {
+    const ex = nodes.get(`${n}_Hinge`)!;
+    assert.ok((ex.flap_droop_deg as number) > 0 && (ex.flap_droop_deg as number) <= (ex.travel_max_deg as number), n);
   }
 });
