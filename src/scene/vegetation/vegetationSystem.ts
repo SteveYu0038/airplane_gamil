@@ -17,7 +17,7 @@ import {
   isInAirportSite,
   isInLandmarkSite,
   isInAnyRunwayCorridor,
-  sampleLandcover,
+  sampleGroundCover,
 } from '../../sim/terrainData';
 import { applyFarShadow } from '../engine/farShadow';
 import type { TerrainStreamer } from '../terrainStreamer';
@@ -597,13 +597,13 @@ function quadGeometry(): THREE.BufferGeometry {
   return g;
 }
 
-/** 房屋與道路的占用（市郊房屋系統提供）：樹不長在屋頂與路面上，市街空地才能種樹 */
+/** 樹木要避開的範圍：房屋與道路（市郊房屋系統提供，市街空地才能種樹）、湖泊與寬河道（道路河川系統提供） */
 export interface TreeObstacles {
   /** none＝沒有資料；wait＝正在配置，稍後再問；ok＝可以查詢 */
   state: (x0: number, z0: number, x1: number, z1: number) => 'none' | 'wait' | 'ok';
   covers: (x: number, z: number) => boolean;
 }
-/** 等待房屋配置的上限（秒），逾時照常種樹 */
+/** 等待房屋配置與水面資料的上限（秒），逾時照常種樹 */
 const OBSTACLE_WAIT_S = 12;
 /** 市街樹木比野外矮（行道樹會修剪） */
 const TOWN_TREE_SCALE = 0.62;
@@ -661,7 +661,7 @@ export class VegetationSystem {
     b: new Float32Array(SUB_N * SUB_N),
   };
 
-  constructor(private readonly terrain: TerrainStreamer, private readonly obstacles?: TreeObstacles, nearCapacity = 16384, midCapacity = 393216) {
+  constructor(private readonly terrain: TerrainStreamer, private readonly obstacles?: TreeObstacles, private readonly water?: TreeObstacles, nearCapacity = 16384, midCapacity = 393216) {
     this.group.name = 'Vegetation';
     this.group.userData.noFarShadow = true;
     this.models = buildTreeModels();
@@ -1002,13 +1002,15 @@ export class VegetationSystem {
     const x0 = c.cx * CELL_M;
     const z0 = c.cz * CELL_M;
     let blocked = this.obstacles?.state(x0, z0, x0 + CELL_M, z0 + CELL_M) ?? 'none';
-    if (blocked === 'wait') {
+    let wet = this.water?.state(x0, z0, x0 + CELL_M, z0 + CELL_M) ?? 'none';
+    if (blocked === 'wait' || wet === 'wait') {
       c.waitUntil ??= this.time + OBSTACLE_WAIT_S;
       if (this.time < c.waitUntil) {
         c.retryAt = this.time + 0.4;
         return;
       }
-      blocked = 'none';
+      if (blocked === 'wait') blocked = 'none';
+      if (wet === 'wait') wet = 'none';
     }
     const town = blocked === 'ok';
     const { h, d, cover, veg, canopy, r: sr, g: sg, b: sb } = this.sub;
@@ -1027,7 +1029,7 @@ export class VegetationSystem {
         }
         const k = j * SUB_N + i;
         h[k] = y;
-        cover[k] = sampleLandcover(x, z);
+        cover[k] = sampleGroundCover(x, z);
         const m = this.mask.sample(x, z, tkey);
         veg[k] = m ? m.veg : -1;
         canopy[k] = m ? m.canopy : -1;
@@ -1104,10 +1106,11 @@ export class VegetationSystem {
         const y = this.terrain.surfaceHeight(x, z);
         if (y === null || y < (town ? 0.8 : 1.5)) continue;
         if (town && this.obstacles!.covers(x, z)) continue;
+        if (wet === 'ok' && this.water!.covers(x, z)) continue;
         // 樹種依最近的取樣點（地表分類不內插），高度用實際樹根高度
         const kn = Math.round(fj) * SUB_N + Math.round(fi);
         const inTown = town && cover[kn] === LANDCOVER.urban;
-        if (!inTown && cover[kn] !== LANDCOVER.forest && cover[kn] !== LANDCOVER.alpine && cover[kn] !== LANDCOVER.farmland) continue;
+        if (!inTown && cover[kn] !== LANDCOVER.forest && cover[kn] !== LANDCOVER.alpine && cover[kn] !== LANDCOVER.farmland && cover[kn] !== LANDCOVER.coastal) continue;
         site.cover = cover[kn];
         site.veg = veg[kn];
         site.canopy = canopy[kn];

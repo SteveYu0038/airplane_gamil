@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CoastField, HEIGHT_MIN, HEIGHT_RANGE, SHORE_RANGE, encodeTexel, shoreDistance } from './coastField';
-import { SWELL_FLOOR, WHITECAP_START_KT, seaLookFromWind } from './seaState';
+import { SWELL_FLOOR, WHITECAP_START_KT, coastTurbidity, seaLookFromWind } from './seaState';
 
 test('海況：無風時保留湧浪、沒有白浪；風越大海況與白浪越多', () => {
   const calm = seaLookFromWind(0, 0);
@@ -73,4 +73,13 @@ test('海岸場：分幀建置完成才交換貼圖，相機移動超過門檻�
   field.update(200, 0, 10, Infinity);
   assert.equal(field.buildCount, 3);
   field.dispose();
+});
+
+test('近岸混濁度：西部沿岸與淡水河口混濁，東岸、恆春與澎湖清澈', () => {
+  const west = coastTurbidity(-54000, 115700); // 安平
+  assert.ok(west > 0.7 && west <= 1, `安平 ${west}`);
+  assert.ok(coastTurbidity(9700, -4600) > 0.7, '淡水河口');
+  assert.ok(coastTurbidity(23500, 62500) < 0.25, '花蓮');
+  assert.ok(coastTurbidity(-20000, 176000) < 0.25, '恆春');
+  assert.equal(coastTurbidity(-81000, 87600), 0, '澎湖');
 });

@@ -7,6 +7,7 @@ import {
   getLakes,
   getWorldRegions,
   isInAirportSite,
+  sampleGroundCover,
   sampleLandcover,
   sampleTerrainHeight,
   setWorldDataForTesting,
@@ -109,5 +110,33 @@ test('日月潭：湖面平坦（不加地形細部起伏）', () => {
       if (Math.abs(h - lake.water_level_m!) < 0.8) flat++;
     }
     assert.ok(flat >= 5, `湖心東西向 11 點中有 ${flat} 點在湖面`);
+  });
+});
+
+test('畫面用地表分類：沙灘只留在海面附近，往內是防風林與農地；其他分類與主題島不變', () => {
+  withWorld(() => {
+    const n: Record<number, number> = {};
+    // 雲林沿海低地：資料整片標為沙灘
+    for (let x = -60000; x <= -50000; x += 100) {
+      for (let z = 76000; z <= 86000; z += 100) {
+        const raw = sampleLandcover(x, z);
+        const c = sampleGroundCover(x, z);
+        if (raw !== LANDCOVER.beach) {
+          assert.equal(c, raw);
+          continue;
+        }
+        n[c] = (n[c] ?? 0) + 1;
+      }
+    }
+    assert.ok(n[LANDCOVER.beach] > 0 && n[LANDCOVER.coastal] > 0 && n[LANDCOVER.farmland] > 0, JSON.stringify(n));
+    assert.ok(n[LANDCOVER.farmland] > n[LANDCOVER.beach], '寬闊低地大多不再是沙灘');
+    for (const r of getWorldRegions().filter((q) => q.id.startsWith('isl_'))) {
+      const g = r;
+      for (let i = 0; i < 400; i++) {
+        const x = g.originX + ((i * 37) % (g.cols - 1)) * g.spacing;
+        const z = g.originZ + ((i * 61) % (g.rows - 1)) * g.spacing;
+        assert.equal(sampleGroundCover(x, z), sampleLandcover(x, z), r.id);
+      }
+    }
   });
 });

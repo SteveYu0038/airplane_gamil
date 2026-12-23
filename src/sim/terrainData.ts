@@ -212,6 +212,8 @@ export const LANDCOVER = {
   urban: 3,
   forest: 4,
   alpine: 5,
+  /** 執行期分類（sampleGroundCover）：離岸線較遠的「沙灘」，視為防風林與海岸草地；資料檔沒有這個值 */
+  coastal: 6,
   airport: 7,
 } as const;
 
@@ -625,6 +627,37 @@ export function sampleLandcover(x: number, z: number): number {
     if (siteDistance(site, airport, x, z) <= 0) return LANDCOVER.airport;
   }
   return c;
+}
+
+/** 沙灘寬度上限（公尺，離最近的海面格）；資料為 50 m 格，實際可見寬度約 50～110 m */
+const BEACH_REACH_M = 90;
+/** 離海面這個距離內為防風林與海岸草地，更內陸視為農地（西部平原的低地多為農田與魚塭） */
+const COASTAL_REACH_M = 320;
+
+/**
+ * 畫面用的地表分類：世界資料把海岸 6 m 以下的低地都標成沙灘，平坦海岸的沙灘因此寬達數百公尺。
+ * 這裡只保留靠近海面的部分，往內依序改為 coastal（顏色取自衛星影像，長防風林）與農地。
+ * 虛構主題島的沙灘是刻意設計的，不變。地形高度與物理仍使用 sampleLandcover。
+ */
+export function sampleGroundCover(x: number, z: number): number {
+  const c = sampleLandcover(x, z);
+  if (c !== LANDCOVER.beach || !worldData) return c;
+  const grid = gridAt(x, z);
+  if (grid && 'id' in grid && String((grid as RegionData).id).startsWith('isl_')) return c;
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI) / 4;
+    const dx = Math.cos(a);
+    const dz = Math.sin(a);
+    if (sampleLandcover(x + dx * BEACH_REACH_M, z + dz * BEACH_REACH_M) === LANDCOVER.sea) return c;
+    if (sampleLandcover(x + dx * BEACH_REACH_M * 0.55, z + dz * BEACH_REACH_M * 0.55) === LANDCOVER.sea) return c;
+  }
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI) / 4;
+    for (const r of [COASTAL_REACH_M, COASTAL_REACH_M * 0.6]) {
+      if (sampleLandcover(x + Math.cos(a) * r, z + Math.sin(a) * r) === LANDCOVER.sea) return LANDCOVER.coastal;
+    }
+  }
+  return LANDCOVER.farmland;
 }
 
 function sampleWorldGrid(x: number, z: number): number {
@@ -1089,6 +1122,7 @@ const KINMEN_FARM_PATCHES: RGBColor[] = [
   { r: 0.63, g: 0.56, b: 0.39 }, // 休耕、收割後
   { r: 0.5, g: 0.55, b: 0.3 }, // 牧草
 ];
+const COL_COASTAL: RGBColor = { r: 0.42, g: 0.47, b: 0.28 };
 const COL_URBAN: RGBColor = { r: 0.43, g: 0.43, b: 0.44 };
 const COL_PARK: RGBColor = { r: 0.24, g: 0.44, b: 0.2 };
 const COL_FOREST_LOW: RGBColor = { r: 0.16, g: 0.36, b: 0.16 };
@@ -1102,14 +1136,34 @@ function hash2(ix: number, iz: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
 }
 
+/**
+ * 沙灘底色：西部與北部為灰褐細沙，東部為深灰礫灘，澎湖為偏白的貝殼沙，金門為淺黃沙。
+ * 依一般印象設定，需驗證；主題島沿用原本的淺黃沙。
+ */
+const COL_SAND_WEST: RGBColor = { r: 0.66, g: 0.59, b: 0.47 };
+const COL_SAND_EAST: RGBColor = { r: 0.47, g: 0.46, b: 0.43 };
+const COL_SAND_PENGHU: RGBColor = { r: 0.86, g: 0.8, b: 0.67 };
+const COL_SAND_KINMEN: RGBColor = { r: 0.8, g: 0.71, b: 0.54 };
+function beachColor(x: number, z: number): RGBColor {
+  const g = gridAt(x, z) as Partial<RegionData> | null;
+  if (g?.id === 'penghu') return COL_SAND_PENGHU;
+  if (g?.id === 'kinmen') return COL_SAND_KINMEN;
+  if (g?.id) return COL_SAND;
+  // 東海岸：中央山脈以東。以由北（z≈0、x≈31 km）向南往西偏的斜線粗分，蘭陽平原以南才算礫灘
+  const east = smoothstep(-2500, 2500, x - (24000 - z * 0.2)) * smoothstep(18000, 30000, z);
+  return lerpColor(COL_SAND_WEST, COL_SAND_EAST, east);
+}
+
 function sampleWorldBiomeColor(height: number, slope: number, x: number, z: number): RGBColor {
   const variation = detailNoise.noise2D(x * 0.004, z * 0.004) * 0.035;
-  const c = sampleLandcover(x, z);
+  const c = sampleGroundCover(x, z);
   let base: RGBColor;
   if (height < -1.0 || c === LANDCOVER.sea) {
-    base = lerpColor(COL_DEEP_BED, COL_SAND, smoothstep(-20, -1.0, height));
+    base = lerpColor(COL_DEEP_BED, beachColor(x, z), smoothstep(-20, -1.0, height));
   } else if (c === LANDCOVER.beach) {
-    base = COL_SAND;
+    base = beachColor(x, z);
+  } else if (c === LANDCOVER.coastal) {
+    base = COL_COASTAL;
   } else if (c === LANDCOVER.airport || isInAirportSite(x, z, 60)) {
     // 場站範圍（含原始土地覆蓋為農田、都市的主機場東側）一律為機場草皮
     base = COL_AIRFIELD;

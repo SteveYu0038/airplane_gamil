@@ -12,7 +12,9 @@ import {
   sampleTerrainHeight,
 } from '../../sim/terrainData';
 import type { TerrainStreamer } from '../terrainStreamer';
-import { loadRoadManifest, loadRoadTile, type RoadManifest } from './roadData';
+import { DETAIL_NOISE_GLSL } from '../terrainDetail';
+import type { TreeObstacles } from '../vegetation/vegetationSystem';
+import { loadRoadManifest, loadRoadTile, tileWaterMask, type RoadManifest } from './roadData';
 import type { WorldRect } from '../../sim/terrainData';
 import {
   KIND_STYLE,
@@ -20,6 +22,8 @@ import {
   buildRibbon,
   createSink,
   cutArea,
+  shoreLines,
+  subdivideArea,
   type RibbonSink,
   type RoadTier,
   type RoadTile,
@@ -86,6 +90,9 @@ interface BuildJob {
   rank: number;
   line: number;
   area: number;
+  /** 已鋪的水面多邊形（算岸線用）、待鋪的岸線 */
+  shore: Array<{ verts: ArrayLike<number>; index: ArrayLike<number> }>;
+  banks: number[][];
   road: RibbonSink;
   water: RibbonSink;
 }
@@ -93,6 +100,12 @@ interface BuildJob {
 /** 分塊下載失敗後再試的間隔（秒） */
 const RETRY_DELAY_S = 10;
 const ROAD_STEP_M = 24;
+/** 水道貼地用的細分間距：山坡上間距太大會被地形蓋住 */
+const WATER_STEP_M = 9;
+/** 水面多邊形細分後的最大邊長（m） */
+const WATER_EDGE_M = 42;
+/** 岸邊帶寬度（m） */
+const BANK_WIDTH_M = 12;
 const LOAD_MARGIN_M = 1500;
 const RELEASE_MARGIN_M = 4000;
 const MAX_CONCURRENT_LOADS = 2;
@@ -243,24 +256,30 @@ function createRoadMaterial(uniforms: RoadUniforms): THREE.MeshStandardMaterial 
   return mat;
 }
 
+/**
+ * 河道、溪流、溝渠、湖面與岸邊帶（第五輪第六批重做）。依類別即時畫出，不使用貼圖：
+ * - 山溪：石塊河床上的細流，陡坡處有白水；河道：中央水流與兩側礫石灘；溝渠：水泥護岸
+ * - 湖泊、水庫、河面多邊形：水色深淺、風斑與細波；岸邊帶：泥灘、礫石與雜草，邊緣不規則
+ * 顏色與寬度比例為遊戲設定，非實測。
+ */
 function createWaterMaterial(uniforms: RoadUniforms): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     roughness: 0.1,
-    metalness: 0.1,
+    metalness: 0,
     transparent: true,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
-  const v = COMMON_VERTEX('0.10 + vCamDist * 0.0005');
+  const v = COMMON_VERTEX('0.16 + vCamDist * 0.0006');
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uNearM = uniforms.uNearM;
     shader.uniforms.uMidM = uniforms.uMidM;
     shader.uniforms.uFarM = uniforms.uFarM;
     shader.uniforms.uTime = uniforms.uTime;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>${v.head}\n varying vec2 vWaterXZ;`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>${v.body}\n vWaterXZ = (modelMatrix * vec4(position, 1.0)).xz;`);
+      .replace('#include <common>', `#include <common>${v.head}\n varying vec2 vWaterXZ;\n varying vec3 vWaterN;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>${v.body}\n vWaterXZ = (modelMatrix * vec4(position, 1.0)).xz;\n vWaterN = normal.y < 0.0 ? -normal : normal;`);
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
@@ -273,50 +292,137 @@ function createWaterMaterial(uniforms: RoadUniforms): THREE.MeshStandardMaterial
         varying vec2 vKindW;
         varying float vCamDist;
         varying vec2 vWaterXZ;
-        float wHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-        float wNoise(vec2 p) {
-          vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
-          return mix(mix(wHash(i), wHash(i + vec2(1.0, 0.0)), f.x), mix(wHash(i + vec2(0.0, 1.0)), wHash(i + vec2(1.0, 1.0)), f.x), f.y);
+        varying vec3 vWaterN;
+        ${DETAIL_NOISE_GLSL}
+        // 卵石與礫石：兩種尺寸的錯位格，每顆深淺不同；h 為高度（公尺）
+        vec3 wStones(vec2 p, float fw, out float h) {
+          float n = tdNoise(p / 3.1 + 5.0);
+          vec2 q = p + (vec2(tdNoise(p / 0.9), tdNoise(p / 0.9 + 40.0)) - 0.5) * 0.7;
+          vec2 g = q / 0.85; vec2 id = floor(g); vec2 f = fract(g) - 0.5;
+          float r = tdHash(id + 3.0);
+          float d = length(f - (vec2(tdHash(id), tdHash(id + 17.0)) - 0.5) * 0.35);
+          float big = (1.0 - smoothstep(0.20, 0.44, d)) * step(0.35, r);
+          float l1 = tdLod(0.85, fw);
+          float small = tdNoise(p / 0.16 + 9.0);
+          float l2 = tdLod(0.16, fw);
+          vec3 c = mix(vec3(0.115, 0.108, 0.092), vec3(0.205, 0.198, 0.180), 0.35 * n + 0.65 * mix(0.5, small, l2));
+          c = mix(c, vec3(0.170, 0.166, 0.154) * (0.70 + 0.6 * r), big * l1 * 0.8);
+          h = big * l1 * l1 * 0.09 + small * l2 * 0.02;
+          return c;
+        }
+        float wH = 0.0;     // 細節高度（公尺）
+        float wWater = 1.0; // 此處是水面的程度
+        float wWhite = 0.0; // 白水
+        vec3 wBump(vec3 N, float h, float face) {
+          vec3 dx = dFdx(-vViewPosition), dy = dFdy(-vViewPosition);
+          vec3 r1 = cross(dy, N), r2 = cross(N, dx);
+          float det = dot(dx, r1) * face;
+          vec3 g = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2);
+          return normalize(abs(det) * N - g);
         }`
       )
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
+        float wFw = max(length(fwidth(vWaterXZ)), 1e-3);
+        float wSlope = 1.0 - clamp(vWaterN.y, 0.0, 1.0);
         {
           float kind = floor(vKindW.x + 0.5);
-          float au = abs(vRoadUv.x);
-          // 台灣河川多含泥沙：偏綠褐；水庫湖泊較清、偏藍綠
-          vec3 col = kind > 30.5 ? vec3(0.050, 0.100, 0.110) : vec3(0.085, 0.105, 0.090);
-          // 岸邊較淺
-          col = mix(col, vec3(0.14, 0.13, 0.10), smoothstep(0.55, 1.0, au) * 0.6);
-          diffuseColor.rgb = col;
-          float aaU = fwidth(vRoadUv.x) * 1.5 + 1e-4;
-          float edge = 1.0 - smoothstep(1.0 - aaU, 1.0, au);
-          float limit = kind > 21.5 && kind < 22.5 ? uNearM : kind > 20.5 && kind < 21.5 ? uMidM : uFarM;
+          float u = vRoadUv.x;
+          float au = abs(u);
+          float along = vRoadUv.y;
+          vec2 p = vWaterXZ;
+          float n1 = tdNoise(p / 13.0 + 3.0), n2 = tdNoise(p / 2.6 + 19.0), n3 = tdNoise(p / 0.55 + 7.0);
+          float l2 = tdLod(2.6, wFw), l3 = tdLod(0.55, wFw);
+          n2 = mix(0.5, n2, l2); n3 = mix(0.5, n3, l3);
+          float aaU = fwidth(u) * 1.5 + 1e-4;
+          float alpha = 1.0;
+          // 水色：河川多含泥沙而偏灰綠，湖泊、水庫較深較綠；大尺度深淺變化
+          vec3 river = mix(vec3(0.030, 0.064, 0.050), vec3(0.078, 0.098, 0.062), tdNoise(p / 64.0 + 11.0) * 0.7 + 0.3 * n1);
+          vec3 lake = mix(vec3(0.020, 0.050, 0.046), vec3(0.034, 0.072, 0.058), tdNoise(p / 90.0 + 23.0));
+          vec3 water = kind > 30.5 && kind < 31.5 ? lake : river;
+          vec3 bed = vec3(0.0);
+          // 岸坡：近水為濕泥與礫石，往外是雜草；平地河段草多，陡處石多
+          float gravel = max(smoothstep(0.50, 0.66, n1 * 0.55 + tdNoise(p / 47.0 + 31.0) * 0.45), smoothstep(0.006, 0.05, wSlope));
+          vec3 mud = vec3(0.098, 0.088, 0.062) * (0.8 + 0.4 * n2);
+          vec3 weeds = mix(vec3(0.045, 0.082, 0.024), vec3(0.100, 0.118, 0.046), n1) * (0.70 + 0.35 * n2 + 0.35 * n3);
+          float grassy = n2 * 0.5 + tdNoise(p / 5.0 + 60.0) * 0.5;
+          if (kind > 31.5) {
+            // 岸邊帶：u > 0 為陸地側、u < 0 為水面側
+            vec3 stones = wStones(p, wFw, wH);
+            wH *= gravel;
+            bed = mix(mix(mud, stones, gravel), weeds, smoothstep(0.10, 0.45, u + (grassy - 0.5) * 0.9) * (1.0 - 0.6 * gravel));
+            wWater = 0.0;
+            alpha = smoothstep(-0.16, -0.06, u + (n2 - 0.5) * 0.16) * (1.0 - smoothstep(0.35, 0.95, u + (n1 - 0.5) * 0.7 + (n2 - 0.5) * 0.45));
+          } else if (kind > 29.5) {
+            wWater = 1.0;
+          } else if (kind > 21.5) {
+            // 山溪：石塊河床，水流左右擺動
+            bed = wStones(p, wFw, wH) * mix(vec3(1.0), vec3(0.72, 0.82, 0.60), smoothstep(0.45, 0.75, n1));
+            wH *= gravel;
+            bed = mix(mix(mud, bed, gravel), weeds, (1.0 - 0.75 * gravel) * smoothstep(0.45, 0.75, au + (grassy - 0.5) * 0.5));
+            float c = (tdNoise(vec2(along / 8.0, 3.0)) - 0.5) * 0.8;
+            float w = 0.26 + 0.22 * tdNoise(vec2(along / 5.0, 9.0));
+            wWater = 1.0 - smoothstep(w, w + 0.22, abs(u - c) + (n3 - 0.5) * 0.3);
+            alpha = 1.0 - smoothstep(0.62, 1.0, au + (n2 - 0.5) * 0.5);
+          } else if (kind > 20.5) {
+            // 溝渠：水泥護岸
+            bed = vec3(0.225, 0.220, 0.205) * (0.8 + 0.4 * n2);
+            wWater = 1.0 - smoothstep(0.80 - aaU, 0.80 + aaU, au);
+            water *= 0.8;
+            alpha = 1.0 - smoothstep(1.0 - aaU, 1.0, au);
+          } else {
+            // 河道：兩側礫石灘寬窄不一
+            bed = wStones(p, wFw, wH);
+            wH *= gravel;
+            bed = mix(mix(mud, bed, gravel), weeds, (1.0 - 0.75 * gravel) * smoothstep(0.62, 0.86, au + (grassy - 0.5) * 0.4));
+            float e = au + (tdNoise(vec2(along / 38.0, u > 0.0 ? 4.0 : 17.0)) - 0.35) * 0.62 + (n2 - 0.5) * 0.10;
+            wWater = 1.0 - smoothstep(0.66, 0.74, e);
+            alpha = 1.0 - smoothstep(0.72, 1.0, au + (n2 - 0.5) * 0.30 + (n1 - 0.5) * 0.2);
+          }
+          // 陡坡白水：沿流向拉長、往下游移動
+          if (kind > 19.5 && kind < 22.5) {
+            float s = tdNoise(vec2(u * 3.0, along / 1.6 - uTime * 1.4)) * 0.6 + tdNoise(vec2(u * 7.0, along / 0.5 - uTime * 2.6)) * 0.4;
+            wWhite = wWater * smoothstep(0.03, 0.22, wSlope) * smoothstep(0.36, 0.72, mix(0.5, s, l3 * 0.5 + 0.5));
+          }
+          // 水邊的石塊與泥地較濕、較深
+          bed *= mix(1.0, 0.62, smoothstep(0.0, 0.5, wWater));
+          vec3 c = mix(bed, mix(water, vec3(0.62, 0.66, 0.66), wWhite * 0.8), wWater);
+          diffuseColor.rgb = c;
+          float limit = kind > 21.5 && kind < 22.5 ? uNearM : kind > 20.5 && kind < 21.5 ? uMidM : kind > 31.5 ? uFarM * 0.5 : uFarM;
           float fade = 1.0 - smoothstep(limit * 0.75, limit, vCamDist);
-          diffuseColor.a = edge * fade * 0.92;
+          diffuseColor.a = alpha * fade * mix(0.96, 0.93, wWater);
+        }`
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+        {
+          // 風斑：水面有的地方被風吹皺、有的平靜，反射深淺不一
+          float gust = smoothstep(0.35, 0.75, tdNoise(vWaterXZ / 85.0 + vec2(uTime * 0.02, 0.0)));
+          roughnessFactor = mix(0.93, 0.07 + 0.13 * gust + 0.7 * wWhite, wWater);
         }`
       )
       .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
         {
-          // 細小水波（近處）
-          float d = 1.0 - smoothstep(200.0, 1500.0, vCamDist);
-          vec2 p = vWaterXZ * 0.35;
-          float e = 0.5;
-          float n0 = wNoise(p + vec2(uTime * 0.4, uTime * 0.25));
-          float nx = wNoise(p + vec2(e, 0.0) + vec2(uTime * 0.4, uTime * 0.25)) - n0;
-          float nz = wNoise(p + vec2(0.0, e) + vec2(uTime * 0.4, uTime * 0.25)) - n0;
-          vec3 nW = normalize(vec3(-nx * 0.6 * d, 1.0, -nz * 0.6 * d));
-          normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);
+          vec2 p = vWaterXZ;
+          float t = uTime;
+          float w = (tdNoise(mat2(0.8, 0.6, -0.6, 0.8) * p / vec2(2.6, 1.3) + vec2(t * 0.30, t * 0.16)) - 0.5) * 0.050 * tdLod(1.8, wFw)
+            + (tdNoise(p / vec2(0.55, 0.80) - vec2(t * 0.42, -t * 0.55)) - 0.5) * 0.016 * tdLod(0.6, wFw)
+            + (tdNoise(p / 0.17 + vec2(t * 0.8, t * 0.9)) - 0.5) * 0.004 * tdLod(0.17, wFw);
+          // 平緩水面朝上（水面本身是平的）；陡坡的溪流沿地形
+          vec3 nG = normalize(vWaterN);
+          vec3 nW = normalize(mix(vec3(0.0, 1.0, 0.0), nG, max(1.0 - wWater, smoothstep(0.02, 0.10, wSlope))));
+          normal = wBump(normalize((viewMatrix * vec4(nW, 0.0)).xyz), mix(wH, w, wWater), faceDirection);
         }`
       );
   };
   return mat;
 }
 
-export class RoadSystem {
+export class RoadSystem implements TreeObstacles {
   readonly group = new THREE.Group();
   private settings: RoadSettings = { ...ROADS_OFF };
   private manifest: RoadManifest | null = null;
@@ -372,6 +478,28 @@ export class RoadSystem {
       }
     }
     return { tilesLoaded: loaded, meshes, pendingBuilds: this.jobs.length, buildMs: Math.round(this.buildMs) };
+  }
+
+  private tileAt(x: number, z: number): TileState | undefined {
+    const m = this.manifest!;
+    return this.tiles.get(`${Math.floor((x - m.origin_x) / m.tile_size_m)}_${Math.floor((z - m.origin_z) / m.tile_size_m)}`);
+  }
+
+  /** 樹木產生前詢問：範圍內的水面資料是否已載入（樹不長在湖泊與寬河道裡） */
+  state(x0: number, z0: number, x1: number, z1: number): 'none' | 'wait' | 'ok' {
+    if (!this.settings.enabled || this.manifestState === 'error') return 'none';
+    if (!this.manifest) return 'wait';
+    for (const [x, z] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]]) {
+      const t = this.tileAt(x, z);
+      if (!t || t.status === 'ready' || t.status === 'error') continue;
+      return rectDistance(t.rect, _cam.x, _cam.z) < this.settings.farM ? 'wait' : 'none';
+    }
+    return 'ok';
+  }
+
+  covers(x: number, z: number): boolean {
+    const data = this.tileAt(x, z)?.data;
+    return data ? tileWaterMask(data)(x, z) : false;
   }
 
   update(cam: THREE.Vector3, dt: number): void {
@@ -492,7 +620,7 @@ export class RoadSystem {
     const stale = t.dirty[tier] && this.time - t.builtAt[tier] > REBUILD_MIN_INTERVAL_S;
     if (!t.meshes[tier] || stale) {
       t.dirty[tier] = false;
-      this.jobs.push({ tile: t, tier, rank: TIERS.indexOf(tier) * 1e6 + dist, line: 0, area: 0, road: createSink(), water: createSink() });
+      this.jobs.push({ tile: t, tier, rank: TIERS.indexOf(tier) * 1e6 + dist, line: 0, area: 0, shore: [], banks: [], road: createSink(), water: createSink() });
     }
   }
 
@@ -543,7 +671,11 @@ export class RoadSystem {
         const h1 = height(ln.pts[(n - 1) * 2], ln.pts[(n - 1) * 2 + 1]);
         buildRibbon(sink, ln.pts, style.widthM, ln.kind, ROAD_STEP_M, (x, z, t) => Math.max(h0 + (h1 - h0) * t, height(x, z) + 0.8), skipAt);
       } else {
-        buildRibbon(sink, ln.pts, style.widthM, ln.kind, ROAD_STEP_M, (x, z) => height(x, z), skipAt);
+        const water = style.group === 'water';
+        // 河道中心線在水面多邊形內時不重複鋪
+        const inArea = water && data.areas.length ? tileWaterMask(data) : null;
+        const skipLine = inArea ? (x: number, z: number) => inArea(x, z) || (skipAt?.(x, z) ?? false) : skipAt;
+        buildRibbon(sink, ln.pts, style.widthM, ln.kind, water ? WATER_STEP_M : ROAD_STEP_M, (x, z) => height(x, z), skipLine, water);
       }
       if ((job.line & 15) === 0 && performance.now() - t0 > budgetMs) return false;
     }
@@ -557,8 +689,22 @@ export class RoadSystem {
         if (lakes.some((l) => Math.hypot(x0 - l.x, z0 - l.z) < (l.water_radius_m ?? 0))) continue;
         // 機場場站內不鋪水面（與河道線一致；例如高雄場站東側的水道多邊形會蓋在停車場與道路上）
         const cut = skip ? cutArea(a.verts, a.index, skip) : a;
-        this.emitArea(job.water, cut.verts, cut.index, a.kind, height);
-        if ((job.area & 7) === 0 && performance.now() - t0 > budgetMs) return false;
+        // 湖面是水平的，不必細分；河面貼地，細分到接近地形格的大小
+        const fine = a.kind === RoadKind.lake ? cut : subdivideArea(cut.verts, cut.index, WATER_EDGE_M);
+        this.emitArea(job.water, fine.verts, fine.index, a.kind, height);
+        job.shore.push(cut);
+        if (performance.now() - t0 > budgetMs) return false;
+      }
+      if (job.shore.length) {
+        const r = job.tile.rect;
+        const onEdge = (x: number, z: number) => x - r.minX < 1 || r.maxX - x < 1 || z - r.minZ < 1 || r.maxZ - z < 1;
+        job.banks = shoreLines(job.shore, onEdge);
+        job.shore = [];
+        if (performance.now() - t0 > budgetMs) return false;
+      }
+      while (job.banks.length) {
+        buildRibbon(job.water, job.banks.pop()!, BANK_WIDTH_M, RoadKind.bank, WATER_EDGE_M * 0.5, height, skip, true);
+        if (performance.now() - t0 > budgetMs) return false;
       }
     }
     return true;
