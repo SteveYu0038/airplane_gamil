@@ -54,7 +54,7 @@
 | 項目 | 檔案 | 內容 |
 | --- | --- | --- |
 | 鏡頭震動 | `src/scene/cameraShake.ts` | 跑道滾行（隨地速、草地 2.5 倍）、接地衝擊（約 5 Hz 衰減振盪，隨下沉率）、失速抖振、撞擊；設定面板可關閉 |
-| 粒子特效 | `src/scene/particleEffects.ts` | 接地輪胎煙（草地改塵土）、撞擊火光與持續黑煙、墜海水花；全部共用 1 個 THREE.Points（1 次繪製呼叫，容量 1,024），支援對數深度緩衝 |
+| 粒子特效 | `src/scene/particleEffects.ts` | 接地輪胎煙（草地改塵土）、撞擊火光與持續黑煙、墜海水花；全部共用 1 個 THREE.Points（1 次繪製呼叫，容量 1,024），支援反向深度與對數深度 |
 | 回饋總管 | `src/scene/flightFeedback.ts` | 訂閱 `touchdown`、`crash`、`reset` 事件，驅動上面兩項 |
 | 機外燈光 | `src/scene/exteriorLights.ts` | 光暈掛在 Blender 模型 `FX_Airbus_Nav_L/R`、`FX_Airbus_Beacon_0/1`、`FX_Airbus_TaxiLight`，依飛行階段自動開關 |
 

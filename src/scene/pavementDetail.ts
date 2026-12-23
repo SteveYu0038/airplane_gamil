@@ -201,6 +201,20 @@ if (uPvWet > 0.002) {
 }
 `;
 
+/** 鋪面分段長度（公尺） */
+const PAVEMENT_SEGMENT_M = 100;
+
+/**
+ * 貼地鋪面的平面（x＝寬、z＝長）。沿長邊分段：跑道長 3 km，若只用兩個三角形，從旁邊低處看時
+ * 三角形跨過相機兩側，深度內插誤差會大於道肩與跑道面 3 cm 的高差，跑道標線因而被道肩蓋住。
+ */
+export function pavementPlane(widthM: number, lengthM: number): THREE.PlaneGeometry {
+  const seg = (m: number) => Math.max(1, Math.ceil(m / PAVEMENT_SEGMENT_M));
+  const g = new THREE.PlaneGeometry(widthM, lengthM, seg(widthM), seg(lengthM));
+  g.rotateX(-Math.PI / 2);
+  return g;
+}
+
 export interface RunwaySurface {
   lengthM: number;
   widthM: number;

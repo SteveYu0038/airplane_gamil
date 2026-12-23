@@ -2,22 +2,64 @@
 
 import * as THREE from 'three';
 import { registerTextureRenderer } from '../loaders/gltf';
-import { VIEW_CONFIG } from '../environmentRig';
 
-/** 偵測是否為軟體 WebGL（SwiftShader 等，無 GPU 的 CI 或虛擬機） */
-export function detectSoftwareWebGL(): boolean {
+export interface WebGLSupport {
+  /** 軟體 WebGL（SwiftShader 等，無 GPU 的 CI 或虛擬機） */
+  software: boolean;
+  /** 可用反向深度（EXT_clip_control） */
+  clipControl: boolean;
+}
+
+/** 深度緩衝的存法：log＝對數深度（每個像素在片段著色器寫入深度）、reversed＝反向浮點深度 */
+export type DepthMode = 'log' | 'reversed';
+
+/** 偵測繪製環境 */
+export function detectWebGL(): WebGLSupport {
   try {
     const canvas = document.createElement('canvas');
     const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
-    if (!gl) return true;
+    if (!gl) return { software: true, clipControl: false };
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
     const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
     const gpu = String(gl.getParameter(param) || '');
+    const clipControl = gl.getExtension('EXT_clip_control') !== null;
     gl.getExtension('WEBGL_lose_context')?.loseContext();
-    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+    return { software: /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu), clipControl };
   } catch {
-    return true;
+    return { software: true, clipControl: false };
   }
+}
+
+/**
+ * 選擇深度緩衝的存法。90 km 視距需要遠處也有足夠的深度精度，兩種做法：
+ * - 對數深度：每個材質在片段著色器寫入 gl_FragDepth。顯示晶片因此無法在著色前剔除被遮住的像素，
+ *   重疊的地形、建築與樹葉全部都要完整著色。
+ * - 反向浮點深度：近處為 1、遠處為 0，搭配 32 位元浮點緩衝，精度更均勻，而且可以先剔除再著色。
+ * 軟體繪製直接畫到畫布（24 位元整數深度），反向深度沒有精度優勢，維持對數深度。
+ * 網址參數 ?depth=log 或 ?depth=reversed 可指定，供實機對照。
+ */
+export function chooseDepthMode(gl: WebGLSupport, search: string): DepthMode {
+  const want = new URLSearchParams(search).get('depth');
+  if (!gl.clipControl || want === 'log') return 'log';
+  return want === 'reversed' || !gl.software ? 'reversed' : 'log';
+}
+
+const SHADOW_RANGE = 'bool frustumTest = inFrustum && shadowCoord.z <= 1.0;';
+
+/**
+ * 陰影圖範圍判斷補上下限。three.js 0.187 只檢查 z <= 1；反向深度時最遠處是 0，超出陰影相機遠端的
+ * 地面 z 為負值，會被當成全在陰影中：飛機離地約 600 公尺以上時，正下方會出現一塊 780 公尺見方的暗塊。
+ * 一般深度下 z < 0 是比陰影相機更靠近光源的位置，本來就不在陰影中，結果不變。
+ */
+export function installShadowRange(): void {
+  const chunks = THREE.ShaderChunk as unknown as Record<string, string>;
+  const src = chunks.shadowmap_pars_fragment;
+  if (src.includes('shadowCoord.z >= 0.0')) return;
+  if (!src.includes(SHADOW_RANGE)) {
+    console.warn('[renderSetup] three.js 的陰影片段已變更，範圍下限未套用');
+    return;
+  }
+  chunks.shadowmap_pars_fragment = src.replaceAll(SHADOW_RANGE, SHADOW_RANGE.replace(';', ' && shadowCoord.z >= 0.0;'));
 }
 
 /**
@@ -25,12 +67,14 @@ export function detectSoftwareWebGL(): boolean {
  * antialias：畫布本身的多重取樣；後處理合成器自帶 MSAA／SMAA 時應關閉，否則畫布多一份
  * 4× 繪製緩衝且每幀解析一次卻沒有用途（S5 Mac 實測後調整）。
  */
-export function createRenderer(container: HTMLElement, isSoftwareGl: boolean, antialias = !isSoftwareGl): THREE.WebGLRenderer {
+export function createRenderer(container: HTMLElement, isSoftwareGl: boolean, antialias = !isSoftwareGl, depth: DepthMode = 'log'): THREE.WebGLRenderer {
+  installShadowRange();
   const renderer = new THREE.WebGLRenderer({
     antialias: antialias && !isSoftwareGl,
     powerPreference: 'high-performance',
-    // 北台灣大世界：對數深度緩衝避免 90 km 視距下遠處地形閃爍
-    logarithmicDepthBuffer: VIEW_CONFIG.logarithmicDepth,
+    // 大世界：避免 90 km 視距下遠處地形閃爍（見 chooseDepthMode）
+    logarithmicDepthBuffer: depth === 'log',
+    reversedDepthBuffer: depth === 'reversed',
   });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;

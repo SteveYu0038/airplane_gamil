@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import * as THREE from 'three';
+import { chooseDepthMode, installShadowRange } from './renderSetup';
+import { applyFarShadow } from './farShadow';
+import { pavementPlane } from '../pavementDetail';
+
+const GPU = { software: false, clipControl: true };
+
+test('深度緩衝：支援時用反向浮點深度，不支援或軟體繪製用對數深度，網址參數可指定', () => {
+  assert.equal(chooseDepthMode(GPU, ''), 'reversed');
+  assert.equal(chooseDepthMode(GPU, '?bench=1&depth=log'), 'log');
+  assert.equal(chooseDepthMode({ ...GPU, clipControl: false }, ''), 'log');
+  assert.equal(chooseDepthMode({ ...GPU, clipControl: false }, '?depth=reversed'), 'log', '不支援時不可強制開啟');
+  assert.equal(chooseDepthMode({ software: true, clipControl: true }, ''), 'log');
+  assert.equal(chooseDepthMode({ software: true, clipControl: true }, '?depth=reversed'), 'reversed');
+});
+
+test('陰影圖範圍：三種陰影取樣都補上 z 下限，重複呼叫不會重複插入', () => {
+  installShadowRange();
+  installShadowRange();
+  const src = (THREE.ShaderChunk as unknown as Record<string, string>).shadowmap_pars_fragment;
+  const lines = src.split('\n').filter((l) => l.includes('bool frustumTest ='));
+  assert.ok(lines.length >= 3);
+  for (const l of lines) assert.equal(l.trim(), 'bool frustumTest = inFrustum && shadowCoord.z <= 1.0 && shadowCoord.z >= 0.0;');
+});
+
+test('遠距陰影：反向深度繪製的陰影圖在取樣時換算回一般深度', () => {
+  const shader = {
+    uniforms: {} as Record<string, THREE.IUniform>,
+    vertexShader: '',
+    fragmentShader: 'varying vec3 vTDNormal;\nvoid main() {\n#include <lights_fragment_begin>\n#include <lights_fragment_end>\n}',
+  };
+  applyFarShadow(shader as unknown as THREE.WebGLProgramParametersWithUniforms);
+  assert.ok(shader.uniforms.uFSReversed);
+  assert.ok(shader.fragmentShader.includes('d = uFSReversed > 0.5 ? 1.0 - d : d;'));
+});
+
+test('鋪面平面：長寬不變、朝上，沿長邊每段不超過 100 公尺', () => {
+  const g = pavementPlane(59, 3120);
+  g.computeBoundingBox();
+  const size = g.boundingBox!.getSize(new THREE.Vector3());
+  assert.ok(Math.abs(size.x - 59) < 1e-3 && Math.abs(size.z - 3120) < 1e-2 && size.y < 1e-6);
+  assert.ok(g.getAttribute('normal').getY(0) > 0.99);
+  const zs = [...new Set(Array.from({ length: g.getAttribute('position').count }, (_, i) => Math.round(g.getAttribute('position').getZ(i))))].sort((a, b) => a - b);
+  for (let i = 1; i < zs.length; i++) assert.ok(zs[i] - zs[i - 1] <= 101);
+});

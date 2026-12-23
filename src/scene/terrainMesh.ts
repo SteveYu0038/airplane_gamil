@@ -12,7 +12,7 @@ import {
   sampleTerrainSlope,
 } from '../sim/terrainData';
 import { buildAirportLights } from './airportLights';
-import { applyPavementDetail, createDesignatorTexture } from './pavementDetail';
+import { applyPavementDetail, createDesignatorTexture, pavementPlane } from './pavementDetail';
 import { buildSecondaryAirports, type SecondaryAirportsBundle } from './secondaryAirports';
 import { buildMainAirport, type MainAirportBundle } from './mainAirport';
 import { buildKinmenScenery } from './kinmenScenery';
@@ -179,9 +179,8 @@ export function buildIslandWorld(
 
   // 道肩：兩側各 7 m、跑道頭外各 60 m（含黃色人字紋）；鋪面細節見 pavementDetail.ts
   const runwaySize = { lengthM: RUNWAY_CONFIG.length, widthM: RUNWAY_CONFIG.width };
-  const shoulderGeo = new THREE.PlaneGeometry(RUNWAY_CONFIG.width + 14, RUNWAY_CONFIG.length + 120);
-  shoulderGeo.rotateX(-Math.PI / 2);
-  const shoulderMat = new THREE.MeshStandardMaterial({ polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  const shoulderGeo = pavementPlane(RUNWAY_CONFIG.width + 14, RUNWAY_CONFIG.length + 120);
+  const shoulderMat = new THREE.MeshStandardMaterial();
   applyPavementDetail(shoulderMat, 'shoulder', runwaySize);
   disposables.push(shoulderGeo, shoulderMat);
 
@@ -191,9 +190,8 @@ export function buildIslandWorld(
   group.add(shoulderMesh);
 
   // 主跑道 3,000 × 45 m
-  const runwayGeo = new THREE.PlaneGeometry(RUNWAY_CONFIG.width, RUNWAY_CONFIG.length);
-  runwayGeo.rotateX(-Math.PI / 2);
-  const runwayMat = new THREE.MeshStandardMaterial({ polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const runwayGeo = pavementPlane(RUNWAY_CONFIG.width, RUNWAY_CONFIG.length);
+  const runwayMat = new THREE.MeshStandardMaterial();
   const designatorMap = createDesignatorTexture(['36', '18']);
   applyPavementDetail(runwayMat, 'runway', { ...runwaySize, designatorMap });
   disposables.push(runwayGeo, runwayMat, designatorMap);
