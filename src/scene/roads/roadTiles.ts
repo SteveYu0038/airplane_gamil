@@ -1,7 +1,7 @@
 /**
  * V5 道路、鐵路與水系向量分塊：二進位解析、類別樣式與帶狀網格產生（純函式，可單元測試）。
  *
- * 分塊格式（little endian，由 tools/world/build_roads_v02.py 產生）：
+ * 分塊格式（little endian，由 tools/world/build_roads_v03.py 產生）：
  *   'RD02' | nLines u32 | nPolys u32 | nPiers u32
  *   線：kind u8 | 端點旗標 u8 | nPts u16 | nPts × (int16 x, int16 z)
  *       橋梁另有 nPts × int16 橋面海拔（0.1 m；nPts 為奇數時補 2 位元組）；端點旗標 1＝起點接地、2＝終點接地

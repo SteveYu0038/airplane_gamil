@@ -6,7 +6,7 @@ import { KIND_STYLE, RoadKind, type BridgePier, type RoadLine } from './roadTile
  * 斷面尺寸依一般公路橋比例推估，是遊戲設定，不是實測值。
  */
 
-/** 梁深（橋面到梁底，m）；與 build_roads_v02.py 的 GIRDER_M 一致 */
+/** 梁深（橋面到梁底，m）；與 build_roads_v03.py 的 GIRDER_M 一致 */
 export const GIRDER_DEPTH_M = 1.7;
 const PARAPET_H_M = 1.0;
 const PARAPET_W_M = 0.35;

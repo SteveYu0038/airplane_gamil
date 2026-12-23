@@ -195,9 +195,10 @@ const HEAP_FRAGMENT = /* glsl */ `
   #include <fog_pars_fragment>
   #include <logdepthbuf_pars_fragment>
   // 由六個軸向的亮度混合出任意方向的受光（權重＝方向分量平方，總和為 1）
-  float lit(vec3 a, vec3 b, vec3 d, float back) {
+  // back.x：背面透光的倍率；back.y：背面透光的收斂程度（見 main 的說明）
+  float lit(vec3 a, vec3 b, vec3 d, vec2 back) {
     vec3 w = d * d;
-    return w.x * (d.x > 0.0 ? a.r : b.r) + w.y * (d.y > 0.0 ? a.g : b.g) + w.z * (d.z > 0.0 ? a.b : b.b * back);
+    return w.x * (d.x > 0.0 ? a.r : b.r) + w.y * (d.y > 0.0 ? a.g : b.g) + w.z * (d.z > 0.0 ? a.b : b.b * back.x / (1.0 + b.b * back.y));
   }
   void main() {
     #include <logdepthbuf_fragment>
@@ -226,15 +227,22 @@ const HEAP_FRAGMENT = /* glsl */ `
     float toward = max(dot(viewDir, uSunDir), 0.0);
     // 透光的亮邊只出現在後方沒有其他雲體的地方
     float open = vInfo.z * vInfo.z;
-    float sun = lit(a.rgb, b.rgb, normalize(vSun), open * (1.0 + 1.1 * pow(toward, 5.0))) * vInfo.z;
+    // 逆光：貼圖的背面透光在輪廓內側一圈接近 1（光線路徑短、幾乎沒有被遮擋），但那裡的雲也薄、散射的光少；
+    // 直接使用會在輪廓、雲底與前後雲體交界處描出一圈亮線。以 x / (1 + kx) 收斂亮部、保留暗部的起伏，
+    // 只有靠近太陽方向時放寬，留下自然的透光亮邊
+    float halo = pow(toward, 12.0);
+    float sun = lit(a.rgb, b.rgb, normalize(vSun), vec2(open * (1.0 + 0.6 * halo), mix(4.0, 1.6, halo))) * vInfo.z;
     // 雲體交疊處：薄邊不應比後方的雲亮；單獨的薄邊透光但散射量少，逆光時不會變成一圈白線
     sun *= mix(smoothstep(-0.35, 0.75, alpha), smoothstep(-0.55, 0.60, alpha), open);
+    // 雲底：同一朵雲的各塊雲體雲底相接，逆光時不該各自露出一條透亮的底邊（看起來像疊在一起的盤子）
+    float belly = 1.0 - smoothstep(${(2 * HEAP_BASE - 1 + 0.02).toFixed(3)}, ${(2 * HEAP_BASE - 1 + 0.34).toFixed(3)}, vUv.y);
+    sun *= 1.0 - 0.6 * belly * max(-normalize(vSun).z, 0.0);
     // 順光時每一面都直接受光，明暗只剩下凹處較少的多重散射：以六個方向的平均亮度當成凹陷程度
     // （貼圖實測 0.26～0.50）；貼圖的正面受光沒有自我遮蔽，幾乎是定值
     float cave = 1.0 - smoothstep(0.27, 0.50, dot(a.rgb + b.rgb, vec3(1.0 / 6.0)));
     sun *= 1.0 - mix(0.18, 0.74, max(normalize(vSun).z, 0.0)) * cave;
-    float sky = lit(a.rgb, b.rgb, vSky, 1.0) * 0.72 + dot(a.rgb + b.rgb, vec3(1.0 / 6.0)) * 0.28;
-    float ground = lit(a.rgb, b.rgb, -vSky, 1.0);
+    float sky = lit(a.rgb, b.rgb, vSky, vec2(1.0, 0.0)) * 0.72 + dot(a.rgb + b.rgb, vec3(1.0 / 6.0)) * 0.28;
+    float ground = lit(a.rgb, b.rgb, -vSky, vec2(1.0, 0.0));
     sky *= 1.0 - 0.35 * cave;
     sun *= 1.0 + grain * close * 0.22;
     // 由下往上看：雲底只有透下來的光，厚處灰、邊緣薄處較亮

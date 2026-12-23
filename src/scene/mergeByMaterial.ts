@@ -2,6 +2,23 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /**
+ * 複製成獨立的一般屬性。Meshopt 壓縮後的屬性為交錯格式，要先拆開才能合併；three 內建的 clone()
+ * 會逐次在主控台輸出提示，並先放進一般陣列，載入機場時會執行數千次，因此直接以型別陣列複製。
+ */
+export function separateAttribute(at: THREE.BufferAttribute | THREE.InterleavedBufferAttribute): THREE.BufferAttribute {
+  if (!(at as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute) return (at as THREE.BufferAttribute).clone();
+  const il = at as THREE.InterleavedBufferAttribute;
+  const src = il.data.array;
+  const { stride } = il.data;
+  const out = new (src.constructor as Float32ArrayConstructor)(il.count * il.itemSize);
+  for (let i = 0, k = 0; i < il.count; i++) {
+    const o = i * stride + il.offset;
+    for (let j = 0; j < il.itemSize; j++) out[k++] = src[o + j];
+  }
+  return new THREE.BufferAttribute(out, il.itemSize, il.normalized);
+}
+
+/**
  * 依材質合併靜態網格（Q2）：同一材質、同一組頂點屬性的網格合併成一個，降低繪製呼叫。
  * 座標以 root 為基準（root 本身不可有父物件變換）；回傳新群組，原網格不再使用。
  */
@@ -18,14 +35,13 @@ export function mergeByMaterial(root: THREE.Object3D, disposables: Array<{ dispo
       keep.push(m);
       return;
     }
-    const g = m.geometry.clone();
-    // Meshopt 壓縮後的法向量為交錯屬性：先拆成一般屬性才能合併
-    for (const [name, at] of Object.entries(g.attributes)) {
-      const il = at as THREE.InterleavedBufferAttribute;
-      if (il.isInterleavedBufferAttribute) g.setAttribute(name, il.clone());
+    const g = new THREE.BufferGeometry();
+    for (const name of ['position', 'normal', 'uv']) {
+      const at = m.geometry.attributes[name];
+      if (at) g.setAttribute(name, separateAttribute(at));
     }
+    if (m.geometry.index) g.setIndex(m.geometry.index.clone());
     g.applyMatrix4(m.matrixWorld);
-    for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
     const attrs = Object.keys(g.attributes)
       .sort()
       .map((n) => {

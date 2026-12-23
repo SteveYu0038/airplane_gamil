@@ -7,7 +7,7 @@ import { applyPavementDetail, applyPaintWear, pavementWet, designatorGlyphsAvail
 import { centrelineColor, papiWhiteness, PAPI_OFFSETS_DEG } from './airportLights';
 import { createLampField, setLampLevel } from './lampField';
 import { REGIONAL_AIRPORTS, taxiLamps } from './airportSite';
-import { COCKPIT_DIFFUSE, SKY_DIFFUSE, installSkyLight, useCockpitSkyLight } from './atmosphere/skyLight';
+import { COCKPIT_DIFFUSE, SKY_DIFFUSE, WATER_DIFFUSE_DEFINE, installSkyLight, useCockpitSkyLight, useWaterSkyLight } from './atmosphere/skyLight';
 import { sunGlint } from './atmosphere/sunState';
 import { sunShadowNormalBias } from './environmentRig';
 
@@ -122,6 +122,11 @@ test('天空漫射光比例：著色器片段已改寫，座艙材質以 define 
   const mat = new THREE.MeshStandardMaterial();
   useCockpitSkyLight([mat]);
   assert.ok(mat.defines && 'SKY_DIFFUSE_COCKPIT' in mat.defines);
+  // 陰影不偏深藍：一般材質的漫射與粗糙反射降低彩度，水面維持原本比例
+  assert.ok(chunk.includes('skyIrradiance') && chunk.includes('smoothstep( 0.55, 0.95, material.roughness )'));
+  const water = new THREE.MeshStandardMaterial();
+  useWaterSkyLight(water);
+  assert.ok(water.defines && WATER_DIFFUSE_DEFINE in water.defines && chunk.includes(`defined( ${WATER_DIFFUSE_DEFINE} )`));
 });
 
 test('太陽陰影偏移：仰角愈低、陰影解析度愈低，偏移愈大，並限制在 0.04～0.3 m', () => {
