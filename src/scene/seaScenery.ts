@@ -19,7 +19,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { sampleTerrainHeight } from '../sim/terrainData';
-import { lighthouseSites, taiwanLonLatToGame } from './lighthouseSites';
+import { LIGHTHOUSES, taiwanLonLatToGame } from './lighthouseSites';
 import { createGlowPoints, type GlowPoint } from './port/glowPoints';
 import type { KitItem } from './port/kitBatch';
 import type { PortKits } from './port/portKits';
@@ -339,7 +339,7 @@ export function buildSeaScenery(kits: PortKits): SeaSceneryBundle {
     }
   }
 
-  const lighthouses = lighthouseSites().map((site) => ({ ...site, y: sampleTerrainHeight(site.x, site.z), probeT: 0 }));
+  const lighthouses = LIGHTHOUSES.map((site) => ({ ...site, y: sampleTerrainHeight(site.x, site.z), probeT: 0 }));
 
   const dolphins: Array<{ cx: number; cz: number; heading: number; phase: number; period: number; id: number }> = [];
   for (const pod of DOLPHIN_PODS) {
