@@ -14,7 +14,14 @@ export interface RoadManifest {
   origin_z: number;
   tile_size_m: number;
   unit_m: number;
+  /** 不在本島資料夾的分塊（離島）：鍵值 → 資料夾 */
+  folders?: Readonly<Record<string, string>>;
 }
+
+/** 本島道路資料 */
+const MAIN_DIR = 'roads/v03';
+/** 金門縣與澎湖縣的道路資料；分塊方式與原點同本島，鍵值不重複 */
+const ISLANDS_DIR = 'roads/islands_v01';
 
 const MAX_CACHED = 24;
 let manifestPromise: Promise<RoadManifest | null> | null = null;
@@ -28,11 +35,22 @@ export function loadRoadManifest(): Promise<RoadManifest | null> {
   if (!manifestPromise || manifestBase !== base) {
     manifestBase = base;
     cache.clear();
-    manifestPromise = fetch(`${base}roads/v03/manifest.json`)
-      .then((r) => (r.ok ? (r.json() as Promise<RoadManifest>) : null))
-      .catch(() => null);
+    const read = (dir: string) =>
+      fetch(`${base}${dir}/manifest.json`)
+        .then((r) => (r.ok ? (r.json() as Promise<RoadManifest>) : null))
+        .catch(() => null);
+    manifestPromise = Promise.all([read(MAIN_DIR), read(ISLANDS_DIR)]).then(([main, islands]) => mergeManifests(main, islands, ISLANDS_DIR));
   }
   return manifestPromise;
+}
+
+/** 合併本島與離島的分塊清單；離島清單缺少或分塊方式不同時只用本島 */
+export function mergeManifests(main: RoadManifest | null, islands: RoadManifest | null, dir: string): RoadManifest | null {
+  if (!main || !islands) return main;
+  if (islands.origin_x !== main.origin_x || islands.origin_z !== main.origin_z || islands.tile_size_m !== main.tile_size_m || islands.unit_m !== main.unit_m) return main;
+  const own = new Set(main.tiles);
+  const extra = islands.tiles.filter((k) => !own.has(k));
+  return { ...main, tiles: [...main.tiles, ...extra], folders: Object.fromEntries(extra.map((k) => [k, dir])) };
 }
 
 export function tileCenter(m: RoadManifest, key: string): { cx: number; cz: number } {
@@ -40,7 +58,7 @@ export function tileCenter(m: RoadManifest, key: string): { cx: number; cz: numb
   return { cx: m.origin_x + (ix + 0.5) * m.tile_size_m, cz: m.origin_z + (iz + 0.5) * m.tile_size_m };
 }
 
-/** 沒有道路資料的離島：機場巡場道路自成一個分塊（不下載），鍵值為前綴＋機場代碼 */
+/** 離島道路資料讀不到時：機場巡場道路自成一個分塊（不下載），鍵值為前綴＋機場代碼 */
 const AIRFIELD_KEY = 'af_';
 /** 離島機場道路分塊的半邊長（m） */
 const AIRFIELD_HALF_M = 3000;
@@ -80,7 +98,7 @@ export function loadRoadTile(m: RoadManifest, key: string): Promise<RoadTile | n
   const base = getWorldBaseUrl();
   if (base === null || !m.tiles.includes(key)) return Promise.resolve(null);
   const { cx, cz } = tileCenter(m, key);
-  const p = fetch(`${base}roads/v03/r_${key}.bin`)
+  const p = fetch(`${base}${m.folders?.[key] ?? MAIN_DIR}/r_${key}.bin`)
     .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`HTTP ${r.status}`))))
     .then((buf) => {
       const h = m.tile_size_m / 2;

@@ -9,7 +9,7 @@ import { FACADE_TYPES, type FacadeType } from './buildings/facadeAtlas';
 import { isNearLighthouse } from './lighthouseSites';
 import { isInPortYard, loadPortFor, portReadyFor } from './portLayout';
 import { RectPlacer, type Rect } from './suburb/rectPlacer';
-import { FOOTPRINT, TINTS, townTypes, valueNoise, weighted } from './suburb/suburbLayout';
+import { FOOTPRINT, TINTS, townTypes, valueNoise, weighted, type HouseStyle } from './suburb/suburbLayout';
 import {
   LANDCOVER,
   getAirportBlendFactor,
@@ -130,7 +130,7 @@ export function buildTaiwanCities(field: BuildingField): TaiwanCitiesBundle {
   const special = createCitySpecials();
   group.add(special.group);
   disposables.push(special);
-  /** 建立一座城市的建築，交給共用的繪製系統；沒有道路資料時（離島、舊版世界資料）以網格散布。每隔一段工作 yield 一次，由 runJobs 分幀執行 */
+  /** 建立一座城市的建築，交給共用的繪製系統；沒有道路資料時（讀取失敗、舊版世界資料）以網格散布。每隔一段工作 yield 一次，由 runJobs 分幀執行 */
   const buildCity = function* (city: CityZone, roads?: readonly RoadLine[], onWater: (x: number, z: number) => boolean = () => false): Generator<void> {
     seedFor(city.id);
     const citySpecials: CitySpecialSite[] = [];
@@ -140,13 +140,16 @@ export function buildTaiwanCities(field: BuildingField): TaiwanCitiesBundle {
     const rects: Rect[] = [];
     const chunks = new Map<string, { x: number; z: number; data: number[]; topM: number }>();
     // 離島（金門、澎湖）：區域內為 1:1 比例，閩南合院與 2–4 層街屋
-    const kinmen = !!city.region;
+    const island = !!city.region;
     // 近景套件地區風格：離島、嘉義以南（遊戲 z > 80 km，約北緯 23.6° 以南）、其餘北中部
     const south = city.z > 80000;
-    const style: CityStyle = kinmen ? 'island' : south ? 'south' : 'north';
+    const style: CityStyle = island ? 'island' : south ? 'south' : 'north';
+    const houses: HouseStyle = city.region === 'kinmen' || city.region === 'penghu' ? city.region : south ? 'south' : 'north';
+    // 離島城鎮的公寓比例：金城、馬公較高，其餘鄉鎮以街屋與古厝為主（遊戲設定）
+    const urbanity = !island || city.radius_m >= 1000 ? 1 : 0.5;
     const cells: Array<{ x: number; z: number; dc: number }> = [];
     // 離島聚落為緊密的合院與街屋，格距縮小（區域內為 1:1 比例）
-    const step = kinmen ? 26 : SPACING;
+    const step = island ? 26 : SPACING;
     for (let gx = city.x - r; gx <= city.x + r; gx += step) {
       for (let gz = city.z - r; gz <= city.z + r; gz += step) {
         const dc = Math.hypot(gx - city.x, gz - city.z) / r;
@@ -225,12 +228,12 @@ export function buildTaiwanCities(field: BuildingField): TaiwanCitiesBundle {
     const highChanceAt = (jx: number, jz: number, dc: number) => {
       const near101 = tower101 ? Math.hypot(jx - tower101.x, jz - tower101.z) : 1e9;
       // 台北信義一帶（101 周邊 3 km）與市中心較多高樓
-      return { near101, chance: kinmen ? 0 : name === '台北盆地' ? (near101 < 2500 ? 0.12 : 0.05 * (1 - dc)) : 0.02 * (1 - dc) };
+      return { near101, chance: island ? 0 : name === '台北盆地' ? (near101 < 2500 ? 0.12 : 0.05 * (1 - dc)) : 0.02 * (1 - dc) };
     };
     let count = 0;
     let work = 0;
     yield;
-    if (roads && roads.length && !kinmen) {
+    if (roads && roads.length) {
       // V5 沿街配置：沿道路兩側臨街擺放、正面朝路；沒有道路的空地不蓋
       const placer = new FrontagePlacer(roads, { minX: city.x - r, maxX: city.x + r, minZ: city.z - r, maxZ: city.z + r }, city);
       for (const q of reserved) placer.reserve(q.x, q.z, q.r);
@@ -252,9 +255,9 @@ export function buildTaiwanCities(field: BuildingField): TaiwanCitiesBundle {
         if (rand() < 0.1 + dc * 0.45) continue;
         // 高樓只臨主要道路、縣道與鄉道（巷道不蓋高樓，比例提高以維持與網格版相近的高樓數）
         // 市中心主要道路旁的百貨商場（數量為遊戲設定）
-        const mall = (a.kind === RoadKind.primary || a.kind === RoadKind.secondary) && dc < 0.65 && rand() < MALL_CHANCE;
+        const mall = !island && (a.kind === RoadKind.primary || a.kind === RoadKind.secondary) && dc < 0.65 && rand() < MALL_CHANCE;
         const h = mall ? 38 + rand() * 14 : a.kind <= 5 && rand() < chance * 3 ? 40 + rand() * (near101 < 2500 ? 110 : 50) : 0;
-        const type = (mall ? 'TW_Mall_9F' : h > 0 ? pickKitName({ kind: 'tower', x: a.x, z: a.z, w: 30, d: 30, h, floors: Math.round(h / 3.3) }, () => true) : weighted(townTypes(a.kind, south, 1 - dc * 0.6), rand())) as FacadeType;
+        const type = (mall ? 'TW_Mall_9F' : h > 0 ? pickKitName({ kind: 'tower', x: a.x, z: a.z, w: 30, d: 30, h, floors: Math.round(h / 3.3) }, () => true) : weighted(townTypes(a.kind, houses, urbanity * (1 - dc * 0.6)), rand())) as FacadeType;
         const f = FOOTPRINT[type];
         const w = f.w * (h > 0 ? 0.85 + rand() * 0.35 : 0.8 + rand() * 0.3);
         const depth = h > 0 ? 0.85 + rand() * 0.3 : 1;
@@ -266,21 +269,21 @@ export function buildTaiwanCities(field: BuildingField): TaiwanCitiesBundle {
         count++;
       }
     } else {
-      // 沒有道路資料（舊版世界資料、離島）：沿用網格散布，由市中心往外越外圍越稀疏
+      // 沒有道路資料（舊版世界資料、讀取失敗）：沿用網格散布，由市中心往外越外圍越稀疏
       cells.sort((a, b) => a.dc - b.dc);
       const placer = new RectPlacer([], { minX: city.x - r, maxX: city.x + r, minZ: city.z - r, maxZ: city.z + r });
       for (const c of cells) {
         if (count >= cap) break;
         if (++work % 24 === 0) yield;
-        const jx = c.x + (rand() - 0.5) * (kinmen ? 6 : 22);
-        const jz = c.z + (rand() - 0.5) * (kinmen ? 6 : 22);
+        const jx = c.x + (rand() - 0.5) * (island ? 6 : 22);
+        const jz = c.z + (rand() - 0.5) * (island ? 6 : 22);
         if (rand() < 0.25 + c.dc * 0.35) continue; // 街道與空地
-        if (!siteOk(jx, jz, 0.18, kinmen ? 14 : 24)) continue;
+        if (!siteOk(jx, jz, 0.18, island ? 14 : 24)) continue;
         // 同一聚落朝向相近（以 180 m 的平滑雜訊決定），偶有轉 90° 的側屋
         const rot = valueNoise(jx / 180, jz / 180, 3) * Math.PI * 2 + (rand() < 0.2 ? Math.PI / 2 : 0) + (rand() - 0.5) * 0.08;
         const rectOf = (w: number, d: number): Rect => ({ x: jx, z: jz, ux: Math.cos(rot), uz: -Math.sin(rot), hw: w / 2, hd: d / 2 });
         const { near101, chance } = highChanceAt(jx, jz, c.dc);
-        if (kinmen && rand() < 0.35 + c.dc * 0.4) {
+        if (island && rand() < 0.35 + c.dc * 0.4) {
           // 傳統聚落：金門為紅磚閩南古厝與少量洋樓，澎湖為硓𥑮石古厝（比例為遊戲設定，需驗證）
           const old: FacadeType = city.region === 'penghu' ? 'TW_Coral_House' : rand() < 0.07 ? 'TW_Yanglou' : 'TW_Minnan_House';
           const q = rectOf(FOOTPRINT[old].w * (0.82 + rand() * 0.22), FOOTPRINT[old].d * (0.82 + rand() * 0.2));
@@ -292,7 +295,7 @@ export function buildTaiwanCities(field: BuildingField): TaiwanCitiesBundle {
         }
         const h = rand() < chance ? 40 + rand() * (near101 < 2500 ? 110 : 50) : 0;
         // 公寓、透天厝：4–8 層；外圍較矮。金門城鎮以 2–4 層街屋為主（一般印象，需驗證）
-        const floors = h > 0 ? Math.round(h / 3.3) : kinmen ? Math.max(2, Math.round(2 + rand() * 2.4 - c.dc)) : Math.max(2, Math.round(4 + rand() * 4 - c.dc * 2));
+        const floors = h > 0 ? Math.round(h / 3.3) : island ? Math.max(2, Math.round(2 + rand() * 2.4 - c.dc)) : Math.max(2, Math.round(4 + rand() * 4 - c.dc * 2));
         if (h > 0 && !siteOk(jx, jz, 0.18, topOf(h))) continue;
         const type = pickKitName({ kind: h > 0 ? 'tower' : 'low', x: jx, z: jz, w: 14 + rand() * 16, d: 12 + rand() * 18, h: h || floors * 3.2, floors, style }, () => true) as FacadeType;
         const f = FOOTPRINT[type];
@@ -329,15 +332,12 @@ export function buildTaiwanCities(field: BuildingField): TaiwanCitiesBundle {
     }
   };
 
-  // 啟動時建立：離島區域（地形已整區載入）與分塊已預載的城市（主機場、松山、花蓮周邊）；
-  // 其餘城市（宜蘭、中南部等）等相機接近、所在分塊載入後才建立，避免以 500 m 總覽網格取樣造成建築浮空或陷入地面
+  // 啟動時建立：分塊已預載的城市（主機場、松山、花蓮周邊）；
+  // 其餘城市（宜蘭、中南部、離島等）等相機接近、所在分塊載入後才建立，避免以 500 m 總覽網格取樣造成建築浮空或陷入地面
   const pending: CityZone[] = [];
   const roadReady: CityZone[] = [];
   for (const city of cities) {
-    if (city.region) {
-      // 離島區域：v01 道路資料不含離島（投影不同），沿用網格散布
-      jobs.push({ city, run: buildCity(city) });
-    } else if (tilesReadyAround(city.x, city.z, city.radius_m * 1.4) && portReadyFor(city.x, city.z, city.radius_m * 1.4)) {
+    if (!city.region && tilesReadyAround(city.x, city.z, city.radius_m * 1.4) && portReadyFor(city.x, city.z, city.radius_m * 1.4)) {
       roadReady.push(city);
     } else {
       pending.push(city);

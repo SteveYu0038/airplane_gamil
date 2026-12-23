@@ -5,9 +5,9 @@
 輸出：src/sim/airfieldPlan.ts
 
 輸入都在 repo 內：
-  public/world/world_layout_v10.json                 機場位置、航向、跑道長寬
+  public/world/world_layout_v11.json                 機場位置、航向、跑道長寬
   tools/blender/data/airport_layout_*_osm.json       場站配置（OpenStreetMap，ODbL-1.0）
-  public/world/roads/v03/                            水面多邊形（圍籬避開河道、外環道路過河改為橋）
+  public/world/roads/v03/、roads/islands_v01/        水面多邊形（圍籬避開河道、外環道路過河改為橋）
 
 做法：
 1. 圍界＝跑道地帶、滑行道、停機坪、建物、停車場與場內道路各自外擴後的閉合範圍，簡化成多邊形並把轉角修圓。
@@ -23,11 +23,11 @@ from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import linemerge, unary_union
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-LAYOUT = json.load(open(os.path.join(ROOT, 'public/world/world_layout_v10.json'), encoding='utf-8'))
+LAYOUT = json.load(open(os.path.join(ROOT, 'public/world/world_layout_v11.json'), encoding='utf-8'))
 DATA = os.path.join(ROOT, 'tools/blender/data')
 SITES = {'main': json.load(open(os.path.join(DATA, 'airport_layout_main_osm.json'), encoding='utf-8'))['main'],
          **{k: v for k, v in json.load(open(os.path.join(DATA, 'airport_layout_regional_osm.json'), encoding='utf-8')).items() if isinstance(v, dict)}}
-ROADS = os.path.join(ROOT, 'public/world/roads/v03')
+ROADS = [os.path.join(ROOT, 'public/world/roads', d) for d in ('v03', 'islands_v01')]
 
 # strip＝圍界離跑道中心線的最小距離（m）；around＝圍界外、資料標為機場的土地改成什麼
 AIRPORTS = {
@@ -65,15 +65,16 @@ def rounded(p, tol, r):
 
 def water_near(ap, to_local, reach=3200):
     """機場附近的水面多邊形與線狀水道，轉成跑道座標（橫向、縱向）"""
-    m = json.load(open(os.path.join(ROADS, 'manifest.json'), encoding='utf-8'))
+    sets = [(d, json.load(open(os.path.join(d, 'manifest.json'), encoding='utf-8'))) for d in ROADS]
+    m = sets[0][1]                    # 兩份資料的分塊方式相同，鍵值不重複
     s, u = m['tile_size_m'], m['unit_m']
     out, lines = [], []
-    for key in m['tiles']:
+    for folder, key in [(d, k) for d, q in sets for k in q['tiles']]:
         ix, iz = map(int, key.split('_'))
         x0, z0 = m['origin_x'] + ix * s, m['origin_z'] + iz * s
         if ap['x'] + reach < x0 or ap['x'] - reach > x0 + s or ap['z'] + reach < z0 or ap['z'] - reach > z0 + s:
             continue
-        b = open(os.path.join(ROADS, f'r_{key}.bin'), 'rb').read()
+        b = open(os.path.join(folder, f'r_{key}.bin'), 'rb').read()
         assert b[:4] == b'RD02'
         nl, npoly, npier = struct.unpack_from('<3I', b, 4)
         o = 16

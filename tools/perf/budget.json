@@ -22,13 +22,13 @@
       "models/landmark_taipei_101.glb",
       "models/landmarks_base.glb",
       "models/landmarks_north.glb",
-      "world/world_layout_v10.json",
+      "world/world_layout_v11.json",
       "world/overview_v03.bin",
       "world/sat/v01/overview.webp",
       "world/region_kinmen_height_v02.bin",
-      "world/region_kinmen_landcover_v02.bin",
+      "world/region_kinmen_landcover_v03.bin",
       "world/region_penghu_height_v01.bin",
-      "world/region_penghu_landcover_v01.bin",
+      "world/region_penghu_landcover_v02.bin",
       "world/region_isl_windmill_height_v01.bin",
       "world/region_isl_windmill_landcover_v01.bin",
       "world/region_isl_bluebay_height_v01.bin",
@@ -68,6 +68,11 @@
         "name": "道路",
         "dir": "world/roads/v03",
         "pattern": "^r_(\\d+_\\d+)\\.bin$"
+      },
+      {
+        "name": "離島道路",
+        "dir": "world/roads/islands_v01",
+        "pattern": "^r_(-?\\d+_\\d+)\\.bin$"
       }
     ]
   },

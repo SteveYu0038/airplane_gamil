@@ -255,7 +255,7 @@ interface WorldData {
 let worldData: WorldData | null = null;
 
 const WORLD_BASE_URL = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
-const WORLD_LAYOUT_FILE = 'world_layout_v10.json';
+const WORLD_LAYOUT_FILE = 'world_layout_v11.json';
 
 /** 啟動時預先載入各機場周邊多少公尺內的分塊（出發機場可任選，降落與起飛都要精確地形） */
 const AIRPORT_PRELOAD_RADIUS_M = 8000;
@@ -599,6 +599,11 @@ function computeWorldBounds(): WorldRect {
 
 function contains(g: GridData, x: number, z: number): boolean {
   return x >= g.ox && z >= g.oz && x <= g.ox + (g.cols - 1) * g.sp && z <= g.oz + (g.rows - 1) * g.sp;
+}
+
+/** (x, z) 所在附加區域的代號（金門 kinmen、澎湖 penghu、主題島 isl_*）；本島與海上為 null */
+export function regionIdAt(x: number, z: number): string | null {
+  return worldData?.regions.find((r) => contains(r, x, z))?.id ?? null;
 }
 
 /** 找出包含 (x, z) 的網格：附加區域 → 已載入分塊 → v02 主網格 → 總覽網格；都不包含時回傳 null */

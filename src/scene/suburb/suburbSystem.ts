@@ -8,6 +8,7 @@ import {
   isInAirfield,
   isInAnyRunwayCorridor,
   isInLandmarkSite,
+  regionIdAt,
   sampleGroundCover,
   sampleLandcover,
   sampleTerrainHeight,
@@ -18,7 +19,7 @@ import { isInPortYard, portReadyFor } from '../portLayout';
 import { setTownDistance } from '../terrainDetail';
 import type { TreeObstacles } from '../vegetation/vegetationSystem';
 import type { Rect, RectPlacer } from './rectPlacer';
-import { layoutSuburb, type SiteKind, type SuburbSite } from './suburbLayout';
+import { layoutSuburb, type HouseStyle, type SiteKind, type SuburbSite } from './suburbLayout';
 
 /**
  * 市郊房屋串流：以 960 m 分塊跟隨相機，每幀只花約 2 ms 產生配置，離開範圍即釋放。
@@ -94,6 +95,12 @@ function linesIn(tile: RoadTile, x0: number, z0: number, x1: number, z1: number)
   return tile.lines.filter((_, i) => b[i * 4] <= x1 && b[i * 4 + 2] >= x0 && b[i * 4 + 1] <= z1 && b[i * 4 + 3] >= z0);
 }
 
+/** 房屋樣式：離島依所在區域，本島以嘉義為界 */
+function houseStyleAt(x: number, z: number): HouseStyle {
+  const id = regionIdAt(x, z);
+  return id === 'kinmen' || id === 'penghu' ? id : z > SOUTH_Z ? 'south' : 'north';
+}
+
 /** 世界資料取樣，以 20 m 格快取：配置時同一處會問很多次 */
 function siteFor(cell: Pick<Cell, 'x' | 'z' | 'onWater'>): SuburbSite {
   const n = CHUNK_M / GRID_M + 3;
@@ -127,7 +134,7 @@ function siteFor(cell: Pick<Cell, 'x' | 'z' | 'onWater'>): SuburbSite {
     }
   }
   return {
-    south: cell.z > SOUTH_Z,
+    style: houseStyleAt(cell.x + CHUNK_M / 2, cell.z + CHUNK_M / 2),
     urbanity: land ? town / land : 0,
     kindAt: (x, z) => {
       const j = Math.round((x - ox) / GRID_M);
