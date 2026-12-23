@@ -1,8 +1,8 @@
 /**
- * 4:3 寬版座艙顯示器畫面（A350-1000 v03 起，6 面 15 吋螢幕）
+ * 4:3 寬版座艙顯示器畫面（A350-1000 v03 起，15 吋螢幕；v19 起共 8 面）
  *
  * 畫布 512 × 384，第一列為螢幕上緣。畫面為遊戲用簡化示意，配置參考長程廣體客機座艙常見的資訊分區
- * （主飛行、導航、發動機與警示、系統），非 Airbus 實機顯示格式。
+ * （主飛行、導航、發動機與警示、系統、資訊），非 Airbus 實機顯示格式。
  */
 import { getFlapLabel, type AircraftPhysicsState, type FlightTelemetry } from '../sim/flightPhysics';
 import {
@@ -432,4 +432,125 @@ export function drawSd(ctx: CanvasRenderingContext2D, t: FlightTelemetry, physic
   ctx.stroke();
   text(ctx, `GS ${Math.round(t.groundSpeedKnots)} KT`, 20, 360, WHITE, 16, 'left');
   text(ctx, `WIND ${hdg3(t.windFromDeg)}/${Math.round(t.windSpeedKt)}`, 492, 360, CYAN, 16, 'right');
+}
+
+/** 3° 下滑道每海里下降高度（ft）：6076 × tan 3° */
+const FT_PER_NM_3DEG = 318.4;
+
+/**
+ * 資訊螢幕（OIS，A350 主儀表板兩側外側）：飛航摘要、風分量、下降剖面與最近一次落地。
+ * 內容只取自遊戲既有的遙測資料；版面為遊戲用簡化示意，非實機資訊系統畫面。
+ */
+export function drawOis(ctx: CanvasRenderingContext2D, t: FlightTelemetry, physics: AircraftPhysicsState): void {
+  // 標題列
+  ctx.fillStyle = '#16324a';
+  ctx.fillRect(0, 0, WIDE_W, 34);
+  text(ctx, 'FLT INFO', 12, 18, WHITE, 18, 'left');
+  text(ctx, 'B-35010', 500, 18, CYAN, 17, 'right');
+
+  // 風：以機頭朝上的羅盤顯示，並換算為頂風與側風分量
+  const cx = 116;
+  const cy = 142;
+  const r = 78;
+  ctx.strokeStyle = GREY;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = WHITE;
+  for (let d = 0; d < 360; d += 30) {
+    const a = ((relAngle(d, t.headingDeg) - 90) * Math.PI) / 180;
+    const inner = d % 90 === 0 ? r - 12 : r - 7;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner);
+    ctx.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+    ctx.stroke();
+    if (d % 90 === 0) text(ctx, 'NESW'[d / 90], cx + Math.cos(a) * (r - 24), cy + Math.sin(a) * (r - 24), WHITE, 15);
+  }
+  // 本機輪廓（機頭朝上）
+  ctx.strokeStyle = YELLOW;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - 24);
+  ctx.lineTo(cx, cy + 22);
+  ctx.moveTo(cx - 22, cy + 4);
+  ctx.lineTo(cx, cy - 6);
+  ctx.lineTo(cx + 22, cy + 4);
+  ctx.moveTo(cx - 9, cy + 22);
+  ctx.lineTo(cx + 9, cy + 22);
+  ctx.stroke();
+  const windRel = (relAngle(t.windFromDeg, t.headingDeg) * Math.PI) / 180;
+  if (t.windSpeedKt >= 2) {
+    // 箭頭由風的來向指向本機
+    const a = windRel - Math.PI / 2;
+    const tip = r - 34;
+    const px = cx + Math.cos(a) * tip;
+    const py = cy + Math.sin(a) * tip;
+    ctx.strokeStyle = CYAN;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * (r + 6), cy + Math.sin(a) * (r + 6));
+    ctx.lineTo(px, py);
+    ctx.moveTo(px + Math.cos(a + 0.5) * 12, py + Math.sin(a + 0.5) * 12);
+    ctx.lineTo(px, py);
+    ctx.lineTo(px + Math.cos(a - 0.5) * 12, py + Math.sin(a - 0.5) * 12);
+    ctx.stroke();
+  }
+  const head = Math.round(t.windSpeedKt * Math.cos(windRel));
+  const cross = Math.round(t.windSpeedKt * Math.sin(windRel));
+
+  // 右側資料欄
+  const row = (y: number, label: string, value: string, color = GREEN) => {
+    text(ctx, label, 226, y, WHITE, 16, 'left');
+    text(ctx, value, 500, y, color, 18, 'right');
+  };
+  row(58, 'WIND', `${hdg3(t.windFromDeg)}/${Math.round(t.windSpeedKt)} KT`, CYAN);
+  row(86, head >= 0 ? 'HEADWIND' : 'TAILWIND', `${Math.abs(head)} KT`, head < -10 ? AMBER : GREEN);
+  row(114, 'CROSSWIND', cross === 0 ? '0 KT' : `${cross > 0 ? 'R' : 'L'} ${Math.abs(cross)} KT`, Math.abs(cross) > 25 ? AMBER : GREEN);
+  row(142, 'MASS', `${(physics.config.mass / 1000).toFixed(0)} T`);
+  row(170, 'LOAD', `${t.gLoad.toFixed(2)} G`, t.gLoad > 2.5 || t.gLoad < 0 ? AMBER : GREEN);
+  row(198, 'AOA', `${t.aoaDeg.toFixed(1)}°`);
+
+  // 下降剖面：以目前離地高度換算 3° 下滑所需距離
+  ctx.strokeStyle = GREY;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(4, 236);
+  ctx.lineTo(508, 236);
+  ctx.moveTo(306, 236);
+  ctx.lineTo(306, 380);
+  ctx.stroke();
+  text(ctx, 'DESCENT 3°', 12, 256, WHITE, 16, 'left');
+  ctx.strokeStyle = WHITE;
+  ctx.beginPath();
+  ctx.moveTo(20, 366);
+  ctx.lineTo(290, 366);
+  ctx.stroke();
+  if (t.onGround) {
+    text(ctx, 'ON GROUND', 155, 318, GREEN, 20);
+  } else {
+    ctx.strokeStyle = CYAN;
+    ctx.setLineDash([8, 6]);
+    ctx.beginPath();
+    ctx.moveTo(30, 286);
+    ctx.lineTo(280, 366);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = YELLOW;
+    ctx.beginPath();
+    ctx.arc(30, 286, 5, 0, Math.PI * 2);
+    ctx.fill();
+    text(ctx, `${(t.aglFeet / FT_PER_NM_3DEG).toFixed(1)} NM`, 290, 296, GREEN, 20, 'right');
+    // 目前地速下維持 3° 所需下沉率
+    text(ctx, `V/S ${-Math.round((t.groundSpeedKnots * FT_PER_NM_3DEG) / 60 / 10) * 10}`, 290, 322, CYAN, 16, 'right');
+  }
+
+  // 最近一次落地
+  text(ctx, 'LAST LDG', 318, 256, WHITE, 16, 'left');
+  if (t.lastTouchdownFpm === null) {
+    text(ctx, '---', 412, 306, GREY, 24);
+  } else {
+    text(ctx, `${Math.round(Math.abs(t.lastTouchdownFpm))}`, 412, 302, t.hardLanding ? AMBER : GREEN, 30);
+    text(ctx, 'FT/MIN', 412, 332, WHITE, 15);
+    if (t.hardLanding) text(ctx, 'HARD', 412, 360, AMBER, 17);
+  }
 }
