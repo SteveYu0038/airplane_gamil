@@ -14,6 +14,7 @@ import {
   LANDCOVER,
 } from './terrainData';
 import { loadWorldFixture } from './worldFixture';
+import { airfieldPlan, insidePlan } from './airfield';
 
 const world = loadWorldFixture();
 const { layout } = world;
@@ -117,15 +118,38 @@ test('機場場站：主機場與松山場站壓平到機場標高、花蓮場�
   setWorldDataForTesting(null);
 });
 
-test('機場用地：跑道兩側 140 m、跑道頭外 300 m 與場站都算在內（道路與河道不進入），市區不算', () => {
+test('機場用地：跑道兩側 140 m（松山緊鄰市區與基隆河，為 100 m）、跑道頭外 300 m 都算在內（道路與河道不進入），市區不算', () => {
   setWorldDataForTesting(world);
   for (const a of getAirports()) {
     const t = (a.heading_deg * Math.PI) / 180;
     const at = (along: number, cross: number) => [a.x + Math.sin(t) * along + Math.cos(t) * cross, a.z - Math.cos(t) * along + Math.sin(t) * cross] as const;
     for (const along of [-0.5 * a.length_m - 250, -900, 0, 900, 0.5 * a.length_m + 250]) {
-      for (const cross of [-135, 0, 135]) assert.ok(isAirfieldGround(...at(along, cross)), `${a.id} (${along}, ${cross})`);
+      const half = a.id === 'songshan' ? 95 : 135;
+      for (const cross of [-half, 0, half]) assert.ok(isAirfieldGround(...at(along, cross)), `${a.id} (${along}, ${cross})`);
     }
   }
   assert.equal(isAirfieldGround(16786.7, 3796), false, '台北 101 周邊不是機場用地');
+  setWorldDataForTesting(null);
+});
+
+test('跑道延伸線：航向台天線與機房在圍界內，進場燈不立在外環道路上', () => {
+  setWorldDataForTesting(world);
+  for (const a of getAirports()) {
+    const plan = airfieldPlan(a.id);
+    if (!plan) continue;
+    for (const s of [-1, 1]) {
+      const end = s * a.length_m * 0.5;
+      // 天線寬 40 m、機房在末端外 312 m（airfieldDetails.ts）；圍籬在圍界內 8 m，再留 10 m
+      for (const across of [-20, 0, 20]) assert.ok(insidePlan(plan, across, end + s * (315 + 18)), `${a.id} 航向台`);
+      for (let k = 1; k <= 15; k++) {
+        for (let i = 2; i < plan.ring.length; i += 2) {
+          const [ax, ay, bx, by] = plan.ring.slice(i - 2, i + 2);
+          if (ax > 0 === bx > 0) continue;
+          const y = ay + ((by - ay) * -ax) / (bx - ax);
+          assert.ok(Math.abs(y - (end + s * k * 60)) > 7, `${a.id} 第 ${k} 排進場燈在外環道路上`);
+        }
+      }
+    }
+  }
   setWorldDataForTesting(null);
 });

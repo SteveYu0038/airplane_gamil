@@ -24,6 +24,7 @@ import { buildFantasyRealm, type FantasyRealmBundle } from './fantasy/fantasyRea
 import { buildSouthLandmarks } from './southLandmarks';
 import { buildLandmarkSystem, type LandmarkRange, type LandmarkStats } from './landmarks/landmarkSystem';
 import { buildAirfieldDetails } from './airfieldDetails';
+import { AirfieldFences } from './airfieldFence';
 import { createTerrainStreamer } from './terrainStreamer';
 import type { ProceduralTexturePack } from './proceduralTextures';
 import type { SatelliteRange } from './terrainSatellite';
@@ -253,6 +254,9 @@ export function buildIslandWorld(
   // 機場地面細節（Q2）：滑行道標誌牌、進場燈架、儀降天線
   const airfieldDetails = buildAirfieldDetails();
   group.add(airfieldDetails.group);
+  // 機場圍籬：沿圍界規劃
+  const fences = new AirfieldFences(terrain);
+  group.add(fences.group);
 
   // 市郊房屋：沿道路串流，主要城市之外的市街與農村
   const suburbs = new SuburbSystem(buildings, metropolis.occupancy ?? (() => []));
@@ -306,6 +310,7 @@ export function buildIslandWorld(
     landmarks.update(seaCam, elapsedTime);
     secondaryAirports.update(seaCam, elapsedTime, dt);
     mainAirport.update(seaCam, elapsedTime, dt);
+    fences.update(seaCam, dt);
     airportLights.update(seaCam);
     sockMesh.rotation.y = 0.25 + Math.sin(elapsedTime * 2.4) * 0.16;
     sockMesh.rotation.z = Math.sin(elapsedTime * 3.8) * 0.07;
@@ -347,6 +352,7 @@ export function buildIslandWorld(
     setAirportDetail: (m) => {
       mainAirport.setDetailDistance(m);
       secondaryAirports.setDetailDistance(m);
+      fences.setDetailDistance(m);
     },
     setLandmarkRange: (r) => {
       landmarks.setRange(r);
@@ -378,6 +384,7 @@ export function buildIslandWorld(
       themeIslands.dispose();
       fantasy.dispose();
       airfieldDetails.dispose();
+      fences.dispose();
       airportLights.dispose();
       mainAirport.dispose();
       disposables.forEach((d) => d.dispose());

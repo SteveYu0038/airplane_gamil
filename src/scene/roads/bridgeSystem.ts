@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { WorldRect } from '../../sim/terrainData';
 import { DETAIL_NOISE_GLSL } from '../terrainDetail';
-import { DeckIndex, createSolidSink, deckProfile, emitDeck, emitPier, lineDistances, splitLine, type SolidSink } from './bridgeMesh';
-import type { BridgePier, RoadLine, RoadTile } from './roadTiles';
+import { DeckIndex, createSolidSink, deckProfile, emitCulvert, emitDeck, emitPier, lineDistances, splitLine, type SolidSink } from './bridgeMesh';
+import type { BridgePier, CulvertWall, RoadLine, RoadTile } from './roadTiles';
 
 /**
  * 橋梁與高架結構的串流：每個 10 km 道路分塊再分成 4×4 格，只建立相機附近 distanceM 內的格子，
@@ -19,6 +19,7 @@ interface Cell {
   rect: WorldRect;
   lines: RoadLine[];
   piers: BridgePier[];
+  walls: CulvertWall[];
   mesh: THREE.Mesh | null;
   dirty: boolean;
   builtAt: number;
@@ -96,11 +97,12 @@ export class BridgeSystem {
       for (let ix = 0; ix < CELLS; ix++) {
         const minX = rect.minX + ix * sx;
         const minZ = rect.minZ + iz * sz;
-        cells.push({ rect: { minX, maxX: minX + sx, minZ, maxZ: minZ + sz }, lines: [], piers: [], mesh: null, dirty: false, builtAt: -1e9 });
+        cells.push({ rect: { minX, maxX: minX + sx, minZ, maxZ: minZ + sz }, lines: [], piers: [], walls: [], mesh: null, dirty: false, builtAt: -1e9 });
       }
     }
     const tile: Tile = { source: [...data.lines.filter((l) => l.bridge), ...approaches], indexed: 0, decks: new DeckIndex(), cells, rect, skip };
     for (const p of data.piers) this.cellOf(tile, p.x, p.z).piers.push(p);
+    for (const w of data.walls ?? []) this.cellOf(tile, w[0], w[1]).walls.push(w);
     this.tiles.set(key, tile);
   }
 
@@ -198,7 +200,7 @@ export class BridgeSystem {
     for (const tile of this.tiles.values()) {
       if (tile.indexed < tile.source.length) continue;
       for (const cell of tile.cells) {
-        if (!cell.lines.length && !cell.piers.length) continue;
+        if (!cell.lines.length && !cell.piers.length && !cell.walls.length) continue;
         const d = Math.hypot(rectDistance(cell.rect, cam.x, cam.z), Math.max(0, cam.y - 1500));
         if (d > this.distanceM + (cell.mesh ? RELEASE_MARGIN_M : 0) || this.distanceM <= 0) {
           this.release(cell);
@@ -217,10 +219,11 @@ export class BridgeSystem {
     while (job.next < cell.lines.length) {
       const line = cell.lines[job.next++];
       const d = lineDistances(line.pts);
-      emitDeck(sink, line, -1, deckProfile(line, this.surface, d), tile.decks, tile.skip, d);
+      emitDeck(sink, line, -1, deckProfile(line, this.surface, d), tile.decks, line.airfield ? undefined : tile.skip, d);
       if ((job.next & 7) === 0 && performance.now() - t0 > budgetMs) return false;
     }
-    for (const p of cell.piers) if (!tile.skip?.(p.x, p.z)) emitPier(sink, p, this.surface(p.x, p.z));
+    for (const p of cell.piers) if (p.airfield || !tile.skip?.(p.x, p.z)) emitPier(sink, p, this.surface(p.x, p.z));
+    for (const w of cell.walls) emitCulvert(sink, w, this.surface);
     return true;
   }
 

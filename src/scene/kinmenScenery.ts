@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import {
   LANDCOVER,
   getWorldLayout,
-  isInAirportSite,
+  isInAirfield,
   isInAnyRunwayCorridor,
   sampleLandcover,
   sampleTerrainHeight,
@@ -202,7 +202,7 @@ export function buildKinmenScenery(): KinmenSceneryBundle {
       const row = Math.abs((((x * 0.45 + z * 0.89) % 120) + 120) % 120 - 60);
       if (row > 4 || rand() < 0.3) continue;
     }
-    if (isInAnyRunwayCorridor(x, z) || isInAirportSite(x, z, 60)) continue;
+    if (isInAnyRunwayCorridor(x, z) || isInAirfield(x, z, 26)) continue;
     const y = sampleTerrainHeight(x, z);
     if (y < 1.5 || sampleTerrainSlope(x, z) > 0.55) continue;
     const s = 0.8 + rand() * 0.6;
