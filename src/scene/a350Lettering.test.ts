@@ -37,3 +37,14 @@ test('兩側文字都由左往右讀：星標在字尾，左側偏機尾、右�
   assert.ok(pick(points, 1, 22.2, 23.05, 6.9, 7.7).length >= 9, '右側星標');
   assert.equal(pick(points, 1, 13.3, 14.2).length + pick(points, -1, 22.2, 23.05, 6.9, 7.7).length, 0);
 });
+
+test('遠距貼片涵蓋兩側全部文字，與文字網格的前後範圍一致', async () => {
+  const read = await model;
+  const [text, far] = [read('SLX_A350_Fuselage_Lettering'), read('SLX_A350_Fuselage_LetteringFar')];
+  for (const side of [-1, 1] as const) {
+    for (const [y0, y1] of [[14.8, 21.6], [26.4, 29.3], [-21.8, -18.6], [-25.9, -23.7]]) {
+      const [a, b] = [text, far].map((list) => range(pick(list, side, y0, y1, 4.3, 7.3).map((p) => -p[2])));
+      assert.ok(Math.abs(a[0] - b[0]) < 0.12 && Math.abs(a[1] - b[1]) < 0.12, `${side} ${a} ／ ${b}`);
+    }
+  }
+});
