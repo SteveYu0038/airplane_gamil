@@ -23,12 +23,21 @@ export const FACADE_TYPES = [
   'TW_Office_28F',
   'TW_Factory_Metal',
   'TW_Sanheyuan',
+  'TW_Office_Glass_24F',
+  'TW_Office_Stone_16F',
+  'TW_Residential_30F',
+  'TW_Complex_15F',
+  'TW_Mall_9F',
+  'TW_Minnan_House',
+  'TW_Coral_House',
+  'TW_Yanglou',
 ] as const;
 export type FacadeType = (typeof FACADE_TYPES)[number];
 
 export const VIEWS = 5;
-const CELL_W = 128;
-const CELL_H = 256;
+/** 每格大小（像素）；窗光圖集為一半 */
+export const CELL_W = 128;
+export const CELL_H = 256;
 /** 每列放兩種建築 */
 const COLS = VIEWS * 2;
 const ROWS = Math.ceil(FACADE_TYPES.length / 2);
@@ -48,6 +57,7 @@ export interface BoxDims {
 
 export interface FacadeAtlas {
   color: THREE.WebGLRenderTarget;
+  /** 夜間窗光（rgb）與玻璃程度（a），解析度為一半 */
   emissive: THREE.WebGLRenderTarget;
   dims: BoxDims[];
 }
@@ -135,6 +145,7 @@ const BAKE_FRAGMENT = /* glsl */ `
   precision highp float;
   uniform sampler2D uMap;
   uniform sampler2D uEmissive;
+  uniform sampler2D uOrm;
   uniform vec3 uEmissiveColor;
   uniform float uMode;
   uniform float uWall;
@@ -147,7 +158,10 @@ const BAKE_FRAGMENT = /* glsl */ `
     if (uMode < 0.5) c *= 1.0 - 0.55 * smoothstep(0.15, 2.6, vDepth - uWall);
     else c *= uEmissiveColor;
     // 不透明度：俯視圖以 0.5 標示主屋頂、1 標示加蓋，讓加蓋的頂面能剪出輪廓
-    gl_FragColor = vec4(sqrt(clamp(c, 0.0, 1.0)), uTop > 0.5 && vDepth > uWall + 0.3 ? 0.5 : 1.0);
+    float a = uTop > 0.5 && vDepth > uWall + 0.3 ? 0.5 : 1.0;
+    // 窗光圖集的不透明度改存玻璃程度（粗糙度越低越接近 1）
+    if (uMode > 0.5) a = clamp((0.62 - texture2D(uOrm, vUv).g) / 0.45, 0.0, 1.0);
+    gl_FragColor = vec4(clamp(c, 0.0, 1.0), a);
   }
 `;
 const COPY_VERTEX = /* glsl */ `
@@ -164,17 +178,19 @@ const COPY_FRAGMENT = /* glsl */ `
 const DIRS = [new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 0, -1), new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 1, 0)];
 
 export function bakeFacadeAtlas(renderer: THREE.WebGLRenderer, kit: CityKit, prev?: FacadeAtlas): FacadeAtlas {
-  const make = () =>
-    new THREE.WebGLRenderTarget(CELL_W * COLS, CELL_H * ROWS, {
+  const make = (k: number) =>
+    new THREE.WebGLRenderTarget(CELL_W * COLS * k, CELL_H * ROWS * k, {
       depthBuffer: false,
       generateMipmaps: true,
       minFilter: THREE.LinearMipmapLinearFilter,
       magFilter: THREE.LinearFilter,
       anisotropy: 4,
+      // sRGB 格式：縮小層級以線性亮度平均，遠看時窗戶與牆面混色才不會偏暗
+      colorSpace: THREE.SRGBColorSpace,
     });
-  const atlas: FacadeAtlas = { color: prev?.color ?? make(), emissive: prev?.emissive ?? make(), dims: [] };
+  const atlas: FacadeAtlas = { color: prev?.color ?? make(1), emissive: prev?.emissive ?? make(0.5), dims: [] };
   // 每格先畫到兩倍大小、多重取樣的暫存目標，再縮小貼進圖集；用完即釋放
-  const cell = new THREE.WebGLRenderTarget(CELL_W * 2, CELL_H * 2, { samples: 4, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+  const cell = new THREE.WebGLRenderTarget(CELL_W * 2, CELL_H * 2, { samples: 4, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, colorSpace: THREE.SRGBColorSpace });
   const src = kit.material;
   const mat = new THREE.RawShaderMaterial({
     vertexShader: BAKE_VERTEX,
@@ -183,6 +199,7 @@ export function bakeFacadeAtlas(renderer: THREE.WebGLRenderer, kit: CityKit, pre
     uniforms: {
       uMap: { value: src.map },
       uEmissive: { value: src.emissiveMap ?? src.map },
+      uOrm: { value: src.roughnessMap },
       uEmissiveColor: { value: new THREE.Vector3(src.emissive.r, src.emissive.g, src.emissive.b) },
       uMode: { value: 0 },
       uWall: { value: 0 },
@@ -246,15 +263,14 @@ export function bakeFacadeAtlas(renderer: THREE.WebGLRenderer, kit: CityKit, pre
         mat.uniforms.uWall.value = D - wall;
       }
       cam.updateProjectionMatrix();
-      const x = ((t % 2) * VIEWS + v) * CELL_W;
-      const y = Math.floor(t / 2) * CELL_H;
-      for (const [mode, rt] of [[0, atlas.color], [1, atlas.emissive]] as const) {
+      for (const [mode, rt, k] of [[0, atlas.color, 1], [1, atlas.emissive, 0.5]] as const) {
+        const [x, y, w, h] = [((t % 2) * VIEWS + v) * CELL_W * k, Math.floor(t / 2) * CELL_H * k, CELL_W * k, CELL_H * k];
         mat.uniforms.uMode.value = mode;
         renderer.setRenderTarget(cell);
         renderer.clear(true, true, true);
         renderer.render(scene, cam);
-        rt.viewport.set(x, y, CELL_W, CELL_H);
-        rt.scissor.set(x, y, CELL_W, CELL_H);
+        rt.viewport.set(x, y, w, h);
+        rt.scissor.set(x, y, w, h);
         rt.scissorTest = true;
         rt.texture.generateMipmaps = t === FACADE_TYPES.length - 1 && v === VIEWS - 1;
         renderer.setRenderTarget(rt);
@@ -266,8 +282,8 @@ export function bakeFacadeAtlas(renderer: THREE.WebGLRenderer, kit: CityKit, pre
   });
 
   for (const rt of [atlas.color, atlas.emissive]) {
-    rt.viewport.set(0, 0, CELL_W * COLS, CELL_H * ROWS);
-    rt.scissor.set(0, 0, CELL_W * COLS, CELL_H * ROWS);
+    rt.viewport.set(0, 0, rt.width, rt.height);
+    rt.scissor.set(0, 0, rt.width, rt.height);
     rt.scissorTest = false;
   }
   renderer.setRenderTarget(prevTarget);

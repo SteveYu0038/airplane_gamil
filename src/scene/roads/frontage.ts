@@ -1,3 +1,4 @@
+import { RectPlacer, type Rect } from '../suburb/rectPlacer';
 import { KIND_STYLE, RoadKind, type RoadLine } from './roadTiles';
 
 /**
@@ -27,37 +28,29 @@ export interface FrontageAnchor {
 export interface Placement {
   x: number;
   z: number;
-  /** three.js 繞 Y 旋轉：本地 X 軸（建築寬度 w）沿道路 */
+  /** three.js 繞 Y 旋轉：正面（套件的 +Z）朝向道路，本地 X 軸（建築寬度 w）沿道路 */
   rot: number;
-}
-
-interface Seg {
-  ax: number;
-  az: number;
-  bx: number;
-  bz: number;
-  halfW: number;
+  rect: Rect;
 }
 
 const FRONTAGE_KINDS = new Set<number>([RoadKind.primary, RoadKind.secondary, RoadKind.tertiary, RoadKind.residential, RoadKind.minor]);
 
 export class FrontagePlacer {
-  private readonly segGrid = new Map<number, Seg[]>();
-  private readonly occGrid = new Map<number, Array<{ x: number; z: number; r: number }>>();
+  private readonly placer: RectPlacer;
   readonly anchors: FrontageAnchor[] = [];
 
   constructor(
     lines: readonly RoadLine[],
-    private readonly bounds: { minX: number; maxX: number; minZ: number; maxZ: number },
+    bounds: { minX: number; maxX: number; minZ: number; maxZ: number },
     center: { x: number; z: number },
     stepM = 12,
-    private readonly cell = 48,
-    private readonly setback = 2.5
+    private readonly setback = 1.5
   ) {
-    const pad = 200;
+    this.placer = new RectPlacer(lines, bounds);
     for (const ln of lines) {
       const style = KIND_STYLE[ln.kind];
-      if (!style) continue;
+      // 臨街錨點（橋上不蓋）
+      if (!style || !FRONTAGE_KINDS.has(ln.kind) || ln.bridge) continue;
       const halfW = style.widthM * 0.5;
       const p = ln.pts;
       const n = p.length / 2;
@@ -66,11 +59,7 @@ export class FrontagePlacer {
         const az = p[i * 2 - 1];
         const bx = p[i * 2];
         const bz = p[i * 2 + 1];
-        if (Math.max(ax, bx) < bounds.minX - pad || Math.min(ax, bx) > bounds.maxX + pad) continue;
-        if (Math.max(az, bz) < bounds.minZ - pad || Math.min(az, bz) > bounds.maxZ + pad) continue;
-        this.addSeg({ ax, az, bx, bz, halfW });
-        // 臨街錨點（橋上不蓋）
-        if (!FRONTAGE_KINDS.has(ln.kind) || ln.bridge) continue;
+        if (Math.max(ax, bx) < bounds.minX || Math.min(ax, bx) > bounds.maxX || Math.max(az, bz) < bounds.minZ || Math.min(az, bz) > bounds.maxZ) continue;
         const len = Math.hypot(bx - ax, bz - az);
         if (len < 1) continue;
         const dx = (bx - ax) / len;
@@ -91,110 +80,16 @@ export class FrontagePlacer {
     this.anchors.sort((a, b) => a.dist - b.dist);
   }
 
-  private key(ix: number, iz: number): number {
-    return (ix + 32768) * 65536 + (iz + 32768);
-  }
-
-  private addSeg(sg: Seg): void {
-    const c = this.cell;
-    const r = sg.halfW + 1;
-    const ix0 = Math.floor((Math.min(sg.ax, sg.bx) - r) / c);
-    const ix1 = Math.floor((Math.max(sg.ax, sg.bx) + r) / c);
-    const iz0 = Math.floor((Math.min(sg.az, sg.bz) - r) / c);
-    const iz1 = Math.floor((Math.max(sg.az, sg.bz) + r) / c);
-    for (let ix = ix0; ix <= ix1; ix++) {
-      for (let iz = iz0; iz <= iz1; iz++) {
-        const k = this.key(ix, iz);
-        let list = this.segGrid.get(k);
-        if (!list) this.segGrid.set(k, (list = []));
-        list.push(sg);
-      }
-    }
-  }
-
-  /** (x, z) 半徑 r 內是否壓到任何道路（距離 < 道路半寬 + r） */
-  hitsRoad(x: number, z: number, r: number): boolean {
-    const c = this.cell;
-    const ix0 = Math.floor((x - r) / c);
-    const ix1 = Math.floor((x + r) / c);
-    const iz0 = Math.floor((z - r) / c);
-    const iz1 = Math.floor((z + r) / c);
-    for (let ix = ix0; ix <= ix1; ix++) {
-      for (let iz = iz0; iz <= iz1; iz++) {
-        const list = this.segGrid.get(this.key(ix, iz));
-        if (!list) continue;
-        for (const sg of list) {
-          if (pointSegDist(x, z, sg) < sg.halfW + r) return true;
-        }
-      }
-    }
-    return false;
-  }
-
-  private hitsBuilding(x: number, z: number, r: number): boolean {
-    const c = this.cell;
-    // 占用圓登記在它涵蓋的每一格，查詢只需看自己涵蓋的格
-    const ix0 = Math.floor((x - r) / c);
-    const ix1 = Math.floor((x + r) / c);
-    const iz0 = Math.floor((z - r) / c);
-    const iz1 = Math.floor((z + r) / c);
-    for (let ix = ix0; ix <= ix1; ix++) {
-      for (let iz = iz0; iz <= iz1; iz++) {
-        const list = this.occGrid.get(this.key(ix, iz));
-        if (!list) continue;
-        for (const o of list) if (Math.hypot(o.x - x, o.z - z) < o.r + r) return true;
-      }
-    }
-    return false;
-  }
-
-  /** 另外保留的空間（廟宇、校園等） */
+  /** 另外保留的空間（廟宇、校園等）：邊長 2r 的方形 */
   reserve(x: number, z: number, r: number): void {
-    const c = this.cell;
-    const o = { x, z, r };
-    for (let ix = Math.floor((x - r) / c); ix <= Math.floor((x + r) / c); ix++) {
-      for (let iz = Math.floor((z - r) / c); iz <= Math.floor((z + r) / c); iz++) {
-        const k = this.key(ix, iz);
-        let list = this.occGrid.get(k);
-        if (!list) this.occGrid.set(k, (list = []));
-        list.push(o);
-      }
-    }
+    this.placer.add({ x, z, ux: 1, uz: 0, hw: r, hd: r });
   }
 
-  /**
-   * 在錨點放一棟寬 w（沿路）、深 d 的建築；成功時回傳中心與旋轉並登記占用。
-   * 占用以兩個圓近似矩形（臨街長排時彼此可以靠近，不會因外接圓太大而留下大縫）。
-   */
+  /** 在錨點放一棟寬 w（沿路）、深 d 的建築；不重疊、不壓到道路時登記占用並回傳中心與旋轉 */
   tryPlace(a: FrontageAnchor, w: number, d: number): Placement | null {
     const off = this.setback + d * 0.5;
-    const x = a.x + a.nx * off;
-    const z = a.z + a.nz * off;
-    if (x < this.bounds.minX || x > this.bounds.maxX || z < this.bounds.minZ || z > this.bounds.maxZ) return null;
-    const rIn = Math.min(w, d) * 0.5;
-    // 內切圓不能壓到道路；兩個子圓（沿長邊）不能與既有建築重疊
-    if (this.hitsRoad(x, z, rIn * 0.95)) return null;
-    const half = Math.max(w, d) * 0.5 - rIn;
-    const ux = w >= d ? a.dx : a.nx;
-    const uz = w >= d ? a.dz : a.nz;
-    const c1x = x + ux * half;
-    const c1z = z + uz * half;
-    const c2x = x - ux * half;
-    const c2z = z - uz * half;
-    const rr = rIn * 0.92;
-    if (this.hitsBuilding(c1x, c1z, rr) || this.hitsBuilding(c2x, c2z, rr)) return null;
-    if (half > 0.5 && (this.hitsRoad(c1x, c1z, rr * 0.9) || this.hitsRoad(c2x, c2z, rr * 0.9))) return null;
-    this.reserve(c1x, c1z, rr);
-    this.reserve(c2x, c2z, rr);
-    return { x, z, rot: Math.atan2(-a.dz, a.dx) };
+    const rect: Rect = { x: a.x + a.nx * off, z: a.z + a.nz * off, ux: -a.nz, uz: a.nx, hw: w / 2, hd: d / 2 };
+    if (!this.placer.tryAdd(rect)) return null;
+    return { x: rect.x, z: rect.z, rot: Math.atan2(-a.nx, -a.nz), rect };
   }
-}
-
-function pointSegDist(x: number, z: number, s: Seg): number {
-  const vx = s.bx - s.ax;
-  const vz = s.bz - s.az;
-  const l2 = vx * vx + vz * vz;
-  let t = l2 > 0 ? ((x - s.ax) * vx + (z - s.az) * vz) / l2 : 0;
-  t = Math.max(0, Math.min(1, t));
-  return Math.hypot(x - (s.ax + vx * t), z - (s.az + vz * t));
 }

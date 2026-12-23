@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BuildingField, type BuildingChunk, type BuildingFieldRange } from '../buildings/buildingField';
+import type { BuildingChunk, BuildingField, BuildingFieldRange } from '../buildings/buildingField';
 import { loadRoadsInRect } from '../roads/roadData';
 import type { RoadLine, RoadTile } from '../roads/roadTiles';
 import {
@@ -8,7 +8,6 @@ import {
   isInAirportSite,
   isInAnyRunwayCorridor,
   isInLandmarkSite,
-  isWorldDataLoaded,
   sampleLandcover,
   sampleTerrainHeight,
   tilesReadyAround,
@@ -36,7 +35,6 @@ export interface SuburbStats {
   chunks: number;
   pending: number;
   buildings: number;
-  nearBuildings: number;
   /** 最近產生分塊的平均耗時（毫秒／分塊） */
   genMsPerChunk: number;
 }
@@ -144,8 +142,6 @@ function siteFor(cell: { x: number; z: number }): SuburbSite {
 }
 
 export class SuburbSystem implements TreeObstacles {
-  readonly group: THREE.Group;
-  private readonly field = new BuildingField('Suburbs');
   private settings: SuburbSettings = { enabled: false, nearM: 0, farM: 0, shadowM: 0 };
   private readonly cells = new Map<string, Cell>();
   private readonly scanAt = new THREE.Vector3(Infinity, 0, 0);
@@ -154,26 +150,18 @@ export class SuburbSystem implements TreeObstacles {
   private genMs = 0;
   private disposed = false;
 
-  constructor(private readonly occupancy: OccupancyQuery) {
-    this.group = this.field.group;
-    this.group.visible = false;
-  }
-
-  prepare(renderer: THREE.WebGLRenderer): void {
-    if (isWorldDataLoaded()) this.field.prepare(renderer);
-  }
+  /** field 由主要城市與市郊共用（同一組近景實例與立面圖集） */
+  constructor(
+    private readonly field: BuildingField,
+    private readonly occupancy: OccupancyQuery
+  ) {}
 
   apply(s: SuburbSettings): void {
     this.settings = { ...s };
     this.field.setRange(s);
-    this.group.visible = s.enabled;
     this.scanAt.set(Infinity, 0, 0);
     if (!s.enabled) this.clear();
     this.syncGround();
-  }
-
-  setTimeOfDay(mode: 'day' | 'dusk'): void {
-    this.field.setTimeOfDay(mode);
   }
 
   /** 地面在房屋範圍內畫地坪，範圍外畫屋頂 */
@@ -242,7 +230,6 @@ export class SuburbSystem implements TreeObstacles {
       this.syncGround();
     }
     this.generate(Math.max(BUDGET_MS, dt * 1000 * 0.05));
-    this.field.update(cam);
   }
 
   private generate(budgetMs: number): void {
@@ -313,14 +300,14 @@ export class SuburbSystem implements TreeObstacles {
   }
 
   getStats(): SuburbStats {
-    const s = this.field.getStats();
-    return { ...s, pending: this.queue.filter((c) => c.state !== 'ready').length, genMsPerChunk: this.genMs };
+    let buildings = 0;
+    for (const c of this.cells.values()) buildings += c.chunk?.batch.count ?? 0;
+    return { chunks: this.cells.size, buildings, pending: this.queue.filter((c) => c.state !== 'ready').length, genMsPerChunk: this.genMs };
   }
 
   dispose(): void {
     this.disposed = true;
     this.clear();
-    this.field.dispose();
     setTownDistance(0);
   }
 }

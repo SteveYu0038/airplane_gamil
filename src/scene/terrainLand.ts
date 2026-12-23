@@ -104,6 +104,17 @@ vec3 tdTownGround(vec2 pos, float fw, float green, out float h) {
   return mix(mix(vec3(0.132, 0.129, 0.120), vec3(0.092, 0.110, 0.050), wild), c, tdLod(15.0, fw));
 }
 
+// 遠處斜看市街時，屋頂與街道大半被外牆擋住：回傳外牆相對於水平面的平均明暗（順光較亮、逆光較暗）。
+// 迎風面積比 0.30、天空光 0.25、街道反射光 0.24（相對於日光）為遊戲設定（需驗證）；實際畫出的建築已佔去一部分，故只取七成
+float tdWallTone(vec3 v) {
+  float h = length(v.xz);
+  float k = 0.30 * h / max(v.y, 0.05 * h);
+  float sun = uSunState.w, toward = dot(v.xz, uSunState.xz) / max(h, 1.0);
+  float wall = sun * (0.64 * max(toward, 0.0) + 0.24 * uSunState.y) + 0.125;
+  float ground = sun * uSunState.y + 0.25;
+  return mix(1.0, clamp(wall / ground, 0.3, 1.2), 0.7 * k / (1.0 + k));
+}
+
 // 遠處的市街屋頂：混凝土頂、鐵皮加蓋與巷弄暗縫
 vec3 tdRoofs(vec2 pos, float fw, out float h) {
   vec2 id;
@@ -170,6 +181,7 @@ export const LAND_ALBEDO_GLSL = /* glsl */ `
       lh = mix(h1, h2, roof);
       c = mix(far, g * pow(tone, 0.5), 0.80 * tdFadeMid * tdFlat);
     }
+    c *= mix(1.0, tdWallTone(cameraPosition - vTDWorld), smoothstep(1500.0, 4000.0, tdDist));
     diffuseColor.rgb = mix(diffuseColor.rgb, c, w);
     tdH = mix(tdH, lh * tdFadeMid, w);
     tdRough = mix(tdRough, -0.04, w);

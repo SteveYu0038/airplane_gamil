@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FrontagePlacer } from './frontage';
+import { rectsOverlap, segHitsRect } from '../suburb/rectPlacer';
+import { FrontagePlacer, type Placement } from './frontage';
 import { RoadKind, type RoadLine } from './roadTiles';
 
 const line = (kind: number, pts: number[], bridge = false): RoadLine => ({ kind, bridge, pts: new Float32Array(pts) });
@@ -25,20 +26,19 @@ test('建築沿路退縮、朝向道路且彼此不重疊、不壓到其他道�
     bounds,
     { x: 0, z: 0 }
   );
-  const placed: Array<{ x: number; z: number; rot: number }> = [];
+  const placed: Placement[] = [];
   for (const a of p.anchors) {
     const r = p.tryPlace(a, 12, 14);
     if (r) placed.push(r);
   }
   assert.ok(placed.length > 10);
   for (const b of placed) {
-    assert.equal(p.hitsRoad(b.x, b.z, 5.5), false, `(${b.x}, ${b.z}) 壓到道路`);
-    // rot 為 0 或 ±π/2（本地 X 沿道路）
-    const q = Math.abs(Math.sin(2 * b.rot));
-    assert.ok(q < 1e-6);
+    for (const r of [{ ax: -200, az: 0, bx: 200, bz: 0 }, { ax: 0, az: -200, bx: 0, bz: 200 }]) assert.equal(segHitsRect(r, b.rect, 2), false, `(${b.x}, ${b.z}) 壓到道路`);
+    // 正面（本地 +Z）朝向其中一條道路
+    const front = Math.max(Math.sin(b.rot) * -Math.sign(b.x), Math.cos(b.rot) * -Math.sign(b.z));
+    assert.ok(front > 0.99, `(${b.x}, ${b.z}) 沒有面向道路`);
   }
-  for (let i = 0; i < placed.length; i++)
-    for (let j = i + 1; j < placed.length; j++) assert.ok(Math.hypot(placed[i].x - placed[j].x, placed[i].z - placed[j].z) > 10);
+  for (let i = 0; i < placed.length; i++) for (let j = i + 1; j < placed.length; j++) assert.equal(rectsOverlap(placed[i].rect, placed[j].rect), false);
 });
 
 test('保留地（廟宇、101 周邊）內不放建築', () => {
