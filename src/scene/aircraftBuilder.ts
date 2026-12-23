@@ -11,6 +11,7 @@ import {
   type FlightControlInput,
   type FlightTelemetry,
 } from '../sim/flightPhysics';
+import type { AutopilotStatus } from '../sim/autopilot';
 import { loadAirbusModel, type AirbusModel } from './airbusModel';
 import type { ProceduralTexturePack } from './proceduralTextures';
 import type { TimeOfDay } from './environmentRig';
@@ -51,6 +52,7 @@ export interface AircraftRig {
     physics: AircraftPhysicsState;
     pilotInput: FlightControlInput | null;
     telemetry: FlightTelemetry | null;
+    autopilot?: AutopilotStatus | null;
   }) => void;
   /** 切換機型（會釋放前一個外部 GLB 並套用新外觀、陰影與機體可動件） */
   selectAircraft: (entry: AircraftCatalogEntry) => Promise<void>;
@@ -218,6 +220,7 @@ export function createAircraftRig(
     physics,
     pilotInput,
     telemetry,
+    autopilot,
   }) => {
     // Ground Contact Shadow 永遠依機型尺度與高度更新
     contactShadow.position.set(aircraftPos.x, groundY + 0.16, aircraftPos.z);
@@ -237,7 +240,7 @@ export function createAircraftRig(
     if (blenderModel) {
       blenderModel.scene.visible = true;
       hideAllProcedurals();
-      blenderModel.update({ dt, elapsedTime, physics, pilotInput, telemetry, timeOfDay, isCockpitView });
+      blenderModel.update({ dt, elapsedTime, physics, pilotInput, telemetry, autopilot, timeOfDay, isCockpitView });
       return;
     }
 

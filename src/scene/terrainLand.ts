@@ -5,6 +5,7 @@
  * x＝農地、y＝市街）即時畫出地面，不新增貼圖：
  * - 農地：約 600 m 的田區各有方向，切成長約 58 m、寬 15～29 m 的田塊；作物分為稻田（青綠、嫩綠、金黃）、
  *   灌水田（低粗糙度，會反射天空）、收割後、菜畦、休耕、翻土；田埂與每隔一列的農路。
+ * - 離島旱地（第六輪；aLand.w）：澎湖多為休耕的乾草地、灌叢與石牆圍起的小塊旱作，金門為高粱與小麥；沒有灌水田。
  * - 市街：近處為混凝土、柏油、雜草、泥土拼成的地坪；超過市郊房屋繪製距離（uTDTown）後改畫屋頂。
  * - 衛星影像的大範圍明暗保留；偏白的色調在所有距離都往作物與鋪面的平均色收斂，遠近才不會有色環。
  *
@@ -79,6 +80,61 @@ vec3 tdFarmland(vec2 pos, float fw, out float h, out float wet) {
   return mix(vec3(0.112, 0.146, 0.050), c, tdLod(26.0, fw));
 }
 
+// 離島旱地：dry 1＝澎湖（九成休耕）、0.5＝金門（高粱、小麥、花生輪作）。回傳顏色；h 高度（公尺）
+vec3 tdDryland(vec2 pos, float fw, float dry, out float h) {
+  vec2 id;
+  vec2 q = tdZone(pos, 420.0, id);
+  float isle = step(0.75, dry); // 1＝澎湖
+  // 地塊：澎湖小（約 12～20 × 26 m），金門較大（約 20～34 × 46 m）
+  float len = mix(46.0, 26.0, isle);
+  float row = floor(q.y / len);
+  float fy = q.y - row * len;
+  float wid = mix(20.0, 12.0, isle) + mix(14.0, 8.0, isle) * tdHash(vec2(row, id.x * 7.0 + id.y));
+  float qx = q.x + tdHash(vec2(row + 3.0, id.y)) * 60.0;
+  float col = floor(qx / wid);
+  float fx = qx - col * wid;
+  vec2 cell = vec2(col, row) + id * 31.0;
+  float r1 = tdHash(cell + 0.5), r2 = tdHash(cell + 61.0), r3 = tdHash(cell + 17.0);
+  // 雜訊座標轉向，避免與地塊平行
+  vec2 g = mat2(0.829, 0.559, -0.559, 0.829) * pos;
+  float n0 = tdNoise(g / 64.0 + 9.0), n1 = tdNoise(g / 13.0 + 4.0), n2 = tdNoise(g / 2.3 + 31.0), n3 = tdNoise(g / 0.35 + 7.0);
+  float l1 = tdLod(13.0, fw), l2 = tdLod(2.3, fw), l3 = tdLod(0.35, fw);
+  // 休耕地：枯黃與青綠交雜的草地，夾雜深綠灌叢
+  float hay = smoothstep(0.30, 0.85, n0 * 0.5 + mix(0.5, n1, l1) * 0.3 + r3 * 0.2);
+  vec3 grass = mix(vec3(0.072, 0.100, 0.034), vec3(0.164, 0.142, 0.072), hay);
+  float bush = smoothstep(0.50, 0.66, n0 * 0.45 + n1 * 0.35 + mix(0.5, n2, l2) * 0.20) * l1;
+  vec3 c = mix(grass, vec3(0.040, 0.066, 0.022), bush * 0.8);
+  c *= 1.0 + (n2 - 0.5) * 0.30 * l2 + (n3 - 0.5) * 0.45 * l3;
+  h = ((n2 - 0.5) * 0.12 * l2 + (n3 - 0.5) * 0.05 * l3) + bush * 0.7;
+  // 耕作中的地塊
+  float crop = step(mix(0.30, 0.88, isle), r1);
+  if (crop > 0.5) {
+    vec3 k;
+    float lines = 0.6;
+    if (isle > 0.5) {
+      k = r2 < 0.45 ? vec3(0.076, 0.136, 0.034) : r2 < 0.75 ? vec3(0.056, 0.104, 0.030) : vec3(0.150, 0.098, 0.062); // 花生、甘藷、翻土
+    } else {
+      k = r2 < 0.42 ? mix(vec3(0.205, 0.128, 0.052), vec3(0.150, 0.090, 0.044), r3) // 結穗的高粱
+        : r2 < 0.66 ? mix(vec3(0.255, 0.205, 0.082), vec3(0.215, 0.190, 0.070), r3) // 熟黃的小麥
+        : r2 < 0.84 ? vec3(0.082, 0.146, 0.036) : vec3(0.170, 0.094, 0.056); // 幼苗、紅土
+    }
+    float ln = sin((fx + (n1 - 0.5) * 0.25) / lines * 6.2831853) * tdLod(lines * 1.6, fw);
+    k = mix(k, vec3(0.135, 0.088, 0.054), clamp(-ln, 0.0, 1.0) * 0.45);
+    k *= 0.88 + 0.24 * mix(0.5, n1, l1) + (n2 - 0.5) * 0.24 * l2 + (n3 - 0.5) * 0.40 * l3;
+    c = k;
+    h = ln * 0.06 + (n3 - 0.5) * 0.05 * l3;
+  }
+  // 地界：澎湖為擋風的石牆（部分倒塌），金門為草埂
+  float d = min(min(fx, wid - fx), min(fy, len - fy));
+  float aa = max(fw * 0.7, 0.08);
+  float keep = mix(1.0, smoothstep(0.35, 0.55, n1 * 0.5 + r3 * 0.5), isle);
+  float wall = (1.0 - smoothstep(0.40 - aa * 0.5, 0.40 + aa, d)) * min(1.0, 0.8 / max(fw, 0.8)) * keep;
+  vec3 wallC = mix(vec3(0.092, 0.110, 0.042), vec3(0.150, 0.142, 0.124) * (0.7 + 0.6 * n3), isle);
+  c = mix(c, wallC, wall * 0.85);
+  h = mix(h, mix(0.15, 0.32, isle) * tdLod(1.6, fw), wall);
+  return mix(mix(vec3(0.150, 0.132, 0.062), vec3(0.100, 0.108, 0.046), isle), c, tdLod(19.0, fw));
+}
+
 // 市街地坪：混凝土、柏油、雜草、泥土拼貼
 vec3 tdTownGround(vec2 pos, float fw, float green, out float h) {
   vec2 id;
@@ -148,14 +204,15 @@ export const LAND_ALBEDO_GLSL = /* glsl */ `
   if (tdFarmW * (1.0 - tdAir) > 0.003) {
     // 影像偏暗處為樹叢、竹圍：保留原本的植被細節
     float w = tdFarmW * mix(0.35, 1.0, smoothstep(0.022, 0.055, tdLum0)) * (1.0 - tdAir);
-    vec3 avg = vec3(0.112, 0.146, 0.050);
+    float dry = vTDLand.w;
+    vec3 avg = mix(vec3(0.112, 0.146, 0.050), mix(vec3(0.150, 0.132, 0.062), vec3(0.100, 0.108, 0.046), step(0.75, dry)), step(0.25, dry));
     float tone = clamp(tdLum0 / 0.135, 0.55, 1.75);
     vec3 far = mix(tdSat0, avg * tone, 0.45) * mix(1.0, 0.80, smoothstep(0.16, 0.45, tdLum0));
     vec3 c = far;
     float lh = 0.0, wet = 0.0;
     float f = tdFadeMid * tdFlat;
     if (f > 0.002) {
-      vec3 crop = tdFarmland(vTDWorld.xz, tdFwGrass, lh, wet);
+      vec3 crop = dry > 0.25 ? tdDryland(vTDWorld.xz, tdFwGrass, dry, lh) : tdFarmland(vTDWorld.xz, tdFwGrass, lh, wet);
       c = mix(far, crop * pow(tone, 0.55), 0.82 * f);
     }
     diffuseColor.rgb = mix(diffuseColor.rgb, c, w);

@@ -55,3 +55,11 @@ test('地表夜間城市燈光：接在發光貼圖之後並綁定夜景 uniform
   assert.ok(s.fragmentShader.includes('uniform float uNight'));
   assert.ok(s.fragmentShader.indexOf('#include <emissivemap_fragment>') < s.fragmentShader.indexOf('* uNight;'));
 });
+
+test('地表夜間城市燈光：機場草皮、沙灘不發光，農地只留零星燈光', () => {
+  const mat = new THREE.MeshStandardMaterial({ bumpMap: new THREE.Texture() });
+  patchTerrainMaterial(mat);
+  const fs = compile(mat).fragmentShader;
+  const mask = fs.indexOf('urb *= (1.0 - tdAir)');
+  assert.ok(mask > 0 && mask < fs.indexOf('* uNight;'));
+});

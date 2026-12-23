@@ -16,12 +16,12 @@ export function seamOpacity(metresPerPixel: number, widthM = SEAM_WIDTH_M): numb
   return Math.min(1, widthM / Math.max(metresPerPixel, 1e-6));
 }
 
-/** 與 seamOpacity 相同的計算，插在 alphatest 之前。 */
-export function seamFadeChunk(widthM = SEAM_WIDTH_M): string {
+/** 與 seamOpacity 相同的計算，插在 alphatest 之前。strength 為近看時的最大不透明度。 */
+export function seamFadeChunk(widthM = SEAM_WIDTH_M, strength = 1): string {
   return `
   {
     float seamMpp = max(length(dFdx(vViewPosition)), length(dFdy(vViewPosition)));
-    diffuseColor.a *= min(1.0, ${widthM.toFixed(4)} / max(seamMpp, 1e-6));
+    diffuseColor.a *= ${strength.toFixed(3)} * min(1.0, ${widthM.toFixed(4)} / max(seamMpp, 1e-6));
   }`;
 }
 
@@ -29,7 +29,7 @@ export function seamFadeChunk(widthM = SEAM_WIDTH_M): string {
  * 把指定節點的材質換成會淡出的複本（共用同一份），其他使用原材質的零件不受影響。
  * 找不到的節點略過（舊版模型沒有這些零件）。回傳新建的材質，由呼叫端負責釋放。
  */
-export function applySeamFade(root: THREE.Object3D, nodeNames: readonly string[]): THREE.Material[] {
+export function applySeamFade(root: THREE.Object3D, nodeNames: readonly string[], strength = 1): THREE.Material[] {
   const clones = new Map<THREE.Material, THREE.MeshStandardMaterial>();
   for (const name of nodeNames) {
     root.getObjectByName(name)?.traverse((obj) => {
@@ -44,10 +44,10 @@ export function applySeamFade(root: THREE.Object3D, nodeNames: readonly string[]
         mat.onBeforeCompile = (shader) => {
           shader.fragmentShader = shader.fragmentShader.replace(
             '#include <alphatest_fragment>',
-            `${seamFadeChunk()}\n#include <alphatest_fragment>`
+            `${seamFadeChunk(SEAM_WIDTH_M, strength)}\n#include <alphatest_fragment>`
           );
         };
-        mat.customProgramCacheKey = () => 'seam-fade';
+        mat.customProgramCacheKey = () => `seam-fade-${strength}`;
         clones.set(src, mat);
       }
       mesh.material = mat;

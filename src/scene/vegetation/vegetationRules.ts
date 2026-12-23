@@ -39,6 +39,8 @@ export interface SiteSample {
   slope: number;
   /** 世界 z（判斷緯度） */
   z: number;
+  /** 離島的旱作程度（sampleDryland）：澎湖 1、金門 0.5、其他 0；季風強、樹木矮而稀 */
+  dryland?: number;
 }
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -86,6 +88,8 @@ export function treeDensity(s: SiteSample): number {
     default:
       return 0;
   }
+  // 澎湖東北季風強，喬木少，多為草地與矮灌叢；金門造林多，只略減
+  d *= 1 - 0.75 * smoothstep(0.5, 1, s.dryland ?? 0);
   // 懸崖（約 55° 以上）只零星長樹
   d *= 1 - 0.7 * smoothstep(1.1, 1.6, s.slope);
   return clamp01(d * treeline);
@@ -113,6 +117,8 @@ export function pickSpecies(s: SiteSample, r: number): Species {
   const e = realElevation(s.elevation);
   // 海岸防風林：木麻黃為主（以針葉樹形代表），夾雜闊葉樹
   if (s.cover === LANDCOVER.coastal) return r < 0.72 ? Species.Conifer : Species.Broadleaf;
+  // 離島：木麻黃（以針葉樹形代表）與低矮闊葉樹，不種檳榔、竹
+  if (s.dryland) return r < 0.45 ? Species.Conifer : Species.Broadleaf;
   const south = smoothstep(TROPIC_Z - 15000, TROPIC_Z + 15000, s.z);
   // 南部低海拔：農地多檳榔園、森林邊緣少量椰子與檳榔
   if (e < 350 && south > 0) {
@@ -133,7 +139,8 @@ export function pickSpecies(s: SiteSample, r: number): Species {
 export function heightFactor(s: SiteSample, r: number): number {
   const e = realElevation(s.elevation);
   const alpine = 1 - 0.45 * smoothstep(2900, 3600, e);
-  return (0.92 + r * 0.55) * alpine;
+  const wind = 1 - 0.45 * smoothstep(0.5, 1, s.dryland ?? 0);
+  return (0.92 + r * 0.55) * alpine * wind;
 }
 
 /** 把 sRGB 顏色（0～255）壓成一個浮點數（24 位元整數，float32 可精確表示）；著色器再拆回 */

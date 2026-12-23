@@ -5,3 +5,9 @@ import * as THREE from 'three';
  * xyz＝指向太陽的單位向量（世界座標），w＝直射光相對晴天白晝的強度 0～1（陰天、夜間趨近 0）。
  */
 export const sunState = { value: new THREE.Vector4(0, 1, 0, 1) };
+
+/**
+ * 太陽（月亮）在水面、濕地面形成反光帶的程度 0～1。日光穿過雲層後失去方向性，陰天只剩天空的漫射反射；
+ * 低角度的鏡面反射非常強，只靠直射光減弱仍看得到反光帶，所以另外以此淡出。
+ */
+export const sunGlint = { value: 1 };

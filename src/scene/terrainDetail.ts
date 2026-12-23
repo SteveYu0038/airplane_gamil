@@ -17,6 +17,7 @@ import { sunState } from './atmosphere/sunState';
  *
  * - 沙灘（第五輪）：由頂點屬性 aLand 指定，見 terrainCoast.ts；濕沙、漂流物、沙紋與濱海植物
  * - 農地與市街（第五輪）：由頂點屬性 aLand（地表分類）指定，見 terrainLand.ts；田塊、田埂、菜畦、市區地坪與遠處屋頂
+ * - 影像為海、地形為陸地處（第六輪）：機場墊高與海岸外移的地面，影像仍是海水色，改為草地或沙地（TERRAIN_SEA_FILL）
  *
  * 另有中尺度（26／47／60 m）變化，淡出距離為近景 3 倍，從進場高度就看得到。
  * 細節依像素涵蓋的地面大小（fwidth）逐層淡出，避免遠處閃爍，再以 uTDFar 做距離上限。
@@ -63,8 +64,8 @@ export function setTerrainDetail(s: Partial<TerrainDetailSettings>): void {
 }
 
 export const TERRAIN_DETAIL_VERTEX_PARS = /* glsl */ `
-attribute vec4 aLand; // x 農地、y 市街、z 沙灘與海床
-varying vec3 vTDLand;
+attribute vec4 aLand; // x 農地、y 市街、z 沙灘與海床、w 離島旱地（1 澎湖、0.5 金門）
+varying vec4 vTDLand;
 varying vec3 vTDWorld;
 varying vec3 vTDNormal;
 `;
@@ -73,7 +74,7 @@ varying vec3 vTDNormal;
 export const TERRAIN_DETAIL_VERTEX = /* glsl */ `
 vTDWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
 vTDNormal = normalize(mat3(modelMatrix) * objectNormal);
-vTDLand = aLand.xyz;
+vTDLand = aLand;
 `;
 
 /** 雜訊與逐層淡出函式（地形與機場鋪面共用） */
@@ -103,7 +104,7 @@ uniform float uTDFar;
 uniform vec2 uTDMow;
 uniform float uTDTown;
 uniform vec4 uSunState; // 指向太陽的方向、直射強度
-varying vec3 vTDLand;
+varying vec4 vTDLand;
 varying vec3 vTDWorld;
 varying vec3 vTDNormal;
 
@@ -136,10 +137,30 @@ vec3 tdAirfieldGrass(vec2 pos, float fw, out float h) {
 `;
 
 /**
+ * 衛星影像是海、遊戲地形卻是陸地的地方（機場墊高的外緣、海岸線外移處）：影像的海水色換成草地，沙灘範圍換成沙色。
+ * 判斷：藍對紅的比值高、且藍不低於綠太多。以全台分塊的 50 m 取樣點統計（docs/world-fixes-r6.md），
+ * 海拔 0.8～40 m 的農地與市街只有約 0.03% 會被判成海水，不會誤改一般地面。
+ */
+export const TERRAIN_SEA_FILL = /* glsl */ `
+{
+  vec3 a = diffuseColor.rgb;
+  float sea = smoothstep(1.5, 2.2, a.b / (a.r + 1e-4)) * smoothstep(0.74, 0.92, a.b / (max(a.r, a.g) + 1e-4))
+    * smoothstep(0.5, 1.2, vTDWorld.y) * (1.0 - smoothstep(30.0, 45.0, vTDWorld.y));
+  if (sea > 0.003) {
+    vec2 p = mat2(0.829, 0.559, -0.559, 0.829) * vTDWorld.xz;
+    float n = tdNoise(p / 73.0 + 19.0) * 0.6 + tdNoise(p / 21.0 + 5.0) * 0.4;
+    vec3 grass = mix(vec3(0.072, 0.104, 0.036), vec3(0.150, 0.146, 0.074), smoothstep(0.25, 0.75, n));
+    diffuseColor.rgb = mix(a, mix(grass, vec3(0.300, 0.262, 0.196), vTDLand.z), sea);
+  }
+}
+`;
+
+/**
  * 放在顏色決定之後（diffuseColor 已含衛星色／程序化色）。
  * 產生：diffuseColor 乘上細節、tdH（細節高度，給法線擾動）、tdRough（粗糙度偏移）。
  */
 export const TERRAIN_DETAIL_ALBEDO = /* glsl */ `
+${TERRAIN_SEA_FILL}
 vec3 tdSat0 = diffuseColor.rgb; // 細節調整前的衛星色（V9 夜間城市燈光判斷用）
 float tdH = 0.0;
 float tdRough = 0.0;
@@ -272,6 +293,8 @@ if (uNight > 0.001) {
   float slope0 = 1.0 - clamp(vTDNormal.y, 0.0, 1.0);
   float urb = (1.0 - veg0) * (1.0 - smoothstep(0.22, 0.40, s0)) * smoothstep(0.07, 0.16, l0) * (1.0 - smoothstep(0.32, 0.5, l0))
     * (1.0 - smoothstep(0.12, 0.3, slope0)) * step(1.0, vTDWorld.y) * (1.0 - smoothstep(250.0, 600.0, vTDWorld.y));
+  // 機場草皮與沙灘沒有住家燈光；農地只留零星農舍（影像中的收割田、乾草地亮度與市區相近，會被誤判）
+  urb *= (1.0 - tdAir) * (1.0 - clamp(vTDLand.z, 0.0, 1.0)) * (1.0 - 0.75 * clamp(vTDLand.x, 0.0, 1.0));
   if (urb > 0.01) {
     vec2 xz = vTDWorld.xz;
     float fwN = max(length(fwidth(xz)), 1e-3);

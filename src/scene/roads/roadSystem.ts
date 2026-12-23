@@ -12,6 +12,7 @@ import {
   sampleTerrainHeight,
 } from '../../sim/terrainData';
 import type { TerrainStreamer } from '../terrainStreamer';
+import { isInPortYard, touchesPort } from '../portLayout';
 import { DETAIL_NOISE_GLSL } from '../terrainDetail';
 import type { TreeObstacles } from '../vegetation/vegetationSystem';
 import { loadRoadManifest, loadRoadTile, tileWaterMask, type RoadManifest } from './roadData';
@@ -235,20 +236,24 @@ function createRoadMaterial(uniforms: RoadUniforms): THREE.MeshStandardMaterial 
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
-        // V9 路燈：沿路每 30 m（國道、快速道路 40 m）一盞，照亮路面成一團團光暈；
-        // 解析不到單盞時改為平均亮度（遠看成為連續的光帶）。國道偏白光，其餘道路偏暖色（比例為遊戲設定）
+        // V9 路燈：沿路每 30 m（國道、快速道路 40 m）一盞。相鄰燈具的照明範圍互相重疊，路面只有緩和的明暗起伏
+        //（道路照明的整體均勻度一般要求約 0.4，一般理解，需驗證），不是一塊亮一塊暗；
+        // 亮度依路面反照率決定：瀝青暗、標線亮。解析不到單盞時改為平均亮度，並補上燈具本身的光
+        // （遠看成為連續的光帶）。國道偏白光，其餘道路偏暖色（比例為遊戲設定）
         if (uNight > 0.001) {
           float kindN = floor(vKindW.x + 0.5);
           if (kindN < 7.5) {
             float period = kindN < 2.5 ? 40.0 : 30.0;
             float ph = vRoadUv.y / period;
             float dl = abs(fract(ph) - 0.5) * period;
-            float pool = exp(-dl * dl / 130.0);
-            float lod = smoothstep(0.08, 0.5, fwidth(ph));
-            float lit = mix(pool, 0.42, lod);
+            float dr = period - dl;
+            float pool = exp(-dl * dl / 190.0) + exp(-dr * dr / 190.0);
+            float lod = smoothstep(0.05, 0.30, fwidth(ph));
+            float lit = mix(0.42 + 0.58 * pool, 0.72, lod);
             vec3 lampCol = kindN < 2.5 ? vec3(1.0, 0.86, 0.68) : vec3(1.0, 0.66, 0.36);
-            float bright = kindN < 2.5 ? 0.55 : kindN < 5.5 ? 0.45 : 0.3;
-            totalEmissiveRadiance += lampCol * bright * lit * uNight;
+            float bright = kindN < 2.5 ? 2.7 : kindN < 5.5 ? 2.2 : 1.1;
+            float lamps = (kindN < 2.5 ? 0.085 : kindN < 5.5 ? 0.075 : 0.05) * smoothstep(250.0, 1800.0, vCamDist);
+            totalEmissiveRadiance += lampCol * (min(diffuseColor.rgb, vec3(0.13)) * bright * lit + lamps) * uNight;
           }
         }`
       );
@@ -572,7 +577,7 @@ export class RoadSystem implements TreeObstacles {
         t.status = 'ready';
         // 機場場站與主機場平台不鋪路：分塊 6 km 內有機場才逐點檢查（省下大部分呼叫）
         t.nearAirport = rectDistance(t.rect, 0, RUNWAY_CONFIG.centerZ) < 6000 || getAirports().some((a) => rectDistance(t.rect, a.x, a.z) < 6000);
-        t.nearLandmark = hasLandmarkSiteNear(t.rect.minX, t.rect.minZ, t.rect.maxX, t.rect.maxZ);
+        t.nearLandmark = hasLandmarkSiteNear(t.rect.minX, t.rect.minZ, t.rect.maxX, t.rect.maxZ) || touchesPort(t.rect.minX, t.rect.minZ, t.rect.maxX, t.rect.maxZ);
       })
       .finally(() => {
         this.loading--;
@@ -657,7 +662,7 @@ export class RoadSystem implements TreeObstacles {
     const data = job.tile.data!;
     const height = (x: number, z: number) => this.terrain.surfaceHeight(x, z) ?? sampleTerrainHeight(x, z);
     const skip = job.tile.nearAirport ? (x: number, z: number) => getAirportBlendFactor(x, z) < 0.999 || isAirfieldGround(x, z) : undefined;
-    const skipRoad = job.tile.nearLandmark ? (x: number, z: number) => isInLandmarkSite(x, z) || (skip?.(x, z) ?? false) : skip;
+    const skipRoad = job.tile.nearLandmark ? (x: number, z: number) => isInLandmarkSite(x, z) || isInPortYard(x, z) || (skip?.(x, z) ?? false) : skip;
     while (job.line < data.lines.length) {
       const ln = data.lines[job.line++];
       const style = KIND_STYLE[ln.kind];

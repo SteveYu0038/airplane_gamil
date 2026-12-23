@@ -32,6 +32,13 @@ export interface BenchOverride {
   vegetation?: boolean;
   /** false＝只保留遠景面片樹，不畫 3D 近景樹 */
   vegetationNear?: boolean;
+  /** false＝地表不計算近景細節（只剩衛星影像） */
+  terrainDetail?: boolean;
+  /** false＝不畫機場近景細部、停放客機與地勤車 */
+  airportDetail?: boolean;
+  suburbs?: boolean;
+  /** false＝隱藏自己的飛機（駕駛艙視角時即為座艙） */
+  aircraft?: boolean;
 }
 
 export interface BenchVariant {
@@ -55,7 +62,25 @@ export const ABLATION_VARIANTS: readonly BenchVariant[] = [
   { id: 'no-clouds', label: '關雲', override: { clouds: false } },
   { id: 'no-near-trees', label: '關近景樹', override: { vegetationNear: false } },
   { id: 'no-vegetation', label: '關植被', override: { vegetation: false } },
+  { id: 'no-suburbs', label: '關市郊房屋', override: { suburbs: false } },
+  { id: 'no-terrain-detail', label: '關地表細節', override: { terrainDetail: false } },
   { id: 'minimal', label: '全部最低', override: { renderScale: 0.5, postFx: { enabled: false }, sunShadows: false, farShadow: false, clouds: false, vegetation: false } },
+];
+
+/** ?bench=ablate-runway：座艙跑道靜止，找出機場與座艙各項的成本（第 5 次 Mac 檢核較第 3 次慢 11～21%，原因待查） */
+export const RUNWAY_SCENE_ID = 'cockpit-runway';
+export const RUNWAY_VARIANTS: readonly BenchVariant[] = [
+  { id: 'base', label: '基準', override: null },
+  { id: 'no-aircraft', label: '隱藏座艙', override: { aircraft: false } },
+  { id: 'no-terrain-detail', label: '關地表細節', override: { terrainDetail: false } },
+  { id: 'no-airport-detail', label: '關機場近景細部與停放客機', override: { airportDetail: false } },
+  { id: 'no-suburbs', label: '關市郊房屋', override: { suburbs: false } },
+  { id: 'no-vegetation', label: '關植被', override: { vegetation: false } },
+  { id: 'no-sun-shadow', label: '關太陽陰影', override: { sunShadows: false } },
+  { id: 'no-ao', label: '關環境光遮蔽', override: { postFx: { ao: 'off' } } },
+  { id: 'smaa', label: 'MSAA 改 SMAA', override: { postFx: { multisampling: 0 } } },
+  { id: 'no-postfx', label: '關後處理', override: { postFx: { enabled: false } } },
+  { id: 'scale-075', label: '解析度 0.75', override: { renderScale: 0.75 } },
 ];
 
 /** FlightEngine 提供給效能基準的介面（方便測試替身） */
@@ -168,7 +193,7 @@ function recordFrames(host: BenchHost, durationMs: number, isCancelled: () => bo
   });
 }
 
-export type BenchMode = 'standard' | 'ablate';
+export type BenchMode = 'standard' | 'ablate' | 'ablate-runway';
 
 interface PlannedSegment {
   scene: BenchScene;
@@ -176,11 +201,12 @@ interface PlannedSegment {
   variant?: BenchVariant;
 }
 
-/** 標準：3 場景 × 4 畫質；拆解：台北低空進場「高」畫質 × 各覆寫變體 */
+/** 標準：3 場景 × 4 畫質；拆解：單一場景（台北低空進場或座艙跑道）「高」畫質 × 各覆寫變體 */
 export function buildPlan(mode: BenchMode): PlannedSegment[] {
-  if (mode === 'ablate') {
-    const scene = BENCH_SCENES.find((s) => s.id === ABLATION_SCENE_ID) ?? BENCH_SCENES[0];
-    return ABLATION_VARIANTS.map((variant) => ({ scene, quality: ABLATION_QUALITY, variant }));
+  if (mode !== 'standard') {
+    const [id, variants] = mode === 'ablate' ? [ABLATION_SCENE_ID, ABLATION_VARIANTS] : [RUNWAY_SCENE_ID, RUNWAY_VARIANTS];
+    const scene = BENCH_SCENES.find((s) => s.id === id) ?? BENCH_SCENES[0];
+    return variants.map((variant) => ({ scene, quality: ABLATION_QUALITY, variant }));
   }
   return BENCH_SCENES.flatMap((scene) => BENCH_QUALITY_ORDER.map((quality) => ({ scene, quality })));
 }

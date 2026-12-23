@@ -13,6 +13,7 @@ import {
   sampleTerrainHeight,
   tilesReadyAround,
 } from '../../sim/terrainData';
+import { isInPortYard, portReadyFor } from '../portLayout';
 import { setTownDistance } from '../terrainDetail';
 import type { TreeObstacles } from '../vegetation/vegetationSystem';
 import type { Rect, RectPlacer } from './rectPlacer';
@@ -101,10 +102,11 @@ function siteFor(cell: Pick<Cell, 'x' | 'z' | 'onWater'>): SuburbSite {
     const c = sampleGroundCover(x, z);
     if (c !== LANDCOVER.urban && c !== LANDCOVER.farmland) return 0;
     if (sampleTerrainHeight(x, z) < MIN_LAND_M || cell.onWater(x, z)) return 0;
-    if (getAirportBlendFactor(x, z) < 0.95 || isInAnyRunwayCorridor(x, z) || isInAirportSite(x, z) || isInLandmarkSite(x, z, 20)) return 0;
-    return c === LANDCOVER.urban ? 1 : 2;
+    if (getAirportBlendFactor(x, z) < 0.95 || isInAnyRunwayCorridor(x, z, 14) || isInAirportSite(x, z) || isInLandmarkSite(x, z, 20) || isInPortYard(x, z, 20)) return 0;
+    if (c !== LANDCOVER.urban) return 2;
+    return isInAnyRunwayCorridor(x, z, 24) ? 3 : 1;
   };
-  const KINDS: SiteKind[] = [null, 'town', 'farm'];
+  const KINDS: SiteKind[] = [null, 'town', 'farm', 'low'];
   const hAt = (i: number, j: number): number => {
     const k = i * n + j;
     let h = heights[k];
@@ -277,7 +279,7 @@ export class SuburbSystem implements TreeObstacles {
         c.state = 'ready';
         continue;
       }
-      if (!tilesReadyAround(c.x + CHUNK_M / 2, c.z + CHUNK_M / 2, CHUNK_M * 0.75)) continue;
+      if (!tilesReadyAround(c.x + CHUNK_M / 2, c.z + CHUNK_M / 2, CHUNK_M * 0.75) || !portReadyFor(c.x, c.z)) continue;
       const occupied = this.occupancy(c.x, c.z, c.x + CHUNK_M, c.z + CHUNK_M);
       if (!occupied) continue;
       this.active = { cell: c, ms: 0, job: layoutSuburb({ x: c.x, z: c.z, size: CHUNK_M }, c.lines, siteFor(c), occupied) };
