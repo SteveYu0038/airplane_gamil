@@ -16,6 +16,8 @@ import { applyPavementDetail, createDesignatorTexture } from './pavementDetail';
 import { buildSecondaryAirports, type SecondaryAirportsBundle } from './secondaryAirports';
 import { buildMainAirport, type MainAirportBundle } from './mainAirport';
 import { buildKinmenScenery } from './kinmenScenery';
+import { PortKits, type PortKitStats } from './port/portKits';
+import { defineShipLoads } from './port/portTerminal';
 import { buildSeaScenery } from './seaScenery';
 import { buildThemeIslands } from './themeIslands';
 import { buildFantasyRealm, type FantasyRealmBundle } from './fantasy/fantasyRealm';
@@ -60,6 +62,8 @@ export interface IslandWorldBundle {
   /** 各地地標的分層與隱藏距離（依畫質） */
   setLandmarkRange: (range: LandmarkRange) => void;
   getLandmarkStats: () => LandmarkStats;
+  /** 港口與海上模型套件的下載與顯示狀態 */
+  getPortStats: () => PortKitStats;
   getMainAirportStats: MainAirportBundle['getStats'];
   /** 其他機場場站的下載與顯示狀態 */
   getAirportSiteStats: SecondaryAirportsBundle['getStats'];
@@ -156,7 +160,11 @@ export function buildIslandWorld(
   group.add(oceanMesh);
 
   // W3 海面景物：船隻、離岸風場、海豚與鯨魚、燈塔（單一 BatchedMesh＋燈光 Points＋船尾浪）
-  const seaScenery = buildSeaScenery();
+  // 港口與海上模型套件（起重機、貨櫃、船隻、風機），由海面景物與高雄港共用
+  const portKits = new PortKits();
+  defineShipLoads(portKits);
+  group.add(portKits.group);
+  const seaScenery = buildSeaScenery(portKits);
   group.add(seaScenery.group);
   // W4 虛構主題島（風車島、藍灣島）：靠近時才載入 island_kit.glb
   const themeIslands = buildThemeIslands();
@@ -239,7 +247,7 @@ export function buildIslandWorld(
   const kinmenScenery = buildKinmenScenery();
   group.add(kinmenScenery.group);
   // 中南部地標（85 大樓、鵝鑾鼻燈塔、高雄港、日月潭）：相機接近時才載入分塊並建立
-  const southLandmarks = buildSouthLandmarks();
+  const southLandmarks = buildSouthLandmarks(portKits);
   group.add(southLandmarks.group);
   // 各地特色建築（第四輪）：精細模型套件，靠近才下載
   const landmarks = buildLandmarkSystem((trees) => vegetation.plant(trees));
@@ -285,6 +293,7 @@ export function buildIslandWorld(
       oceanUniforms.uTurbid.value += (coastTurbidity(seaCam.x, seaCam.z) - oceanUniforms.uTurbid.value) * k;
     }
     seaScenery.update(seaCam, elapsedTime, dt);
+    portKits.update(seaCam, elapsedTime);
     vegetation.update(seaCam, dt);
     roads.update(seaCam, dt);
     suburbs.update(seaCam, dt);
@@ -341,7 +350,11 @@ export function buildIslandWorld(
       mainAirport.setDetailDistance(m);
       secondaryAirports.setDetailDistance(m);
     },
-    setLandmarkRange: (r) => landmarks.setRange(r),
+    setLandmarkRange: (r) => {
+      landmarks.setRange(r);
+      portKits.setRange(r);
+    },
+    getPortStats: () => portKits.getStats(),
     getLandmarkStats: () => landmarks.getStats(),
     getMainAirportStats: () => mainAirport.getStats(),
     getAirportSiteStats: () => secondaryAirports.getStats(),
@@ -363,6 +376,7 @@ export function buildIslandWorld(
       southLandmarks.dispose();
       landmarks.dispose();
       seaScenery.dispose();
+      portKits.dispose();
       themeIslands.dispose();
       fantasy.dispose();
       airfieldDetails.dispose();
