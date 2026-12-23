@@ -40,9 +40,15 @@ test('A350-1000 v20：艙門配件掛在機身群組，短艙細節掛在發動�
   }
 });
 
-test('A350-1000 v20：機身等截面段精簡後仍為單一 primitive，面數低於 7 萬', () => {
+test('A350-1000 v24：機身精簡後仍為單一 primitive，面數 5～6 萬（v20 為 67,968）', () => {
   const p = primitives('SLX_A350_Fuselage');
   assert.equal(p.length, 1);
   const tris = json.accessors[p[0].indices].count / 3;
-  assert.ok(tris > 60000 && tris < 70000, `機身 ${tris} 三角面`);
+  assert.ok(tris > 50000 && tris < 60000, `機身 ${tris} 三角面`);
+});
+
+test('A350-1000 v24：放電刷併入操縱面與小翼，不增加 primitive', () => {
+  for (const part of ['Aileron_L', 'Aileron_R', 'Elevator_L', 'Elevator_R', 'Winglet_L', 'Winglet_R', 'Rudder']) {
+    assert.equal(primitives(`SLX_A350_${part}`).length, 1, part);
+  }
 });
