@@ -145,6 +145,8 @@ export class SuburbSystem implements TreeObstacles {
   private settings: SuburbSettings = { enabled: false, nearM: 0, farM: 0, shadowM: 0 };
   private readonly cells = new Map<string, Cell>();
   private readonly scanAt = new THREE.Vector3(Infinity, 0, 0);
+  /** 上次同步地坪時房屋是否可以繪製 */
+  private drawable = false;
   private queue: Cell[] = [];
   private active: { cell: Cell; job: ReturnType<typeof layoutSuburb>; ms: number } | null = null;
   private genMs = 0;
@@ -166,7 +168,8 @@ export class SuburbSystem implements TreeObstacles {
 
   /** 地面在房屋範圍內畫地坪，範圍外畫屋頂 */
   private syncGround(): void {
-    setTownDistance(this.settings.enabled && this.field.ready ? this.settings.farM * 0.92 : 0);
+    this.drawable = this.field.ready;
+    setTownDistance(this.settings.enabled && this.drawable ? this.settings.farM * 0.92 : 0);
   }
 
   private clear(): void {
@@ -224,7 +227,8 @@ export class SuburbSystem implements TreeObstacles {
   }
 
   update(cam: THREE.Vector3, dt: number): void {
-    if (!this.settings.enabled || this.disposed || !this.field.ready) return;
+    if (!this.settings.enabled || this.disposed || !this.field.loaded) return;
+    if (this.drawable !== this.field.ready) this.syncGround();
     if (cam.distanceToSquared(this.scanAt) > SCAN_M * SCAN_M) {
       this.scan(cam);
       this.syncGround();
@@ -281,7 +285,7 @@ export class SuburbSystem implements TreeObstacles {
   /** 樹木產生前詢問：範圍內的房屋是否已配置完成 */
   state(x0: number, z0: number, x1: number, z1: number): 'none' | 'wait' | 'ok' {
     if (!this.settings.enabled || this.field.failed) return 'none';
-    if (!this.field.ready) return 'wait';
+    if (!this.field.loaded) return 'wait';
     for (let ix = Math.floor(x0 / CHUNK_M); ix * CHUNK_M < x1; ix++) {
       for (let iz = Math.floor(z0 / CHUNK_M); iz * CHUNK_M < z1; iz++) {
         const c = this.cells.get(`${ix}_${iz}`);

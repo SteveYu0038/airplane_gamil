@@ -460,6 +460,11 @@ export class BuildingField {
   /** 套件載入失敗：之後都不會有房屋 */
   failed = false;
 
+  /** 套件已載入：可以開始配置房屋與樹木，不必等圖集烘焙完 */
+  get loaded(): boolean {
+    return this.kit !== null;
+  }
+
   /** 套件載入並烘焙完成、可以繪製 */
   get ready(): boolean {
     return this.atlas !== null && this.baking === null;
@@ -502,6 +507,7 @@ export class BuildingField {
     this.baking = null;
     const a = (this.atlas = r.value);
     this.group.visible = true;
+    this.nearDirty = true;
     this.extra.uBldAtlas.value = a.color.texture;
     this.extra.uBldGlow.value = a.emissive.texture;
     a.dims.forEach((d, i) => {
