@@ -10,6 +10,7 @@ import {
   isWorldDataLoaded,
   onTerrainTileLoaded,
   requestTilesAround,
+  AIRFIELD_VERGE_M,
   isAirfieldGround,
   sampleBiomeColor,
   sampleDryland,
@@ -94,6 +95,8 @@ export interface TerrainStreamer {
    * 沒有網格涵蓋時回傳 null。V4 植被用來讓樹根貼齊實際繪製的地面。
    */
   surfaceHeight: (x: number, z: number) => number | null;
+  /** (x, z) 所在地形格線的起點：本島對齊世界原點，離島依各自區域 */
+  gridOrigin: (x: number, z: number) => readonly [number, number];
   /** 某範圍的網格改變（換細節層級、近景取代遠景）時通知 */
   onSurfaceChanged: (cb: (rect: WorldRect) => void) => void;
   /** 衛星影像解碼完成時通知（見 TerrainSatellite.onImage） */
@@ -125,7 +128,7 @@ const _color = new THREE.Color();
  * 草皮與影像之間內插時經過 0，不會夾一圈程序化配色的亮綠邊。
  */
 function proceduralWeight(x: number, z: number, y: number, satellite: boolean): number {
-  if (y >= 0.8 && isAirfieldGround(x, z)) return AIRFIELD_GRASS;
+  if (y >= 0.8 && isAirfieldGround(x, z, AIRFIELD_VERGE_M)) return AIRFIELD_GRASS;
   if (!satellite || y < 0.8) return 1;
   const c = sampleGroundCover(x, z);
   return c === LANDCOVER.sea || c === LANDCOVER.beach ? 1 : 0;
@@ -593,6 +596,10 @@ export function createTerrainStreamer(material: THREE.MeshStandardMaterial): Ter
         }
       }
       return null;
+    },
+    gridOrigin: (x, z) => {
+      const c = chunkIndex.get(`${Math.floor(x / CHUNK_SIZE)}_${Math.floor(z / CHUNK_SIZE)}`)?.find((k) => x >= k.x0 && x <= k.x0 + k.size && z >= k.z0 && z <= k.z0 + k.size);
+      return c ? [c.x0, c.z0] : [0, 0];
     },
     onSurfaceChanged: (cb) => {
       surfaceCbs.push(cb);

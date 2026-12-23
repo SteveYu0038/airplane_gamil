@@ -15,7 +15,7 @@ import {
   LANDCOVER,
   getAirportBlendFactor,
   getTerrainTilesInfo,
-  isInAirportSite,
+  isInAirfield,
   isInLandmarkSite,
   isAtLakeLevel,
   isInAnyRunwayCorridor,
@@ -615,6 +615,8 @@ export interface TreeObstacles {
 }
 /** 等待房屋配置與水面資料的上限（秒），逾時先照常種樹，資料到了再重新產生 */
 const OBSTACLE_WAIT_S = 12;
+/** 樹木離機場圍界的最小距離（m）：讓出外環道路 */
+const AIRFIELD_GAP_M = 26;
 /** 市街樹木比野外矮（行道樹會修剪） */
 const TOWN_TREE_SCALE = 0.62;
 
@@ -1085,7 +1087,7 @@ export class VegetationSystem {
         site.z = z;
         site.dryland = dryland;
         let dens = (town && site.cover === LANDCOVER.urban ? townTreeDensity(x, z, site.veg) : treeDensity(site)) * this.settings.density;
-        if (dens > 0 && (getAirportBlendFactor(x, z) < 0.98 || isInAirportSite(x, z, 80) || isInAnyRunwayCorridor(x, z) || isInLandmarkSite(x, z, 5) || isInPortYard(x, z, 5) || isNearLighthouse(x, z, 5))) {
+        if (dens > 0 && (getAirportBlendFactor(x, z) < 0.98 || isInAirfield(x, z, AIRFIELD_GAP_M) || isInAnyRunwayCorridor(x, z) || isInLandmarkSite(x, z, 5) || isInPortYard(x, z, 5) || isNearLighthouse(x, z, 5))) {
           dens = 0;
           excludedSome = true;
         }
@@ -1131,7 +1133,7 @@ export class VegetationSystem {
         const k = j0 * SUB_N + i0;
         const p = (d[k] * (1 - ti) + d[k + 1] * ti) * (1 - tj) + (d[k + SUB_N] * (1 - ti) + d[k + SUB_N + 1] * ti) * tj;
         if (hash2(gx, gz, 1) >= p) continue;
-        if (excludedSome && (getAirportBlendFactor(x, z) < 0.98 || isInAirportSite(x, z, 80) || isInAnyRunwayCorridor(x, z) || isInLandmarkSite(x, z, 5) || isInPortYard(x, z, 5) || isNearLighthouse(x, z, 5))) continue;
+        if (excludedSome && (getAirportBlendFactor(x, z) < 0.98 || isInAirfield(x, z, AIRFIELD_GAP_M) || isInAnyRunwayCorridor(x, z) || isInLandmarkSite(x, z, 5) || isInPortYard(x, z, 5) || isNearLighthouse(x, z, 5))) continue;
         const y = this.terrain.surfaceHeight(x, z);
         if (y === null || y < (town ? 0.8 : 1.5)) continue;
         if (town && this.obstacles!.covers(x, z)) continue;

@@ -1,4 +1,6 @@
-import { getWorldBaseUrl } from '../../sim/terrainData';
+import { getAirports, getWorldBaseUrl, loadTilesAround, sampleTerrainHeight, type WorldRect } from '../../sim/terrainData';
+import { airfieldPlan } from '../../sim/airfield';
+import { airfieldLines } from './airfieldRoads';
 import { areaMask, parseRoadTile, type RoadTile } from './roadTiles';
 
 /**
@@ -38,6 +40,31 @@ export function tileCenter(m: RoadManifest, key: string): { cx: number; cz: numb
   return { cx: m.origin_x + (ix + 0.5) * m.tile_size_m, cz: m.origin_z + (iz + 0.5) * m.tile_size_m };
 }
 
+/** 沒有道路資料的離島：機場巡場道路自成一個分塊（不下載），鍵值為前綴＋機場代碼 */
+const AIRFIELD_KEY = 'af_';
+/** 離島機場道路分塊的半邊長（m） */
+const AIRFIELD_HALF_M = 3000;
+
+/** 需要自成分塊的機場道路：鍵值與範圍 */
+export function airfieldTiles(m: RoadManifest): Array<{ key: string; rect: WorldRect }> {
+  const h = AIRFIELD_HALF_M;
+  return getAirports()
+    .filter((a) => airfieldPlan(a.id) && !m.tiles.includes(`${Math.floor((a.x - m.origin_x) / m.tile_size_m)}_${Math.floor((a.z - m.origin_z) / m.tile_size_m)}`))
+    .map((a) => ({ key: AIRFIELD_KEY + a.id, rect: { minX: a.x - h, maxX: a.x + h, minZ: a.z - h, maxZ: a.z + h } }));
+}
+
+/** 加上範圍內的機場外環、巡場與聯外道路；過河橋的高度需要該處地形，先等地形分塊載入 */
+async function withAirfield(tile: RoadTile, rect: WorldRect, outer: boolean): Promise<RoadTile> {
+  const near = getAirports().filter((a) => airfieldPlan(a.id) && a.x > rect.minX - 4000 && a.x < rect.maxX + 4000 && a.z > rect.minZ - 4000 && a.z < rect.maxZ + 4000);
+  if (!near.length) return tile;
+  await Promise.all(near.map((a) => loadTilesAround(a.x, a.z, 2500))).catch(() => undefined);
+  const own = airfieldLines(near, rect, sampleTerrainHeight, outer);
+  tile.lines.push(...own.lines);
+  tile.piers.push(...own.piers);
+  tile.walls = own.walls;
+  return tile;
+}
+
 /** 載入一個分塊（失敗或不存在時為 null） */
 export function loadRoadTile(m: RoadManifest, key: string): Promise<RoadTile | null> {
   const hit = cache.get(key);
@@ -46,12 +73,19 @@ export function loadRoadTile(m: RoadManifest, key: string): Promise<RoadTile | n
     cache.set(key, hit);
     return hit;
   }
+  if (key.startsWith(AIRFIELD_KEY)) {
+    const own = airfieldTiles(m).find((t) => t.key === key);
+    return own ? withAirfield({ lines: [], areas: [], piers: [] }, own.rect, false) : Promise.resolve(null);
+  }
   const base = getWorldBaseUrl();
   if (base === null || !m.tiles.includes(key)) return Promise.resolve(null);
   const { cx, cz } = tileCenter(m, key);
   const p = fetch(`${base}roads/v03/r_${key}.bin`)
     .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`HTTP ${r.status}`))))
-    .then((buf) => parseRoadTile(buf, cx, cz, m.unit_m))
+    .then((buf) => {
+      const h = m.tile_size_m / 2;
+      return withAirfield(parseRoadTile(buf, cx, cz, m.unit_m), { minX: cx - h, maxX: cx + h, minZ: cz - h, maxZ: cz + h }, true);
+    })
     .catch(() => {
       cache.delete(key);
       return null;

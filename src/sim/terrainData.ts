@@ -1,4 +1,6 @@
 import { SimplexNoise2D } from './noise';
+import { airfieldPlan, insidePlan, isNearPlan } from './airfield';
+import type { AirfieldPlan } from './airfieldPlan';
 import { LandmarkSiteIndex, type WorldLandmarkModel } from './landmarkSites';
 import { SKY_ISLES, SKY_ISLES_BOUNDS_M } from './skyIslesLayout';
 
@@ -643,6 +645,11 @@ const COASTAL_REACH_M = 320;
  */
 export function sampleGroundCover(x: number, z: number): number {
   const c = sampleLandcover(x, z);
+  // 資料標為機場的範圍比實際圍界大，圍界外改為周邊的土地使用
+  if (c === LANDCOVER.airport) {
+    const near = plannedAirfield(x, z);
+    return near && !insidePlan(near.plan, near.across, near.along, AIRFIELD_VERGE_M) ? LANDCOVER[near.plan.around] : c;
+  }
   if (c !== LANDCOVER.beach || !worldData) return c;
   const grid = gridAt(x, z);
   if (grid && 'id' in grid && String((grid as RegionData).id).startsWith('isl_')) return c;
@@ -887,11 +894,35 @@ const RUNWAY_STRIP_HALF_M = 140;
 const RUNWAY_STRIP_END_M = 300;
 /** 機場草皮範圍的場站外擴（公尺） */
 const AIRFIELD_MARGIN_M = 150;
+/** 圍界外的草皮邊帶寬度（公尺）：蓋過外環道路，農田與市街從道路外側開始 */
+export const AIRFIELD_VERGE_M = 30;
+/** 有圍界規劃（airfieldPlan.ts）且 (x, z) 在其附近的機場；沒有時為 null */
+function plannedAirfield(x: number, z: number): { plan: AirfieldPlan; across: number; along: number } | null {
+  for (const a of worldData?.layout.airports ?? []) {
+    if (Math.abs(x - a.x) > 3200 || Math.abs(z - a.z) > 3200) continue;
+    const plan = airfieldPlan(a.id);
+    if (!plan) continue;
+    const { along, across } = runwayLocal(a, x, z);
+    if (isNearPlan(plan, across, along)) return { plan, across, along };
+  }
+  return null;
+}
 /**
- * 是否為機場用地（場站、跑道地帶、土地覆蓋標為機場）：地表畫機場草皮，道路與河道不進入。
- * 場站矩形多從跑道一側起算，跑道本身與另一側靠跑道地帶與土地覆蓋判定。
+ * 是否在機場範圍或其外 margin 公尺內：房屋、樹木、世界道路不進入。
+ * 六座實際機場以圍界為準；沒有圍界規劃的虛構機場以場站矩形為準。
  */
-export function isAirfieldGround(x: number, z: number): boolean {
+export function isInAirfield(x: number, z: number, margin = 0): boolean {
+  const near = plannedAirfield(x, z);
+  if (near) return insidePlan(near.plan, near.across, near.along, margin);
+  return isInAirportSite(x, z, margin);
+}
+/**
+ * 是否為機場用地：地表畫機場草皮，河道不進入。六座實際機場以圍界（外加 margin 公尺）為準。
+ * 其餘為場站、跑道地帶、土地覆蓋標為機場：場站矩形多從跑道一側起算，跑道本身與另一側靠跑道地帶與土地覆蓋判定。
+ */
+export function isAirfieldGround(x: number, z: number, margin = 0): boolean {
+  const near = plannedAirfield(x, z);
+  if (near) return insidePlan(near.plan, near.across, near.along, margin);
   if (sampleLandcover(x, z) === LANDCOVER.airport || isInAirportSite(x, z, AIRFIELD_MARGIN_M)) return true;
   for (const a of worldData?.layout.airports ?? []) {
     const { along, across } = runwayLocal(a, x, z);

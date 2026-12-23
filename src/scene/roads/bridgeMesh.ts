@@ -1,4 +1,4 @@
-import { KIND_STYLE, RoadKind, type BridgePier, type RoadLine } from './roadTiles';
+import { KIND_STYLE, RoadKind, type BridgePier, type CulvertWall, type RoadLine } from './roadTiles';
 
 /**
  * 橋梁與高架的立體結構（純函式，可單元測試）：橋面高度、梁側與護欄、橋墩。
@@ -8,6 +8,10 @@ import { KIND_STYLE, RoadKind, type BridgePier, type RoadLine } from './roadTile
 
 /** 梁深（橋面到梁底，m）；與 build_roads_v03.py 的 GIRDER_M 一致 */
 export const GIRDER_DEPTH_M = 1.7;
+/** 箱涵端牆：高出地面、厚度、涵洞口間距（m） */
+const CULVERT_TOP_M = 1.0;
+const CULVERT_THICK_M = 0.6;
+const CULVERT_CELL_M = 4.2;
 const PARAPET_H_M = 1.0;
 const PARAPET_W_M = 0.35;
 const FASCIA_M = 0.9;
@@ -73,7 +77,7 @@ export function splitLine(line: RoadLine, maxM: number): RoadLine[] {
   const j = line.joint;
   const flush = (last: number, end = false) => {
     const joint = j && new Float32Array([out.length ? 0 : j[0], out.length ? 0 : j[1], end ? j[2] : 0, end ? j[3] : 0]);
-    out.push({ kind: line.kind, bridge: true, pts: new Float32Array(pts), y: new Float32Array(ys), ends: ends | last, joint });
+    out.push({ kind: line.kind, bridge: true, pts: new Float32Array(pts), y: new Float32Array(ys), ends: ends | last, joint, airfield: line.airfield });
     ends = 0;
   };
   for (let i = 1; i < n; i++) {
@@ -262,6 +266,48 @@ export function emitDeck(
       }
     }
     prev = base;
+  }
+}
+
+/** 箱涵端牆：高出地面 1 m 的混凝土牆，朝水道的一面有一排暗色涵洞口。groundAt 為畫面上的地面高度 */
+export function emitCulvert(sink: SolidSink, wall: CulvertWall, groundAt: (x: number, z: number) => number): void {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (let i = 0; i < wall.length; i += 2) {
+    const y = groundAt(wall[i], wall[i + 1]);
+    lo = Math.min(lo, y);
+    hi = Math.max(hi, y);
+  }
+  const top = hi + CULVERT_TOP_M;
+  for (let i = 2; i < wall.length; i += 2) {
+    const [ax, az] = [wall[i - 2], wall[i - 1]];
+    const len = Math.hypot(wall[i] - ax, wall[i + 1] - az);
+    if (len < 0.01) continue;
+    const [dx, dz] = [(wall[i] - ax) / len, (wall[i + 1] - az) / len];
+    // s 沿牆、b 往水道一側
+    const at = (s: number, b: number, y: number, shade: number) => {
+      sink.pos.push(ax + dx * s - dz * b, y, az + dz * s + dx * b);
+      sink.shade.push(shade);
+    };
+    const v = sink.pos.length / 3;
+    for (const [y, shade] of [[lo - 2.5, 0.7], [top, 0.95]]) {
+      at(-0.2, 0, y, shade);
+      at(len + 0.2, 0, y, shade);
+      at(len + 0.2, CULVERT_THICK_M, y, shade);
+      at(-0.2, CULVERT_THICK_M, y, shade);
+    }
+    for (let k = 0; k < 4; k++) {
+      const q = (k + 1) % 4;
+      sink.index.push(v + k, v + 4 + k, v + q, v + q, v + 4 + k, v + 4 + q);
+    }
+    sink.index.push(v + 4, v + 7, v + 6, v + 4, v + 6, v + 5);
+    const n = Math.floor((len - 1) / CULVERT_CELL_M);
+    for (let k = 0; k < n; k++) {
+      const c = (len * (k + 0.5)) / n;
+      const o = sink.pos.length / 3;
+      for (const [s, y] of [[c - 1.6, lo - 2.4], [c + 1.6, lo - 2.4], [c + 1.6, top - 0.45], [c - 1.6, top - 0.45]]) at(s, CULVERT_THICK_M + 0.05, y, 0.12);
+      sink.index.push(o, o + 1, o + 2, o, o + 2, o + 3);
+    }
   }
 }
 

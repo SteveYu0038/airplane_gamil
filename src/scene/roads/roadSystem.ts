@@ -1,11 +1,11 @@
 import { nightUniforms } from '../night/nightLights';
 import * as THREE from 'three';
 import {
-  getAirportBlendFactor,
   RUNWAY_CONFIG,
   getAirports,
   getLakes,
   isAirfieldGround,
+  isInAirfield,
   hasLandmarkSiteNear,
   isInLandmarkSite,
   isWorldDataLoaded,
@@ -19,7 +19,8 @@ import type { TreeObstacles } from '../vegetation/vegetationSystem';
 import { BridgeSystem } from './bridgeSystem';
 import { deckProfile, lineDistances } from './bridgeMesh';
 import { JunctionPlanner, TRIMS } from './roadJunctions';
-import { loadRoadManifest, loadRoadTile, tileWaterMask, type RoadManifest } from './roadData';
+import { RING_OFFSET_M } from '../../sim/airfield';
+import { airfieldTiles, loadRoadManifest, loadRoadTile, tileWaterMask, type RoadManifest } from './roadData';
 import type { WorldRect } from '../../sim/terrainData';
 import {
   KIND_STYLE,
@@ -464,6 +465,17 @@ function createWaterMaterial(uniforms: RoadUniforms): THREE.MeshStandardMaterial
   return mat;
 }
 
+/** 建置預算參考的幀間隔上限（ms） */
+const MAX_FRAME_MS = 5000;
+
+/**
+ * 建置預算參考的幀間隔（ms；傳入的 dt 可能是模擬步長，不能用）。軟體繪製一幀 3～7 秒，預算須隨幀間隔增加，
+ * 否則道路完成時間只看幀數，要幾十幀才會出現。取連續兩次間隔的較小值：切換分頁等單次停頓不會提高預算。
+ */
+export function steadyFrameMs(gapMs: number, prevGapMs: number): number {
+  return Math.min(gapMs, prevGapMs, MAX_FRAME_MS);
+}
+
 export class RoadSystem implements TreeObstacles {
   readonly group = new THREE.Group();
   private settings: RoadSettings = { ...ROADS_OFF };
@@ -476,6 +488,7 @@ export class RoadSystem implements TreeObstacles {
   private readonly jobs: BuildJob[] = [];
   private buildMs = 0;
   private lastUpdateMs = 0;
+  private lastGapMs = 16;
   private readonly uniforms = { uNearM: { value: 0 }, uMidM: { value: 0 }, uFarM: { value: 0 }, uTime: { value: 0 } };
   private readonly roadMat: THREE.MeshStandardMaterial;
   private readonly waterMat: THREE.MeshStandardMaterial;
@@ -504,8 +517,10 @@ export class RoadSystem implements TreeObstacles {
 
   /** 不鋪路的範圍：機場場站（nearAirport）與地標、港區場地（nearLandmark） */
   private skipOf(t: TileState): { water?: (x: number, z: number) => boolean; road?: (x: number, z: number) => boolean } {
-    const water = t.nearAirport ? (x: number, z: number) => getAirportBlendFactor(x, z) < 0.999 || isAirfieldGround(x, z) : undefined;
-    const road = t.nearLandmark ? (x: number, z: number) => isInLandmarkSite(x, z) || isInPortYard(x, z) || (water?.(x, z) ?? false) : water;
+    const water = t.nearAirport ? (x: number, z: number) => isAirfieldGround(x, z) : undefined;
+    // 世界道路接到外環道路為止（剛過中心線，端面藏在外環道路下）
+    const field = t.nearAirport ? (x: number, z: number) => isInAirfield(x, z, RING_OFFSET_M + 1.5) || isAirfieldGround(x, z) : undefined;
+    const road = t.nearLandmark ? (x: number, z: number) => isInLandmarkSite(x, z) || isInPortYard(x, z) || (field?.(x, z) ?? false) : field;
     return { water, road };
   }
 
@@ -576,10 +591,11 @@ export class RoadSystem implements TreeObstacles {
       this.scanTimer = 0.5;
       this.scan();
     }
-    // 幀很慢時（軟體繪製）改用實際幀間隔的 5%（傳入的 dt 可能是模擬步長），否則每秒只有幾幀時要很久才建好
     const now = performance.now();
-    const frameMs = this.lastUpdateMs > 0 ? Math.min(now - this.lastUpdateMs, 500) : 16;
+    const gap = this.lastUpdateMs > 0 ? now - this.lastUpdateMs : 16;
+    const frameMs = steadyFrameMs(gap, this.lastGapMs);
     this.lastUpdateMs = now;
+    this.lastGapMs = gap;
     this.runJobs(Math.max(BUILD_BUDGET_MS, frameMs * 0.05));
     this.bridges.update(cam, dt, Math.max(BRIDGE_BUDGET_MS, frameMs * 0.03));
   }
@@ -595,15 +611,18 @@ export class RoadSystem implements TreeObstacles {
       }
       this.manifest = m;
       this.manifestState = 'ready';
-      for (const key of m.tiles) {
+      const rects = m.tiles.map((key) => {
         const [ix, iz] = key.split('_').map(Number);
         const minX = m.origin_x + ix * m.tile_size_m;
         const minZ = m.origin_z + iz * m.tile_size_m;
+        return { key, rect: { minX, maxX: minX + m.tile_size_m, minZ, maxZ: minZ + m.tile_size_m } };
+      });
+      for (const { key, rect } of [...rects, ...airfieldTiles(m)]) {
         this.tiles.set(key, {
           key,
-          rect: { minX, maxX: minX + m.tile_size_m, minZ, maxZ: minZ + m.tile_size_m },
-          cx: minX + m.tile_size_m / 2,
-          cz: minZ + m.tile_size_m / 2,
+          rect,
+          cx: (rect.minX + rect.maxX) / 2,
+          cz: (rect.minZ + rect.maxZ) / 2,
           status: 'idle',
           data: null,
           junctions: null,
@@ -748,7 +767,7 @@ export class RoadSystem implements TreeObstacles {
       const style = KIND_STYLE[ln.kind];
       if (!style || style.tier !== job.tier) continue;
       const sink = style.group === 'water' ? job.water : job.road;
-      const skipAt = style.group === 'water' ? skip : skipRoad;
+      const skipAt = ln.airfield ? undefined : style.group === 'water' ? skip : skipRoad;
       if (ln.bridge) {
         // 橋面：資料內的高度；遠處地形較粗時不低於畫面上的地面
         const d = lineDistances(ln.pts);
@@ -760,7 +779,7 @@ export class RoadSystem implements TreeObstacles {
         // 河道中心線在水面多邊形內時不重複鋪
         const inArea = water && data.areas.length ? tileWaterMask(data) : null;
         const skipLine = inArea ? (x: number, z: number) => inArea(x, z) || (skipAt?.(x, z) ?? false) : skipAt;
-        buildRibbon(sink, ln.pts, style.widthM, ln.kind, WATER_STEP_M, (x, z) => height(x, z), { skip: skipLine, drape: true, joint: ln.joint, gridM: water ? 0 : TERRAIN_GRID_M });
+        buildRibbon(sink, ln.pts, style.widthM, ln.kind, WATER_STEP_M, (x, z) => height(x, z), { skip: skipLine, drape: true, joint: ln.joint, gridM: water ? 0 : TERRAIN_GRID_M, gridAt: this.terrain.gridOrigin(ln.pts[0], ln.pts[1]) });
       }
       if (style.group !== 'water' && job.tier !== 'c') {
         const d = lineDistances(ln.pts);

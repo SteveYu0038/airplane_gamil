@@ -68,6 +68,8 @@ export interface RoadLine {
   ends?: number;
   /** 起點與終點的端面方向（沿線前進的單位向量 x, z, x, z；0＝垂直於自己的走向），由 roadJunctions.ts 填入 */
   joint?: Float32Array;
+  /** 機場外環、巡場與聯外道路（airfieldRoads.ts）：可以鋪在機場範圍內 */
+  airfield?: boolean;
 }
 export interface BridgePier {
   x: number;
@@ -78,7 +80,11 @@ export interface BridgePier {
   /** 橋面海拔（m） */
   y: number;
   kind: number;
+  /** 機場外環道路的橋墩（可以在機場範圍邊緣） */
+  airfield?: boolean;
 }
+/** 水道流入地下處的箱涵端牆：沿水道橫斷面的折線（x, z 交錯），水道在行進方向右側 */
+export type CulvertWall = Float32Array;
 export interface WaterArea {
   kind: number;
   /** 世界座標 x0, z0, … */
@@ -89,6 +95,7 @@ export interface RoadTile {
   lines: RoadLine[];
   areas: WaterArea[];
   piers: BridgePier[];
+  walls?: CulvertWall[];
 }
 
 /** 解析一個分塊；cx, cz 為分塊中心，unit 為座標單位（m） */
@@ -177,6 +184,8 @@ export interface RibbonOptions {
    * 每一小段都落在同一個三角形內，中心線與地面完全一致，不會被中間隆起的地面蓋住。
    */
   gridM?: number;
+  /** 地形格線的起點（離島各自的地形不對齊世界原點） */
+  gridAt?: readonly [number, number];
 }
 
 /**
@@ -191,7 +200,7 @@ export function buildRibbon(
   kind: number,
   stepM: number,
   heightAt: (x: number, z: number, t: number) => number,
-  { skip, drape = false, joint, gridM = 0 }: RibbonOptions = {}
+  { skip, drape = false, joint, gridM = 0, gridAt = [0, 0] }: RibbonOptions = {}
 ): void {
   // 1. 細分
   const n0 = pts.length / 2;
@@ -210,7 +219,7 @@ export function buildRibbon(
     const bz = pts[i * 2 + 1];
     const len = Math.hypot(bx - ax, bz - az);
     if (len < 1e-3) continue;
-    for (const f of gridM > 0 ? gridCuts(ax, az, bx, bz, len, gridM) : evenCuts(len, stepM)) {
+    for (const f of gridM > 0 ? gridCuts(ax - gridAt[0], az - gridAt[1], bx - gridAt[0], bz - gridAt[1], len, gridM) : evenCuts(len, stepM)) {
       xs.push(ax + (bx - ax) * f);
       zs.push(az + (bz - az) * f);
       ds.push(acc + len * f);

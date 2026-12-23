@@ -5,7 +5,7 @@ import type { RoadLine, RoadTile } from '../roads/roadTiles';
 import {
   LANDCOVER,
   getAirportBlendFactor,
-  isInAirportSite,
+  isInAirfield,
   isInAnyRunwayCorridor,
   isInLandmarkSite,
   sampleGroundCover,
@@ -51,6 +51,8 @@ const MIN_LAND_M = 0.8;
 /** 同時下載道路分塊的分塊數上限 */
 const MAX_LOADING = 3;
 const GRID_M = 20;
+/** 房屋離機場圍界的最小距離：讓出外環道路（圍界外 14 m，寬 10 m）與退縮 */
+const KEEP_OUT_M = 24;
 /** 嘉義以南（遊戲 z > 80 km），與城市近景樣式的分界一致 */
 const SOUTH_Z = 80000;
 
@@ -103,7 +105,7 @@ function siteFor(cell: Pick<Cell, 'x' | 'z' | 'onWater'>): SuburbSite {
     const c = sampleGroundCover(x, z);
     if (c !== LANDCOVER.urban && c !== LANDCOVER.farmland) return 0;
     if (sampleTerrainHeight(x, z) < MIN_LAND_M || cell.onWater(x, z)) return 0;
-    if (getAirportBlendFactor(x, z) < 0.95 || isInAnyRunwayCorridor(x, z, 14) || isInAirportSite(x, z) || isInLandmarkSite(x, z, 20) || isInPortYard(x, z, 20) || isNearLighthouse(x, z, 20)) return 0;
+    if (getAirportBlendFactor(x, z) < 0.95 || isInAnyRunwayCorridor(x, z, 14) || isInAirfield(x, z, KEEP_OUT_M) || isInLandmarkSite(x, z, 20) || isInPortYard(x, z, 20) || isNearLighthouse(x, z, 20)) return 0;
     if (c !== LANDCOVER.urban) return 2;
     return isInAnyRunwayCorridor(x, z, 24) ? 3 : 1;
   };
