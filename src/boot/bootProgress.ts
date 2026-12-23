@@ -70,6 +70,12 @@ export function failBoot(message: string): void {
   if (root) root.classList.add('boot-error');
 }
 
+/** 是否為動態載入分包失敗（各瀏覽器訊息不同）；遊戲本身的錯誤不應觸發重新下載 */
+export function isChunkLoadError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err);
+  return /dynamically imported module|importing a module script failed|preload CSS|valid JavaScript MIME type/i.test(message);
+}
+
 /** 測試用：重設狀態 */
 export function resetBootForTesting(): void {
   (Object.keys(progress) as BootStage[]).forEach((k) => (progress[k] = 0));

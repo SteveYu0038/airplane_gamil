@@ -734,6 +734,26 @@ try {
     }
   }
 
+  // 13z. 換版瞬間的保護：入口程式第一次拿到網頁內容（部署尚未到位）時，會重新下載並重新整理，不會停在 0%
+  {
+    const swapPage = await browser.newPage({ viewport: { width: 320, height: 180 } });
+    let served = 0;
+    await swapPage.route(/\/assets\/index-[^/]+\.js$/, async (route) => {
+      served += 1;
+      if (served === 1) await route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html>' });
+      else await route.continue();
+    });
+    await swapPage.goto(BASE_URL, { waitUntil: 'commit' });
+    const recovered = await swapPage
+      .waitForFunction(() => (document.getElementById('root')?.childElementCount ?? 0) > 0, null, { timeout: 60_000, polling: 250 })
+      .then(() => true)
+      .catch(() => false);
+    const bootText = await swapPage.evaluate(() => document.getElementById('boot-text')?.textContent ?? '').catch(() => '');
+    await swapPage.close();
+    if (recovered) pass('程式檔第一次下載錯誤時自動復原');
+    else fail(`程式檔下載錯誤後沒有復原：請求 ${served} 次、畫面「${bootText}」`);
+  }
+
   // 14. 全程無執行期錯誤
   if (pageErrors.length === 0) pass('全程無頁面例外、主控台錯誤或失敗請求');
   else pageErrors.forEach((e) => fail(e));
