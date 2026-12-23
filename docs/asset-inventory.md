@@ -37,6 +37,7 @@
 | `world_satellite` | 地表寫實色彩（Q4）：台灣本島總覽影像、126 張 10 km 分塊影像（1024²，約 9.8 m／像素）、金門與澎湖區域影像（25 m／像素） | 世界 | sat_v01 | 已整合 | — | 分塊合計約 17.4 MiB（每張約 145 KB，相機 12 km 內才載入）＋總覽 0.27 MiB＋金門 0.27 MiB＋澎湖 0.11 MiB | WebP（sRGB）；顯示記憶體每張分塊約 5.6 MB（含 mipmap） | `tools/world/build_satellite_v01.py`（來源：ESA WorldCover 2021 Sentinel-2 合成影像，CC BY 4.0，需驗證） | `public/world/sat/v01/`；`world_layout_v07.json` 的 `terrain.satellite`；`src/scene/terrainSatellite.ts` | 2026-12-19（P7-Q4 PR） |
 | `world_roads` | 台灣本島道路、鐵路、河川與水面向量資料（V5）：10 km 分塊，執行期沿地形鋪成網格，並供城市沿街配置使用 | 世界 | roads_v01 | 已整合 | 串流（依畫質 1.5–14 km 內建置） | 分塊合計 11.2 MiB（124 塊，最大約 515 KB，依相機距離延後載入）＋清單 | — | `tools/world/build_roads_v01.py`（來源：Overture Maps release 2026-12-16.0 的 OpenStreetMap 衍生資料，ODbL-1.0） | `public/world/roads/v01/`；`src/scene/roads/` | 2026-12-19（V5 PR） |
 | `cloud_textures` | 雲貼圖：積雲雲體 6 種 × 4 個仰角，六方向受光（`cloud_heaps_a`、`cloud_heaps_b`）；卷雲與高積雲（`cirrus`） | 環境 | v01 | 已整合 | — | 5.54 MiB（貼圖檔，進入遊戲後背景下載） | 2 張 2304×1536 KTX2 ＋ 1 張 1024² WebP | 無 `.blend`（腳本 `tools/clouds/bake_cloud_heaps.py`、`bake_cirrus.py`） | `public/textures/`（`src/scene/clouds/`） | 2026-12-23（第五輪第三批） |
+| `foliage_textures` | 枝葉貼圖：闊葉、針葉、松針、羽狀葉、竹葉、灌木、樹皮共 8 格（`foliage` 顏色與透明度、`foliage_n` 法線與厚度）；樹木模型 7 種由程式產生 | 環境 | v01 | 已整合 | 每棵 156～504 | 0.43 MiB（貼圖檔，進入遊戲後背景下載） | 2048×1024、1024×512 WebP 各 1 張 | 無 `.blend`（腳本 `tools/vegetation/bake_foliage_atlas.py`） | `public/textures/`（`src/scene/vegetation/`） | 2026-12-23（第五輪第四批） |
 
 ### 1.1 預算對照
 
@@ -69,6 +70,7 @@
 | `landmark_taipei_101` | 自製（Blender，依公開外觀建模） | — | 本專案保留所有權利 | 自製（不適用） |
 | `airport_kit`、`airport_songshan`、`airport_hualien`、`airport_kinmen`、`airport_kaohsiung`、`airport_penghu` | OpenStreetMap（場站配置，經 Overture Maps release 2026-12-16.0 取得）＋自製模型與程序化貼圖；招牌字以 Noto Sans TC 轉成網格（字型檔不隨遊戲發佈） | https://www.openstreetmap.org/copyright 、https://fonts.google.com/noto/specimen/Noto+Sans+TC | 配置資料 ODbL 1.0；字型 SIL Open Font License 1.1；模型與貼圖本專案保留所有權利 | 2026-12-23 |
 | `cloud_textures` | 自製（程序化密度場離線積分） | — | 本專案保留所有權利 | 自製（不適用） |
+| `foliage_textures` | 自製（程序化繪製） | — | 本專案保留所有權利 | 自製（不適用） |
 | `parked_aircraft`、`gse_kit` | 自製（客機由本專案 A320neo、A350-1000 模型簡化，地勤設備以 Blender 腳本產生）；塗裝與航空公司名稱皆虛構 | — | 本專案保留所有權利 | 自製（不適用） |
 | `landmarks_north` | OpenStreetMap（建物輪廓與部分高度，經 Overture Maps release 2026-12-16.0 取得）＋自製模型與程序化貼圖 | https://www.openstreetmap.org/copyright | 輪廓資料 ODbL 1.0；模型與貼圖本專案保留所有權利 | 2026-12-23 |
 | `landmarks_central`、`landmarks_south`、`landmarks_kaohsiung`、`landmarks_island` | OpenStreetMap（建物輪廓與部分高度，經 Overture Maps release 2026-12-16.0 取得）＋自製模型 | https://www.openstreetmap.org/copyright | 輪廓資料 ODbL 1.0；模型本專案保留所有權利 | 2026-12-23 |
@@ -198,3 +200,4 @@
 | 2026-12-23 | A350-1000 v26（精細化 F29）：重建襟翼、縫翼、擾流板、固定翼前後緣與滑軌整流罩，襟翼改為下垂鉸鏈，擾流板隨襟翼下垂，翼根新增 `DroopPanel`；放下襟翼時機翼與襟翼間不再有大縫隙；外觀 253,393 → 259,313 三角面、7.06 → 7.07 MiB，貼圖不變；說明見 `docs/a350-v26.md` | 精細化 F29 PR |
 | 2026-12-23 | A350-1000 v27（精細化 F30）：副翼、升降舵、方向舵的平面側壁改為圓弧前緣，縫翼、襟翼、擾流板切口縮小，鉸鏈線遠看不再呈黑色虛線；機腹面板細縫拆成 `Belly_Seams` 並依距離淡出；外觀 259,313 → 260,713 三角面、7.07 → 7.09 MiB，貼圖不變；說明見 `docs/a350-v27.md` | 精細化 F30 PR |
 | 2026-12-23 | 雲（第五輪第三批）：積雲改用離線體積積分的雲體貼圖（六方向受光、四個仰角），新增地面雲影、穿雲白霧與雲海，重做卷雲與陰天層雲；新增 `cloud_textures`（5.54 MiB，背景下載，首次載入不變）；說明見 `docs/clouds-r5.md` | 第五輪第三批 PR |
+| 2026-12-23 | 樹木（第五輪第四批之一）：近景改為樹幹＋枝葉卡片（7 種造型），遠景改為可受光的多角度圖集，新增樹下陰影；新增 `foliage_textures`（0.43 MiB，背景下載，首次載入不變）；說明見 `docs/vegetation-r5.md` | 第五輪第四批 PR |

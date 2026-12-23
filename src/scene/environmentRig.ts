@@ -8,6 +8,7 @@ import { nightUniforms } from './night/nightLights';
 
 /** 雲反照色向時段調色盤 cloudColor 靠攏的比例【視覺調校值】 */
 const CLOUD_ALBEDO_MIX: Record<TimeOfDay, number> = { day: 1, dusk: 0.35, night: 0.75 };
+import { sunState } from './atmosphere/sunState';
 import {
   DAY_SKY,
   DUSK_SKY,
@@ -594,6 +595,7 @@ export function createEnvironmentRig(
     cf.deckCover = look.deckCover;
     cf.deckTopM = look.deckTopM;
     cf.sunDir.copy(currentSunDir);
+    sunState.value.set(currentSunDir.x, currentSunDir.y, currentSunDir.z, sunTransmission() * (timeOfDay === 'night' ? 0.12 : 1));
     // 雲頂接近純白：高處的日光較地面少受大氣染色
     cf.sunColor.copy(sunLight.color).lerp(_tmpColor.setRGB(1, 1, 1), timeOfDay === 'day' ? 0.55 : timeOfDay === 'dusk' ? 0.12 : 0).multiplyScalar(palette.cloudSun * sunTransmission());
     const cloudSky = palette.cloudSky * (1 - 0.3 * THREE.MathUtils.clamp(look.overcast, 0, 1)) + look.flash * 2.2;
