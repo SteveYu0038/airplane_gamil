@@ -189,9 +189,29 @@ FUSELAGE_TEXT_LAYOUT = {
 }
 
 
-def make_fuselage(fus, v01_tex, fonts, out_dir, log=print, layout=None, tag='v02', panels=None, wear=None):
+def _smooth_classes(w, radius):
+    """把塗裝分類權重先模糊再收斂，交界變成平滑曲線、寬度約 2 像素。
+    圖集上下兩半是機身前後段，分開處理才不會互相滲色。"""
+    half = w.shape[0] // 2
+    out = np.empty_like(w)
+    for rows in (slice(0, half), slice(half, None)):
+        for k in range(w.shape[-1]):
+            im = Image.fromarray(np.clip(w[rows, :, k] * 255 + 0.5, 0, 255).astype(np.uint8))
+            out[rows, :, k] = np.asarray(im.filter(ImageFilter.GaussianBlur(radius)), np.float32) / 255
+    # 只收斂白／金／深色三大區的交界；金與玫瑰金之間保留原本的混色比例，塗裝顏色才不會變
+    gold = out[..., 1] + out[..., 2]
+    rose = out[..., 2] / np.maximum(gold, 1e-6)
+    area = np.stack([out[..., 0], gold, out[..., 3]], -1) ** 6
+    area /= np.maximum(area.sum(-1, keepdims=True), 1e-9)
+    return np.stack([area[..., 0], area[..., 1] * (1 - rose), area[..., 1] * rose, area[..., 2]], -1)
+
+
+def make_fuselage(fus, v01_tex, fonts, out_dir, log=print, layout=None, tag='v02', panels=None, wear=None, lettering=True,
+                  edge_blur=0.0, twill_gain=1.0):
     """panels：覆寫面板線 {'joints': [y], 'longis': [(t, y0, y1)], 'rects': [(y0, y1, t0, t1)]}（v21 起避開艙門）。
-    wear：髒污 {'streaks': [(y, t, 長度比例, 寬 m, 強度)], 'rough': 粗糙度變化幅度}；None 時輸出與 v02／v07 相同。"""
+    wear：髒污 {'streaks': [(y, t, 長度比例, 寬 m, 強度)], 'rough': 粗糙度變化幅度}；None 時輸出與 v02／v07 相同。
+    lettering：False 時不畫文字（v35 起改為網格）。edge_blur：塗裝交界平滑半徑（像素），消除來源圖的階梯。
+    twill_gain：深色區斜紋的強度倍率。"""
     lay = dict(FUSELAGE_TEXT_LAYOUT, **(layout or {}))
     log('機身參數網格…')
     G = FuselageGrid(fus)
@@ -210,6 +230,8 @@ def make_fuselage(fus, v01_tex, fonts, out_dir, log=print, layout=None, tag='v02
         d2 = ((col[..., None, :] - pal[None, None]) ** 2).sum(-1)
         ww = np.exp(-(d2 - d2.min(-1, keepdims=True)) / (2 * 18.0 ** 2))
         w[r0:r0 + 256] = ww / ww.sum(-1, keepdims=True)
+    if edge_blur:
+        w = _smooth_classes(w, edge_blur)
     # v01 機鼻區（y > 32.6）為白色；機腹金色延伸到新機鼻輪廓前緣
     base = np.einsum('hwk,kc->hwc', w, pal)
     dark_w = w[..., 3]
@@ -220,7 +242,7 @@ def make_fuselage(fus, v01_tex, fonts, out_dir, log=print, layout=None, tag='v02
     twill = (((px // 4) + (py // 4)) % 4 < 2).astype(np.float32)
     twill = np.asarray(Image.fromarray((twill * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(0.8)),
                        np.float32) / 255.0
-    base = base * (1 - dark_w[..., None] * 0.045 * (twill[..., None] - 0.5) * 2)
+    base = base * (1 - dark_w[..., None] * 0.045 * twill_gain * (twill[..., None] - 0.5) * 2)
 
     # 2. 駕駛艙眼罩（黑色）與風擋
     log('駕駛艙眼罩…')
@@ -389,7 +411,7 @@ def make_fuselage(fus, v01_tex, fonts, out_dir, log=print, layout=None, tag='v02
         a = math.pi / 2 + k * math.pi / 4
         pts.append((c + r * math.cos(a), c - r * math.sin(a)))
     sdr.polygon(pts, fill=BRIGHT_GOLD + (255,))
-    for side in (-1, 1):
+    for side in (-1, 1) if lettering else ():
         place(wm, 14.85, 21.50, 6.36, 7.20, side, True)
         if side < 0:
             place(star, 13.40, 14.05, 6.95, 7.60, side, True)
@@ -410,7 +432,7 @@ def make_fuselage(fus, v01_tex, fonts, out_dir, log=print, layout=None, tag='v02
     # 5. ORM
     log('ORM…')
     text_metal = np.asarray(metal_layer, np.float32) / 255.0
-    rough = 0.15 * (1 - gold_w - dark_w) + 0.18 * gold_w + (0.26 + 0.05 * (twill - 0.5)) * dark_w
+    rough = 0.15 * (1 - gold_w - dark_w) + 0.18 * gold_w + (0.26 + 0.05 * twill_gain * (twill - 0.5)) * dark_w
     metal = 0.04 * (1 - gold_w - dark_w) + 0.85 * gold_w + 0.42 * dark_w
     m0 = mask[..., 0]
     rough = rough * (1 - m0) + 0.12 * m0
