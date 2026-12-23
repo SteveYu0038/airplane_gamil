@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import type { GuidanceSettings } from '../guidance/guidanceTypes';
 import { getRecognitionCtor } from '../guidance/SpeechInput';
+import { isRoboticVoice } from '../guidance/SpeechOutput';
 import { VOICE_COMMAND_EXAMPLES } from '../guidance/voiceCommands';
 
 // 設定面板：飛行指引與語音互動（提示、語音朗讀、自動報高、語音輸入、語速）。
@@ -9,6 +10,7 @@ export interface VoiceOption {
   name: string;
   lang: string;
   localService: boolean;
+  voiceURI?: string;
 }
 
 interface Props {
@@ -19,11 +21,11 @@ interface Props {
   onPreviewVoice?: (channel: 'guide' | 'tower') => void;
 }
 
-/** 聲音選單的顯示文字：名稱＋語系＋本機／線上 */
+/** 聲音選單的顯示文字：名稱＋語系＋本機／線上＋機械音提醒 */
 export function voiceOptionLabel(v: VoiceOption): string {
   const lang = v.lang.replace('_', '-');
   const region = /tw|hant/i.test(lang) ? '台灣' : /hk|yue/i.test(lang) ? '香港' : /cn|hans/i.test(lang) ? '中國' : lang;
-  return `${v.name}（${region}${v.localService ? '' : '・線上'}）`;
+  return `${v.name}（${region}${v.localService ? '' : '・線上'}${isRoboticVoice(v) ? '・機械音' : ''}）`;
 }
 
 const TOGGLES: ReadonlyArray<{ key: 'hints' | 'voice' | 'pilotVoice' | 'radioChatter' | 'callouts' | 'voiceInput'; label: string }> = [
