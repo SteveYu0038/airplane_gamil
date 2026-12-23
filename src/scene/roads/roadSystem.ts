@@ -5,7 +5,7 @@ import {
   RUNWAY_CONFIG,
   getAirports,
   getLakes,
-  isInAirportSite,
+  isAirfieldGround,
   hasLandmarkSiteNear,
   isInLandmarkSite,
   isWorldDataLoaded,
@@ -528,7 +528,7 @@ export class RoadSystem {
   private stepJob(job: BuildJob, t0: number, budgetMs: number): boolean {
     const data = job.tile.data!;
     const height = (x: number, z: number) => this.terrain.surfaceHeight(x, z) ?? sampleTerrainHeight(x, z);
-    const skip = job.tile.nearAirport ? (x: number, z: number) => getAirportBlendFactor(x, z) < 0.999 || isInAirportSite(x, z, 0) : undefined;
+    const skip = job.tile.nearAirport ? (x: number, z: number) => getAirportBlendFactor(x, z) < 0.999 || isAirfieldGround(x, z) : undefined;
     const skipRoad = job.tile.nearLandmark ? (x: number, z: number) => isInLandmarkSite(x, z) || (skip?.(x, z) ?? false) : skip;
     while (job.line < data.lines.length) {
       const ln = data.lines[job.line++];

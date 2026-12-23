@@ -8,6 +8,7 @@ import {
   sampleTerrainHeight,
   setWorldDataForTesting,
   getPapi,
+  isAirfieldGround,
   isInAirportSite,
   AIRPORT_SITES,
   LANDCOVER,
@@ -113,5 +114,18 @@ test('機場場站：主機場與松山場站壓平到機場標高、花蓮場�
       }
     }
   }
+  setWorldDataForTesting(null);
+});
+
+test('機場用地：跑道兩側 140 m、跑道頭外 300 m 與場站都算在內（道路與河道不進入），市區不算', () => {
+  setWorldDataForTesting(world);
+  for (const a of getAirports()) {
+    const t = (a.heading_deg * Math.PI) / 180;
+    const at = (along: number, cross: number) => [a.x + Math.sin(t) * along + Math.cos(t) * cross, a.z - Math.cos(t) * along + Math.sin(t) * cross] as const;
+    for (const along of [-0.5 * a.length_m - 250, -900, 0, 900, 0.5 * a.length_m + 250]) {
+      for (const cross of [-135, 0, 135]) assert.ok(isAirfieldGround(...at(along, cross)), `${a.id} (${along}, ${cross})`);
+    }
+  }
+  assert.equal(isAirfieldGround(16786.7, 3796), false, '台北 101 周邊不是機場用地');
   setWorldDataForTesting(null);
 });
