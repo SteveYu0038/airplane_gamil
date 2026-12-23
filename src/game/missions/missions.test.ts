@@ -101,9 +101,9 @@ test('任務幾何：主機場 36 跑道頭在南端 z = 2,880，松山 28 跑�
 // 任務清單
 // ---------------------------------------------------------------------------
 
-test('任務清單：載入世界資料時提供 14 個任務（含金門 3 個、教學 4 個），編號唯一且都有目標', () => {
+test('任務清單：載入世界資料時提供 15 個任務（含金門 3 個、教學 4 個、浮光群島 1 個），編號唯一且都有目標', () => {
   const list = catalog();
-  assert.equal(list.length, 14);
+  assert.equal(list.length, 15);
   for (const id of ['approach-kinmen', 'tour-kinmen', 'route-songshan-kinmen']) assert.ok(list.some((m) => m.id === id), id);
   assert.equal(new Set(list.map((m) => m.id)).size, list.length);
   for (const m of list) {
@@ -198,9 +198,9 @@ test('起點：空中進場起點在中立操縱下 10 秒內保持穩定', () =
       assert.ok(!t.isStalling, `${m.id} 不應失速`);
       assert.ok(Math.abs(t.altitudeFeet - m.start.altitudeFt) < 500, `${m.id} 10 秒後高度 ${Math.round(t.altitudeFeet)} 呎`);
       assert.ok(Math.abs(wrap180(t.headingDeg - m.start.headingDeg)) < 5, `${m.id} 航向偏差過大`);
-      // 進場任務 120～190 kt；巡航高度的教學任務 200～300 kt
+      // 進場任務 120～190 kt；巡航高度的教學任務 200～300 kt；襟翼 1 的低速觀光（浮光群島）170～220 kt
       const approach = m.objectives.some((o) => o.kind === 'land');
-      const [lo, hi] = approach ? [120, 190] : [200, 300];
+      const [lo, hi] = approach ? [120, 190] : m.start.flaps > 0 ? [170, 220] : [200, 300];
       assert.ok(t.airspeedKnots > lo && t.airspeedKnots < hi, `${m.id} 空速 ${Math.round(t.airspeedKnots)} kt`);
     }
   });

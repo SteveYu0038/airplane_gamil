@@ -29,6 +29,8 @@ export interface GameSettings {
   weatherMode: WeatherMode;
   /** 鏡頭震動（滾行、接地、抖振） */
   cameraShake: boolean;
+  /** 奇幻元素（浮光群島） */
+  fantasy: boolean;
   /** 飛行指引與語音互動 */
   guidance: GuidanceSettings;
   /** 預設起飛／選擇機型 */
@@ -66,6 +68,7 @@ export const DEFAULT_SETTINGS: Readonly<GameSettings> = Object.freeze({
   weather: CALM_WEATHER,
   weatherMode: 'clear',
   cameraShake: true,
+  fantasy: true,
   guidance: DEFAULT_GUIDANCE_SETTINGS,
   aircraftId: DEFAULT_AIRCRAFT_ID,
   pilotMode: 'manual',
@@ -105,6 +108,7 @@ export function parseSettings(raw: unknown): GameSettings {
     weather: parseWeather(src.weather),
     weatherMode: parseWeatherMode(src.weatherMode, d.weatherMode),
     cameraShake: pickBool(src.cameraShake, d.cameraShake),
+    fantasy: pickBool(src.fantasy, d.fantasy),
     guidance: parseGuidanceSettings(src.guidance),
     aircraftId,
     pilotMode: pickEnum(src.pilotMode, ['manual', 'autopilot'] as const, d.pilotMode),

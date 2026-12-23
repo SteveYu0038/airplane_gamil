@@ -47,6 +47,8 @@ export interface CoachRunOptions {
   maxSec?: number;
   /** 每隔幾秒記錄一行狀態（除錯用） */
   logEverySec?: number;
+  /** 每幀回報位置（航跡檢查用，例如確認航線不會撞上障礙物） */
+  onFrame?: (position: { x: number; y: number; z: number }) => void;
 }
 
 export interface CoachRunResult {
@@ -84,7 +86,7 @@ export function cueConflict(cue: FlightAssistCue, next: { text: string; keyHint?
 
 /** 以指定機型飛一次任務，全程只照教練提示操作 */
 export function flyWithCoach(def: MissionDefinition, entry: AircraftCatalogEntry, options: CoachRunOptions = {}): CoachRunResult {
-  const { reactionSec = 0.5, maxSec = 1200, logEverySec = 0 } = options;
+  const { reactionSec = 0.5, maxSec = 1200, logEverySec = 0, onFrame } = options;
   const spec = missionSpawnSpec(def, getAirports());
   if (!spec) throw new Error(`任務 ${def.id} 沒有起點`);
   const state = createSpawnState(spec, entry.config);
@@ -205,6 +207,7 @@ export function flyWithCoach(def: MissionDefinition, entry: AircraftCatalogEntry
       }
       telemetry = next;
     }
+    onFrame?.(state.position);
     if (telemetry.overspeed) overspeedSec += FRAME;
     if (telemetry.isStalling || telemetry.stallWarning) stallSec += FRAME;
     maxAltitudeFt = Math.max(maxAltitudeFt, telemetry.altitudeFeet);

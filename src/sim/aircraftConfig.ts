@@ -1066,7 +1066,8 @@ export const A350_1000_CONFIG: AircraftConfig = {
   gearCycleTime: 4.0,
   gearHeight: 0,
   bellyHeight: -1.81,
-  pilotEye: [-0.52, 5.65, -32.1],
+  // 模型參考點 Ref_Pilot_Eye 在 z −32.10，離椅背 0.33 m、像前傾坐姿；後移 0.15 m 到背靠椅背的位置（F45，視覺設計值）
+  pilotEye: [-0.52, 5.65, -31.95],
 };
 
 export { deg as degToRadConfig };

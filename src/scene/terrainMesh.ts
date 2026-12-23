@@ -18,6 +18,7 @@ import { buildMainAirport, type MainAirportBundle } from './mainAirport';
 import { buildKinmenScenery } from './kinmenScenery';
 import { buildSeaScenery } from './seaScenery';
 import { buildThemeIslands } from './themeIslands';
+import { buildFantasyRealm, type FantasyRealmBundle } from './fantasy/fantasyRealm';
 import { buildSouthLandmarks } from './southLandmarks';
 import { buildLandmarkSystem, type LandmarkRange, type LandmarkStats } from './landmarks/landmarkSystem';
 import { buildAirfieldDetails } from './airfieldDetails';
@@ -38,6 +39,8 @@ export interface IslandWorldBundle {
   group: THREE.Group;
   update: (elapsedTime: number, dt: number) => void;
   setTimeOfDay: (mode: 'day' | 'dusk') => void;
+  /** 奇幻區域「浮光群島」：接近才載入，可由設定關閉 */
+  fantasy: FantasyRealmBundle;
   /** 衛星分塊影像載入／釋放距離與開關（畫質分級用，見 docs/terrain-satellite.md） */
   setSatelliteRange: (range: Partial<SatelliteRange>) => void;
   /** V4 植被：畫質設定、遠景圖集烘焙（需繪製器）與統計 */
@@ -158,6 +161,8 @@ export function buildIslandWorld(
   // W4 虛構主題島（風車島、藍灣島）：靠近時才載入 island_kit.glb
   const themeIslands = buildThemeIslands();
   group.add(themeIslands.group);
+  const fantasy = buildFantasyRealm();
+  group.add(fantasy.group);
 
   // ---------------------------------------------------------------------------
   // 3. 主機場跑道 36/18（場站建物與鋪面見 mainAirport.ts）
@@ -290,6 +295,7 @@ export function buildIslandWorld(
     coastNear.update(seaCam.x, seaCam.z, dt, Math.max(1.5, frameMs * 0.04) * (coastNear.ready ? 1 : 2));
     coastFar.update(seaCam.x, seaCam.z, dt, Math.max(0.5, frameMs * 0.015));
     themeIslands.update(seaCam, elapsedTime);
+    fantasy.update(seaCam, elapsedTime, dt);
     landmarks.update(seaCam, elapsedTime);
     secondaryAirports.update(seaCam, elapsedTime, dt);
     mainAirport.update(seaCam, elapsedTime, dt);
@@ -319,6 +325,7 @@ export function buildIslandWorld(
     group,
     update,
     setTimeOfDay,
+    fantasy,
     setSatelliteRange: (range) => terrain.setSatelliteRange(range),
     setVegetation: (settings) => vegetation.apply(settings),
     prepareVegetation: (renderer) => vegetation.prepare(renderer),
@@ -357,6 +364,7 @@ export function buildIslandWorld(
       landmarks.dispose();
       seaScenery.dispose();
       themeIslands.dispose();
+      fantasy.dispose();
       airfieldDetails.dispose();
       airportLights.dispose();
       mainAirport.dispose();
