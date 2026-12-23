@@ -31,27 +31,28 @@ def save(arr, out_dir, name):
     return os.path.join(out_dir, name + '.png')
 
 
-def carbon_layers(size, nu, nv, ss=2):
-    """回傳底色與粗糙度；nu、nv 為整張貼圖的紗束數（4 的倍數才能無縫重複）。"""
+def carbon_layers(size, nu, nv, ss=2, contrast=0.16):
+    """回傳底色與粗糙度；nu、nv 為整張貼圖的紗束數（4 的倍數才能無縫重複）；contrast 為明暗幅度。"""
     n = size * ss
     c = (np.arange(n, dtype=np.float32) + 0.5) / n
     tone, warp = twill(c[None, :] * nu, c[:, None] * nv)
-    rough = np.where(warp, 0.23, 0.28) - tone * 0.02
+    k = contrast / 0.16
+    rough = 0.255 + (np.where(warp, -0.025, 0.025) - tone * 0.02) * k
     box = lambda a: a.reshape(size, ss, size, ss).mean((1, 3))
     tone, rough = box(tone), box(rough.astype(np.float32))
-    return CARBON * (1 + 0.16 * tone[..., None]), rough
+    return CARBON * (1 + contrast * tone[..., None]), rough
 
 
-def make_carbon(out_dir, repeat_m):
-    n = int(round(repeat_m / YARN_M / 4)) * 4
-    base, rough = carbon_layers(512, n, n)
+def make_carbon(out_dir, repeat_m, yarn_m=YARN_M, contrast=0.16, tag='v22'):
+    n = int(round(repeat_m / yarn_m / 4)) * 4
+    base, rough = carbon_layers(512, n, n, contrast=contrast)
     orm = np.dstack([np.full_like(rough, 255), rough * 255, np.full_like(rough, 115)])
-    return save(base, out_dir, 'T_SLX_Carbon_v22_BaseColor'), save(orm, out_dir, 'T_SLX_Carbon_v22_ORM'), n
+    return save(base, out_dir, f'T_SLX_Carbon_{tag}_BaseColor'), save(orm, out_dir, f'T_SLX_Carbon_{tag}_ORM'), n
 
 
-def make_winglet(out_dir, span_u_m, span_v_m, size=1024):
+def make_winglet(out_dir, span_u_m, span_v_m, size=1024, yarn_m=YARN_M, contrast=0.16, tag='v22'):
     """金色斜切分界沿用 v01 的位置（u=0 時 v=71/512，u=1 時 v=302/512，由上往下）。"""
-    base, rough = carbon_layers(size, max(4, round(span_u_m / YARN_M)), max(4, round(span_v_m / YARN_M)))
+    base, rough = carbon_layers(size, max(4, round(span_u_m / yarn_m)), max(4, round(span_v_m / yarn_m)), contrast=contrast)
     big = Image.new('L', (size * 2, size * 2), 0)
     e0, e1 = 71.5 / 512 * size * 2, 302.5 / 512 * size * 2
     ImageDraw.Draw(big).polygon([(0, 0), (size * 2, 0), (size * 2, e1), (0, e0)], fill=255)
@@ -60,7 +61,7 @@ def make_winglet(out_dir, span_u_m, span_v_m, size=1024):
     rough = rough * (1 - g[..., 0]) + 43 / 255 * g[..., 0]
     metal = 115 * (1 - g[..., 0]) + 230 * g[..., 0]
     orm = np.dstack([np.full_like(rough, 255), rough * 255, metal])
-    return save(base, out_dir, 'T_SLX_Winglet_v22_BaseColor'), save(orm, out_dir, 'T_SLX_Winglet_v22_ORM')
+    return save(base, out_dir, f'T_SLX_Winglet_{tag}_BaseColor'), save(orm, out_dir, f'T_SLX_Winglet_{tag}_ORM')
 
 
 def noise(rng, shape, cells):
@@ -69,8 +70,9 @@ def noise(rng, shape, cells):
     return np.asarray(im, np.float32) * 2 - 1
 
 
-def make_wing(out_dir, src_base, src_orm):
-    """在 v02 機翼貼圖上加面板色差、順氣流污痕、粗糙度變化與翼根防滑走道。面板線位置不變。"""
+def make_wing(out_dir, src_base, src_orm, dirt_amp=(0.085, 0.13), fine=0.4, dirt_rough=190, tag='v22'):
+    """在 v02 機翼貼圖上加面板色差、順氣流污痕、粗糙度變化與翼根防滑走道。面板線位置不變。
+    dirt_amp：上、下表面的污痕深度；fine：細條占比；dirt_rough：污痕增加的粗糙度。"""
     size = T.WING_SIZE
     base = np.asarray(Image.open(src_base).convert('RGB'), np.float32).copy()
     orm = np.asarray(Image.open(src_orm).convert('RGB'), np.float32).copy()
@@ -108,10 +110,10 @@ def make_wing(out_dir, src_base, src_orm):
             tone = tone + np.where(zone >= 4, 0.012, 0.0)
             # 順氣流污痕：展向隨機、由前向後漸重；下表面較明顯
             m = len(xa)
-            streak = noise(rng, (1, m), (2, m // 14))[0] * 0.6 + noise(rng, (1, m), (2, m // 5))[0] * 0.4
+            streak = noise(rng, (1, m), (2, m // 14))[0] * (1 - fine) + noise(rng, (1, m), (2, m // 5))[0] * fine
             streak = np.clip(streak - 0.12, 0, 1)
             grow = np.clip((f - 0.15) / 0.75, 0, 1)
-            dirt = streak[None, :] * grow * (0.085 if upper else 0.13)
+            dirt = streak[None, :] * grow * dirt_amp[0 if upper else 1]
             # 操縱面鉸鏈線後方的積垢
             dirt = dirt + np.exp(-np.clip(f - te[None, :], 0, 1) / 0.035) * (f > te[None, :]) * 0.045
             cloud = noise(rng, f.shape, (9, 14 if part == 'wing' else 5))
@@ -119,7 +121,7 @@ def make_wing(out_dir, src_base, src_orm):
             k = 1 + on * (tone + cloud * 0.008 - dirt)
             base[rows, cols] *= k[..., None]
             base[rows, cols, 2] *= 1 - on * dirt * 0.35                             # 污痕略偏暖色
-            orm[rows, cols, 1] += on * (cloud * 9 + dirt * 190 + tone * 160)
+            orm[rows, cols, 1] += on * (cloud * 9 + dirt * dirt_rough + tone * 160)
 
     # 翼根防滑走道：淺灰止滑面與深灰細框（取代 v02 的黑框）
     def P(x, frac):
@@ -141,5 +143,5 @@ def make_wing(out_dir, src_base, src_orm):
     base = base * (1 - line[..., None]) + np.array([92, 95, 101], np.float32) * line[..., None]
     orm[..., 1] += fill * (110 + grit * 12)
     orm[..., 2] *= 1 - fill * 0.8
-    return (save(base, out_dir, 'T_SLX_Wing_v22_BaseColor'),
-            save(np.clip(orm, 0, 255), out_dir, 'T_SLX_Wing_v22_ORM'))
+    return (save(base, out_dir, f'T_SLX_Wing_{tag}_BaseColor'),
+            save(np.clip(orm, 0, 255), out_dir, f'T_SLX_Wing_{tag}_ORM'))

@@ -28,6 +28,7 @@ BTN_EDGE = (140, 146, 152)
 WHITE = (226, 230, 233)
 LABEL = (200, 205, 210)
 AMBER = (255, 176, 32)
+FAULT_LIT = True                        # False：故障燈不亮（v34 起，正常狀態）
 
 SYSTEMS = ['ADIRS', 'FLT CTL', 'EVAC', 'ELEC', 'HYD', 'FUEL', 'APU', 'AIR', 'ANTI ICE', 'EXT LT', 'INT LT', 'WIPER',
            'ENG', 'OXY', 'CALLS', 'CARGO']
@@ -124,7 +125,7 @@ def draw_overhead(c):
                     c.text(px + 0.022, py + 0.036 + 0.0085, caps[(2 - i) * 3 + j], 0.0048, fill=LABEL)
                     c.rect(px, py, px + 0.044, py + 0.036, fill=BTN, outline=BTN_EDGE, w=0.0013, r=0.002)
                     c.text(px + 0.022, py + 0.025, 'ON' if (i + j) % 2 == 0 else 'OFF', 0.0075, fill=(210, 215, 220))
-                    if (i * 3 + j + r + col) % 5 == 0:
+                    if FAULT_LIT and (i * 3 + j + r + col) % 5 == 0:
                         c.text(px + 0.022, py + 0.010, 'FAULT', 0.0065, fill=AMBER)
                     else:
                         c.line(px + 0.010, py + 0.009, px + 0.034, py + 0.009, fill=(70, 74, 80), w=0.0012)

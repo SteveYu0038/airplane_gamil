@@ -1026,6 +1026,7 @@ export class FlightEngine {
       physics: this.physics,
       pilotInput: lastStepInput,
       telemetry: this.cameraMode === 'cockpit' ? telemetry : null,
+      autopilot: this.cameraMode === 'cockpit' ? this.pilot.getStatus() : null,
     });
 
     const sw = this.weather.surfaceWind;
