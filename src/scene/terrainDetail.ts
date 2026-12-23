@@ -282,6 +282,8 @@ if (tdFadeMid > 0.001) {
  * 依衛星色判斷建成區（低飽和、中等亮度、平地、海拔約 600 m 以下），以 14 m 格子隨機散布的光點表示路燈與窗光；
  * 光點小於約 2 個像素時改用其平均亮度（遠看成為連續的暖色光毯，不閃爍），另加一層微弱的地面散射光。
  * 顏色以暖色（鈉燈、暖白）為主，夾雜白色 LED（比例為遊戲設定）。
+ * 光點只代表「還沒畫出來」的房屋與路燈：在市郊房屋的繪製範圍內（uTDTown，沒有房屋的地區以 900 m 計）
+ * 已有真正的窗光與路燈，近看的光點會變成空地上憑空發亮的白點，因此由近而遠淡入。
  */
 export const TERRAIN_NIGHT_EMISSIVE = /* glsl */ `
 if (uNight > 0.001) {
@@ -308,6 +310,8 @@ if (uNight > 0.001) {
     float spot = exp(-d * d / 0.9) * on;
     float avg = urb * 0.6 * 0.0144;
     float lights = mix(spot, avg, smoothstep(0.8, 3.0, fwN));
+    float town = max(uTDTown, 900.0);
+    lights *= smoothstep(town * 0.45, town * 0.95, tdDist);
     vec3 lc = mix(vec3(1.0, 0.6, 0.3), vec3(0.95, 0.9, 0.82), step(0.7, tdHash(cell + 1.7)));
     totalEmissiveRadiance += (lc * lights * 4.2 + vec3(1.0, 0.62, 0.35) * urb * 0.012) * uNight;
   }

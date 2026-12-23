@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BRIDGE_FLAG, KIND_STYLE, RoadKind, areaMask, buildRibbon, createSink, cutArea, parseRoadTile, shoreLines, subdivideArea } from './roadTiles';
 
-/** 依 tools/world/build_roads_v02.py 的格式組一個分塊 */
+/** 依 tools/world/build_roads_v03.py 的格式組一個分塊 */
 function makeTile(): ArrayBuffer {
   const parts: number[] = [];
   const u8 = (v: number) => parts.push(v & 255);
@@ -149,6 +149,14 @@ test('岸線：共用邊與分塊邊界不算岸，水面固定在折線左側�
   const joined = shoreLines([RECT_AREA, right], () => false);
   assert.equal(joined.length, 1);
   assert.equal(joined[0].length, 14, '外圍 6 段');
+});
+
+test('岸線：取自挖除機場範圍前的多邊形，不會把細分後對不起來的內部邊當成岸', () => {
+  const skip = (x: number) => x > 150;
+  const cut = cutArea(RECT_AREA.verts, RECT_AREA.index, skip);
+  const inner = (l: number[]) => l.some((_, i) => i % 2 === 0 && l[i] > 2 && l[i] < 140 && l[i + 1] > 2 && l[i + 1] < 98);
+  assert.ok(shoreLines([cut], () => false).some(inner), '挖除後的三角網會多出內部邊（說明為何不能用它）');
+  assert.ok(!shoreLines([RECT_AREA], () => false).some(inner));
 });
 
 test('水面涵蓋格：多邊形內為 true、外為 false，沒有水面時一律 false', () => {

@@ -14,6 +14,7 @@ import {
 import type { TerrainStreamer } from '../terrainStreamer';
 import { isInPortYard, touchesPort } from '../portLayout';
 import { DETAIL_NOISE_GLSL } from '../terrainDetail';
+import { useWaterSkyLight } from '../atmosphere/skyLight';
 import type { TreeObstacles } from '../vegetation/vegetationSystem';
 import { BridgeSystem } from './bridgeSystem';
 import { deckProfile, lineDistances } from './bridgeMesh';
@@ -33,7 +34,7 @@ import {
 } from './roadTiles';
 
 /**
- * V5 道路、鐵路與河川：依相機距離載入向量分塊（world/roads/v02/），沿地形鋪帶狀網格。
+ * V5 道路、鐵路與河川：依相機距離載入向量分塊（world/roads/v03/），沿地形鋪帶狀網格。
  * - 橋梁與高架依資料內的橋面高度抬高；梁側、護欄與橋墩見 bridgeSystem.ts。
  * - 主要道路（國道～縣道）、鐵路、河川與水面在 farM 內顯示；巷道與小溪在 nearM 內顯示。
  * - 網格建置分幀執行（每幀限時），地形換細節層級時重建該分塊。
@@ -287,6 +288,7 @@ function createWaterMaterial(uniforms: RoadUniforms): THREE.MeshStandardMaterial
     depthWrite: false,
     side: THREE.DoubleSide,
   });
+  useWaterSkyLight(mat);
   const v = COMMON_VERTEX('0.16 + vCamDist * 0.0006');
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uNearM = uniforms.uNearM;
@@ -728,7 +730,9 @@ export class RoadSystem implements TreeObstacles {
         // 湖面是水平的，不必細分；河面貼地，細分到接近地形格的大小
         const fine = a.kind === RoadKind.lake ? cut : subdivideArea(cut.verts, cut.index, WATER_EDGE_M);
         this.emitArea(job.water, fine.verts, fine.index, a.kind, height);
-        job.shore.push(cut);
+        // 岸線取自挖除前的多邊形：挖除時只細分跨越邊界的三角形，與相鄰三角形的共用邊對不起來，
+        // 會被誤判成岸、在水面中間畫出斜紋；場站內的岸邊帶由下面的 skip 略過
+        job.shore.push(a);
         if (performance.now() - t0 > budgetMs) return false;
       }
       if (job.shore.length) {
