@@ -8,3 +8,5 @@
   Cache-Control: public, max-age=3600, stale-while-revalidate=86400
 /world/*
   Cache-Control: public, max-age=3600, stale-while-revalidate=86400
+/textures/*
+  Cache-Control: public, max-age=3600, stale-while-revalidate=86400

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { installAerialFog, setAerialFog } from './atmosphere/aerialFog';
 import { installSkyLight } from './atmosphere/skyLight';
 import { CloudField, type CloudFrame, type CloudSettings, type CloudStats } from './clouds/cloudField';
+import { installCloudShadow } from './clouds/cloudShadow';
 import { nightUniforms } from './night/nightLights';
 
 /** 雲反照色向時段調色盤 cloudColor 靠攏的比例【視覺調校值】 */
@@ -18,9 +19,10 @@ import {
   type SkyParams,
 } from './atmosphere/skyModel';
 
-// 空氣透視霧與天空光比例須在任何材質第一次編譯前安裝（改寫 three.js 的著色器片段）
+// 空氣透視霧、天空光比例與雲影須在任何材質第一次編譯前安裝（改寫 three.js 的著色器片段）
 installAerialFog();
 installSkyLight();
+installCloudShadow();
 
 export type TimeOfDay = 'day' | 'dusk' | 'night';
 /** 世界與機體燈光模式：夜間與低能見度時使用 dusk（燈光全亮） */
@@ -47,6 +49,9 @@ export interface WeatherLook {
   /** V2：積雲雲底（海拔 m）與積雨雲程度（0..1，雷雨） */
   cumulusBaseM: number;
   towering: number;
+  /** 相機在層雲之上時的層雲雲量與雲頂高度（雲海上的雲堆）；在雲下或沒有層雲時 deckCover＝0 */
+  deckCover: number;
+  deckTopM: number;
 }
 
 export const CLEAR_WEATHER_LOOK: Readonly<WeatherLook> = Object.freeze({
@@ -59,6 +64,8 @@ export const CLEAR_WEATHER_LOOK: Readonly<WeatherLook> = Object.freeze({
   cloudGrey: 0,
   cumulusBaseM: 1400,
   towering: 0,
+  deckCover: 0,
+  deckTopM: 0,
 });
 
 /** 視距設定（北台灣 48 × 78 km 世界）：FlightEngine 的相機遠平面與對數深度緩衝讀取此值 */
@@ -167,6 +174,8 @@ type Palette = typeof DAY_PALETTE;
 const PALETTES: Record<TimeOfDay, Palette> = { day: DAY_PALETTE, dusk: DUSK_PALETTE, night: NIGHT_PALETTE };
 /** Koschmieder 定律（2% 對比門檻）換算 FogExp2 霧密度：ρ = √3.912 / V */
 const KOSCHMIEDER = Math.sqrt(3.912);
+/** 穿過積雲時的能見度（m）【遊戲設定】：濃積雲內常不到 100 m，略為放寬讓座艙外仍看得到機翼 */
+const CUMULUS_VIS_M = 130;
 /** 雲的天空光增益【視覺調校值】 */
 const CLOUD_SKY_GAIN = 1.1;
 const _camPos = new THREE.Vector3();
@@ -302,12 +311,17 @@ export function createEnvironmentRig(
 
       // 陰天：整片天空轉為霧色（雲底灰），低能見度時地平線附近融入霧色
       col = mix( col, uFogColor, uOvercast );
-      col = mix( col, uFogColor, uHaze * ( 1.0 - smoothstep( 0.0, 0.6, h ) * ( 1.0 - uOvercast ) ) );
+      float hazeK = uHaze * ( 1.0 - smoothstep( 0.0, 0.6, h ) * ( 1.0 - uOvercast ) );
+      col = mix( col, uFogColor, hazeK );
       col += vec3( 0.75, 0.8, 1.0 ) * uFlash;
 
       gl_FragColor = vec4( col, 1.0 );
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
+      #ifdef TONE_MAPPING
+        // 直接繪製（低畫質）時，場景的霧在色調映射之後才混入；天空的霧色也比照，否則濃霧、雲中時地平線會出現接縫
+        gl_FragColor.rgb = mix( gl_FragColor.rgb, sRGBTransferOETF( vec4( uFogColor + vec3( 0.75, 0.8, 1.0 ) * uFlash, 1.0 ) ).rgb, 1.0 - ( 1.0 - uOvercast ) * ( 1.0 - hazeK ) );
+      #endif
     }
   `;
 
@@ -406,6 +420,8 @@ export function createEnvironmentRig(
     towering: 0,
     grey: 0,
     flash: 0,
+    deckCover: 0,
+    deckTopM: 0,
     sunDir: new THREE.Vector3(0, 1, 0),
     sunColor: new THREE.Color(),
     skyColor: new THREE.Color(),
@@ -417,6 +433,8 @@ export function createEnvironmentRig(
   let palette: Palette = DAY_PALETTE;
   let timeOfDay: TimeOfDay = 'day';
   const look: WeatherLook = { ...CLEAR_WEATHER_LOOK };
+  /** 相機在積雲中的程度（0..1，已平滑） */
+  let cumulusIn = 0;
   const _grey = new THREE.Color();
   const _cloudFog = new THREE.Color();
   const _tmpColor = new THREE.Color();
@@ -461,8 +479,13 @@ export function createEnvironmentRig(
       .add(_tmpColor.copy(p.sunColor).multiplyScalar((0.16 / Math.PI) * p.sunIntensity * Math.max(0, p.sunDir.y)));
   };
 
+  /** 在雲中的程度：層雲（天候）與積雲（穿雲）取較大者 */
+  const inCloudK = () => Math.max(THREE.MathUtils.clamp(look.inCloud, 0, 1), cumulusIn);
+  /** 能見度：穿過積雲時降到 CUMULUS_VIS_M（對數內插） */
+  const visibility = () => (cumulusIn > 0 ? Math.max(1, look.visibilityM) * Math.pow(Math.min(1, CUMULUS_VIS_M / Math.max(1, look.visibilityM)), cumulusIn) : look.visibilityM);
+
   /** 直射日光穿過雲層後的比例 */
-  const sunTransmission = () => (1 - 0.945 * THREE.MathUtils.clamp(look.overcast, 0, 1)) * (1 - 0.6 * look.inCloud);
+  const sunTransmission = () => (1 - 0.945 * THREE.MathUtils.clamp(look.overcast, 0, 1)) * (1 - 0.6 * inCloudK());
 
   /** 依目前時段調色盤與天候外觀，計算天空、霧、光照與積雲的實際參數 */
   const applyLook = () => {
@@ -474,12 +497,12 @@ export function createEnvironmentRig(
     _grey.setRGB(lum, lum * 1.01, lum * 1.04).multiplyScalar(0.82);
     fog.color.copy(baseFog).lerp(_grey, oc);
     _cloudFog.copy(p.cloudColor).multiplyScalar(timeOfDay === 'day' ? 0.86 : 0.7);
-    fog.color.lerp(_cloudFog, THREE.MathUtils.clamp(look.inCloud, 0, 1));
-    fog.density = Math.max(p.fogDensity, KOSCHMIEDER / Math.max(1, look.visibilityM));
+    fog.color.lerp(_cloudFog, inCloudK());
+    fog.density = Math.max(p.fogDensity, KOSCHMIEDER / Math.max(1, visibility()));
     if (scene.background instanceof THREE.Color) scene.background.copy(fog.color);
     skyUniforms.uFogColor.value.copy(fog.color);
     // 陰天、雲中、低能見度時光暈減弱（散射光失去方向性）
-    const glowK = (1 - oc) * (1 - THREE.MathUtils.clamp(look.inCloud, 0, 1));
+    const glowK = (1 - oc) * (1 - inCloudK());
     skyUniforms.uFogGlow.value.copy(baseGlow).multiplyScalar(glowK);
     _fogState.hazeDensity = p.hazeDensity;
     _fogState.scaleHeight = p.hazeScaleHeight;
@@ -487,9 +510,9 @@ export function createEnvironmentRig(
     _fogState.glow.copy(baseGlow);
     _fogState.glowStrength = glowK;
     setAerialFog(_fogState);
-    skyUniforms.uOvercast.value = Math.max(oc * 0.92, look.inCloud);
+    skyUniforms.uOvercast.value = Math.max(oc * 0.92, inCloudK());
     // 能見度 20 km 以下開始讓天空融入霧色，1 km 以下幾乎全為霧色
-    skyUniforms.uHaze.value = 1 - THREE.MathUtils.smoothstep(look.visibilityM, 1000, 20000);
+    skyUniforms.uHaze.value = 1 - THREE.MathUtils.smoothstep(visibility(), 1000, 20000);
     skyUniforms.uStars.value = timeOfDay === 'night' ? 1 - oc : 0;
     skyUniforms.uFlash.value = look.flash * 0.55;
 
@@ -500,8 +523,8 @@ export function createEnvironmentRig(
     // 陰天：直射光被雲層散射，天空漫射光占比提高（數值為視覺調校值）
     hemiLight.intensity = p.hemiIntensity * (1 + 0.7 * oc) + look.flash * 2.2;
     scene.environmentIntensity = p.envIntensity * (1 + 0.05 * oc) + look.flash * 0.8;
-    // 環境貼圖跟著時段與天候明顯變化時重建（量化以免每幀重建）
-    const key = `${timeOfDay}|${Math.round(oc * 10)}|${Math.round(look.inCloud * 4)}|${Math.round(skyUniforms.uHaze.value * 5)}`;
+    // 環境貼圖跟著時段與天候明顯變化時重建（量化以免每幀重建；穿過積雲只有幾秒，不重建）
+    const key = `${timeOfDay}|${Math.round(oc * 10)}|${Math.round(look.inCloud * 4)}|${Math.round((1 - THREE.MathUtils.smoothstep(look.visibilityM, 1000, 20000)) * 5)}`;
     if (key !== envKey) {
       envKey = key;
       envDirty = true;
@@ -568,14 +591,18 @@ export function createEnvironmentRig(
     cf.towering = THREE.MathUtils.clamp(look.towering, 0, 1);
     cf.grey = THREE.MathUtils.clamp(look.cloudGrey, 0, 1);
     cf.flash = look.flash;
+    cf.deckCover = look.deckCover;
+    cf.deckTopM = look.deckTopM;
     cf.sunDir.copy(currentSunDir);
-    cf.sunColor.copy(sunLight.color).multiplyScalar(palette.cloudSun * sunTransmission());
+    // 雲頂接近純白：高處的日光較地面少受大氣染色
+    cf.sunColor.copy(sunLight.color).lerp(_tmpColor.setRGB(1, 1, 1), timeOfDay === 'day' ? 0.55 : timeOfDay === 'dusk' ? 0.12 : 0).multiplyScalar(palette.cloudSun * sunTransmission());
     const cloudSky = palette.cloudSky * (1 - 0.3 * THREE.MathUtils.clamp(look.overcast, 0, 1)) + look.flash * 2.2;
     // 雲的背光面主要受天頂方向的藍天照明：天空光色去飽和後偏冷（黃昏時陰影面才會偏藍紫，而不是整朵橘色）
     {
       const sky = cf.skyColor.copy(hemiLight.color);
       const lum = sky.r * 0.2126 + sky.g * 0.7152 + sky.b * 0.0722;
-      sky.lerp(_tmpColor.setRGB(lum * 0.8, lum * 0.95, lum * 1.25), 0.6).multiplyScalar(cloudSky * CLOUD_SKY_GAIN);
+      const dusk = timeOfDay === 'dusk';
+      sky.lerp(dusk ? _tmpColor.setRGB(lum * 0.62, lum * 0.74, lum * 1.12) : _tmpColor.setRGB(lum * 0.8, lum * 0.95, lum * 1.25), dusk ? 0.94 : 0.6).multiplyScalar(cloudSky * CLOUD_SKY_GAIN);
     }
     cf.groundColor.copy(hemiLight.groundColor).multiplyScalar(cloudSky);
     // 雲的反照色套用時段調色盤：黃昏只取部分暖色（日光本身已偏橘，全套會整朵發橘），夜間取偏暗的藍灰
@@ -586,6 +613,12 @@ export function createEnvironmentRig(
       if (night > 0) cf.groundColor.lerp(_tmpColor.setRGB(0.15, 0.095, 0.06), 0.85 * night);
     }
     clouds.update(cf);
+    // 穿過積雲：以白霧表現（約 0.35 秒過渡），離開後恢復
+    const target = clouds.immersion;
+    const prev = cumulusIn;
+    cumulusIn += (target - cumulusIn) * (1 - Math.exp(-dt / 0.35));
+    if (cumulusIn < 0.004 && target === 0) cumulusIn = 0;
+    if (cumulusIn !== prev) applyLook();
   };
 
   // 初始狀態：白天晴空，立即產生一次環境貼圖（第一幀即有正確反射）

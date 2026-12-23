@@ -109,6 +109,12 @@ export function createGltfLoader(): GLTFLoader {
   return loader;
 }
 
+/** 載入單獨的 KTX2 貼圖（不屬於任何 GLB，例如雲體貼圖集）；須在 registerTextureRenderer 之後呼叫 */
+export async function loadKtx2Texture(url: string): Promise<THREE.Texture> {
+  if (!supportRenderer) throw new Error('KTX2 載入器尚未登記繪製器');
+  return getKtx2Loader().loadAsync(url);
+}
+
 /** 釋放轉碼工作執行緒（引擎銷毀時呼叫） */
 export function disposeGltfLoaders(): void {
   ktx2Loader?.dispose();
