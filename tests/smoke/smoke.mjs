@@ -301,7 +301,8 @@ try {
   const miniMapOk = await page.locator('[data-testid="minimap"]').count().then((n) => n > 0);
   await page.keyboard.press('KeyM');
   const worldMapOpen = await page
-    .waitForSelector('[data-testid="world-map"]', { timeout: 5_000 })
+    // 首次開啟要延後載入地圖，軟體繪製下約 3 秒；主機忙碌時 5 秒不夠
+    .waitForSelector('[data-testid="world-map"]', { timeout: 20_000 })
     .then(() => true)
     .catch(() => false);
   await page.keyboard.press('Escape');
