@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { CoastField } from './coastField';
 import type { SeaLook } from './seaState';
+import { sunGlint } from '../atmosphere/sunState';
 
 /**
  * V6 海面材質（取代 W3 寫在 terrainMesh 的海浪著色器，W3 的湧浪與白浪做法保留並擴充）：
@@ -55,6 +56,7 @@ export function createOceanMaterial(isSoftwareGl: boolean, near: CoastField, far
     shader.uniforms.uWhitecap = uniforms.uWhitecap;
     shader.uniforms.uWindDir = uniforms.uWindDir;
     shader.uniforms.uTurbid = uniforms.uTurbid;
+    shader.uniforms.uSunGlint = sunGlint;
     shader.uniforms.uCoastNear = near.uniform;
     shader.uniforms.uCoastNearInfo = { value: near.info };
     shader.uniforms.uCoastFar = far.uniform;
@@ -87,6 +89,7 @@ export function createOceanMaterial(isSoftwareGl: boolean, near: CoastField, far
         uniform float uWhitecap;
         uniform vec2 uWindDir;
         uniform float uTurbid;
+        uniform float uSunGlint;
         uniform sampler2D uCoastNear;
         uniform vec4 uCoastNearInfo;
         uniform sampler2D uCoastFar;
@@ -119,6 +122,7 @@ export function createOceanMaterial(isSoftwareGl: boolean, near: CoastField, far
         }
         vec2 rot2(vec2 v, float a) { float c = cos(a); float s = sin(a); return vec2(c * v.x - s * v.y, s * v.x + c * v.y); }`
       )
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directSpecular *= uSunGlint;')
       .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
@@ -212,17 +216,19 @@ export function createOceanMaterial(isSoftwareGl: boolean, near: CoastField, far
             float thin = smoothstep(2.0, 9.0, px) * (1.0 - smoothstep(px * 0.8, px * 1.8 + 8.0, shore)) * 0.55;
             float swash = max(run * mix(lace * 0.85, 1.0, rim * 0.55), thin) * mix(0.35, 1.0, open);
 
-            // 碎浪線：每道間距隨位置不同；前緣（向岸側）銳利，向海側漸散成鏤空的泡沫
-            float surfW = (45.0 + 150.0 * uSeaState) * (0.7 + 0.6 * oceanNoise(p * 0.0035 + 9.0));
+            // 碎浪線：每道間距隨位置不同；前緣（向岸側）較實，向海側漸散成鏤空的泡沫
+            // 波浪在水深接近波高時才破碎，碎浪帶以水深限制，不會在離岸的深水出現白線
+            float surfW = (30.0 + 110.0 * uSeaState) * (0.7 + 0.6 * oceanNoise(p * 0.0035 + 9.0));
+            float breakD = 1.6 + 5.5 * uSeaState;
             float ph = (shore + (oceanNoise(p * 0.013) - 0.5) * 16.0) / 33.0 + uTime * 0.13;
             float aa = px / 33.0;
             float f = fract(ph);
-            float front = smoothstep(0.0, 0.05, f) * (1.0 - smoothstep(0.07, 0.16, f));
+            float front = smoothstep(0.0, 0.10, f) * (1.0 - smoothstep(0.10, 0.30, f)) * mix(0.75, 1.0, lace);
             float trail = smoothstep(0.02, 0.10, f) * (1.0 - smoothstep(0.12, 0.62, f)) * lace;
             float brkN = oceanNoise(p * 0.012 + vec2(floor(ph) * 3.7, uTime * 0.015));
             float brk = smoothstep(0.42, 0.72, brkN);
             float line = mix(max(front, trail * 0.75) * brk, 0.16, smoothstep(0.12, 0.45, aa));
-            float surf = line * (1.0 - smoothstep(surfW * 0.45, surfW, shore)) * (0.40 + 0.60 * uSeaState) * open;
+            float surf = line * (1.0 - smoothstep(surfW * 0.35, surfW, shore)) * (1.0 - smoothstep(breakD * 0.55, breakD, depth)) * (0.40 + 0.60 * uSeaState) * open;
             shoreFoam = max(swash, surf) * wN * (1.0 - smoothstep(5000.0, 9000.0, dist));
           }
 

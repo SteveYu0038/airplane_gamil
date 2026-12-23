@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { DEFAULT_TERRAIN_DETAIL, setTerrainDetail, terrainDetailUniforms } from './terrainDetail';
+import { DEFAULT_TERRAIN_DETAIL, TERRAIN_SEA_FILL, setTerrainDetail, terrainDetailUniforms } from './terrainDetail';
 import { patchTerrainMaterial } from './terrainSatellite';
 
 test('地表細節：設定值夾在合理範圍，所有材質共用同一組 uniform', () => {
@@ -38,4 +38,21 @@ test('地形材質著色器：細節片段接在衛星混色之後，且每個�
   assert.equal(fs.split('directLight.color *= tdFarShadow;').length - 1, 1, '遠距陰影應只出現在方向光迴圈');
   const dirAt = fs.indexOf('NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )');
   assert.ok(dirAt > 0 && fs.indexOf('directLight.color *= tdFarShadow;') > dirAt);
+});
+
+test('影像為海、地形為陸地處改為草地：在分類與程序化配色之前換色，且離島旱地權重傳入片段著色器', () => {
+  const mat = new THREE.MeshStandardMaterial({ bumpMap: new THREE.Texture() });
+  patchTerrainMaterial(mat);
+  const shader = {
+    uniforms: {} as Record<string, THREE.IUniform>,
+    vertexShader: THREE.ShaderLib.standard.vertexShader,
+    fragmentShader: THREE.ShaderLib.standard.fragmentShader,
+  } as unknown as THREE.WebGLProgramParametersWithUniforms;
+  mat.onBeforeCompile(shader, undefined as unknown as THREE.WebGLRenderer);
+  const fs = shader.fragmentShader;
+  const at = fs.indexOf(TERRAIN_SEA_FILL);
+  assert.ok(at > fs.indexOf('satTexel'), '要在衛星影像混色之後');
+  assert.ok(at > 0 && at < fs.indexOf('tdSat0 ='), '要在依底色判斷地表類別之前');
+  assert.ok(shader.vertexShader.includes('vTDLand = aLand;'));
+  assert.ok(fs.includes('tdDryland('), '離島旱地配色');
 });

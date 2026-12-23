@@ -96,3 +96,10 @@ test('樹木避讓：房屋與道路範圍內為已佔用，空地不是', () =>
   assert.equal(p.covers(50, 4.5, 2, 1), true, '道路半寬 4 m 外擴 1 m');
   assert.equal(p.covers(50, 6, 2, 1), false);
 });
+
+test('進場面下的市街只有低矮房屋，密度仍為市街', () => {
+  const low = run(STREETS, flat('low'));
+  const types = new Set(Array.from({ length: low.count }, (_, i) => FACADE_TYPES[low.data[i * STRIDE + 7]]));
+  for (const t of types) assert.ok(/Row|Sanheyuan|Apartment_4F|Factory/.test(t), `不應出現 ${t}`);
+  assert.ok(low.count > run(STREETS, flat('farm')).count * 2, `棟數 ${low.count}`);
+});

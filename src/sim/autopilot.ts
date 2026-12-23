@@ -3,8 +3,10 @@ import {
   approachGeometry,
   bearingTo,
   chooseLandingEnd,
+  detectApproachEnd,
   headingDiff,
   normalizeHeading,
+  windComponents,
   type ApproachGeometry,
   type RunwayEnd,
 } from '../guidance/navMath';
@@ -19,6 +21,11 @@ import {
   type FlightTelemetry,
 } from './flightPhysics';
 import type { WorldAirport } from './terrainData';
+
+/** 正在進場的跑道，距離在「最近機場」的幾倍以內才優先（避免對準遠方機場時捨近求遠） */
+const APPROACH_REACH = 2;
+/** 直接進場可接受的順風（kt）；一般民航機落地順風限制多為 10～15 kt（依機型，需驗證） */
+const MAX_TAILWIND_KT = 10;
 
 export type PilotMode = 'manual' | 'autopilot';
 export type AutopilotMode = 'hold' | 'autoland' | 'takeoff';
@@ -151,6 +158,7 @@ export class AutopilotController {
         airports,
         state.position.x,
         state.position.z,
+        telemetry.altitudeFeet / PHYSICS_CONSTANTS.metersToFeet,
         telemetry.headingDeg,
         telemetry.windFromDeg,
         telemetry.windSpeedKt,
@@ -221,10 +229,16 @@ export class AutopilotController {
     this.prevTas = state.trueAirspeed;
   }
 
+  /**
+   * 選擇降落跑道：有指定目的地時用該機場；否則取最近的機場。
+   * 但飛機若已對著某條跑道進場，且距離與最近的機場相差不多，就降落在那條跑道
+   * （相鄰機場之間，直線距離最近的不一定是正在進場的那座；順風超過 10 kt 時改由該機場的逆風端降落）。
+   */
   private pickLandingRunway(
     airports: readonly WorldAirport[],
     x: number,
     z: number,
+    altitudeM: number,
     headingDeg: number,
     windFromDeg: number,
     windSpeedKt: number,
@@ -240,6 +254,11 @@ export class AutopilotController {
           bestDist = d;
           target = a;
         }
+      }
+      const approach = detectApproachEnd(airports, x, z, altitudeM, headingDeg);
+      if (approach && approach.distanceM <= bestDist * APPROACH_REACH) {
+        if (windComponents(approach.end.headingDeg, windFromDeg, windSpeedKt).head >= -MAX_TAILWIND_KT) return approach.end;
+        target = airports.find((a) => a.id === approach.end.airportId) ?? target;
       }
     }
     if (!target) return null;
@@ -511,6 +530,7 @@ export class AutopilotController {
         airports,
         state.position.x,
         state.position.z,
+        telemetry.altitudeFeet / PHYSICS_CONSTANTS.metersToFeet,
         telemetry.headingDeg,
         telemetry.windFromDeg,
         telemetry.windSpeedKt,

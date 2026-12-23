@@ -118,3 +118,15 @@ test('海岸低地：影像看得到樹冠處才長樹，以防風林的針葉�
   for (let i = 0; i < 400; i++) if (pickSpecies(coast({}), hash2(i, 7, 3)) === Species.Conifer) conifer++;
   assert.ok(conifer > 240 && conifer < 340, `針葉 ${conifer}／400`);
 });
+
+test('離島：澎湖樹木稀疏低矮、金門略減；樹種只有木麻黃（針葉樹形）與闊葉樹', () => {
+  const farm = site({ cover: LANDCOVER.farmland, elevation: 20, z: TROPIC_Z + 40000 });
+  const d = (dryland: number) => treeDensity({ ...farm, dryland });
+  assert.ok(d(1) < d(0) * 0.3, `澎湖 ${d(1)}／本島 ${d(0)}`);
+  assert.ok(d(0.5) > d(1) && d(0.5) <= d(0));
+  assert.ok(heightFactor({ ...farm, dryland: 1 }, 0.5) < heightFactor(farm, 0.5) * 0.6);
+  for (let i = 0; i < 50; i++) {
+    const s = pickSpecies({ ...farm, dryland: 1 }, i / 50);
+    assert.ok(s === Species.Conifer || s === Species.Broadleaf);
+  }
+});

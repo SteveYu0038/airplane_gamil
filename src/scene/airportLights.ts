@@ -196,7 +196,8 @@ export function buildAirportLights(): AirportLightsBundle {
   }
 
   let papiGain = 1;
-  const papiRed = new THREE.Color(0xff2a1e);
+  // 航空紅：不含綠色成分，否則經色調映射後偏橘；亮度也低於白光（實際燈具紅光段的光強較低）
+  const papiRed = new THREE.Color().setRGB(0.80, 0.0, 0.012, THREE.LinearSRGBColorSpace);
   const papiWhite = new THREE.Color(0xfff6e4);
   const update = (cam: THREE.Vector3) => {
     for (const f of fixtures) f.mesh.visible = Math.hypot(cam.x - f.x, cam.z - f.z) < f.r + FIXTURE_RANGE_M;
