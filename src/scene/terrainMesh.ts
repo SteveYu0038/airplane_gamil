@@ -28,7 +28,7 @@ import { buildUrbanMetropolis } from './urbanCity';
 import { RoadSystem, type RoadSettings, type RoadStats } from './roads/roadSystem';
 import { CoastField } from './water/coastField';
 import { createOceanMaterial, OCEAN_DAY_COLOR, OCEAN_DUSK_COLOR } from './water/oceanMaterial';
-import { seaLookFromWind } from './water/seaState';
+import { coastTurbidity, seaLookFromWind } from './water/seaState';
 import { createShadeResolve } from './atmosphere/shadeUnion';
 import { BuildingField, type BuildingFieldStats } from './buildings/buildingField';
 import { SuburbSystem, type SuburbSettings, type SuburbStats } from './suburb/suburbSystem';
@@ -249,7 +249,9 @@ export function buildIslandWorld(
   // ---------------------------------------------------------------------------
   // 7. V4 全島植被：依相機位置串流的樹木（取代原本主機場周邊兩區的圓錐樹）
   // ---------------------------------------------------------------------------
-  const vegetation = new VegetationSystem(terrain, suburbs);
+  // V5 道路、鐵路、河川（OpenStreetMap 向量分塊，靠近才載入）；樹木要避開其中的水面
+  const roads = new RoadSystem(terrain);
+  const vegetation = new VegetationSystem(terrain, suburbs, roads);
   group.add(vegetation.group);
 
   // 樹影與房屋影子的合併
@@ -257,8 +259,6 @@ export function buildIslandWorld(
   group.add(shadeResolve);
   disposables.push(shadeResolve.geometry, shadeResolve.material);
 
-  // V5 道路、鐵路、河川（OpenStreetMap 向量分塊，靠近才載入）
-  const roads = new RoadSystem(terrain);
   group.add(roads.group);
 
   // Update loop for ocean ripples, airport radar, windsock, and tower beacon
@@ -276,6 +276,8 @@ export function buildIslandWorld(
       seaLook.dirX = Math.cos(a1);
       seaLook.dirZ = Math.sin(a1);
       ocean.setSeaLook(seaLook);
+      // 近岸混濁度隨相機所在海域平滑變化
+      oceanUniforms.uTurbid.value += (coastTurbidity(seaCam.x, seaCam.z) - oceanUniforms.uTurbid.value) * k;
     }
     seaScenery.update(seaCam, elapsedTime, dt);
     vegetation.update(seaCam, dt);

@@ -25,6 +25,8 @@ export const RoadKind = {
   stream: 22,
   waterArea: 30,
   lake: 31,
+  /** 執行期產生的岸邊帶（河道與湖面的邊緣），資料檔沒有這個值 */
+  bank: 32,
 } as const;
 
 export type RoadTier = 'a' | 'b' | 'c';
@@ -130,6 +132,7 @@ export function createSink(): RibbonSink {
  * 轉角用斜接（miter）並限制最大倍率避免尖角爆開。
  * heightAt(x, z, t) 回傳路面高度；t 為該點在折線上的比例（0..1，橋面內插用）。
  * skip(x, z) 為 true 的點會切斷折線（機場場站內不鋪路）。
+ * drape 為 true 時左右兩側各自貼地（山溪沿斜坡流下時不會半邊埋進山坡）；道路維持橫向水平。
  */
 export function buildRibbon(
   sink: RibbonSink,
@@ -138,7 +141,8 @@ export function buildRibbon(
   kind: number,
   stepM: number,
   heightAt: (x: number, z: number, t: number) => number,
-  skip?: (x: number, z: number) => boolean
+  skip?: (x: number, z: number) => boolean,
+  drape = false
 ): void {
   // 1. 細分
   const n0 = pts.length / 2;
@@ -170,7 +174,7 @@ export function buildRibbon(
   const half = widthM * 0.5;
   let run: number[] = [];
   const flush = () => {
-    if (run.length >= 2) emitRun(sink, run, xs, zs, ds, total, half, kind, widthM, heightAt);
+    if (run.length >= 2) emitRun(sink, run, xs, zs, ds, total, half, kind, widthM, heightAt, drape);
     run = [];
   };
   for (let i = 0; i < xs.length; i++) {
@@ -261,6 +265,203 @@ export function cutArea(
   return touched ? { verts: outV, index: outI } : { verts, index };
 }
 
+/**
+ * 把三角網細分到所有邊都不超過 maxEdgeM（共用邊的切點相同，不會產生裂縫），讓水面貼合地形。
+ */
+export function subdivideArea(
+  verts: ArrayLike<number>,
+  index: ArrayLike<number>,
+  maxEdgeM: number
+): { verts: ArrayLike<number>; index: ArrayLike<number> } {
+  const v: number[] = Array.from(verts);
+  let tris: number[] = Array.from(index);
+  const max2 = maxEdgeM * maxEdgeM;
+  const long = (a: number, b: number) => (v[a * 2] - v[b * 2]) ** 2 + (v[a * 2 + 1] - v[b * 2 + 1]) ** 2 > max2;
+  let changed = false;
+  for (let pass = 0; pass < 12; pass++) {
+    const mids = new Map<number, number>();
+    const mid = (a: number, b: number): number => {
+      const key = a < b ? a * 1e7 + b : b * 1e7 + a;
+      let m = mids.get(key);
+      if (m === undefined) {
+        m = v.length / 2;
+        v.push((v[a * 2] + v[b * 2]) / 2, (v[a * 2 + 1] + v[b * 2 + 1]) / 2);
+        mids.set(key, m);
+      }
+      return m;
+    };
+    const out: number[] = [];
+    let any = false;
+    for (let i = 0; i < tris.length; i += 3) {
+      // 轉到固定順序：長邊數 1 時長邊為 ab；2 時短邊為 ca
+      let a = tris[i];
+      let b = tris[i + 1];
+      let c = tris[i + 2];
+      let n = 0;
+      for (let r = 0; r < 3; r++) {
+        const ab = long(a, b);
+        const bc = long(b, c);
+        const ca = long(c, a);
+        n = Number(ab) + Number(bc) + Number(ca);
+        if (n === 0 || n === 3 || (n === 1 && ab) || (n === 2 && !ca)) break;
+        [a, b, c] = [b, c, a];
+      }
+      if (n === 0) {
+        out.push(a, b, c);
+        continue;
+      }
+      any = true;
+      const mab = mid(a, b);
+      if (n === 1) {
+        out.push(a, mab, c, mab, b, c);
+        continue;
+      }
+      const mbc = mid(b, c);
+      if (n === 2) {
+        out.push(mab, b, mbc, a, mab, mbc, a, mbc, c);
+        continue;
+      }
+      const mca = mid(c, a);
+      out.push(a, mab, mca, mab, b, mbc, mca, mbc, c, mab, mbc, mca);
+    }
+    tris = out;
+    if (!any) break;
+    changed = true;
+  }
+  return changed ? { verts: v, index: tris } : { verts, index };
+}
+
+/**
+ * 找出水面的岸線：只屬於一個三角形的邊，串成折線（世界座標 x, z, …）。
+ * 沿折線前進時水面固定在左側（帶狀網格 u < 0 的一側），岸邊帶才知道哪一側是陸地。
+ * 相鄰多邊形的共用邊（同一條河常拆成多個多邊形）與分塊邊界上的切口不是岸，會略過。
+ */
+export function shoreLines(areas: ReadonlyArray<{ verts: ArrayLike<number>; index: ArrayLike<number> }>, onTileEdge: (x: number, z: number) => boolean): number[][] {
+  // 頂點以 0.5 m 對齊後編號（座標範圍 ±524 km 內可用整數精確表示）
+  const ids = new Map<number, number>();
+  const px: number[] = [];
+  const pz: number[] = [];
+  const idOf = (x: number, z: number): number => {
+    const key = (Math.round(x * 2) + 0x100000) * 0x200000 + (Math.round(z * 2) + 0x100000);
+    let id = ids.get(key);
+    if (id === undefined) {
+      id = px.length;
+      ids.set(key, id);
+      px.push(x);
+      pz.push(z);
+    }
+    return id;
+  };
+  /** 無向邊 → 走向（起點 id × 2^21 ＋ 終點 id）；出現兩次以上為 −1（共用邊） */
+  const edges = new Map<number, number>();
+  for (const a of areas) {
+    const n = a.verts.length / 2;
+    const vid = new Int32Array(n);
+    for (let i = 0; i < n; i++) vid[i] = idOf(a.verts[i * 2], a.verts[i * 2 + 1]);
+    for (let i = 0; i < a.index.length; i += 3) {
+      // 統一繞向，讓水面固定在折線的左側（法線側）
+      const [i0, i1, i2] = [a.index[i], a.index[i + 1], a.index[i + 2]];
+      const v = a.verts;
+      const area = (v[i1 * 2] - v[i0 * 2]) * (v[i2 * 2 + 1] - v[i0 * 2 + 1]) - (v[i1 * 2 + 1] - v[i0 * 2 + 1]) * (v[i2 * 2] - v[i0 * 2]);
+      const tri = area < 0 ? [i0, i2, i1] : [i0, i1, i2];
+      for (let e = 0; e < 3; e++) {
+        const p = vid[tri[e]];
+        const q = vid[tri[(e + 1) % 3]];
+        if (p === q) continue;
+        const k = p < q ? p * 0x200000 + q : q * 0x200000 + p;
+        edges.set(k, edges.has(k) ? -1 : p * 0x200000 + q);
+      }
+    }
+  }
+  const next = new Map<number, number[]>();
+  const starts = new Set<number>();
+  const ends = new Set<number>();
+  for (const e of edges.values()) {
+    if (e < 0) continue;
+    const p = Math.floor(e / 0x200000);
+    const q = e % 0x200000;
+    if (onTileEdge(px[p], pz[p]) && onTileEdge(px[q], pz[q])) continue;
+    const list = next.get(p);
+    if (list) list.push(q);
+    else next.set(p, [q]);
+    starts.add(p);
+    ends.add(q);
+  }
+  for (const q of ends) starts.delete(q);
+  // 先走有明確起點的折線，剩下的是封閉環
+  const lines: number[][] = [];
+  for (const from of [...starts, ...next.keys()]) {
+    const line = [px[from], pz[from]];
+    for (let cur = from; ; ) {
+      const to = next.get(cur)?.pop();
+      if (to === undefined) break;
+      line.push(px[to], pz[to]);
+      cur = to;
+    }
+    if (line.length >= 4) lines.push(line);
+  }
+  return lines;
+}
+
+/**
+ * 水面多邊形的涵蓋格（cellM 公尺，範圍取多邊形外框）：判斷河道中心線是否已被水面涵蓋，
+ * 以及房屋、樹木避開湖泊與寬河道。以掃描線填滿三角形，細長三角形也不會多算。
+ */
+export function areaMask(areas: ReadonlyArray<{ verts: ArrayLike<number>; index: ArrayLike<number> }>, cellM = 10): (x: number, z: number) => boolean {
+  let minX = Infinity;
+  let minZ = Infinity;
+  let maxX = -Infinity;
+  let maxZ = -Infinity;
+  for (const a of areas) {
+    for (let i = 0; i < a.verts.length; i += 2) {
+      minX = Math.min(minX, a.verts[i]);
+      maxX = Math.max(maxX, a.verts[i]);
+      minZ = Math.min(minZ, a.verts[i + 1]);
+      maxZ = Math.max(maxZ, a.verts[i + 1]);
+    }
+  }
+  if (!(maxX > minX && maxZ > minZ)) return () => false;
+  const nx = Math.ceil((maxX - minX) / cellM);
+  const nz = Math.ceil((maxZ - minZ) / cellM);
+  const bits = new Uint8Array((nx * nz + 7) >> 3);
+  for (const a of areas) {
+    const v = a.verts;
+    for (let i = 0; i < a.index.length; i += 3) {
+      const t = [a.index[i], a.index[i + 1], a.index[i + 2]];
+      const z0 = Math.min(v[t[0] * 2 + 1], v[t[1] * 2 + 1], v[t[2] * 2 + 1]);
+      const z1 = Math.max(v[t[0] * 2 + 1], v[t[1] * 2 + 1], v[t[2] * 2 + 1]);
+      const j1 = Math.min(nz - 1, Math.floor((z1 - minZ) / cellM - 0.5));
+      for (let j = Math.max(0, Math.ceil((z0 - minZ) / cellM - 0.5)); j <= j1; j++) {
+        const z = minZ + (j + 0.5) * cellM;
+        let x0 = Infinity;
+        let x1 = -Infinity;
+        for (let e = 0; e < 3; e++) {
+          const p = t[e] * 2;
+          const q = t[(e + 1) % 3] * 2;
+          const za = v[p + 1];
+          const zb = v[q + 1];
+          if (za === zb || (z < za && z < zb) || (z > za && z > zb)) continue;
+          const x = v[p] + ((v[q] - v[p]) * (z - za)) / (zb - za);
+          x0 = Math.min(x0, x);
+          x1 = Math.max(x1, x);
+        }
+        const i1 = Math.min(nx - 1, Math.floor((x1 - minX) / cellM - 0.5));
+        for (let k = Math.max(0, Math.ceil((x0 - minX) / cellM - 0.5)); k <= i1; k++) {
+          const n = j * nx + k;
+          bits[n >> 3] |= 1 << (n & 7);
+        }
+      }
+    }
+  }
+  return (x, z) => {
+    const i = Math.floor((x - minX) / cellM);
+    const j = Math.floor((z - minZ) / cellM);
+    if (i < 0 || j < 0 || i >= nx || j >= nz) return false;
+    const n = j * nx + i;
+    return (bits[n >> 3] & (1 << (n & 7))) !== 0;
+  };
+}
+
 function emitRun(
   sink: RibbonSink,
   run: number[],
@@ -271,7 +472,8 @@ function emitRun(
   half: number,
   kind: number,
   widthM: number,
-  heightAt: (x: number, z: number, t: number) => number
+  heightAt: (x: number, z: number, t: number) => number,
+  drape: boolean
 ): void {
   const base = sink.pos.length / 3;
   const m = run.length;
@@ -317,8 +519,10 @@ function emitRun(
     const nz = tx;
     const cosHalf = Math.max(0.4, nx * -d1z + nz * d1x);
     const s = half / cosHalf;
-    const y = heightAt(xs[i], zs[i], ds[i] / total);
-    sink.pos.push(xs[i] + nx * s, y, zs[i] + nz * s, xs[i] - nx * s, y, zs[i] - nz * s);
+    const [lx, lz, rx, rz] = [xs[i] + nx * s, zs[i] + nz * s, xs[i] - nx * s, zs[i] - nz * s];
+    const t = ds[i] / total;
+    const y = drape ? 0 : heightAt(xs[i], zs[i], t);
+    sink.pos.push(lx, drape ? heightAt(lx, lz, t) : y, lz, rx, drape ? heightAt(rx, rz, t) : y, rz);
     sink.uv.push(-1, ds[i], 1, ds[i]);
     sink.kindW.push(kind, widthM, kind, widthM);
   }

@@ -12,7 +12,7 @@ import {
   requestTilesAround,
   isAirfieldGround,
   sampleBiomeColor,
-  sampleLandcover,
+  sampleGroundCover,
   sampleTerrainHeight,
   type WorldRect,
 } from '../sim/terrainData';
@@ -126,7 +126,7 @@ const _color = new THREE.Color();
 function proceduralWeight(x: number, z: number, y: number, satellite: boolean): number {
   if (y >= 0.8 && isAirfieldGround(x, z)) return AIRFIELD_GRASS;
   if (!satellite || y < 0.8) return 1;
-  const c = sampleLandcover(x, z);
+  const c = sampleGroundCover(x, z);
   return c === LANDCOVER.sea || c === LANDCOVER.beach ? 1 : 0;
 }
 
@@ -148,8 +148,8 @@ function buildChunkGeometry(
   const col = new Float32Array(vcount * 4);
   const uv = new Float32Array(vcount * 2);
   const uv1 = frame ? new Float32Array(vcount * 2) : null;
-  // 農地、市街權重（terrainLand.ts）：由地表分類決定，頂點之間內插成平滑邊界
-  const land = new Uint8Array(vcount * 2);
+  // 農地、市街（terrainLand.ts）與沙灘、海床（terrainCoast.ts）權重：由地表分類決定，頂點之間內插成平滑邊界；第四個分量保留
+  const land = new Uint8Array(vcount * 4);
   const fw = frame ? frame.max_x - frame.min_x : 1;
   const fh = frame ? frame.max_z - frame.min_z : 1;
   const eps = Math.max(25, sp * 0.5);
@@ -181,10 +181,11 @@ function buildChunkGeometry(
       col[k * 4 + 2] = _color.b;
       col[k * 4 + 3] = proceduralWeight(x, z, y, frame !== null);
       if (y >= 0.8) {
-        const cover = sampleLandcover(x, z);
-        if (cover === LANDCOVER.farmland) land[k * 2] = 255;
-        else if (cover === LANDCOVER.urban) land[k * 2 + 1] = 255;
-      }
+        const cover = sampleGroundCover(x, z);
+        if (cover === LANDCOVER.farmland) land[k * 4] = 255;
+        else if (cover === LANDCOVER.urban) land[k * 4 + 1] = 255;
+        else if (cover === LANDCOVER.beach || cover === LANDCOVER.sea) land[k * 4 + 2] = 255;
+      } else land[k * 4 + 2] = 255;
       uv[k * 2] = x / 200;
       uv[k * 2 + 1] = z / 200;
       if (uv1 && frame) {
@@ -223,8 +224,7 @@ function buildChunkGeometry(
     nor[dst * 3 + 1] = nor[src * 3 + 1];
     nor[dst * 3 + 2] = nor[src * 3 + 2];
     for (let ch = 0; ch < 4; ch++) col[dst * 4 + ch] = col[src * 4 + ch];
-    land[dst * 2] = land[src * 2];
-    land[dst * 2 + 1] = land[src * 2 + 1];
+    for (let ch = 0; ch < 4; ch++) land[dst * 4 + ch] = land[src * 4 + ch];
     uv[dst * 2] = uv[src * 2];
     uv[dst * 2 + 1] = uv[src * 2 + 1];
     if (uv1) {
@@ -246,7 +246,7 @@ function buildChunkGeometry(
   geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
   geo.setAttribute('color', new THREE.BufferAttribute(col, 4));
   geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  geo.setAttribute('aLand', new THREE.BufferAttribute(land, 2, true));
+  geo.setAttribute('aLand', new THREE.BufferAttribute(land, 4, true));
   if (uv1) geo.setAttribute('uv1', new THREE.BufferAttribute(uv1, 2));
   geo.setIndex(index);
   geo.computeBoundingSphere();

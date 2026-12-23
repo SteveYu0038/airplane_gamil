@@ -79,6 +79,10 @@ export function treeDensity(s: SiteSample): number {
       // 農田本身不長樹：只有影像看得到深色樹冠（果園、檳榔園、防風林、聚落竹叢）時才放
       d = veg * (0.03 + 0.72 * canopy * canopy);
       break;
+    case LANDCOVER.coastal:
+      // 沙灘後方的低地：影像偏綠處成片種防風林，其餘為草地與沙地
+      d = veg * (0.10 + 0.80 * canopy);
+      break;
     default:
       return 0;
   }
@@ -107,6 +111,8 @@ export function townTreeDensity(x: number, z: number, veg: number): number {
  */
 export function pickSpecies(s: SiteSample, r: number): Species {
   const e = realElevation(s.elevation);
+  // 海岸防風林：木麻黃為主（以針葉樹形代表），夾雜闊葉樹
+  if (s.cover === LANDCOVER.coastal) return r < 0.72 ? Species.Conifer : Species.Broadleaf;
   const south = smoothstep(TROPIC_Z - 15000, TROPIC_Z + 15000, s.z);
   // 南部低海拔：農地多檳榔園、森林邊緣少量椰子與檳榔
   if (e < 350 && south > 0) {

@@ -1,5 +1,5 @@
 import { getWorldBaseUrl } from '../../sim/terrainData';
-import { parseRoadTile, type RoadTile } from './roadTiles';
+import { areaMask, parseRoadTile, type RoadTile } from './roadTiles';
 
 /**
  * V5 道路分塊的共用載入與快取（道路網格與城市沿街配置共用，同一分塊只下載一次）。
@@ -75,4 +75,21 @@ export async function loadRoadsInRect(minX: number, minZ: number, maxX: number, 
   }
   const tiles = await Promise.all(keys.map((k) => loadRoadTile(m, k)));
   return tiles.filter((t): t is RoadTile => t !== null);
+}
+
+const waterMasks = new WeakMap<RoadTile, (x: number, z: number) => boolean>();
+/** 分塊內某處是否在水面多邊形（湖泊、水庫、寬河道）內；每個分塊只計算一次 */
+export function tileWaterMask(tile: RoadTile): (x: number, z: number) => boolean {
+  let m = waterMasks.get(tile);
+  if (!m) {
+    m = tile.areas.length ? areaMask(tile.areas) : () => false;
+    waterMasks.set(tile, m);
+  }
+  return m;
+}
+
+/** 多個分塊合起來的水面判斷（房屋配置用） */
+export function waterMaskOf(tiles: readonly RoadTile[]): (x: number, z: number) => boolean {
+  const masks = tiles.filter((t) => t.areas.length).map(tileWaterMask);
+  return (x, z) => masks.some((m) => m(x, z));
 }

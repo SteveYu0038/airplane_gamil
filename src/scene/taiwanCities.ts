@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { createGltfLoader } from './loaders/gltf';
 import { FrontagePlacer } from './roads/frontage';
-import { loadRoadsInRect } from './roads/roadData';
+import { loadRoadsInRect, waterMaskOf } from './roads/roadData';
 import { RoadKind, type RoadLine } from './roads/roadTiles';
 import { createCitySpecials, pickKitName, type CitySpecialSite, type CityStyle } from './cityDetail';
 import { STRIDE, type BuildingField } from './buildings/buildingField';
@@ -129,7 +129,7 @@ export function buildTaiwanCities(field: BuildingField): TaiwanCitiesBundle {
   group.add(special.group);
   disposables.push(special);
   /** 建立一座城市的建築，交給共用的繪製系統；沒有道路資料時（離島、舊版世界資料）以網格散布。每隔一段工作 yield 一次，由 runJobs 分幀執行 */
-  const buildCity = function* (city: CityZone, roads?: readonly RoadLine[]): Generator<void> {
+  const buildCity = function* (city: CityZone, roads?: readonly RoadLine[], onWater: (x: number, z: number) => boolean = () => false): Generator<void> {
     seedFor(city.id);
     const citySpecials: CitySpecialSite[] = [];
     const name = city.name ?? city.id;
@@ -185,6 +185,9 @@ export function buildTaiwanCities(field: BuildingField): TaiwanCitiesBundle {
       }
       return hi - lo > MAX_SLOPE_M ? null : lo + (hi - lo) * 0.7 - 0.12;
     };
+    /** 四角或中心在湖泊、寬河道內 */
+    const inWater = (q: Rect): boolean =>
+      onWater(q.x, q.z) || [[-1, -1], [1, -1], [1, 1], [-1, 1]].some(([a, b]) => onWater(q.x + q.ux * q.hw * a - q.uz * q.hd * b, q.z + q.uz * q.hw * a + q.ux * q.hd * b));
     /** 登記一棟：rect 的寬、深即實際尺寸，towerH 為高樓的目標高度 */
     const addBuilding = (type: FacadeType, q: Rect, y: number, rot: number, towerH = 0) => {
       const f = FOOTPRINT[type];
@@ -253,7 +256,7 @@ export function buildTaiwanCities(field: BuildingField): TaiwanCitiesBundle {
         const depth = h > 0 ? 0.85 + rand() * 0.3 : 1;
         if (!siteOk(a.x + a.nx * (2 + f.d / 2), a.z + a.nz * (2 + f.d / 2), 0.18)) continue;
         const p = placer.tryPlace(a, w, f.d * depth) ?? placer.tryPlace(a, w * 0.85, f.d * 0.76);
-        const y = p && groundOf(p.rect);
+        const y = p && !inWater(p.rect) ? groundOf(p.rect) : null;
         if (!p || y === null) continue;
         addBuilding(type, p.rect, y, p.rot, h);
         count++;
@@ -342,7 +345,7 @@ export function buildTaiwanCities(field: BuildingField): TaiwanCitiesBundle {
       .catch(() => [])
       .then((tiles) => {
         if (disposed) return;
-        jobs.push({ city, run: buildCity(city, tiles.flatMap((t) => t.lines)) });
+        jobs.push({ city, run: buildCity(city, tiles.flatMap((t) => t.lines), waterMaskOf(tiles)) });
       });
   };
   for (const city of roadReady) buildWithRoads(city);

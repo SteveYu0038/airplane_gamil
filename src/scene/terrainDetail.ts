@@ -1,5 +1,6 @@
 import { nightUniforms } from './night/nightLights';
 import * as THREE from 'three';
+import { COAST_ALBEDO_GLSL } from './terrainCoast';
 import { LAND_ALBEDO_GLSL, LAND_PARS_GLSL } from './terrainLand';
 import { sunState } from './atmosphere/sunState';
 
@@ -14,6 +15,7 @@ import { sunState } from './atmosphere/sunState';
  * - 裸土／沙灘：細顆粒（約 1～3 m）
  * - 機場草皮（第五輪）：不看顏色，由頂點 alpha 超過 1 的部分指定（terrainStreamer.ts）；草束、割草條紋、枯黃斑
  *
+ * - 沙灘（第五輪）：由頂點屬性 aLand 指定，見 terrainCoast.ts；濕沙、漂流物、沙紋與濱海植物
  * - 農地與市街（第五輪）：由頂點屬性 aLand（地表分類）指定，見 terrainLand.ts；田塊、田埂、菜畦、市區地坪與遠處屋頂
  *
  * 另有中尺度（26／47／60 m）變化，淡出距離為近景 3 倍，從進場高度就看得到。
@@ -61,8 +63,8 @@ export function setTerrainDetail(s: Partial<TerrainDetailSettings>): void {
 }
 
 export const TERRAIN_DETAIL_VERTEX_PARS = /* glsl */ `
-attribute vec2 aLand;
-varying vec2 vTDLand;
+attribute vec4 aLand; // x 農地、y 市街、z 沙灘與海床
+varying vec3 vTDLand;
 varying vec3 vTDWorld;
 varying vec3 vTDNormal;
 `;
@@ -71,7 +73,7 @@ varying vec3 vTDNormal;
 export const TERRAIN_DETAIL_VERTEX = /* glsl */ `
 vTDWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
 vTDNormal = normalize(mat3(modelMatrix) * objectNormal);
-vTDLand = aLand;
+vTDLand = aLand.xyz;
 `;
 
 /** 雜訊與逐層淡出函式（地形與機場鋪面共用） */
@@ -101,7 +103,7 @@ uniform float uTDFar;
 uniform vec2 uTDMow;
 uniform float uTDTown;
 uniform vec4 uSunState; // 指向太陽的方向、直射強度
-varying vec2 vTDLand;
+varying vec3 vTDLand;
 varying vec3 vTDWorld;
 varying vec3 vTDNormal;
 
@@ -234,6 +236,7 @@ if (tdFadeMid > 0.001 && tdAir < 0.999) {
   tdRough = (0.04 * wVeg - 0.10 * wUrban - 0.04 * wRock) * tdFadeMid;
 }
 ${LAND_ALBEDO_GLSL}
+${COAST_ALBEDO_GLSL}
 if (tdAir > 0.001) {
   float tdGrassH;
   vec3 tdGrass = tdAirfieldGrass(vTDWorld.xz, tdFwGrass, tdGrassH);

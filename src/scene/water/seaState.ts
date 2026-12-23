@@ -41,3 +41,32 @@ export function seaLookFromWind(windSpeedKt: number, windFromDeg: number): SeaLo
   const toRad = (((Number.isFinite(windFromDeg) ? windFromDeg : 0) + 180) * Math.PI) / 180;
   return { seaState, whitecap, dirX: Math.sin(toRad), dirZ: -Math.cos(toRad) };
 }
+
+const step01 = (a: number, b: number, v: number) => {
+  const t = clamp01((v - a) / (b - a));
+  return t * t * (3 - 2 * t);
+};
+/** 本島西岸與東岸的概略位置（世界座標，z → x，公尺） */
+const WEST_COAST: ReadonlyArray<readonly [number, number]> = [[-6000, 3000], [0, -2000], [56000, -38000], [116000, -55000], [140000, -48000], [177000, -20000]];
+const EAST_COAST: ReadonlyArray<readonly [number, number]> = [[-6000, 34000], [13000, 31000], [60000, 21500], [120000, 0], [177000, -17000]];
+function coastX(line: ReadonlyArray<readonly [number, number]>, z: number): number {
+  if (z <= line[0][0]) return line[0][1];
+  for (let i = 1; i < line.length; i++) {
+    const [z1, x1] = line[i];
+    const [z0, x0] = line[i - 1];
+    if (z <= z1) return x0 + ((x1 - x0) * (z - z0)) / (z1 - z0);
+  }
+  return line[line.length - 1][1];
+}
+
+/**
+ * 近岸海水的混濁度 0（清澈）～1：本島西岸與河口泥沙多，東岸、恆春半島、澎湖與外海較清。
+ * 依一般印象設定的概略分布，非實測，需驗證。
+ */
+export function coastTurbidity(x: number, z: number): number {
+  const offshore = coastX(WEST_COAST, z) - x;
+  const west = 1 - step01(9000, 22000, offshore);
+  const east = step01(-9000, 1000, x - coastX(EAST_COAST, z));
+  const south = step01(150000, 170000, z);
+  return 0.8 * west * (1 - 0.8 * east) * (1 - 0.85 * south);
+}

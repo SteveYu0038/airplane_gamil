@@ -108,3 +108,13 @@ test('市街樹木：有公園與零星兩種密度，影像偏綠處較密，�
   }
   assert.ok(lo < 0.1 && hi > 0.3 && hi < 0.7, `${lo}～${hi}`);
 });
+
+test('海岸低地：影像看得到樹冠處才長樹，以防風林的針葉樹形為主', () => {
+  const coast = (o: Partial<SiteSample>) => site({ cover: LANDCOVER.coastal, elevation: 4, slope: 0.01, ...o });
+  assert.ok(treeDensity(coast({ veg: 1, canopy: 1 })) > 0.6);
+  assert.ok(treeDensity(coast({ veg: 1, canopy: 0 })) < 0.15);
+  assert.equal(treeDensity(coast({ veg: 0, canopy: 1 })), 0);
+  let conifer = 0;
+  for (let i = 0; i < 400; i++) if (pickSpecies(coast({}), hash2(i, 7, 3)) === Species.Conifer) conifer++;
+  assert.ok(conifer > 240 && conifer < 340, `針葉 ${conifer}／400`);
+});

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { BuildingChunk, BuildingField, BuildingFieldRange } from '../buildings/buildingField';
-import { loadRoadsInRect } from '../roads/roadData';
+import { loadRoadsInRect, waterMaskOf } from '../roads/roadData';
 import type { RoadLine, RoadTile } from '../roads/roadTiles';
 import {
   LANDCOVER,
@@ -8,6 +8,7 @@ import {
   isInAirportSite,
   isInAnyRunwayCorridor,
   isInLandmarkSite,
+  sampleGroundCover,
   sampleLandcover,
   sampleTerrainHeight,
   tilesReadyAround,
@@ -57,6 +58,8 @@ interface Cell {
   z: number;
   state: 'wait' | 'loading' | 'loaded' | 'ready';
   lines: RoadLine[];
+  /** 是否在水面多邊形內（湖泊、寬河道不蓋房屋） */
+  onWater: (x: number, z: number) => boolean;
   chunk: BuildingChunk | null;
   placer: RectPlacer | null;
   dist: number;
@@ -88,16 +91,16 @@ function linesIn(tile: RoadTile, x0: number, z0: number, x1: number, z1: number)
 }
 
 /** 世界資料取樣，以 20 m 格快取：配置時同一處會問很多次 */
-function siteFor(cell: { x: number; z: number }): SuburbSite {
+function siteFor(cell: Pick<Cell, 'x' | 'z' | 'onWater'>): SuburbSite {
   const n = CHUNK_M / GRID_M + 3;
   const kinds = new Int8Array(n * n).fill(-1);
   const heights = new Float32Array(n * n).fill(NaN);
   const ox = cell.x - GRID_M;
   const oz = cell.z - GRID_M;
   const kindOf = (x: number, z: number): number => {
-    const c = sampleLandcover(x, z);
+    const c = sampleGroundCover(x, z);
     if (c !== LANDCOVER.urban && c !== LANDCOVER.farmland) return 0;
-    if (sampleTerrainHeight(x, z) < MIN_LAND_M) return 0;
+    if (sampleTerrainHeight(x, z) < MIN_LAND_M || cell.onWater(x, z)) return 0;
     if (getAirportBlendFactor(x, z) < 0.95 || isInAnyRunwayCorridor(x, z) || isInAirportSite(x, z) || isInLandmarkSite(x, z, 20)) return 0;
     return c === LANDCOVER.urban ? 1 : 2;
   };
@@ -196,7 +199,7 @@ export class SuburbSystem implements TreeObstacles {
         for (let iz = Math.floor((cam.z - far) / CHUNK_M); iz <= Math.floor((cam.z + far) / CHUNK_M); iz++) {
           const key = `${ix}_${iz}`;
           if (this.cells.has(key) || distTo(ix * CHUNK_M, iz * CHUNK_M) > far) continue;
-          this.cells.set(key, { key, x: ix * CHUNK_M, z: iz * CHUNK_M, state: 'wait', lines: [], chunk: null, placer: null, dist: 0 });
+          this.cells.set(key, { key, x: ix * CHUNK_M, z: iz * CHUNK_M, state: 'wait', lines: [], onWater: () => false, chunk: null, placer: null, dist: 0 });
         }
       }
     }
@@ -217,6 +220,7 @@ export class SuburbSystem implements TreeObstacles {
     loadRoadsInRect(x0, z0, x1, z1)
       .then((tiles) => {
         c.lines = tiles.flatMap((t) => linesIn(t, x0, z0, x1, z1));
+        c.onWater = waterMaskOf(tiles);
       })
       .catch(() => {
         c.lines = [];

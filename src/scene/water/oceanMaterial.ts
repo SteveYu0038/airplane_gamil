@@ -7,7 +7,9 @@ import type { SeaLook } from './seaState';
  * - 湧浪 4 組（方向固定）＋風浪 2 組（方向跟著地面風），振幅依海況。
  * - 外海白浪依蒲福風級換算的覆蓋率，沿風向拉長成條紋。
  * - 水色依水深由岸邊淺綠漸變到外海深藍（水深來自 CoastField，海床為推估值）。
- * - 岸邊沖刷帶與碎浪：岸線附近白沫隨拍岸節奏進退，外側數道向岸推進的碎浪線。
+ * - 岸邊沖刷帶與碎浪（第五輪第六批重做）：沖刷帶為前緣較實、後方鏤空的白沫，外側碎浪線前緣銳利、尾端漸散；
+ *   河道、港區等水面狹窄處沒有外海湧浪，依遠場離岸距離判斷後不畫碎浪。
+ * - 混濁度：西部沿岸與河口泥沙多，近岸水色偏灰綠；東岸、澎湖與主題島較清（uTurbid）。
  * 遠距離時細部淡出，避免閃爍。
  */
 
@@ -18,6 +20,7 @@ export interface OceanMaterialBundle {
     uSeaState: { value: number };
     uWhitecap: { value: number };
     uWindDir: { value: THREE.Vector2 };
+    uTurbid: { value: number };
   };
   setSeaLook: (look: SeaLook) => void;
 }
@@ -34,6 +37,8 @@ export function createOceanMaterial(isSoftwareGl: boolean, near: CoastField, far
     uWhitecap: { value: 0.1 },
     /** 風浪前進方向（世界 XZ） */
     uWindDir: { value: new THREE.Vector2(0.7, 0.71).normalize() },
+    /** 近岸混濁度 0（清澈）～1（泥沙多） */
+    uTurbid: { value: 0 },
   };
 
   const material = new THREE.MeshStandardMaterial({
@@ -49,6 +54,7 @@ export function createOceanMaterial(isSoftwareGl: boolean, near: CoastField, far
     shader.uniforms.uSeaState = uniforms.uSeaState;
     shader.uniforms.uWhitecap = uniforms.uWhitecap;
     shader.uniforms.uWindDir = uniforms.uWindDir;
+    shader.uniforms.uTurbid = uniforms.uTurbid;
     shader.uniforms.uCoastNear = near.uniform;
     shader.uniforms.uCoastNearInfo = { value: near.info };
     shader.uniforms.uCoastFar = far.uniform;
@@ -80,6 +86,7 @@ export function createOceanMaterial(isSoftwareGl: boolean, near: CoastField, far
         uniform float uSeaState;
         uniform float uWhitecap;
         uniform vec2 uWindDir;
+        uniform float uTurbid;
         uniform sampler2D uCoastNear;
         uniform vec4 uCoastNearInfo;
         uniform sampler2D uCoastFar;
@@ -88,10 +95,17 @@ export function createOceanMaterial(isSoftwareGl: boolean, near: CoastField, far
         // 方向波的斜率（解析微分）：d = 方向、k = 波數、w = 角頻率、a = 振幅
         vec2 waveSlope(vec2 p, vec2 d, float k, float w, float a, inout float h) {
           float ph = dot(p, d) * k - uTime * w;
+          // 每像素相位變化過大時淡出，避免中遠距離的波紋取樣不足而出現網紋
+          a *= 1.0 - smoothstep(0.8, 2.4, fwidth(ph));
           h += sin(ph) * a;
           return d * cos(ph) * a * k;
         }
-        float oceanHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        // 不含 sin 的雜湊（同 terrainDetail.ts）：世界座標達數十公里時不會出現格狀紋
+        float oceanHash(vec2 i) {
+          vec3 p3 = fract(vec3(mod(i, 4096.0).xyx) * 0.1031);
+          p3 += dot(p3, p3.yzx + 33.33);
+          return fract((p3.x + p3.y) * p3.z);
+        }
         float oceanNoise(vec2 p) {
           vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(oceanHash(i), oceanHash(i + vec2(1.0, 0.0)), f.x), mix(oceanHash(i + vec2(0.0, 1.0)), oceanHash(i + vec2(1.0, 1.0)), f.x), f.y);
@@ -147,7 +161,13 @@ export function createOceanMaterial(isSoftwareGl: boolean, near: CoastField, far
           vec3 shallowCol = deepCol * vec3(1.15, 1.65, 1.20) + vec3(0.045, 0.060, 0.038);
           float tShelf = 1.0 - exp(-depth / 18.0);
           float tShallow = 1.0 - exp(-depth / 2.6);
+          // 泥沙：以大尺度雜訊形成不規則的濁水帶，離岸越遠越淡
+          float silt = uTurbid * (1.0 - smoothstep(12.0, 44.0, depth + (oceanNoise(p * 0.0011) - 0.5) * 20.0 + (oceanNoise(p * 0.0046 + 7.0) - 0.5) * 9.0));
+          vec3 siltCol = mix(vec3(0.050, 0.110, 0.094), vec3(0.118, 0.132, 0.096), exp(-depth / 9.0)) * (0.35 + 0.65 * smoothstep(0.02, 0.12, deepCol.b));
           vec3 water = mix(shallowCol, mix(shelfCol, deepCol, tShelf), tShallow);
+          water = mix(water, siltCol, silt * 0.88);
+          // 只有淺水透得出海床；深水完全不透明，否則海床網格的範圍邊界會透出直線色差
+          diffuseColor.a = mix(diffuseColor.a, 1.0, smoothstep(5.0, 18.0, depth));
           // 浪谷略深、浪峰略亮（次表面散射的簡化）
           water *= 0.9 + 0.2 * smoothstep(-1.0, 1.0, h / max(0.4, sea));
 
@@ -166,22 +186,44 @@ export function createOceanMaterial(isSoftwareGl: boolean, near: CoastField, far
 
           // --- 岸邊：沖刷帶隨拍岸節奏進退，外側碎浪線向岸推進 ---
           float shoreFoam = 0.0;
-          if (wN > 0.0) {
-            float lap = oceanNoise(p * 0.06 + vec2(uTime * 0.25, -uTime * 0.18));
-            float surge = 0.5 + 0.5 * sin(uTime * 0.62 + oceanNoise(p * 0.003) * 6.2832);
-            // 沖刷帶：以高度（精確岸線）與離岸距離（24 m 格，較寬）兩者取大；落在陸地上的部分被地形遮住
-            float edge = -2.0 + 1.1 * surge;
-            float swashW = 14.0 + 26.0 * uSeaState + 10.0 * surge;
-            float swash = max(smoothstep(edge, edge + 0.9, hNear), 1.0 - smoothstep(swashW * 0.55, swashW, shore));
-            swash *= 0.55 + 0.45 * lap;
-            float surfW = 50.0 + 170.0 * uSeaState;
-            float ph = shore / 26.0 + uTime * 0.16;
-            float aa = fwidth(ph);
-            // 碎浪線解析不到時改為平均密度的白色帶（高空看到的岸邊白線）
-            float line = mix(pow(0.5 + 0.5 * cos(6.2832 * ph), 6.0), 0.30, smoothstep(0.2, 0.6, aa));
-            float brk = smoothstep(0.30, 0.75, oceanNoise(p * 0.018 + vec2(0.0, uTime * 0.02)));
-            float surf = line * mix(brk, 0.75, smoothstep(0.2, 0.6, aa)) * (1.0 - smoothstep(surfW * 0.35, surfW, shore)) * (0.45 + 0.55 * uSeaState);
-            shoreFoam = max(swash, surf) * wN * (1.0 - smoothstep(4000.0, 7000.0, dist));
+          float px = length(fwidth(p)); // 導數須在分支外計算
+          if (wN > 0.0 && shore < 420.0) {
+            // 開闊程度：四周 800 m 處至少一側離岸夠遠才算面向外海；河道、港區與潟湖沒有湧浪進來
+            float o1 = 1.0 - wF; float o2 = o1; float w0;
+            vec4 e1 = coastSample(uCoastFar, uCoastFarInfo, p + vec2(800.0, 0.0), w0); o1 = max(o1, e1.b);
+            vec4 e2 = coastSample(uCoastFar, uCoastFarInfo, p - vec2(800.0, 0.0), w0); o1 = max(o1, e2.b);
+            vec4 e3 = coastSample(uCoastFar, uCoastFarInfo, p + vec2(0.0, 800.0), w0); o2 = max(o2, e3.b);
+            vec4 e4 = coastSample(uCoastFar, uCoastFarInfo, p - vec2(0.0, 800.0), w0); o2 = max(o2, e4.b);
+            float open = smoothstep(0.35, 0.95, max(o1, o2));
+
+            // 白沫的鏤空紋理：兩層雜訊的山脊（泡沫網），解析不到時改用平均覆蓋
+            float r1 = 1.0 - abs(oceanNoise(p * 0.42 + vec2(uTime * 0.10, -uTime * 0.07)) * 2.0 - 1.0);
+            float r2 = 1.0 - abs(oceanNoise(p * 1.35 + vec2(-uTime * 0.13, uTime * 0.09) + 31.0) * 2.0 - 1.0);
+            float laceLod = 1.0 - smoothstep(0.35, 1.3, px);
+            float lace = mix(0.46, smoothstep(0.55, 0.95, r1 * 0.58 + r2 * 0.42), laceLod);
+
+            // 沖刷帶：以精確高度為準（海床坡度約 1:10，0.5 m 高差約 5 m 寬）；水舌前緣參差，節奏沿岸不同步
+            float along = oceanNoise(p * 0.021);
+            float surge = 0.5 + 0.5 * sin(uTime * 0.62 + oceanNoise(p * 0.0045) * 12.566);
+            float edgeH = -(0.35 + 0.75 * surge * (0.5 + uSeaState)) * mix(0.35, 1.0, open) + (along - 0.5) * 0.35;
+            float run = smoothstep(edgeH - 0.12, edgeH + 0.22, hNear);
+            float rim = run * (1.0 - smoothstep(edgeH + 0.25, edgeH + 0.75, hNear));
+            // 遠看解析不到沖刷帶時（像素大於帶寬）補一條窄白線
+            float thin = smoothstep(2.0, 9.0, px) * (1.0 - smoothstep(px * 0.8, px * 1.8 + 8.0, shore)) * 0.55;
+            float swash = max(run * mix(lace * 0.85, 1.0, rim * 0.55), thin) * mix(0.35, 1.0, open);
+
+            // 碎浪線：每道間距隨位置不同；前緣（向岸側）銳利，向海側漸散成鏤空的泡沫
+            float surfW = (45.0 + 150.0 * uSeaState) * (0.7 + 0.6 * oceanNoise(p * 0.0035 + 9.0));
+            float ph = (shore + (oceanNoise(p * 0.013) - 0.5) * 16.0) / 33.0 + uTime * 0.13;
+            float aa = px / 33.0;
+            float f = fract(ph);
+            float front = smoothstep(0.0, 0.05, f) * (1.0 - smoothstep(0.07, 0.16, f));
+            float trail = smoothstep(0.02, 0.10, f) * (1.0 - smoothstep(0.12, 0.62, f)) * lace;
+            float brkN = oceanNoise(p * 0.012 + vec2(floor(ph) * 3.7, uTime * 0.015));
+            float brk = smoothstep(0.42, 0.72, brkN);
+            float line = mix(max(front, trail * 0.75) * brk, 0.16, smoothstep(0.12, 0.45, aa));
+            float surf = line * (1.0 - smoothstep(surfW * 0.45, surfW, shore)) * (0.40 + 0.60 * uSeaState) * open;
+            shoreFoam = max(swash, surf) * wN * (1.0 - smoothstep(5000.0, 9000.0, dist));
           }
 
           float foam = clamp(max(whitecaps, shoreFoam), 0.0, 1.0);
