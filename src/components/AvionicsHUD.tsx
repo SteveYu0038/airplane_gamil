@@ -12,6 +12,8 @@ interface AvionicsHUDProps {
   flapLabels?: readonly string[];
   targetHeadingDeg?: number | null;
   flightDirector?: { pitchDeltaDeg: number; bankDeltaDeg: number } | null;
+  /** 飛行階段名稱（與指引、教練相同來源） */
+  phaseLabel: string;
 }
 
 const CAMERA_LABELS: Record<CameraMode, string> = {
@@ -37,6 +39,7 @@ export const AvionicsHUD: React.FC<AvionicsHUDProps> = ({
   flapLabels,
   targetHeadingDeg = null,
   flightDirector = null,
+  phaseLabel,
 }) => {
   const headingInt = Math.round(telemetry.headingDeg) % 360;
   const headingDisplay = String(headingInt === 0 ? 360 : headingInt).padStart(3, '0');
@@ -94,17 +97,7 @@ export const AvionicsHUD: React.FC<AvionicsHUDProps> = ({
   const targetHdgBugX =
     targetHdgDiff !== null ? Math.max(8, Math.min(280, 144 + targetHdgDiff * 3.2)) : null;
 
-  const flightPhaseLabel = telemetry.crashed
-    ? '機體受損'
-    : telemetry.isStalling
-      ? '失速警告'
-      : telemetry.onRunway
-        ? speedInt < 3
-          ? '跑道就緒'
-          : '跑道滾行'
-        : telemetry.onGround
-          ? '地面滑行'
-          : '空中巡航';
+  const flightPhaseLabel = telemetry.crashed ? '機體受損' : telemetry.isStalling ? '失速警告' : phaseLabel;
 
   const gearStatusLabel =
     telemetry.gearProgress > 0.96
@@ -688,13 +681,8 @@ export const AvionicsHUD: React.FC<AvionicsHUDProps> = ({
           滾轉 {telemetry.rollDeg >= 0 ? `+${telemetry.rollDeg.toFixed(0)}` : telemetry.rollDeg.toFixed(0)}°
         </span>
         <span className="text-emerald-500/60 hidden md:inline" aria-hidden="true">·</span>
-        <span className="text-cyan-300 hidden md:inline">
-          {telemetry.onGround
-            ? '按住 W 推滿油門 · 約 140 KT 時按住 ↓ 抬輪（約 3–4°/s）'
-            : telemetry.gearDeployed && telemetry.aglFeet > 50
-              ? '已離地 · 可按 G 收起起落架以減少阻力'
-              : '放手即保持航跡與坡度 · F/V 襟翼 · C 切換視角'}
-        </span>
+        {/* 只列固定按鍵；操作建議統一由「下一步」與教練顯示，避免各自給出不同指示 */}
+        <span className="text-cyan-300 hidden md:inline">F／V 襟翼 · G 起落架 · C 切換視角 · H 重複提示</span>
       </div>
 
       {/* Crash Recovery Modal Overlay */}

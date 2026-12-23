@@ -41,7 +41,7 @@ export type MissionObjective =
   /** 起飛離地（離地高度超過 50 呎） */
   | { kind: 'takeoff'; text: string }
   /** 組態：收起落架、收襟翼 */
-  | { kind: 'configure'; text: string; gearUp?: boolean; flapsUp?: boolean }
+  | { kind: 'configure'; text: string; gearUp?: boolean; flapsUp?: boolean; /** 建議收襟翼速度（kt） */ flapsUpKt?: number }
   /** 爬升到指定高度以上 */
   | { kind: 'altitude'; text: string; minFt: number }
   /** 通過航點：水平距離在 radiusM 內，且高度在範圍內 */
@@ -54,6 +54,13 @@ export type MissionObjective =
       radiusM: number;
       minFt?: number;
       maxFt?: number;
+      /** 建議通過高度（呎）；省略時由高度範圍推算 */
+      targetFt?: number;
+      /** 建議通過速度（kt）；省略時為巡航速度 */
+      speedKt?: number;
+      /** 建議組態（五邊進場點等需要先完成減速的航點） */
+      flaps?: FlapSetting;
+      gearDown?: boolean;
     }
   /** 環繞地標：在環帶與高度範圍內累積繞行角度 */
   | {
@@ -68,6 +75,8 @@ export type MissionObjective =
       maxFt?: number;
       /** 需累積的繞行角度（度），一圈 = 360 */
       degrees: number;
+      /** 建議環繞速度（kt） */
+      speedKt?: number;
     }
   /**
    * 保持飛行狀態（教學用）：同時符合航向、高度、坡度條件並連續維持 holdSec 秒；
@@ -84,6 +93,8 @@ export type MissionObjective =
       maxFt?: number;
       /** 最大坡度（度） */
       maxBankDeg?: number;
+      /** 建議速度（kt） */
+      speedKt?: number;
     }
   /** 在指定機場跑道落地並減速到 30 kt 以下（任一跑道方向皆可） */
   | { kind: 'land'; text: string; airportId: string; airportName: string };
@@ -106,6 +117,8 @@ export interface MissionDefinition {
   objectives: MissionObjective[];
   /** 新手教學路徑的順序（1 起；未設定則不屬於教學路徑） */
   tutorialStep?: number;
+  /** 目前機型不適合或需注意的說明（任務選單標示） */
+  aircraftNote?: string;
 }
 
 export type MissionGrade = 'S' | 'A' | 'B' | 'C' | 'D';
@@ -185,6 +198,30 @@ export interface MissionGuidance {
   radiusM: number;
   /** 標記高度（呎 MSL），3D 光環放置高度 */
   markerFt: number;
+}
+
+/**
+ * 目前目標要求的飛行狀態（航向、高度、速度、組態）。
+ * 起飛、收輪、爬升與保持平飛等目標沒有座標（getGuidance() 為 null），
+ * 飛行輔助教練與「下一步」依此給指示，不會改導向其他機場。
+ */
+export interface MissionFlightGoal {
+  kind: MissionObjectiveKind;
+  /** 顯示用名稱，例如「側風邊」、「航向 270」 */
+  label: string;
+  /** 應保持的航向（度）：目標指定，否則延續上一個目標或起點的航向 */
+  headingDeg: number;
+  /** 目標是否指定航向（false = 只是保持原航向） */
+  headingRequired: boolean;
+  /** 建議高度（呎）；null = 保持目前高度 */
+  targetFt: number | null;
+  speedKt: number | null;
+  flaps: FlapSetting | null;
+  gearDown: boolean | null;
+  /** 落地目標的機場 */
+  airportId: string | null;
+  /** 環繞目標的環帶（公尺） */
+  orbit: { minRadiusM: number; maxRadiusM: number } | null;
 }
 
 export interface MissionObjectiveView {

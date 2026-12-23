@@ -218,7 +218,9 @@ export class PilotController {
       pilotMode: this.autopilot.isEnabled() ? 'autopilot' : 'manual',
       phase: g.getPhase(),
       telemetry,
+      hasFlown: g.getHasFlown(),
       guideSpeeds: this.deps.getAircraft().guideSpeeds,
+      config: this.deps.getAircraft().config,
       x: physics.position.x,
       z: physics.position.z,
       airports: getAirports(),
@@ -226,6 +228,7 @@ export class PilotController {
       approach: g.getApproach(),
       navTarget: this.navTarget,
       missionGuidance: this.deps.missions.getGuidance(),
+      missionGoal: this.deps.missions.getFlightGoal(),
     });
   }
 

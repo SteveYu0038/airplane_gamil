@@ -32,7 +32,7 @@ export interface FlightSessionDeps {
 }
 
 export class FlightSession {
-  private missionCatalog: MissionDefinition[] | null = null;
+  private missionCatalog: { aircraftId: string; list: MissionDefinition[] } | null = null;
   private departure: DepartureChoice = DEFAULT_DEPARTURE;
   /** 出生請求序號：等待地形分塊期間若有新請求，舊請求放棄 */
   private spawnSeq = 0;
@@ -118,12 +118,16 @@ export class FlightSession {
     this.deps.respawn(createSpawnState(s, this.deps.getAircraft().config));
   }
 
-  /** 任務清單（依目前載入的世界資料產生） */
+  /** 任務清單（依目前載入的世界資料與機型產生；速度、航線尺寸與簡報數字隨機型調整） */
   getMissionCatalog(): MissionDefinition[] {
-    if (!this.missionCatalog) {
-      this.missionCatalog = buildMissionCatalog({ airports: getAirports(), landmarks: getWorldLayout()?.landmarks ?? [] });
+    const aircraft = this.deps.getAircraft();
+    if (this.missionCatalog?.aircraftId !== aircraft.id) {
+      this.missionCatalog = {
+        aircraftId: aircraft.id,
+        list: buildMissionCatalog({ airports: getAirports(), landmarks: getWorldLayout()?.landmarks ?? [], aircraft }),
+      };
     }
-    return this.missionCatalog;
+    return this.missionCatalog.list;
   }
 
   /** 把飛機放到任務起點並開始任務；找不到任務或起點時回傳 false */

@@ -414,6 +414,11 @@ const MissionMenu: React.FC<{
                         <span className="text-fuchsia-200/60">約 {m.estMinutes} 分鐘</span>
                         {m.id === nextLesson?.id && m.id !== activeId && <span className="text-cyan-300">建議下一課</span>}
                         {m.id === activeId && <span className="text-fuchsia-300">進行中</span>}
+                        {m.aircraftNote && (
+                          <span className="px-1.5 border border-amber-400/60 text-amber-200" title={m.aircraftNote}>
+                            機型提醒
+                          </span>
+                        )}
                       </div>
                     </button>
                   </li>
@@ -426,6 +431,11 @@ const MissionMenu: React.FC<{
                 <div>
                   <h3 className="text-base font-semibold text-white">{selected.title}</h3>
                   <p className="mt-1 text-fuchsia-100/85 leading-relaxed">{selected.summary}</p>
+                  {selected.aircraftNote && (
+                    <p className="mt-1.5 px-2 py-1 border border-amber-400/60 bg-amber-500/10 text-amber-100" data-testid="mission-aircraft-note">
+                      機型提醒：{selected.aircraftNote}
+                    </p>
+                  )}
                 </div>
                 <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-fuchsia-200/75">
                   <span>起點：{selected.start.label}</span>
