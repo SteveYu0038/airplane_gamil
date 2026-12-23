@@ -1,6 +1,6 @@
 # 遊戲資產清單
 
-> 最後更新：2026-12-19
+> 最後更新：2026-12-23
 > 數據來源：GLB 以 `npm run assets:stats` 實測；自 P3（2026-12-13）起遊戲內 GLB 皆經 `tools/assets/optimize` 壓縮（Meshopt 幾何＋KTX2 貼圖），三角面數不變；原始檔欄只記檔名與版本；原始檔庫為本機不公開，存放位置與整理紀錄不記於本清單。
 > 規範：見 [遊戲資產管理規範](asset-pipeline.md)。每個資產 PR 必須同步更新本清單。
 
@@ -14,12 +14,13 @@
 | --- | --- | --- | --- | --- | ---: | ---: | --- | --- | --- | --- |
 | `airbus_a320neo` | 空中巴士 A320neo（外觀＋駕駛艙） | 載具 | v12（外觀面板線法線、風扇葉片重建、煞車與管路、放電刷、天線；座艙同 v11） | 已整合 | 80,982 | 8.01 MiB（壓縮後） | 4 張 4096² ＋ 1 張 2048² KTX2（法線 UASTC，其餘 ETC1S） | `Airbus_A320neo_v12.blend` | `public/models/airbus_a320neo.glb` | 2026-12-20（第三輪 V8） |
 | `airbus_a350_1000` | 空中巴士 A350-1000（晨星航空塗裝，虛構航空公司；沿用 v01 塗裝設計，註冊號 B-35010 為虛構）：重建機身與機鼻、六片風擋、主翼與尾翼翼型、操縱面分件（`_Hinge`），文字改烘焙貼圖；v03 新增完整駕駛艙（6 面螢幕、遮光罩與 FCU、中央台、頂板、座椅、可動桿件）與夜間燈光掛點（尾翼標誌燈、機翼檢查燈、翼根著陸燈）；v04 重建起落架（前輪轉向、14 輪轉動、主輪轉向架傾斜、輪艙門與輪艙）；v05 座艙標字依實際尺寸重排並加夜間座艙泛光；v06 重建發動機（22 片風扇、反推套筒與葉柵、核心排氣、貼合主翼的吊架）；v07 尾翼標誌平貼、「1000」移到窗下、夜間座艙補光；v08 頂板獨立高解析貼圖（字頂朝機尾）；v09 減速板標字移到看得到的位置、頂板外殼嵌入天花板；v10 頂板按鍵凸起與旋鈕重建（含指標）；v11 推力桿、減速板桿、襟翼桿、起落架桿、側桿與方向舵踏板重建；v12 推力桿扇形檔位板、立體引擎主開關、遮光罩軟墊前緣；v13 FCU、EFIS 按鍵與主儀表板小面板立體化；v14 側邊控制台立體化（側桿底座、前輪轉向手輪、杯架、氧氣面罩盒）；v15 駕駛座椅重建（軟墊、五點式安全帶、滑軌底座）；v16 內壁窗框與飾板、駕駛艙門、置物櫃、觀察員座椅 | 載具 | v16 | 已整合 | 329,206（外觀 248,754、座艙群組 80,452） | 5.10 MiB（壓縮後） | 6 張 4096² ＋ 2 張 2048×4096（頂板）＋ 3 張 2048²（座艙貼圖集含夜間發光）＋ 1 張 2048×512 ＋ 4 張 512² KTX2（法線 UASTC，其餘 ETC1S） | `Airbus_A350_1000_v16.blend`（腳本 `tools/blender/a350_v02/`～`a350_v16/`） | `public/models/airbus_a350_1000.glb` | 2026-12-23（精細化 F19） |
-| `airport_runway` | 機場跑道 3,000 × 45 m（由 `airport_kit` 取代，代碼保留不用） | 機場 | — | 封存 | — | — | — | — | 現由程式生成（`src/scene/terrainMesh.ts`） | — |
-| `airport_terminal` | 機場航廈（含空橋、塔台；由 `airport_kit` 取代，代碼保留不用） | 機場 | — | 封存 | — | — | — | — | 現由程式生成（`src/scene/terrainMesh.ts`） | — |
+| `airport_runway` | 機場跑道 3,000 × 45 m（由 `airport_kit` 取代，代碼保留不用） | 機場 | — | 封存 | — | — | — | — | 跑道面由程式生成（`src/scene/terrainMesh.ts`） | — |
+| `airport_terminal` | 機場航廈（含空橋、塔台；由 `airport_kit` 取代，代碼保留不用） | 機場 | — | 封存 | — | — | — | — | 2026-12-23 起由 `airport_main` 取代程式生成的航廈 | — |
 | `city_kit` | 台灣城市建築套件（北部公寓 4/5/6F、華廈 8F／12F、透天厝、騎樓街屋、南部透天與騎樓、巴洛克立面街屋、鐵皮工廠、三合院、住宅大樓、辦公大樓、廟宇、校園；立面有冷氣機、外凸鐵窗、陽台、雨遮、直立招牌、女兒牆、頂樓鐵皮與水塔） | 城市 | v02 | 已整合 | 每棟 78～5,380（公寓約 520～2,354） | 0.99 MiB（壓縮後；原 1.58） | 1 張 2048² 圖集（底色＋夜間窗光）KTX2（ETC1S） | `CityKit_v02.blend`（腳本 `tools/blender/build_city_kit_v02.py`；v01 腳本保留） | `public/models/city_kit.glb`；`src/scene/cityDetail.ts` 近景 1 km 分格合併（依北部／南部／離島風格選型）、遠景方塊 | 2026-12-19（P7-Q3 PR） |
 | `island_kit` | 虛構主題島建築套件：8 種主題（荷蘭風、地中海風、英倫歐陸風、東南亞風、中東風、南太平洋風、北歐風、日式風）共 40 個元件（含風車葉片可動件、樹木、碼頭、小船、燈塔、運河），以建築風格呈現，不複製特定建築 | 世界 | v01 | 已整合（W4：風車島、藍灣島） | 每件 6～1,924；全套 10,917 | 0.49 MiB（壓縮後；原 0.86） | 1 張 2048² 圖集（底色＋夜間窗光）KTX2（ETC1S） | `IslandKit_v01.blend`（腳本 `tools/blender/build_island_kit.py`） | `public/models/island_kit.glb`（相機距主題島 45 km 內延遲載入） | 2026-12-18（P6-Q5 PR） |
 | `world_north_taiwan` | 台灣世界地形（v03 起為全島：10 km 分塊高度與地表分類、500 m 總覽網格、配置、PAPI；代碼沿用） | 世界 | world_v04（分塊沿用 v03） | 已整合 | 串流（約 30 萬～75 萬，依視點） | 分塊合計約 15 MB（126 塊、每塊約 121 KB，依位置延遲載入）＋總覽 0.28 MB | — | 腳本 `tools/world/build_world_v03.py`（v03）、`build_world_v02.py`、`add_papi_v02.py`；v02 = v01 + 松山 28 進場走廊壓低；來源資料 Copernicus DEM GLO-90；`world_layout_v02.json` 於 PR #22 原地加入金門（規範 v1.1 起不再原地修改，下次變更升為 v03） | `public/world/world_*_v02.*` | 2026-12-03（PR #6、#12） |
 | `landmark_taipei_101` | 台北101（基座、8 節外傾塔身與每層窗台帶、雙階梯轉角、古錢幣、轉角如意、91 樓觀景平台、頂部收分與尖塔、航空障礙燈、弧頂裙樓） | 地標 | v02 | 已整合 | LOD0 20,652／LOD1 1,386 | 0.60 MiB（P3 壓縮後；原 1.27） | 4 張 1024² KTX2（帷幕玻璃 BaseColor／ORM／Normal／夜間窗光）＋2 張 512² KTX2（裙樓），ETC1S | `Taipei101_v02.blend`（貼圖 `textures/v02/`；腳本 `tools/blender/build_landmark_taipei_101.py`；v01 保留） | `public/models/landmark_taipei_101.glb` | 2026-12-03（PR #8 v01、PR #13 v02） |
+| `airport_main` | 主機場（起始機場）：依桃園國際機場 05L/23R 側 OSM 實際配置的場站 `APT_Site_main`（三座航廈、五條登機廊廳、42 座空橋、65 m 塔台、貨運站與場站建物、維修棚廠、停機坪與滑行道聯集鋪面、停車場與車輛 900 輛、高架道路、機位標線、滑行道邊燈、照明桿、地勤車輛）與停放客機 `APT_acft_N`／`APT_acft_W`（虛構塗裝）；樓高、立面與屋頂形式為推估，需驗證 | 機場 | v06（機場套件） | 已整合 | 場站合計 96,304（航廈 12,614、鋪面 3,461、建物 10,175、棚廠 2,224、塔台 832、近景細部 66,998）；停放客機 838／950 | 共用 `airport_kit.glb` 5.45 MiB（v06，壓縮後） | 新增 3 張 KTX2（瀝青 BaseColor／Normal 512²、停放客機 BaseColor 2048×1024） | `AirportKit_v06.blend`（腳本 `tools/blender/build_airport_kit.py`＋`airport_main_site.py`；配置資料 `tools/blender/data/airport_layout_main_osm.json`，由 `make_airport_layout_main.py` 產生，© OpenStreetMap contributors，ODbL 1.0） | `src/scene/mainAirport.ts` 掛載 `APT_Site_main`；近景細部依畫質距離顯示 | 2026-12-23（第四輪第一批） |
 | `airport_songshan` | 台北松山機場（第三機場）：依 OSM 實際配置的場站 `APT_Site_songshan`（國際線第一航廈＋觀景台、國內線第二航廈、6 座空橋與固定連通道、塔台、10 座棚廠、1／3 號停機坪與直升機坪、機位標線、照明桿、地勤車輛） | 機場 | v03（機場套件；v04 未變更） | 已整合 | 場站合計 30,851（第一航廈 4,323、第二航廈 1,032、空橋 456×6、塔台 832、棚廠 12,448、標線 496、地勤 8,368、照明 616） | 共用 `airport_kit.glb` 1.70 MiB（v04，P3 壓縮後；原 3.96） | 13 張 KTX2（ETC1S；原 WebP）（v02 的 10 張＋停機坪 BaseColor／Normal 512²、照明 4²） | `AirportKit_v03.blend`（新增貼圖 `textures/v03/`；腳本 `tools/blender/build_airport_kit.py`；配置資料 `tools/blender/data/airport_layout_osm.json`，© OpenStreetMap contributors，ODbL 1.0） | `src/scene/secondaryAirports.ts` 載入 `APT_Site_songshan`，放在 `Airport_songshan` 群組 (0,0,0) | 2026-12-03（PR #13） |
 | `airport_hualien` | 花蓮機場（第二機場）：依 OSM 實際配置的場站 `APT_Site_hualien`（跑道西側航廈與圓形大廳、3 座空橋、貨運站、塔台、民航停機坪與聯絡道、機位標線、照明桿、地勤車輛；東側與北側軍用區未建模） | 機場 | v03（機場套件；v04 未變更） | 已整合 | 場站合計 8,192（航廈 1,974、貨運站 314、空橋 456×3、塔台 832、標線 236、地勤 3,028、照明 440） | 共用 `airport_kit.glb` 1.70 MiB（v04，P3 壓縮後；原 3.96） | 同上 | 同上 | `src/scene/secondaryAirports.ts` 載入 `APT_Site_hualien` | 2026-12-03（PR #13） |
 | `airport_kinmen` | 金門尚義機場：推估配置的場站 `APT_Site_kinmen`（跑道北側航廈與附屬棟、空側出口雨遮、30 m 塔台、消防站、民航與空軍停機坪、7 個遠端機位與登機梯、5 座空軍機堡、1 座棚廠、照明桿、地勤車輛）；配置非 OSM 實測，需驗證 | 機場 | v04（機場套件） | 已整合 | 場站合計 12,834（航廈 2,268、塔台 832、消防站 106、棚廠與機堡 4,896、標線 316、地勤 3,888、照明 528） | 共用 `airport_kit.glb` 1.70 MiB（P3 壓縮後） | 同上（未新增貼圖） | `AirportKit_v04.blend`（腳本 `tools/blender/build_airport_kit.py`；配置資料 `tools/blender/data/airport_layout_kinmen_est.json`，推估值） | `src/scene/secondaryAirports.ts` 載入 `APT_Site_kinmen`；平行滑行道依 `taxiway_side`／`taxiway_offset_m` 畫在跑道北側 | 2026-12-13（PR #22） |
@@ -38,7 +39,7 @@
 | `airbus_a320neo` | 80,982 ／ 外觀 300,000＋座艙 200,000（預算 v2） | 8.01 ／ 16 MiB | 符合 |
 | `airbus_a350_1000` | 外觀 248,754 ／ 300,000；座艙群組 80,452 ／ 200,000（預算 v2.1） | 5.10 ／ 16 MiB | 符合（貼圖顯示記憶體 168.00 ／ 192 MiB，87%） |
 | `landmark_taipei_101` | LOD0 20,652 ／ 40,000（建議，依精修目標 2–4 萬面調整） | 1.27 ／ 5 MiB | 符合 |
-| `airport_kit`（松山、花蓮、金門、高雄、澎湖共用） | 松山場站 30,851（約 79 次繪製呼叫）；花蓮 8,192（約 51 次）；金門 12,834（約 34 次）；高雄 39,422（約 191 次，遊戲端依材質合併）；澎湖 11,798（約 44 次）；v02 通用元件保留作後備 ／ 每組 120,000（預算 v2） | 7.33 ／ 8 MiB（未壓縮；壓縮後 2.82 MiB） | GLB 符合；各場站皆在 B 級每組上限內；整檔約 111,637 三角面（含後備元件） |
+| `airport_kit`（主機場、松山、花蓮、金門、高雄、澎湖共用） | 主機場場站 96,304（遊戲端依材質合併，遠景與近景兩組）；松山場站 30,851（約 79 次繪製呼叫）；花蓮 8,192（約 51 次）；金門 12,834（約 34 次）；高雄 39,422（約 191 次，遊戲端依材質合併）；澎湖 11,798（約 44 次）；v02 通用元件保留作後備 ／ 每組 120,000（預算 v2） | 5.45 ／ 8 MiB（壓縮後；未壓縮 13.6 MiB） | GLB 符合；各場站皆在 B 級每組上限內（主機場 80%）；整檔約 209,700 三角面（含後備元件與停放客機） |
 | `city_kit` | 每棟 ≤ 5,380 ／ 每棟 8,000 | 0.99 ／ 4 MiB | 符合 |
 | `island_kit` | 單件 ≤ 1,924 ／ 8,000；單一主題全部元件 ≤ 2,574 ／ 每座島 60,000（依配置實算：每座島約 5,700～20,600，最大為風車島） | 0.49 ／ 10 MiB | 符合 |
 
@@ -59,6 +60,7 @@
 | `airport_songshan` | OpenStreetMap（場站配置）＋自製模型 | https://www.openstreetmap.org/copyright | 配置資料 ODbL 1.0；模型本專案保留所有權利 | 待補 |
 | `airport_hualien` | OpenStreetMap（場站配置）＋自製模型 | https://www.openstreetmap.org/copyright | 配置資料 ODbL 1.0；模型本專案保留所有權利 | 待補 |
 | `airport_kinmen` | 推估配置（自製）＋OurAirports（跑道座標） | https://ourairports.com/data/ | 跑道座標公眾領域；模型本專案保留所有權利 | 2026-12-12 |
+| `airport_main` | OpenStreetMap（場站配置、停車場與場內道路，經 Overture Maps 2026-12-16.0 取得，只採 OSM 來源圖徵）＋自製模型 | https://www.openstreetmap.org/copyright | 配置資料 ODbL 1.0；模型本專案保留所有權利 | 2026-12-23 |
 | `airport_kaohsiung`、`airport_penghu` | OpenStreetMap（場站配置，經 Overture Maps 2026-12-16.0 取得，只採 OSM 來源圖徵）＋自製模型 | https://www.openstreetmap.org/copyright | 配置資料 ODbL 1.0；模型本專案保留所有權利 | 2026-12-20 |
 | `world_region_kinmen` | Copernicus DEM GLO-30（高程）＋OurAirports（跑道） | https://registry.opendata.aws/copernicus-dem | Copernicus DEM 授權（GLO-30，免費，需署名）；跑道公眾領域 | 2026-12-12 |
 | `world_region_penghu` | Copernicus DEM GLO-30（高程）＋OurAirports（跑道） | https://registry.opendata.aws/copernicus-dem | Copernicus DEM 授權（GLO-30，免費，需署名）；跑道公眾領域 | 待補 |
@@ -165,3 +167,4 @@
 | 2026-12-23 | A350-1000 v14（精細化 F17）：左右側邊控制台加扶手邊、側桿底座飾板與護套底環、前輪轉向手輪（靜態）、杯架、氧氣面罩收納盒、分割條與文件袋；不加貼圖、不新增物件；座艙群組 37,220 → 39,716 三角面、4.54 → 4.57 MiB；說明見 `docs/a350-v14.md` | 精細化 F17 PR |
 | 2026-12-23 | A350-1000 v15（精細化 F18）：左右駕駛座椅重建（軟墊外形、頭枕立柱、五點式安全帶、椅背硬殼）與底座（滑軌、立柱罩、座盤）；修正內側扶手與襟翼桿／減速板桿重疊、坐墊與中央台重疊、座墊懸空；移除側桿旁懸空桌板；不加貼圖；座艙群組 39,716 → 60,172 三角面、4.57 → 4.75 MiB；說明見 `docs/a350-v15.md` | 精細化 F18 PR |
 | 2026-12-23 | A350-1000 v16（精細化 F19）：駕駛艙六片窗加圓角窗框與膠條，內壁加飾板分割縫、把手、遮陽簾軌與遮陽板、出風口、閱讀燈、喇叭格柵；後隔艙壁加立體駕駛艙門、置物櫃、收合觀察員座椅、滅火器；不加貼圖、不新增物件；座艙群組 60,172 → 80,452 三角面、4.75 → 5.10 MiB；說明見 `docs/a350-v16.md` | 精細化 F19 PR |
+| 2026-12-23 | 主機場 v06（第四輪第一批）：機場套件新增 `APT_Site_main`，依桃園國際機場 05L/23R 側 OSM 實際配置重建，取代程式生成的方塊航廈、塔台、棚廠與平行滑行道；新增停放客機（窄體、廣體，虛構塗裝，實例化繪製）；近景細部依畫質距離顯示；既有五座場站面數不變；`airport_kit.glb` 2.82 → 5.45 MiB；說明見 `docs/airport-main-v06.md` | 第四輪第一批 PR |

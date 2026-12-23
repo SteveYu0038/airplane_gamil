@@ -41,6 +41,8 @@ export interface QualityProfile {
   roads: RoadSettings;
   /** 衛星分塊影像載入／釋放距離（公尺）與開關（資源預算 R6；低畫質只用總覽影像） */
   satellite: SatelliteRange;
+  /** 主機場近景細部（空橋、地勤車、車輛、標線、立面細部）顯示距離（公尺）；停放客機為其 1.6 倍 */
+  airportDetailM: number;
   /** V2 積雲：產生半徑與雲團數上限 */
   clouds: CloudSettings;
 }
@@ -54,6 +56,7 @@ export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> =
     vegetation: { enabled: true, nearM: 650, farM: 4500, density: 1 },
     roads: { enabled: true, nearM: 5000, farM: 14000 },
     clouds: { enabled: true, radiusM: 42000, maxPuffs: 9000 },
+    airportDetailM: 9000,
     satellite: { loadM: 16000, releaseM: 20000, tiles: true } },
   // 高：陰影 2048²（v1 為 1024²）、原生解析度（上限 2）、各向異性 8×
   high: { label: '高', shadows: true, shadowMapSize: 2048, pixelRatioScale: 1, pixelRatioCap: 2, dynamicScaleMin: 0.75, dynamicTargetP95Ms: 20, anisotropy: 8, terrainDetail: 1, terrainDetailFarM: 2500,
@@ -62,6 +65,7 @@ export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> =
     vegetation: { enabled: true, nearM: 450, farM: 3200, density: 1 },
     roads: { enabled: true, nearM: 3500, farM: 11000 },
     clouds: { enabled: true, radiusM: 34000, maxPuffs: 7000 },
+    airportDetailM: 6500,
     satellite: { loadM: 12000, releaseM: 16000, tiles: true } },
   medium: { label: '中', shadows: true, shadowMapSize: 1024, pixelRatioScale: 1, pixelRatioCap: 1.5, dynamicScaleMin: 1, dynamicTargetP95Ms: 18, anisotropy: 4, terrainDetail: 0.85, terrainDetailFarM: 1600,
     postFx: { enabled: true, multisampling: 0, ao: 'off', bloom: 0.5 },
@@ -69,6 +73,7 @@ export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> =
     vegetation: { enabled: true, nearM: 280, farM: 2200, density: 0.75 },
     roads: { enabled: true, nearM: 2000, farM: 8000 },
     clouds: { enabled: true, radiusM: 24000, maxPuffs: 4500 },
+    airportDetailM: 4000,
     satellite: { loadM: 8000, releaseM: 11000, tiles: true } },
   low: { label: '低', shadows: false, shadowMapSize: 1024, pixelRatioScale: 1, pixelRatioCap: 1, dynamicScaleMin: 1, dynamicTargetP95Ms: 18, anisotropy: 2, terrainDetail: 0, terrainDetailFarM: 1000,
     postFx: { enabled: false, multisampling: 0, ao: 'off', bloom: 0 },
@@ -76,6 +81,7 @@ export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> =
     vegetation: { enabled: true, nearM: 0, farM: 1400, density: 0.5 },
     roads: { enabled: true, nearM: 0, farM: 5000 },
     clouds: { enabled: true, radiusM: 16000, maxPuffs: 2500 },
+    airportDetailM: 2500,
     satellite: { loadM: 8000, releaseM: 11000, tiles: false } },
 });
 

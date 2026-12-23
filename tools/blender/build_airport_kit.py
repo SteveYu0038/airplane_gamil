@@ -1,4 +1,4 @@
-# 機場套件 v05（松山、花蓮、金門、高雄、澎湖共用）：航廈大／小、空橋、塔台、棚廠（v02 通用元件）＋依實際配置的機場場站（v03）
+# 機場套件 v06（主機場、松山、花蓮、金門、高雄、澎湖共用）：航廈大／小、空橋、塔台、棚廠（v02 通用元件）＋依實際配置的機場場站（v03）
 # 用法：blender -b --factory-startup -P build_airport_kit.py -- <out_blend> <out_glb> <tex_dir>
 #       或 python3 build_airport_kit.py <out_blend> <out_glb> <tex_dir>（pip 安裝 bpy 模組）
 # 座標：Blender +Z 上；各元件原點在地面中心；航廈與空橋的「空側」（停機坪側）朝 -X；1 單位 = 1 m
@@ -15,6 +15,8 @@
 #   樓高、立面、空橋數與位置、塔台位置、地勤配置為依地圖形狀推估（需驗證）。
 # v04 新增（只增不改）：APT_Site_kinmen（金門尚義），配置為推估值（tools/blender/data/airport_layout_kinmen_est.json），需驗證。
 # v05 新增（只增不改）：APT_Site_kaohsiung、APT_Site_penghu，依 OSM 實際配置（tools/blender/data/airport_layout_south_osm.json，ODbL 1.0）。
+# v06 新增（只增不改）：APT_Site_main（主機場，桃園國際機場 05L/23R 側實際配置）與停放客機 APT_acft_N／APT_acft_W，
+#   程式在 airport_main_site.py、資料在 tools/blender/data/airport_layout_main_osm.json（ODbL 1.0）；需另裝 shapely。
 import bpy, bmesh, math, sys, os, json
 import numpy as np
 from mathutils import Vector, Matrix
@@ -505,6 +507,7 @@ def building(mb, P, bands, roof_z, land_side, fin_step=9.0, canopy=True, rng_b=N
     xs = [p[0] for p in P]; ys = [p[1] for p in P]
     area = abs(sum(P[i][0] * P[(i + 1) % n][1] - P[(i + 1) % n][0] * P[i][1] for i in range(n))) / 2
     k = 0
+    if max(xs) - min(xs) <= 12.0 or max(ys) - min(ys) <= 12.0: return          # 太窄的建物不放屋頂設備（v06）
     for _ in range(400):
         if k >= max(2, int(area / 2200)): break
         x, y = rng.uniform(min(xs) + 6, max(xs) - 6), rng.uniform(min(ys) + 6, max(ys) - 6)
@@ -879,18 +882,26 @@ def site_osm(apt):
 
 sites = {k: site(k) for k in ('songshan', 'hualien', 'kinmen')}
 sites.update({k: site_osm(k) for k in ('kaohsiung', 'penghu')})
+# v06：主機場場站與停放客機（放在最後，不影響既有場站的亂數序列）
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import airport_main_site
+main_root, main_objs, acft, rep['main_info'] = airport_main_site.build(globals())
+sites['main'] = (main_root, main_objs)
 
 def tris(o): return sum(len(p.vertices) - 2 for p in o.data.polygons)
 rep['tris'] = {k: tris(o) for k, o in parts.items()}
+rep['tris'].update({o.name: tris(o) for o in acft.values()})
 rep['materials'] = {k: len(o.data.materials) for k, o in parts.items()}
 for k, (root, objs) in sites.items():
     rep[f'site_{k}'] = {n: (tris(o), len(o.data.materials)) for n, o in objs.items()}
     rep[f'site_{k}_total'] = {'tris': sum(v[0] for v in rep[f'site_{k}'].values()), 'draw_calls': sum(v[1] for v in rep[f'site_{k}'].values())}
 sites['songshan'][0].location = (0, 4000, 0); sites['hualien'][0].location = (0, 8000, 0); sites['kinmen'][0].location = (0, 12000, 0)   # .blend 內分開擺放
 sites['kaohsiung'][0].location = (0, 16000, 0); sites['penghu'][0].location = (0, 20000, 0)
+sites['main'][0].location = (0, 24000, 0); acft['N'].location = (2000, 0, 0); acft['W'].location = (2100, 0, 0)
 bpy.ops.wm.save_as_mainfile(filepath=OUT_BLEND, compress=True)
 for o in parts.values(): o.location = (0, 0, 0)
 for root, _ in sites.values(): root.location = (0, 0, 0)
+for o in acft.values(): o.location = (0, 0, 0)
 bpy.ops.export_scene.gltf(filepath=OUT_GLB, export_format='GLB', export_extras=True, export_apply=True,
                           export_image_format='WEBP', export_lights=False, export_cameras=False)
 rep['glb_bytes'] = os.path.getsize(OUT_GLB)

@@ -415,6 +415,7 @@ export class FlightEngine {
     if (!this.isSoftwareGl || this.postFxOnSoftwareGl) this.world.setSatelliteRange(p.satellite);
     const roads = this.isSoftwareGl && !this.postFxOnSoftwareGl ? ROADS_SOFTWARE_GL : p.roads;
     this.world.setRoads(roads);
+    this.world.setAirportDetail(p.airportDetailM);
     this.envRig.setCloudSettings(this.isSoftwareGl && !this.postFxOnSoftwareGl ? CLOUDS_SOFTWARE_GL : p.clouds);
     document.body.dataset.roads = roads.enabled ? 'on' : 'off';
     this.applyBenchOverride(veg);

@@ -9,6 +9,9 @@ import { getAirports, sampleTerrainHeight, type WorldAirport } from '../sim/terr
  * 配置為 ICAO 一般規格的簡化（距離、尺寸、標誌文字均需驗證）；各類零件以 InstancedMesh 合併，
  * 全部機場合計 4 次繪製呼叫。
  */
+/** 主機場連接道在跑道中心線旁 75 m 處的 along 座標（公尺）；與 airport_kit.glb 的 APT_Site_main extras.exits 相同（單元測試核對） */
+export const MAIN_AIRPORT_EXITS: readonly number[] = [-1421.0, -1246.4, -443.7, -253.0, 204.3, 235.1, 661.2, 1061.7, 1440.0];
+
 export interface AirfieldDetailsBundle {
   group: THREE.Group;
   dispose: () => void;
@@ -80,7 +83,11 @@ export function buildAirfieldDetails(): AirfieldDetailsBundle {
     const W = a.width_m;
     const side = a.taxiway_side ?? 1;
     // 滑行道連接道入口（與 secondaryAirports.ts 的連接道位置一致）：跑道邊外 40 m，牌面朝滑行道
-    for (let d = -L / 2 + 150; d <= L / 2 - 150; d += 520) {
+    // 主機場連接道依實際配置，位置取自機場套件 v06 的 exits
+    const exits: number[] = [];
+    if (a.id === 'main') exits.push(...MAIN_AIRPORT_EXITS);
+    else for (let d = -L / 2 + 150; d <= L / 2 - 150; d += 520) exits.push(d);
+    for (const d of exits) {
       for (const off of [-14, 14]) {
         signs.push(place(a, d + off, side * (W / 2 + 40), 3.4, 1.0, 0.35, Math.PI / 2, 0.5));
         // 兩支腳
