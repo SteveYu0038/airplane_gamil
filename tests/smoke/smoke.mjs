@@ -14,8 +14,11 @@ const BASE_URL = `http://127.0.0.1:${PORT}/`;
 const SERVER_TIMEOUT_MS = 30_000;
 /** 油門推到此百分比即視為成功 */
 const THROTTLE_TARGET_PCT = 90;
-/** 按住 W 的最長時間（ms） */
-const THROTTLE_TIMEOUT_MS = 30_000;
+/**
+ * 按住 W 的最長時間（ms）。每幀最多推進 0.25 秒模擬時間，油門到 90% 至少要 7 幀；
+ * CI 較慢的機器單幀 5.5～6.6 秒，需 39～46 秒。達到目標就立即往下走。
+ */
+const THROTTLE_TIMEOUT_MS = 90_000;
 /** 等待加速的最長時間（ms） */
 const ACCEL_TIMEOUT_MS = 60_000;
 /** 判定「有在加速」的最低空速（kt） */

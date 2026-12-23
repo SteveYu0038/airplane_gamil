@@ -21,3 +21,9 @@ test('水平尾翼剖面每圈至少 45 點（v36 為 31 點），左右相同',
   assert.ok(count('L') >= 45, `左 ${count('L')} 點`);
   assert.equal(count('L'), count('R'));
 });
+
+test('垂直尾翼左右對稱（v37 以前左厚右薄，中線偏 4 cm）', async () => {
+  const x = (await model)('SLX_A350_Vertical_Tail').map((p) => p[0]);
+  const [left, right] = [-Math.min(...x), Math.max(...x)];
+  assert.ok(Math.abs(left - right) < 0.002, `左 ${left.toFixed(3)}、右 ${right.toFixed(3)} m`);
+});
