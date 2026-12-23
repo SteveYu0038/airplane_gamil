@@ -88,6 +88,7 @@ export class GuidanceCenter {
       durationSec: input.durationSec ?? estimateDurationSec(input.text),
       key,
       keyHint: input.keyHint ?? null,
+      speaker: input.speaker ?? null,
       time: this.clock,
     };
 
@@ -156,7 +157,7 @@ export class GuidanceCenter {
   }
 
   private speakMessage(message: GuidanceMessage): void {
-    if (!this.speech || !message.speech || message.channel === 'pilot') return;
+    if (!this.speech || !message.speech) return;
     const rank = PRIORITY_RANK[message.priority];
     // 報高一律即時；注意、警告等級高於目前朗讀者時中斷，其餘排隊
     const interrupt =

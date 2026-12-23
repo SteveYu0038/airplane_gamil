@@ -1119,7 +1119,7 @@ export class FlightEngine {
       cameraMode: this.cameraMode,
       rain: this.weather.rain,
     });
-    if (!paused) this.guidance.update({ dt: simSpan, telemetry, x: this.physics.position.x, z: this.physics.position.z });
+    if (!paused) this.guidance.update({ dt: simSpan, realDt: Math.min(rawDt, 5), telemetry, x: this.physics.position.x, z: this.physics.position.z });
 
     const assistCue = this.pilot.buildAssistCue(telemetry);
     this.flightAssistVisuals.update(assistCue, telemetry, this.renderPos, this.elapsedSec);

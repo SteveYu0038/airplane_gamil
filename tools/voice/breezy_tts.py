@@ -31,7 +31,9 @@ import numpy as np
 import onnxruntime as ort
 import regex
 
-REPO = "https://huggingface.co/gnehs/BreezyVoice-ONNX/resolve/main/"
+# 固定模型庫版本，避免日後內容變動（此為社群轉換版，非聯發科官方發布）
+REVISION = "ad76c6f99b9fe151545c37305082aa8aa1e40dea"
+REPO = f"https://huggingface.co/gnehs/BreezyVoice-ONNX/resolve/{REVISION}/"
 FILES = [
     "text_encoder.onnx", "llm_step.onnx", "flow_encoder.onnx", "flow_estimator.onnx", "hift.onnx",
     "speech_embedding.f16", "sos_task.f32",

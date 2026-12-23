@@ -364,8 +364,21 @@ try {
   const towerText = towerShown
     ? await page.locator('[data-testid="guidance-subtitles"] [data-channel="tower"]').first().textContent()
     : null;
-  if (nextStepShown && menuShown && towerShown) pass(`指引提示與塔台無線電正常：「${towerText?.trim()}」`);
-  else fail(`指引或塔台異常：下一步 ${nextStepShown}、選單 ${menuShown}、塔台字幕 ${towerShown}`);
+  // 塔台許可後出現複誦選項；按 1 由本機複誦
+  const readbackShown = await page
+    .waitForSelector('[data-testid="radio-readback"]', { timeout: 15_000 })
+    .then(() => true)
+    .catch(() => false);
+  await page.keyboard.press('Digit1');
+  const readbackDone = await page
+    .waitForSelector('[data-testid="radio-readback"]', { state: 'detached', timeout: 15_000 })
+    .then(() => true)
+    .catch(() => false);
+  if (nextStepShown && menuShown && towerShown && readbackShown && readbackDone) {
+    pass(`指引提示、塔台無線電與複誦選項正常：「${towerText?.trim()}」`);
+  } else {
+    fail(`指引或塔台異常：下一步 ${nextStepShown}、選單 ${menuShown}、塔台字幕 ${towerShown}、複誦選項 ${readbackShown}／收起 ${readbackDone}`);
+  }
   // 8b. 天候：切換為雷雨與夜間後保存設定、左上角小標顯示型態，雨絲與層雲正常繪製
   await page.getByRole('button', { name: '環境與畫質設定' }).click();
   await page.locator('[data-weather-mode="thunderstorm"]').click();
@@ -670,7 +683,8 @@ try {
       .then(() => true)
       .catch(() => false);
     await fxPage.waitForTimeout(4000);
-    const shot = await fxPage.screenshot();
+    // 軟體繪製加上後處理時一幀可能要數秒，CI 主機忙碌時會超過預設的 30 秒
+    const shot = await fxPage.screenshot({ timeout: 90_000 });
     await fxPage.close();
     if (offState === 'off' && fxOn && shot.length > 40_000 && fxErrors.length === 0) {
       pass(`後處理：軟體繪製預設關閉；強制開啟後合成器正常繪製（截圖 ${Math.round(shot.length / 1024)} KiB）`);

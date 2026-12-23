@@ -5,6 +5,8 @@ import type { TowerRequest } from './towerController';
 
 export type VoiceIntent =
   | { kind: 'tower'; request: TowerRequest }
+  /** 回應航管指示：0 複誦、1 請再說一次、2 無法遵守 */
+  | { kind: 'readback'; choice: 0 | 1 | 2 }
   | { kind: 'gear'; down: boolean }
   | { kind: 'flaps'; direction: 1 | -1 }
   | { kind: 'autobrake' }
@@ -23,6 +25,12 @@ interface Rule {
 
 // 規則順序即優先順序：較具體的放前面
 const RULES: readonly Rule[] = [
+  { intent: { kind: 'tower', request: 'emergency' }, any: [['緊急'], ['紧急'], ['mayday']] },
+  { intent: { kind: 'readback', choice: 1 }, any: [['再說一次'], ['再说一次'], ['重複'], ['重复'], ['say', 'again']] },
+  { intent: { kind: 'readback', choice: 2 }, any: [['無法遵守'], ['无法遵守'], ['無法執行'], ['无法执行'], ['unable']] },
+  { intent: { kind: 'readback', choice: 0 }, any: [['收到'], ['複誦'], ['复诵'], ['明白'], ['roger']] },
+  { intent: { kind: 'tower', request: 'radioCheck' }, any: [['無線電'], ['无线电'], ['測試'], ['测试']] },
+  { intent: { kind: 'tower', request: 'vacated' }, any: [['脫離'], ['脱离']] },
   { intent: { kind: 'autoland' }, any: [['自動降落'], ['自动降落'], ['自動進場'], ['自动进场'], ['auto', 'land']] },
   { intent: { kind: 'autopilot', enabled: true }, any: [['自動駕駛'], ['自动驾驶'], ['開啟自動'], ['开启自动'], ['自駕'], ['autopilot']] },
   { intent: { kind: 'autopilot', enabled: false }, any: [['手動駕駛'], ['手动驾驶'], ['關閉自動'], ['关闭自动'], ['解除自動'], ['接管'], ['manual']] },
@@ -70,7 +78,8 @@ export function parseVoiceCommand(transcript: string): VoiceIntent | null {
 
 /** 語音指令說明（設定面板與無線電選單顯示用） */
 export const VOICE_COMMAND_EXAMPLES: readonly string[] = [
-  '「請求起飛」「請求降落」「天氣」「最近機場」「重飛」',
+  '「請求起飛」「請求降落」「天氣」「最近機場」「重飛」「緊急狀況」',
+  '回應航管：「收到」「請再說一次」「無法遵守」',
   '「自動駕駛」「自動降落」「手動駕駛」「開啟飛行輔助」',
   '「放下起落架」「放襟翼」「自動煞車」「下一步」「狀態」',
 ];
