@@ -62,7 +62,7 @@ test('套件缺 v02 元件時退回 v01 元件（相容舊套件）', () => {
 
 test('量化頂點屬性（int8 法線、uint16 UV）會還原成浮點', async () => {
   const THREE = await import('three');
-  const { attrToFloat } = await import('./cityDetail');
+  const { attrToFloat } = await import('./buildings/kitStore');
   const uv = new THREE.BufferAttribute(new Uint16Array([0, 65535, 32768, 16384]), 2, true);
   const f = attrToFloat(uv);
   assert.ok(Math.abs(f[1] - 1) < 1e-6 && Math.abs(f[2] - 0.5) < 1e-3, `UV 未還原：${Array.from(f)}`);

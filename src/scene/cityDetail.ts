@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { applyWindowLights } from './night/windowLights';
-import { createGltfLoader } from './loaders/gltf';
+import { loadCityKit, type KitGeo } from './buildings/kitStore';
 
 /**
  * 城市近景細模（台灣城市建築套件 v01）：
@@ -33,14 +33,6 @@ export interface CitySpecialSite {
   y: number;
   z: number;
   rot: number;
-}
-
-interface KitGeo {
-  pos: Float32Array;
-  nor: Float32Array;
-  uv: Float32Array;
-  index: Uint32Array;
-  size: THREE.Vector3;
 }
 
 const CELL = 1000;
@@ -95,31 +87,10 @@ export function createCityDetail(buildings: CityBuildingRef[], specials: CitySpe
     if (material) material.emissiveIntensity = timeOfDay === 'day' ? 0 : 1.0;
   };
 
-  createGltfLoader()
-    .loadAsync('/models/city_kit.glb')
-    .then((gltf) => {
-      gltf.scene.updateMatrixWorld(true);
-      const out: Record<string, KitGeo> = {};
-      gltf.scene.traverse((o) => {
-        const m = o as THREE.Mesh;
-        if (!m.isMesh || !m.name.startsWith('TW_')) return;
-        const g = m.geometry.clone();
-        g.applyMatrix4(m.matrixWorld);
-        g.computeBoundingBox();
-        const size = new THREE.Vector3();
-        g.boundingBox!.getSize(size);
-        const idx = g.index ? Uint32Array.from(g.index.array as ArrayLike<number>) : Uint32Array.from({ length: g.attributes.position.count }, (_, i) => i);
-        out[m.name] = {
-          pos: attrToFloat(g.attributes.position),
-          nor: attrToFloat(g.attributes.normal),
-          uv: attrToFloat(g.attributes.uv),
-          index: idx,
-          size,
-        };
-        if (!material) material = (Array.isArray(m.material) ? m.material[0] : m.material) as THREE.MeshStandardMaterial;
-        g.dispose();
-      });
-      kit = out;
+  loadCityKit()
+    .then((shared) => {
+      kit = shared.geos;
+      material = shared.material.clone();
       if (material) {
         disposables.push(material);
         // V9 窗光：套件立面已有窗戶發光貼圖，只加上逐窗亮暗與色溫變化
@@ -283,19 +254,6 @@ export function createCityDetail(buildings: CityBuildingRef[], specials: CitySpe
       disposables.forEach((d) => d.dispose());
     },
   };
-}
-
-/**
- * 把（可能經 KHR_mesh_quantization 量化的）頂點屬性轉成浮點陣列。
- * 壓縮管線會把法線存成 int8、UV 存成 uint16 正規化整數，直接複製 .array 會拿到未還原的整數
- * （UV 變成 0～65535，近景建築貼圖錯亂成黑白三角格），因此一律經 getComponent 還原。
- */
-export function attrToFloat(a: THREE.BufferAttribute | THREE.InterleavedBufferAttribute): Float32Array {
-  const n = a.count;
-  const size = a.itemSize;
-  const out = new Float32Array(n * size);
-  for (let i = 0; i < n; i++) for (let c = 0; c < size; c++) out[i * size + c] = a.getComponent(i, c);
-  return out;
 }
 
 const hash01 = (x: number, z: number, salt: number) => {

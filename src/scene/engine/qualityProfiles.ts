@@ -5,6 +5,7 @@
 import type { PostFxSettings } from './postFx';
 import type { FarShadowSettings } from './farShadow';
 import type { VegetationSettings } from '../vegetation/vegetationSystem';
+import type { SuburbSettings } from '../suburb/suburbSystem';
 import type { LandmarkRange } from '../landmarks/landmarkSystem';
 import type { RoadSettings } from '../roads/roadSystem';
 import type { SatelliteRange } from '../terrainSatellite';
@@ -38,6 +39,8 @@ export interface QualityProfile {
   farShadow: FarShadowSettings;
   /** V4 植被：3D 近景距離、遠景面片距離與密度（低畫質只用遠景面片） */
   vegetation: VegetationSettings;
+  /** 市郊房屋：細模距離、最遠距離、地面影子距離（低畫質只用貼圖盒子） */
+  suburbs: SuburbSettings;
   /** V5 道路、鐵路、河川：巷道與小溪距離、主要道路與河川距離 */
   roads: RoadSettings;
   /** 衛星分塊影像載入／釋放距離（公尺）與開關（資源預算 R6；低畫質只用總覽影像） */
@@ -57,6 +60,7 @@ export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> =
     postFx: { enabled: true, multisampling: 4, ao: 'full', bloom: 0.7 },
     farShadow: { enabled: true, extentM: 8000, mapSize: 4096 },
     vegetation: { enabled: true, nearM: 260, farM: 4500, density: 1 },
+    suburbs: { enabled: true, nearM: 420, farM: 4500, shadowM: 1400 },
     roads: { enabled: true, nearM: 5000, farM: 14000 },
     clouds: { enabled: true, radiusM: 42000, maxPuffs: 9000 },
     airportDetailM: 9000,
@@ -67,6 +71,7 @@ export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> =
     postFx: { enabled: true, multisampling: 4, ao: 'half', bloom: 0.6 },
     farShadow: { enabled: true, extentM: 6000, mapSize: 2048 },
     vegetation: { enabled: true, nearM: 200, farM: 3200, density: 1 },
+    suburbs: { enabled: true, nearM: 300, farM: 3400, shadowM: 1000 },
     roads: { enabled: true, nearM: 3500, farM: 11000 },
     clouds: { enabled: true, radiusM: 34000, maxPuffs: 7000 },
     airportDetailM: 6500,
@@ -76,6 +81,7 @@ export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> =
     postFx: { enabled: true, multisampling: 0, ao: 'off', bloom: 0.5 },
     farShadow: { enabled: true, extentM: 4000, mapSize: 1024 },
     vegetation: { enabled: true, nearM: 130, farM: 2200, density: 0.75 },
+    suburbs: { enabled: true, nearM: 200, farM: 2400, shadowM: 700 },
     roads: { enabled: true, nearM: 2000, farM: 8000 },
     clouds: { enabled: true, radiusM: 24000, maxPuffs: 4500 },
     airportDetailM: 4000,
@@ -85,6 +91,7 @@ export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> =
     postFx: { enabled: false, multisampling: 0, ao: 'off', bloom: 0 },
     farShadow: { enabled: false, extentM: 4000, mapSize: 1024 },
     vegetation: { enabled: true, nearM: 0, farM: 1400, density: 0.5 },
+    suburbs: { enabled: true, nearM: 0, farM: 1500, shadowM: 0 },
     roads: { enabled: true, nearM: 0, farM: 5000 },
     clouds: { enabled: true, radiusM: 16000, maxPuffs: 2500 },
     airportDetailM: 2500,

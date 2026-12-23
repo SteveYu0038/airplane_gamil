@@ -29,6 +29,8 @@ import { RoadSystem, type RoadSettings, type RoadStats } from './roads/roadSyste
 import { CoastField } from './water/coastField';
 import { createOceanMaterial, OCEAN_DAY_COLOR, OCEAN_DUSK_COLOR } from './water/oceanMaterial';
 import { seaLookFromWind } from './water/seaState';
+import { createShadeResolve } from './atmosphere/shadeUnion';
+import { SuburbSystem, type SuburbSettings, type SuburbStats } from './suburb/suburbSystem';
 import { VegetationSystem, type VegetationSettings, type VegetationStats } from './vegetation/vegetationSystem';
 
 export interface IslandWorldBundle {
@@ -41,6 +43,10 @@ export interface IslandWorldBundle {
   setVegetation: (settings: VegetationSettings) => void;
   prepareVegetation: (renderer: THREE.WebGLRenderer) => void;
   getVegetationStats: () => VegetationStats;
+  /** 市郊房屋：畫質設定、立面圖集烘焙（需繪製器）與統計 */
+  setSuburbs: (settings: SuburbSettings) => void;
+  prepareSuburbs: (renderer: THREE.WebGLRenderer) => void;
+  getSuburbStats: () => SuburbStats;
   /** V5 道路、鐵路、河川：畫質設定與統計 */
   setRoads: (settings: RoadSettings) => void;
   /** 機場近景細部（空橋、地勤車、標線、停放客機）的顯示距離（公尺，依畫質） */
@@ -231,11 +237,20 @@ export function buildIslandWorld(
   const airfieldDetails = buildAirfieldDetails();
   group.add(airfieldDetails.group);
 
+  // 市郊房屋：沿道路串流，主要城市之外的市街與農村
+  const suburbs = new SuburbSystem(metropolis.occupancy ?? (() => []));
+  group.add(suburbs.group);
+
   // ---------------------------------------------------------------------------
   // 7. V4 全島植被：依相機位置串流的樹木（取代原本主機場周邊兩區的圓錐樹）
   // ---------------------------------------------------------------------------
-  const vegetation = new VegetationSystem(terrain);
+  const vegetation = new VegetationSystem(terrain, suburbs);
   group.add(vegetation.group);
+
+  // 樹影與房屋影子的合併
+  const shadeResolve = createShadeResolve();
+  group.add(shadeResolve);
+  disposables.push(shadeResolve.geometry, shadeResolve.material);
 
   // V5 道路、鐵路、河川（OpenStreetMap 向量分塊，靠近才載入）
   const roads = new RoadSystem(terrain);
@@ -260,6 +275,7 @@ export function buildIslandWorld(
     seaScenery.update(seaCam, elapsedTime, dt);
     vegetation.update(seaCam, dt);
     roads.update(seaCam, dt);
+    suburbs.update(seaCam, dt);
     // 海岸場建置分散在多幀：近場每幀 1.5 ms、遠場 0.5 ms；幀很慢時（軟體繪製）改用幀時間的 4%／1.5%，
     // 否則每秒只有幾幀時要數分鐘才建好。尚未就緒時沒有東西可顯示，近場預算加倍。
     const frameMs = dt * 1000;
@@ -276,6 +292,7 @@ export function buildIslandWorld(
 
   const setTimeOfDay = (mode: 'day' | 'dusk') => {
     metropolis.setTimeOfDay(mode);
+    suburbs.setTimeOfDay(mode);
     secondaryAirports.setTimeOfDay(mode);
     kinmenScenery.setTimeOfDay(mode);
     southLandmarks.setTimeOfDay(mode);
@@ -298,6 +315,9 @@ export function buildIslandWorld(
     setVegetation: (settings) => vegetation.apply(settings),
     prepareVegetation: (renderer) => vegetation.prepare(renderer),
     getVegetationStats: () => vegetation.getStats(),
+    setSuburbs: (settings) => suburbs.apply(settings),
+    prepareSuburbs: (renderer) => suburbs.prepare(renderer),
+    getSuburbStats: () => suburbs.getStats(),
     setRoads: (settings) => roads.apply(settings),
     setAirportDetail: (m) => {
       mainAirport.setDetailDistance(m);
@@ -316,6 +336,7 @@ export function buildIslandWorld(
     },
     dispose: () => {
       vegetation.dispose();
+      suburbs.dispose();
       roads.dispose();
       metropolis.dispose();
       secondaryAirports.dispose();

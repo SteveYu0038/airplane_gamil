@@ -600,6 +600,16 @@ try {
     else fail(`道路異常：狀態 ${roadState}、網格 ${meshes}`);
   }
 
+  // 13i-1. 市郊房屋：主機場（桃園）周邊沿道路產生
+  {
+    const count = await page
+      .waitForFunction(() => Number(document.body.dataset.suburbs ?? 0) > 0, null, { timeout: 60_000, polling: 500 })
+      .then(() => page.evaluate(() => Number(document.body.dataset.suburbs)))
+      .catch(() => 0);
+    if (count > 0) pass(`市郊房屋：產生 ${count} 棟`);
+    else fail('市郊房屋未產生');
+  }
+
   // 13i-2. 各地特色建築：主機場距淡江大橋約 10 km，遠景檔應下載並顯示
   {
     const count = await page

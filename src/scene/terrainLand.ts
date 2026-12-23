@@ -1,0 +1,178 @@
+/**
+ * 第五輪：農地與市街的地面（地形片段著色器的一部分，由 terrainDetail.ts 併入）。
+ *
+ * 衛星影像約 9.8 m／像素，平原在低空看起來是一片偏白的模糊色塊。這裡依地表分類（頂點屬性 aLand：
+ * x＝農地、y＝市街）即時畫出地面，不新增貼圖：
+ * - 農地：約 600 m 的田區各有方向，切成長約 58 m、寬 15～29 m 的田塊；作物分為稻田（青綠、嫩綠、金黃）、
+ *   灌水田（低粗糙度，會反射天空）、收割後、菜畦、休耕、翻土；田埂與每隔一列的農路。
+ * - 市街：近處為混凝土、柏油、雜草、泥土拼成的地坪；超過市郊房屋繪製距離（uTDTown）後改畫屋頂。
+ * - 衛星影像的大範圍明暗保留；偏白的色調在所有距離都往作物與鋪面的平均色收斂，遠近才不會有色環。
+ *
+ * 田塊尺寸、作物比例與顏色為一般理解與視覺調校值，需驗證；遊戲世界水平比例為 0.5，田塊尺寸已相應縮小。
+ */
+
+export const LAND_PARS_GLSL = /* glsl */ `
+// 區塊方向：把平面切成邊界彎曲的大區，回傳旋轉後的區內座標，id 為區塊編號
+vec2 tdZone(vec2 p, float size, out vec2 id) {
+  vec2 w = p + (vec2(tdNoise(p / 260.0 + 2.7), tdNoise(p / 260.0 + 88.1)) - 0.5) * size * 0.45;
+  id = floor(w / size);
+  float a = (tdHash(id + 5.0) - 0.5) * 1.9;
+  float c = cos(a), s = sin(a);
+  return vec2(c * p.x + s * p.y, c * p.y - s * p.x) + tdHash(id + 9.0) * 700.0;
+}
+
+// 農地：回傳顏色；h 高度（公尺）、wet 積水程度
+vec3 tdFarmland(vec2 pos, float fw, out float h, out float wet) {
+  vec2 id;
+  vec2 q = tdZone(pos, 600.0, id);
+  float zone = tdHash(id + 21.0);
+  // 田塊：列高 58 m，每列內切成條；相鄰兩條常種同一種作物
+  float row = floor(q.y / 58.0);
+  float fy = q.y - row * 58.0;
+  float wid = 15.0 + 14.0 * tdHash(vec2(row, id.x * 7.0 + id.y));
+  float qx = q.x + tdHash(vec2(row + 3.0, id.y)) * 60.0;
+  float col = floor(qx / wid);
+  float fx = qx - col * wid;
+  vec2 cell = vec2(col, row) + id * 31.0;
+  float r1 = tdHash(vec2(floor(col * 0.5), row) + id * 31.0 + 0.5);
+  float r2 = tdHash(cell + 61.0);
+  float r3 = tdHash(cell + 17.0);
+  // 作物：各田區的主要作物略有不同
+  float k = fract(r1 * 0.8 + zone * 0.35);
+  vec3 c = vec3(0.066, 0.140, 0.026);
+  float lines = 0.0; // 行距（公尺）；0 = 沒有明顯的行
+  wet = 0.0;
+  if (k < 0.34) { c = mix(c, vec3(0.090, 0.165, 0.034), r2); lines = 0.6; }
+  else if (k < 0.52) { c = mix(vec3(0.118, 0.200, 0.046), vec3(0.150, 0.215, 0.055), r2); lines = 0.6; }
+  else if (k < 0.62) { c = mix(vec3(0.235, 0.215, 0.066), vec3(0.185, 0.200, 0.058), r2); }
+  else if (k < 0.71) { c = mix(vec3(0.046, 0.052, 0.036), vec3(0.060, 0.092, 0.036), r2); wet = 0.55 + 0.45 * r3; lines = 0.9; }
+  else if (k < 0.80) { c = mix(vec3(0.215, 0.178, 0.105), vec3(0.165, 0.150, 0.078), r2); lines = 0.6; }
+  else if (k < 0.90) { c = mix(vec3(0.080, 0.150, 0.036), vec3(0.055, 0.110, 0.050), r2); lines = 1.6; }
+  else if (k < 0.96) { c = mix(vec3(0.098, 0.130, 0.046), vec3(0.140, 0.142, 0.066), r2); }
+  else { c = vec3(0.128, 0.092, 0.058); lines = 1.6; }
+  // 田內生長不均與細部顆粒
+  float n1 = tdNoise(q / 9.0 + 4.0), n2 = tdNoise(q / 1.7 + 31.0), n3 = tdNoise(q / 0.35 + 7.0);
+  float l2 = tdLod(1.7, fw), l3 = tdLod(0.35, fw);
+  c *= 0.86 + 0.28 * mix(0.5, n1, tdLod(9.0, fw)) + (n2 - 0.5) * 0.26 * l2 + (n3 - 0.5) * 0.45 * l3;
+  // 行距：菜畦與插秧行
+  float ln = 0.0;
+  if (lines > 0.0) {
+    ln = sin((fx + (n1 - 0.5) * 0.25) / lines * 6.2831853) * tdLod(lines * 1.6, fw);
+    vec3 gap = wet > 0.0 ? vec3(0.048, 0.052, 0.040) : vec3(0.105, 0.080, 0.050);
+    c = mix(c, gap, clamp(-ln, 0.0, 1.0) * (lines > 1.0 ? 0.65 : 0.28));
+  }
+  h = ln * (lines > 1.0 ? 0.10 : 0.03) + (n3 - 0.5) * 0.05 * l3 * (1.0 - wet);
+  // 田埂（0.45 m 半寬）與每隔一列的農路（1.5 m 半寬，水泥）
+  float dx = min(fx, wid - fx), dy = min(fy, 58.0 - fy);
+  float lane = mod(fy < 29.0 ? row : row + 1.0, 2.0) < 0.5 ? 1.0 : 0.0;
+  float aa = max(fw * 0.7, 0.08);
+  float ridge = 1.0 - smoothstep(0.45 - aa * 0.5, 0.45 + aa, min(dx, dy));
+  ridge *= min(1.0, 0.9 / max(fw, 0.9));
+  float road = lane * (1.0 - smoothstep(1.5 - aa * 0.5, 1.5 + aa, dy)) * min(1.0, 3.0 / max(fw, 3.0));
+  vec3 ridgeC = mix(vec3(0.082, 0.118, 0.036), vec3(0.150, 0.128, 0.078), n1 * 0.7 + (n2 - 0.5) * 0.4 * l2);
+  c = mix(c, ridgeC, ridge * 0.9);
+  c = mix(c, vec3(0.215, 0.208, 0.190) * (0.85 + 0.3 * n2), road);
+  float edge = max(ridge, road);
+  h = mix(h, 0.22, edge);
+  wet *= 1.0 - edge;
+  // 看不清單一田塊時回到平均色
+  return mix(vec3(0.112, 0.146, 0.050), c, tdLod(26.0, fw));
+}
+
+// 市街地坪：混凝土、柏油、雜草、泥土拼貼
+vec3 tdTownGround(vec2 pos, float fw, float green, out float h) {
+  vec2 id;
+  vec2 q = tdZone(pos, 420.0, id);
+  float n1 = tdNoise(q / 7.0 + 12.0), n2 = tdNoise(q / 1.1 + 5.0), n3 = tdNoise(q / 0.22 + 3.0);
+  float l2 = tdLod(1.1, fw), l3 = tdLod(0.22, fw);
+  // 地坪以兩種尺寸的錯位格子切分，邊緣加雜訊
+  vec2 g1 = floor(q / vec2(17.0, 23.0) + (n1 - 0.5) * 0.16);
+  float r = tdHash(g1 + id * 13.0), r2 = tdHash(g1 + id * 13.0 + 40.0), r3 = tdHash(g1 + id * 13.0 + 90.0);
+  vec3 concrete = mix(vec3(0.172, 0.166, 0.152), vec3(0.128, 0.125, 0.117), r2);
+  vec3 asphalt = mix(vec3(0.086, 0.087, 0.088), vec3(0.112, 0.111, 0.108), r2);
+  vec3 weeds = mix(vec3(0.062, 0.098, 0.032), vec3(0.106, 0.124, 0.052), n1 * 0.6 + r2 * 0.4);
+  vec3 soil = mix(vec3(0.142, 0.118, 0.084), vec3(0.112, 0.094, 0.068), r2);
+  // 空地成片出現：大尺度雜訊與影像偏綠處多為草地，其餘多為鋪面
+  float patchN = tdNoise(q / 120.0 + 50.0);
+  float wild = clamp(0.10 + 0.95 * smoothstep(0.45, 0.80, patchN) + green, 0.0, 0.94);
+  vec3 c = r3 < wild ? (r < 0.82 ? weeds : soil) : (r < 0.62 ? concrete : asphalt);
+  // 牆邊與裂縫的雜草、油漬
+  float stain = smoothstep(0.62, 0.95, n1 * 0.6 + n2 * 0.4 * l2 + 0.2 * (1.0 - l2));
+  c = mix(c, weeds * 0.9, stain * 0.55);
+  c *= 1.0 + (n2 - 0.5) * 0.30 * l2 + (n3 - 0.5) * 0.30 * l3;
+  h = (n3 - 0.5) * 0.02 * l3 + (r3 < wild ? (n2 - 0.5) * 0.18 * l2 : 0.0);
+  return mix(mix(vec3(0.132, 0.129, 0.120), vec3(0.092, 0.110, 0.050), wild), c, tdLod(15.0, fw));
+}
+
+// 遠處的市街屋頂：混凝土頂、鐵皮加蓋與巷弄暗縫
+vec3 tdRoofs(vec2 pos, float fw, out float h) {
+  vec2 id;
+  vec2 q = tdZone(pos, 420.0, id);
+  vec2 s = vec2(12.0 + 8.0 * tdHash(id + 2.0), 15.0);
+  q.x += tdHash(vec2(floor(q.y / s.y), id.x)) * 30.0;
+  vec2 g = floor(q / s), f = q - g * s;
+  float r = tdHash(g + id * 19.0), r2 = tdHash(g + id * 19.0 + 71.0);
+  vec3 c = mix(vec3(0.160, 0.156, 0.146), vec3(0.290, 0.282, 0.262), r2);
+  if (r < 0.10) c = mix(vec3(0.060, 0.135, 0.250), vec3(0.095, 0.180, 0.290), r2);
+  else if (r < 0.17) c = mix(vec3(0.060, 0.165, 0.110), vec3(0.090, 0.200, 0.130), r2);
+  else if (r < 0.24) c = mix(vec3(0.200, 0.075, 0.045), vec3(0.260, 0.110, 0.070), r2);
+  else if (r < 0.34) c = vec3(0.080, 0.112, 0.042);
+  vec2 e = min(f, s - f);
+  float gap = 1.0 - smoothstep(0.8, 1.8 + fw * 0.5, min(e.x * 1.6, e.y));
+  c = mix(c, vec3(0.058, 0.058, 0.056), gap * 0.85);
+  h = (1.0 - gap) * (1.0 + 2.0 * r2);
+  return mix(vec3(0.150, 0.150, 0.138), c, tdLod(15.0, fw));
+}
+`;
+
+/** 接在一般地表細節之後、機場草皮之前；使用 terrainDetail.ts 已算好的 tdSat0、tdFw、tdDist、tdH、tdRough */
+export const LAND_ALBEDO_GLSL = /* glsl */ `
+{
+  float tdLandN = tdNoise(vTDWorld.xz / 21.0 + 77.0) - 0.5;
+  // 分類格為 50 m：以雜訊擾動門檻，邊界才不會是直線與階梯
+  float tdFarmW = smoothstep(0.35, 0.65, vTDLand.x + tdLandN * 0.45);
+  float tdTownW = smoothstep(0.35, 0.65, vTDLand.y + tdLandN * 0.45) * (1.0 - tdFarmW);
+  float tdFlat = smoothstep(0.90, 0.985, vTDNormal.y);
+  float tdLum0 = dot(tdSat0, vec3(0.2126, 0.7152, 0.0722));
+  if (tdFarmW * (1.0 - tdAir) > 0.003) {
+    // 影像偏暗處為樹叢、竹圍：保留原本的植被細節
+    float w = tdFarmW * mix(0.35, 1.0, smoothstep(0.022, 0.055, tdLum0)) * (1.0 - tdAir);
+    vec3 avg = vec3(0.112, 0.146, 0.050);
+    float tone = clamp(tdLum0 / 0.135, 0.55, 1.75);
+    vec3 far = mix(tdSat0, avg * tone, 0.45) * mix(1.0, 0.80, smoothstep(0.16, 0.45, tdLum0));
+    vec3 c = far;
+    float lh = 0.0, wet = 0.0;
+    float f = tdFadeMid * tdFlat;
+    if (f > 0.002) {
+      vec3 crop = tdFarmland(vTDWorld.xz, tdFwGrass, lh, wet);
+      c = mix(far, crop * pow(tone, 0.55), 0.82 * f);
+    }
+    diffuseColor.rgb = mix(diffuseColor.rgb, c, w);
+    float wn = w * f;
+    tdH = mix(tdH, lh * tdFade, wn);
+    tdRough = mix(tdRough, mix(0.02, -0.80, wet * tdFade), wn);
+  }
+  if (tdTownW * (1.0 - tdAir) > 0.003) {
+    float w = tdTownW * (1.0 - tdAir);
+    float tone = clamp(tdLum0 / 0.24, 0.55, 1.35);
+    // 水泥屋頂在影像中偏白：亮處壓暗並略為去飽和
+    vec3 far = mix(tdSat0, vec3(0.150, 0.150, 0.138) * tone, 0.40) * mix(1.0, 0.66, smoothstep(0.14, 0.45, tdLum0));
+    vec3 c = far;
+    float lh = 0.0;
+    if (tdFadeMid > 0.002) {
+      // 有房屋的範圍內畫地坪，之外畫屋頂
+      float roof = smoothstep(uTDTown * 0.80, uTDTown + 1.0, tdDist);
+      vec3 g = vec3(0.0);
+      float h1 = 0.0, h2 = 0.0;
+      float green = 2.2 * clamp((tdSat0.g - max(tdSat0.r, tdSat0.b)) / max(tdLum0, 0.02), 0.0, 0.5);
+      if (roof < 0.999) g += tdTownGround(vTDWorld.xz, tdFwGrass, green, h1) * (1.0 - roof);
+      if (roof > 0.001) g += tdRoofs(vTDWorld.xz, tdFwGrass, h2) * roof;
+      lh = mix(h1, h2, roof);
+      c = mix(far, g * pow(tone, 0.5), 0.80 * tdFadeMid * tdFlat);
+    }
+    diffuseColor.rgb = mix(diffuseColor.rgb, c, w);
+    tdH = mix(tdH, lh * tdFadeMid, w);
+    tdRough = mix(tdRough, -0.04, w);
+  }
+}
+`;

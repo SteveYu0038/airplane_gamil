@@ -10,6 +10,7 @@ import {
   heightFactor,
   packRgb,
   pickSpecies,
+  townTreeDensity,
   treeDensity,
   type SiteSample,
 } from './vegetationRules';
@@ -93,4 +94,17 @@ test('衛星像素分類：山區深綠為樹冠、亮綠稻田植被高但樹�
   assert.ok(paddy.veg > 0.8 && paddy.canopy < 0.2, JSON.stringify(paddy));
   const road = classifyPixel(150, 150, 150);
   assert.equal(road.veg, 0);
+});
+
+test('市街樹木：有公園與零星兩種密度，影像偏綠處較密，且不超過一成片森林', () => {
+  let lo = 1;
+  let hi = 0;
+  for (let i = 0; i < 400; i++) {
+    const d = townTreeDensity(i * 37, i * 53, 0);
+    lo = Math.min(lo, d);
+    hi = Math.max(hi, d);
+    assert.ok(townTreeDensity(i * 37, i * 53, 1) > d);
+    assert.equal(townTreeDensity(i * 37, i * 53, -1), d);
+  }
+  assert.ok(lo < 0.1 && hi > 0.3 && hi < 0.7, `${lo}～${hi}`);
 });

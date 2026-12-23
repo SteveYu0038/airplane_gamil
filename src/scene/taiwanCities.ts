@@ -4,7 +4,10 @@ import { createGltfLoader } from './loaders/gltf';
 import { FrontagePlacer } from './roads/frontage';
 import { loadRoadsInRect } from './roads/roadData';
 import type { RoadLine } from './roads/roadTiles';
-import { createCityDetail, type CityBuildingRef, type CitySpecialSite, type CityStyle } from './cityDetail';
+import { createCityDetail, pickKitName, type CityBuildingRef, type CitySpecialSite, type CityStyle } from './cityDetail';
+import type { FacadeType } from './buildings/facadeAtlas';
+import type { Rect } from './suburb/rectPlacer';
+import { FOOTPRINT } from './suburb/suburbLayout';
 import {
   LANDCOVER,
   getAirportBlendFactor,
@@ -30,6 +33,8 @@ export interface TaiwanCitiesBundle {
   /** 每幀傳入相機位置：近處城市換成套件細模 */
   update?: (cam: THREE.Vector3) => void;
   setTimeOfDay: (mode: 'day' | 'dusk') => void;
+  /** 矩形範圍內已佔用的位置（建築、廟宇、校園）；範圍涉及尚未建立的城市時為 null */
+  occupancy: (minX: number, minZ: number, maxX: number, maxZ: number) => Rect[] | null;
   dispose: () => void;
 }
 
@@ -81,7 +86,7 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
   group.name = 'TaiwanCities';
   const disposables: Array<{ dispose: () => void }> = [];
   const layout = getWorldLayout();
-  if (!layout) return { group, setTimeOfDay: () => {}, dispose: () => {} };
+  if (!layout) return { group, setTimeOfDay: () => {}, occupancy: () => [], dispose: () => {} };
   let disposed = false;
 
   let seed = 20261129;
@@ -171,6 +176,21 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
   const cities = layout.sound_zones.filter((z) => z.type === 'city');
   const SPACING = 70;
   type CityZone = (typeof cities)[number];
+  /** 各城市已佔用的位置；沒有項目＝城市尚未建立 */
+  const occupied = new Map<string, Rect[]>();
+  const markOccupied = (city: CityZone, refs: readonly CityBuildingRef[], sites: readonly CitySpecialSite[]) => {
+    const list: Rect[] = refs.map((b) => {
+      // 近景換成套件細模後的實際大小（見 cityDetail 的縮放範圍）
+      const f = FOOTPRINT[pickKitName(b, () => true) as FacadeType];
+      const fit = (v: number, base: number) => (base * Math.min(1.3, Math.max(0.75, v / base))) / 2;
+      return { x: b.x, z: b.z, ux: Math.cos(b.rot), uz: -Math.sin(b.rot), hw: Math.max(b.w / 2, fit(b.w, f.w)), hd: Math.max(b.d / 2, fit(b.d, f.d)) };
+    });
+    for (const s of sites) {
+      const r = s.type === 'temple' ? 40 : 95;
+      list.push({ x: s.x, z: s.z, ux: 1, uz: 0, hw: r, hd: r });
+    }
+    occupied.set(city.id, list);
+  };
   /** 建立一座城市的方塊建築；回傳近景細模用的建築參照與廟宇、校園位置 */
   const buildCity = (city: CityZone, roads?: readonly RoadLine[]): { refs: CityBuildingRef[]; specials: CitySpecialSite[] } => {
     seedFor(city.id);
@@ -377,6 +397,7 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
     if (city.region) {
       // 離島區域：v01 道路資料不含離島（投影不同），沿用網格散布
       const res = buildCity(city);
+      markOccupied(city, res.refs, res.specials);
       allRefs.push(...res.refs);
       specials.push(...res.specials);
     } else if (tilesReadyAround(city.x, city.z, city.radius_m * 1.4)) {
@@ -398,6 +419,7 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
         if (disposed) return;
         const lines = tiles.flatMap((t) => t.lines);
         const res = buildCity(city, lines);
+        markOccupied(city, res.refs, res.specials);
         detail.addBuildings(res.refs, res.specials);
       });
   };
@@ -516,6 +538,21 @@ export function buildTaiwanCities(): TaiwanCitiesBundle {
       lm101Mat.emissiveIntensity = mode === 'day' ? 0.0 : 0.45;
       towerMat.emissive.setHex(mode === 'day' ? 0x000000 : 0x9a8466);
       bldgMat.emissive.setHex(mode === 'day' ? 0x000000 : 0x7a6247);
+    },
+    occupancy: (minX, minZ, maxX, maxZ) => {
+      const out: Rect[] = [];
+      for (const city of cities) {
+        const r = city.radius_m * 1.4;
+        if (Math.hypot(Math.max(minX - city.x, 0, city.x - maxX), Math.max(minZ - city.z, 0, city.z - maxZ)) > r) continue;
+        const list = occupied.get(city.id);
+        if (!list) return null;
+        for (const q of list) {
+          const m = Math.hypot(q.hw, q.hd);
+          if (q.x + m > minX && q.x - m < maxX && q.z + m > minZ && q.z - m < maxZ) out.push(q);
+        }
+      }
+      if (tower101) out.push({ x: tower101.x, z: tower101.z, ux: 1, uz: 0, hw: 120, hd: 120 });
+      return out;
     },
     dispose: () => {
       disposed = true;

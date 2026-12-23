@@ -55,7 +55,7 @@ export function realElevation(worldY: number): number {
 
 /**
  * 候選點長樹的機率（0～1）。候選點約每 8 m 一個，1 代表樹冠幾乎連成一片。
- * 都市、機場、沙灘、海面一律 0（都市行道樹與公園留待 V5 道路資料）。
+ * 機場、沙灘、海面一律 0；都市的行道樹與公園另見 townTreeDensity（須先知道房屋位置）。
  */
 export function treeDensity(s: SiteSample): number {
   if (s.elevation < 1.5) return 0;
@@ -85,6 +85,21 @@ export function treeDensity(s: SiteSample): number {
   // 懸崖（約 55° 以上）只零星長樹
   d *= 1 - 0.7 * smoothstep(1.1, 1.6, s.slope);
   return clamp01(d * treeline);
+}
+
+/**
+ * 市街空地的樹（行道樹、庭院、公園）：成片的公園較密，其餘零星；影像偏綠處加密。
+ * 只用在已排除房屋與道路的位置。比例為遊戲設定。
+ */
+export function townTreeDensity(x: number, z: number, veg: number): number {
+  const u = x / 130;
+  const v = z / 130;
+  const i = Math.floor(u);
+  const j = Math.floor(v);
+  const s = smoothstep(0, 1, u - i);
+  const t = smoothstep(0, 1, v - j);
+  const n = mix(mix(hash2(i, j, 21), hash2(i + 1, j, 21), s), mix(hash2(i, j + 1, 21), hash2(i + 1, j + 1, 21), s), t);
+  return 0.07 + 0.30 * smoothstep(0.52, 0.85, n) + 0.30 * Math.max(0, veg);
 }
 
 /**

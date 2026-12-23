@@ -22,6 +22,7 @@ import {
 import { applyFarShadow } from '../engine/farShadow';
 import type { TerrainStreamer } from '../terrainStreamer';
 import { SatelliteVegMask } from './satelliteVegMask';
+import { registerShade, SHADE_ORDER, SHADE_OUTPUT } from '../atmosphere/shadeUnion';
 import { sunState } from '../atmosphere/sunState';
 import {
   FOLIAGE_MEAN,
@@ -35,7 +36,7 @@ import {
   type ImpostorAtlas,
   type TreeModel,
 } from './treeModels';
-import { hash2, heightFactor, packRgb, pickSpecies, treeDensity, type SiteSample } from './vegetationRules';
+import { hash2, heightFactor, packRgb, pickSpecies, townTreeDensity, treeDensity, type SiteSample } from './vegetationRules';
 
 export interface VegetationSettings {
   enabled: boolean;
@@ -82,6 +83,8 @@ interface Cell {
   dist: number;
   state: 'new' | 'ready' | 'empty';
   retryAt: number;
+  /** 等待房屋配置的期限（遊戲時間，秒） */
+  waitUntil?: number;
   n: number;
   px: Float32Array;
   py: Float32Array;
@@ -547,6 +550,7 @@ function shadeMaterial(shared: { uVegCam: THREE.IUniform; uShadeFar: THREE.IUnif
       varying vec4 vE;
       varying float vFar;
       varying float vSeed;
+      uniform float uShadeUnion;
       #include <common>
       #include <fog_pars_fragment>
       #include <logdepthbuf_pars_fragment>
@@ -563,12 +567,11 @@ function shadeMaterial(shared: { uVegCam: THREE.IUniform; uShadeFar: THREE.IUnif
         blob = max(blob, (1.0 - smoothstep(0.2, 0.55, abs(vP.y))) * step(0.0, vP.x) * step(vP.x, vE.x) * 0.8);
         float ao = 0.34 * (1.0 - smoothstep(0.0, 0.95, length(vP) / vE.z));
         float a = (1.0 - (1.0 - 0.62 * vE.w * blob) * (1.0 - ao)) * vFar;
-        gl_FragColor = vec4(0.0, 0.0, 0.0, a);
-        // 霧：黑色先混入霧色，疊在已有霧的地面上結果與「先變暗、再起霧」相同
-        #include <fog_fragment>
+        ${SHADE_OUTPUT}
       }`,
   });
   Object.assign(mat.uniforms, shared, { uSunState: sunState });
+  registerShade(mat);
   return mat;
 }
 
@@ -581,6 +584,17 @@ function quadGeometry(): THREE.BufferGeometry {
   g.setIndex([0, 1, 2, 0, 2, 3]);
   return g;
 }
+
+/** 房屋與道路的占用（市郊房屋系統提供）：樹不長在屋頂與路面上，市街空地才能種樹 */
+export interface TreeObstacles {
+  /** none＝沒有資料；wait＝正在配置，稍後再問；ok＝可以查詢 */
+  state: (x0: number, z0: number, x1: number, z1: number) => 'none' | 'wait' | 'ok';
+  covers: (x: number, z: number) => boolean;
+}
+/** 等待房屋配置的上限（秒），逾時照常種樹 */
+const OBSTACLE_WAIT_S = 12;
+/** 市街樹木比野外矮（行道樹會修剪） */
+const TOWN_TREE_SCALE = 0.62;
 
 export interface VegetationStats {
   cells: number;
@@ -633,7 +647,7 @@ export class VegetationSystem {
     b: new Float32Array(SUB_N * SUB_N),
   };
 
-  constructor(private readonly terrain: TerrainStreamer, nearCapacity = 16384, midCapacity = 393216) {
+  constructor(private readonly terrain: TerrainStreamer, private readonly obstacles?: TreeObstacles, nearCapacity = 16384, midCapacity = 393216) {
     this.group.name = 'Vegetation';
     this.group.userData.noFarShadow = true;
     this.models = buildTreeModels();
@@ -681,7 +695,7 @@ export class VegetationSystem {
     shade.frustumCulled = false;
     shade.userData.noFarShadow = true;
     // 透明物件最先畫：疊在地面上，之後的水花、雲與特效才不會被它影響
-    shade.renderOrder = -1;
+    shade.renderOrder = SHADE_ORDER;
     this.group.add(shade);
     this.group.visible = false;
 
@@ -960,6 +974,16 @@ export class VegetationSystem {
   private generate(c: Cell): void {
     const x0 = c.cx * CELL_M;
     const z0 = c.cz * CELL_M;
+    let blocked = this.obstacles?.state(x0, z0, x0 + CELL_M, z0 + CELL_M) ?? 'none';
+    if (blocked === 'wait') {
+      c.waitUntil ??= this.time + OBSTACLE_WAIT_S;
+      if (this.time < c.waitUntil) {
+        c.retryAt = this.time + 0.4;
+        return;
+      }
+      blocked = 'none';
+    }
+    const town = blocked === 'ok';
     const { h, d, cover, veg, canopy, r: sr, g: sg, b: sb } = this.sub;
     const tkey = this.tileKey(x0 + CELL_M / 2, z0 + CELL_M / 2);
     let maskLevel = 3;
@@ -1004,7 +1028,7 @@ export class VegetationSystem {
         site.elevation = h[k];
         site.slope = Math.hypot((hr - hl) / wx, (hd - hu) / wz);
         site.z = z;
-        let dens = treeDensity(site) * this.settings.density;
+        let dens = (town && site.cover === LANDCOVER.urban ? townTreeDensity(x, z, site.veg) : treeDensity(site)) * this.settings.density;
         if (dens > 0 && (getAirportBlendFactor(x, z) < 0.98 || isInAirportSite(x, z, 80) || isInAnyRunwayCorridor(x, z) || isInLandmarkSite(x, z, 5))) {
           dens = 0;
           excludedSome = true;
@@ -1050,10 +1074,12 @@ export class VegetationSystem {
         if (hash2(gx, gz, 1) >= p) continue;
         if (excludedSome && (getAirportBlendFactor(x, z) < 0.98 || isInAirportSite(x, z, 80) || isInAnyRunwayCorridor(x, z) || isInLandmarkSite(x, z, 5))) continue;
         const y = this.terrain.surfaceHeight(x, z);
-        if (y === null || y < 1.5) continue;
+        if (y === null || y < (town ? 0.8 : 1.5)) continue;
+        if (town && this.obstacles!.covers(x, z)) continue;
         // 樹種依最近的取樣點（地表分類不內插），高度用實際樹根高度
         const kn = Math.round(fj) * SUB_N + Math.round(fi);
-        if (cover[kn] !== LANDCOVER.forest && cover[kn] !== LANDCOVER.alpine && cover[kn] !== LANDCOVER.farmland) continue;
+        const inTown = town && cover[kn] === LANDCOVER.urban;
+        if (!inTown && cover[kn] !== LANDCOVER.forest && cover[kn] !== LANDCOVER.alpine && cover[kn] !== LANDCOVER.farmland) continue;
         site.cover = cover[kn];
         site.veg = veg[kn];
         site.canopy = canopy[kn];
@@ -1063,7 +1089,7 @@ export class VegetationSystem {
         px[n] = x - this.anchor.x;
         py[n] = y - 0.25;
         pz[n] = z - this.anchor.z;
-        scale[n] = heightFactor(site, hash2(gx, gz, 3));
+        scale[n] = heightFactor(site, hash2(gx, gz, 3)) * (inTown ? TOWN_TREE_SCALE : 1);
         const variants = SPECIES_MODELS[sp];
         const mi = variants[Math.min(variants.length - 1, Math.floor(hash2(gx, gz, 8) * variants.length))];
         model[n] = mi;
