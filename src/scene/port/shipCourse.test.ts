@@ -4,8 +4,8 @@ import { test } from 'node:test';
 import { setWorldDataForTesting } from '../../sim/terrainData';
 import { loadWorldFixture } from '../../sim/worldFixture';
 import { HARBOR_FILE, isNearHarborWork, parseHarbors, setHarborData } from '../harbor/harborData';
-import { SHIP_HANDLING } from '../seaScenery';
-import { advanceShip, isCourseClear, isOpenWater, isShipWater, pickCourse, type ShipMotion } from './shipCourse';
+import { SHIP_HANDLING, SHIP_SPEC } from '../seaScenery';
+import { advanceShip, isCourseClear, isOpenWater, isRouteClear, isShipWater, type ShipMotion } from './shipCourse';
 
 const raw = readFileSync(`public/world/${HARBOR_FILE}`);
 const harbors = parseHarbors(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer);
@@ -49,7 +49,7 @@ test('航線檢查不會越過十餘公尺寬的防波堤', () =>
     assert.equal(crossed, 0);
   }));
 
-test('船隻在港口外航行 1 小時，不碰到人工岸線也不擱淺', () =>
+test('船隻在港口外航行 1 小時，船身不碰到人工岸線也不擱淺', () =>
   withWorld(() => {
     const rand = rng(7);
     const big = harbors.solids.filter((s) => s.big);
@@ -70,7 +70,8 @@ test('船隻在港口外航行 1 小時，不碰到人工岸線也不擱淺', ()
         for (let t = 0; t < 3600 && !hit; t += 0.5) {
           advanceShip(s, h, 0.5);
           if (t % 5 !== 0) continue;
-          if (isNearHarborWork(s.x, s.z, 5)) hit = '碰到人工岸線';
+          // 以船身半長檢查：不論船艏朝哪個方向都碰不到
+          if (isNearHarborWork(s.x, s.z, SHIP_SPEC[kind].length / 2)) hit = '碰到人工岸線';
           else if (!isOpenWater(s.x, s.z, 0.5)) hit = '擱淺';
         }
         if (Math.hypot(s.x - x0, s.z - z0) > 100) sailed++;
@@ -81,17 +82,37 @@ test('船隻在港口外航行 1 小時，不碰到人工岸線也不擱淺', ()
     assert.ok(sailed > 40, `只有 ${sailed} 艘真的在移動`);
   }));
 
-test('轉向：受阻時選偏轉最小的暢通航向，四面不通時停船', () =>
+test('轉向途中的圓弧也要檢查：轉完後的直線暢通、但弧線會切過結構時不採用', () => {
+  setWorldDataForTesting(null);
+  // 平坦深海中的一座南北向防波堤：船在西側朝東，轉向北方的圓弧會掃到堤身
+  const wall = new Float64Array([300, -900, 320, -900, 320, 900, 300, 900]);
+  setHarborData({ heads: [], solids: [{ kind: 0, big: true, crown: 5, verts: wall, rings: new Uint16Array([4]), index: new Uint16Array(6), exposed: new Uint8Array(4), minX: 300, minZ: -900, maxX: 320, maxZ: 900 }] });
+  const h = { ...SHIP_HANDLING.container, depth: -Infinity };
+  try {
+    assert.equal(isCourseClear(0, 0, 0, h.lookM, h), true, '直線向北暢通');
+    assert.equal(isRouteClear(0, 0, Math.PI / 2, 0, 10, h), false, '由朝東轉向北方會切過防波堤');
+    const s: ShipMotion = { x: 0, z: 0, heading: Math.PI / 2, course: Math.PI / 2, speed: 10, hold: false, probeT: 0 };
+    let moved = 0;
+    for (let t = 0; t < 1200; t += 0.5) {
+      const [x, z] = [s.x, s.z];
+      advanceShip(s, h, 0.5);
+      moved += Math.hypot(s.x - x, s.z - z);
+      assert.ok(!isNearHarborWork(s.x, s.z, 110), `第 ${t} 秒船身碰到防波堤`);
+    }
+    assert.ok(moved > 5000, `應能原地轉向後離開，只移動 ${moved.toFixed(0)} m`);
+  } finally {
+    setHarborData(null);
+  }
+});
+
+test('轉向以固定速率進行，四面不通時停船', () =>
   withWorld(() => {
-    const h = { ...SHIP_HANDLING.container };
+    const h = SHIP_HANDLING.container;
     // 台灣海峽中央：四面都通
-    assert.equal(pickCourse(-60000, 60000, 0, h), Math.PI / 6);
-    assert.equal(pickCourse(-60000, 60000, 0, { ...h, depth: 9999 }), null);
     const s: ShipMotion = { x: -60000, z: 60000, heading: 0, course: Math.PI / 2, speed: 10, hold: false, probeT: 0 };
     advanceShip(s, h, 1);
-    assert.ok(s.heading > 0 && s.heading <= h.turnRate + 1e-9, '船艏應以固定速率轉向');
-    advanceShip({ ...s, probeT: 0 }, { ...h, depth: 9999 }, 1);
+    assert.ok(!s.hold && s.heading > 0 && s.heading <= h.turnRate + 1e-9);
     const stuck = { ...s, probeT: 0 };
     advanceShip(stuck, { ...h, depth: 9999 }, 1);
-    assert.ok(stuck.hold && stuck.x === s.x && stuck.z === s.z);
+    assert.ok(stuck.hold && stuck.x === s.x && stuck.z === s.z && stuck.heading === s.heading);
   }));

@@ -235,7 +235,7 @@ interface Ship extends ShipMotion {
 }
 
 /** bow、stern、beam 為水線處尺寸（公尺，由模型量得），供水面白沫對齊船身 */
-const SHIP_SPEC: Record<ShipKind, { speed: [number, number]; length: number; bow: number; stern: number; beam: number }> = {
+export const SHIP_SPEC: Record<ShipKind, { speed: [number, number]; length: number; bow: number; stern: number; beam: number }> = {
   container: { speed: [7, 10], length: 220, bow: 105.5, stern: 106, beam: 32.2 },
   ferry: { speed: [8, 11], length: 120, bow: 53.5, stern: 57.8, beam: 19 },
   fishing: { speed: [0, 0.6], length: 24, bow: 10.1, stern: 11.4, beam: 6.2 },
