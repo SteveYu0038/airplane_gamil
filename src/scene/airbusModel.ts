@@ -55,8 +55,9 @@ export const A350_CONTROL_SURFACES: ControlSurfaceNames = {
   aileronsR: ['SLX_A350_Aileron_R'],
   elevators: a350Pair('Elevator'),
   rudders: ['SLX_A350_Rudder'],
-  spoilersL: [1, 2, 3, 4, 5, 6, 7].map((i) => `SLX_A350_Spoiler_${i}_L`),
-  spoilersR: [1, 2, 3, 4, 5, 6, 7].map((i) => `SLX_A350_Spoiler_${i}_R`),
+  // DroopPanel：翼根沒有擾流板的一段，只隨襟翼下垂（v26）
+  spoilersL: ['SLX_A350_DroopPanel_L', ...[1, 2, 3, 4, 5, 6, 7].map((i) => `SLX_A350_Spoiler_${i}_L`)],
+  spoilersR: ['SLX_A350_DroopPanel_R', ...[1, 2, 3, 4, 5, 6, 7].map((i) => `SLX_A350_Spoiler_${i}_R`)],
   flaps: [...a350Pair('Flap_In'), ...a350Pair('Flap_Out')],
   slats: [...a350Pair('DroopNose'), ...[1, 2, 3, 4, 5, 6].flatMap((i) => a350Pair(`Slat_${i}`))],
   // 外側 5 片（3～7）協助滾轉；增益與上限為推估（需驗證）
@@ -296,7 +297,7 @@ const A350_COCKPIT_FLOOD = 0.3;
 
 /** A350 機翼網格（含操縱面、翼尖小翼與翼尖燈罩），機翼彎曲用 */
 const A350_WING_MESH =
-  /^SLX_A350_(Wing|Winglet|Winglet_Star|Aileron|DroopNose|FlapFairings|Flap_(In|Out)|Slat_\d+|Spoiler_\d+|NavLens|NavLight|StrobeLight)_[LR]$/;
+  /^SLX_A350_(Wing|Winglet|Winglet_Star|Aileron|DroopNose|DroopPanel|FlapFairings|Flap_(In|Out)|Slat_\d+|Spoiler_\d+|NavLens|NavLight|StrobeLight)_[LR]$/;
 
 function bindStarluxA350Model(scene: THREE.Group, config: AircraftConfig): AirbusModel {
   const missing: string[] = [];

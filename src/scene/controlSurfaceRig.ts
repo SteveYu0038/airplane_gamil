@@ -5,11 +5,12 @@
  * 網格相對鉸鏈為單位變換，繞本地 X 旋轉；正轉＝後緣向下（方向舵正轉＝後緣朝 +X）。
  * 行程與動作參數依序從網格本身、再從父節點 `_Hinge` 的 extras 讀取：
  *   deflect_min_deg／deflect_max_deg 或 travel_min_deg／travel_max_deg（行程）、
- *   slide_aft_m（襟翼全放時向後滑出）、deploy_rot_deg／deploy_translate_local_m（前緣裝置全放）。
+ *   slide_aft_m（襟翼全放時向後滑出）、slide_axis_m（下垂鉸鏈襟翼全放時沿鉸鏈軸的補償平移）、
+ *   flap_droop_deg（襟翼全放時擾流板跟著下垂的角度，0＝不下垂）、deploy_rot_deg／deploy_translate_local_m（前緣裝置全放）。
  */
 import * as THREE from 'three';
 import type { ControlSurfaceState } from '../sim/flightPhysics';
-import { AXIS_X, HingePart, blenderLocalToGltf, findNode, moveToward } from './hingeParts';
+import { AXIS_X, DEG, HingePart, blenderLocalToGltf, findNode, moveToward } from './hingeParts';
 
 export interface ControlSurfaceNames {
   aileronsL: string[];
@@ -37,6 +38,8 @@ export interface ControlSurfaceRig {
 const SPEEDBRAKE_MAX_DEG = 50;
 const FLAP_FULL_DEG = 40;
 const SLAT_TRAVEL_SECONDS = 6;
+/** 擾流板上偏到這個角度時，隨襟翼下垂的量已降為 0 */
+const SPOILER_DROOP_FADE_DEG = 10;
 
 /** 依序讀網格本身、父節點 `_Hinge` 的 extras */
 function extraOf(node: THREE.Object3D, key: string): unknown {
@@ -79,13 +82,18 @@ export function createControlSurfaceRig(
   const rollSet = new Set(names.rollSpoilers?.names ?? []);
   const spoiler = (n: string, side: -1 | 1) => {
     const part = surface(n, -60, 0);
-    return part ? { part, side, roll: rollSet.has(n) } : null;
+    return part ? { part, side, roll: rollSet.has(n), droopDeg: numberOf(part.node, ['flap_droop_deg'], 0) } : null;
   };
   const spoilers = present([...names.spoilersL.map((n) => spoiler(n, -1)), ...names.spoilersR.map((n) => spoiler(n, 1))]);
   const flaps = present(
     names.flaps.map((n) => {
       const part = surface(n, -10, 45);
-      return part ? { part, slideAft: numberOf(part.node, ['slide_aft_m'], 0.4) } : null;
+      if (!part) return null;
+      return {
+        part,
+        slideAft: numberOf(part.node, ['slide_aft_m'], 0.4),
+        slideAxis: numberOf(part.node, ['slide_axis_m'], 0),
+      };
     })
   );
   const slats = present(
@@ -111,7 +119,9 @@ export function createControlSurfaceRig(
     for (const e of elevators) e.setAngle(c.elevatorDeg);
     for (const r of rudders) r.setAngle(-c.rudderDeg); // 物理正值 = 尾翼受力朝 +x，即後緣朝 −x
 
-    // 2. 擾流板：減速板 + 滾轉輔助（副翼上偏那一側），負角 = 後緣抬起
+    // 2. 擾流板：減速板 + 滾轉輔助（副翼上偏那一側），負角 = 後緣抬起。
+    //    未抬起時隨襟翼下垂，蓋住擾流板與襟翼之間的縫隙；開始抬起後下垂量遞減到 0
+    const flapFrac = THREE.MathUtils.clamp(c.flapDeg / FLAP_FULL_DEG, 0, 1);
     const speedbrakeDeg = SPEEDBRAKE_MAX_DEG * c.spoiler;
     for (const s of spoilers) {
       let up = speedbrakeDeg;
@@ -119,14 +129,16 @@ export function createControlSurfaceRig(
         const rollUp = Math.min(rollMax, Math.max(0, s.side * c.aileronDeg) * rollGain);
         up = Math.max(up, rollUp);
       }
-      s.part.setAngle(-up);
+      up = Math.min(up, -s.part.minDeg); // 只能下垂的面板（最小角 0）不隨減速板收回
+      const droop = s.droopDeg * flapFrac * (1 - Math.min(1, up / SPOILER_DROOP_FADE_DEG));
+      s.part.setAngle(droop - up);
     }
 
-    // 3. 襟翼（旋轉 + 向後滑出近似 Fowler 襟翼）
-    const flapFrac = THREE.MathUtils.clamp(c.flapDeg / FLAP_FULL_DEG, 0, 1);
+    // 3. 襟翼：旋轉，加上向後滑出（近似 Fowler 襟翼）或沿鉸鏈軸補償（下垂鉸鏈襟翼，位移與 sin 角度成正比）
+    const axisFrac = Math.sin(flapFrac * FLAP_FULL_DEG * DEG) / Math.sin(FLAP_FULL_DEG * DEG);
     for (const f of flaps) {
       f.part.setAngle(c.flapDeg);
-      f.part.setOffset(0, 0, f.slideAft * flapFrac); // Blender 本地 −Y（向後）→ glTF 本地 +Z
+      f.part.setOffset(f.slideAxis * axisFrac, 0, f.slideAft * flapFrac); // Blender 本地 −Y（向後）→ glTF 本地 +Z
     }
 
     // 4. 前緣縫翼：襟翼手柄離開 0 檔即放出
