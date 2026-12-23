@@ -68,3 +68,31 @@ test('A350-1000 v04 起落架：前輪轉向座、14 個機輪（含半徑）、
   get('SLX_A350_NoseGear_Lights');
   get('SLX_A350_MainGear_Door_L');
 });
+
+test('A350-1000 v23 起落架：零件各為單一節點、輪框不再是鏡面鉻、艙門與輪艙取樣一致', () => {
+  const buf = readFileSync('public/models/airbus_a350_1000.glb');
+  const json = JSON.parse(buf.subarray(20, 20 + buf.readUInt32LE(12)).toString('utf8')) as {
+    nodes: { name?: string; mesh?: number }[];
+    meshes: { primitives: { material: number; indices: number }[] }[];
+    materials: { name: string }[];
+    accessors: { count: number }[];
+  };
+  const prims = (name: string) => {
+    const node = json.nodes.find((n) => n.name === name);
+    assert.ok(node?.mesh !== undefined, `缺少網格 ${name}`);
+    return json.meshes[node.mesh].primitives;
+  };
+  const tris = (name: string) => prims(name).reduce((s, p) => s + json.accessors[p.indices].count / 3, 0);
+  const mats = (name: string) => prims(name).map((p) => json.materials[p.material].name);
+  for (const side of ['L', 'R']) {
+    assert.ok(tris(`SLX_A350_Gear4_MainStrut_${side}`) > 2000, '主支柱含撐桿、扭力臂與管線');
+    assert.ok(tris(`SLX_A350_MainGear_Bogie_${side}`) > 1500, '轉向架含阻尼器與煞車拉桿');
+    // 艙門（內外兩面）與輪艙共用取樣線：輪艙多 3 欄支柱通道
+    assert.equal(tris(`SLX_A350_MainWell_${side}`), 11 * 22 * 2);
+    assert.equal(tris(`SLX_A350_MainDoor_${side}`), 8 * 22 * 2 * 2 + (8 + 22) * 2 * 2);
+  }
+  for (const w of ['SLX_A350_NoseWheel_L', 'SLX_A350_MainWheel_F_Out_R']) {
+    assert.ok(!mats(w).includes('M_SLX_ChromeLip'), `${w} 輪框材質`);
+    assert.ok(mats(w).includes('M_SLX_GearStrut'));
+  }
+});
