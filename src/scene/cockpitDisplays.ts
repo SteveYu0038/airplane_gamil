@@ -3,7 +3,7 @@
  *
  * 依機型使用不同版面（DisplayLayout）：
  * - A320neo：Airbus_Cockpit_PFD_L/R、ND_L/R、ECAM_Upper、ECAM_Lower（0.2 × 0.2 m），畫布 256²。
- * - A350-1000 v03：SLX_A350_Cockpit_PFD_L/R、ND_L/R、EWD、SD（15 吋 4:3），畫布 512 × 384（見 cockpitDisplaysWide.ts）。
+ * - A350-1000 v03：SLX_A350_Cockpit_PFD_L/R、ND_L/R、EWD、SD，v19 加 OIS_L/R（15 吋 4:3），畫布 512 × 384（見 cockpitDisplaysWide.ts）。
  *
  * 模型註記：UV 0–1，U 向右、V 向上（駕駛視角）。glTF 匯出時 V 已翻轉為「上方 = 0」，
  * 因此 CanvasTexture 設 flipY = false，Canvas 第一列即為螢幕上緣。
@@ -14,9 +14,9 @@
 import * as THREE from 'three';
 import { getFlapLabel, type AircraftPhysicsState, type FlightTelemetry } from '../sim/flightPhysics';
 import { AMBER, CYAN, GREEN, RED, SCREEN_BG, WHITE, text } from './displayDraw';
-import { WIDE_H, WIDE_W, drawEwd, drawNdWide, drawPfdWide, drawSd } from './cockpitDisplaysWide';
+import { WIDE_H, WIDE_W, drawEwd, drawNdWide, drawOis, drawPfdWide, drawSd } from './cockpitDisplaysWide';
 
-export type ScreenKind = 'pfd' | 'nd' | 'ecamUpper' | 'ecamLower' | 'ewd' | 'sd';
+export type ScreenKind = 'pfd' | 'nd' | 'ecamUpper' | 'ecamLower' | 'ewd' | 'sd' | 'ois';
 
 export interface DisplayLayout {
   width: number;
@@ -48,6 +48,8 @@ export const A350_DISPLAY_LAYOUT: DisplayLayout = {
     ['SLX_A350_Cockpit_ND_R', 'nd'],
     ['SLX_A350_Cockpit_EWD', 'ewd'],
     ['SLX_A350_Cockpit_SD', 'sd'],
+    ['SLX_A350_Cockpit_OIS_L', 'ois'],
+    ['SLX_A350_Cockpit_OIS_R', 'ois'],
   ],
 };
 
@@ -59,6 +61,7 @@ export const REFRESH_SEC: Record<ScreenKind, number> = {
   ewd: 1 / 6,
   ecamLower: 1 / 4,
   sd: 1 / 4,
+  ois: 1 / 2,
 };
 
 interface Screen {
@@ -160,6 +163,9 @@ function drawScreen(ctx: CanvasRenderingContext2D, kind: ScreenKind, wide: boole
       return;
     case 'sd':
       drawSd(ctx, t, physics);
+      return;
+    case 'ois':
+      drawOis(ctx, t, physics);
       return;
   }
 }
