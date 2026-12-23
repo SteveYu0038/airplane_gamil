@@ -29,7 +29,7 @@
 
 ## 2. 道路資料 v03
 
-`public/world/roads/v03/`，124 個分塊，合計 11.82 MiB（v02 為 11.83 MiB）。格式仍為 RD02，依相機距離延後載入。
+`public/world/roads/v03/`（現行版本為 v04，見 `docs/coastline-r6g.md`），124 個分塊，合計 11.82 MiB（v02 為 11.83 MiB）。格式仍為 RD02，依相機距離延後載入。
 
 以遊戲的地形函式沿全部道路取樣：
 

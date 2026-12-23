@@ -8,11 +8,11 @@ import { RoadKind, parseRoadTile, type RoadTile } from './roadTiles';
 
 const root = new URL('../../../public/world/roads/', import.meta.url);
 const manifest = (dir: string) => JSON.parse(readFileSync(new URL(`${dir}/manifest.json`, root), 'utf8')) as RoadManifest;
-const main = manifest('v03');
-const islands = manifest('islands_v01');
+const main = manifest('v04');
+const islands = manifest('islands_v02');
 const load = (key: string): RoadTile => {
   const [ix, iz] = key.split('_').map(Number);
-  const buf = readFileSync(new URL(`islands_v01/r_${key}.bin`, root));
+  const buf = readFileSync(new URL(`islands_v02/r_${key}.bin`, root));
   return parseRoadTile(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer, islands.origin_x + (ix + 0.5) * islands.tile_size_m, islands.origin_z + (iz + 0.5) * islands.tile_size_m, islands.unit_m);
 };
 const roadsM = (t: RoadTile, use: (x: number, z: number) => boolean) => {
@@ -25,10 +25,10 @@ const roadsM = (t: RoadTile, use: (x: number, z: number) => boolean) => {
 };
 
 test('分塊清單合併：離島分塊指向自己的資料夾，鍵值不與本島重複；分塊方式不同或缺少時只用本島', () => {
-  const all = mergeManifests(main, islands, 'roads/islands_v01')!;
+  const all = mergeManifests(main, islands, 'roads/islands_v02')!;
   assert.equal(all.tiles.length, main.tiles.length + islands.tiles.length);
   assert.equal(new Set(all.tiles).size, all.tiles.length);
-  for (const k of islands.tiles) assert.equal(all.folders![k], 'roads/islands_v01');
+  for (const k of islands.tiles) assert.equal(all.folders![k], 'roads/islands_v02');
   for (const k of main.tiles) assert.equal(all.folders![k], undefined);
   assert.equal(mergeManifests(main, null, 'x'), main);
   assert.equal(mergeManifests(main, { ...islands, origin_x: 0 }, 'x'), main);
@@ -62,7 +62,8 @@ test('離島道路：都在金門縣與澎湖縣範圍內，沒有平面道路�
   }
   assert.ok(total.kinmen > 700_000 && total.penghu > 500_000, JSON.stringify(total));
   assert.equal(ramps, 4);
-  assert.ok(bridges >= 15 && bridges < 60, `跨海橋 ${bridges}`);
+  // 4 段大橋引道，加上岸線之間實際隔著水道的跨海橋（中正橋、永安橋等）
+  assert.ok(bridges >= 8 && bridges < 60, `跨海橋 ${bridges}`);
   setWorldDataForTesting(null);
 });
 

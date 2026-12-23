@@ -120,6 +120,8 @@ function boundsList(): Array<{ prefix: string; regionId: string | null; minX: nu
 }
 
 const _color = new THREE.Color();
+/** 海岸草地採用程序化配色的比例，其餘為衛星影像 */
+const COASTAL_PROCEDURAL = 0.7;
 
 /**
  * 衛星影像區域的程序化權重（頂點顏色 alpha）：海面、沙灘用程序化配色（1），其餘用影像（0）。
@@ -131,6 +133,8 @@ function proceduralWeight(x: number, z: number, y: number, satellite: boolean): 
   if (y >= 0.8 && isAirfieldGround(x, z, AIRFIELD_VERGE_M)) return AIRFIELD_GRASS;
   if (!satellite || y < 0.8) return 1;
   const c = sampleGroundCover(x, z);
+  // 海岸草地：影像多為潮間帶、蚵棚與魚塭的灰藍色，鋪在陸地上像積水，只留三成的濃淡變化
+  if (c === LANDCOVER.coastal) return COASTAL_PROCEDURAL;
   return c === LANDCOVER.sea || c === LANDCOVER.beach ? 1 : 0;
 }
 

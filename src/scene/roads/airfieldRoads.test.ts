@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AIRFIELD_PLANS } from '../../sim/airfieldPlan';
 import { airfieldPlan, insidePlan } from '../../sim/airfield';
-import { airfieldLines, clipLine, sliceLine } from './airfieldRoads';
+import { airfieldLines, clearPonds, clipLine, sliceLine } from './airfieldRoads';
 import { createSolidSink, emitCulvert } from './bridgeMesh';
 import { RoadKind, buildRibbon, createSink } from './roadTiles';
 import { buildFence } from '../airfieldFence';
@@ -104,4 +104,17 @@ test('圍籬網格：立柱間距不超過 12 m，底部埋入地面、頂部離
     if (i) assert.ok(sink.uv[i * 4] - sink.uv[(i - 1) * 4] <= 12.001);
   }
   assert.ok(Math.abs(sink.uv[(n - 1) * 4] - 130) < 1e-6);
+});
+
+test('機場範圍的埤塘：碰到圍界或外環道路就去掉，遠處的埤塘、範圍內的河川與湖泊保留', () => {
+  const airport = { id: 'main', x: 1000, z: 2000, heading_deg: 0 };
+  const pond = (x: number, z: number, w: number, d: number, kind: number = RoadKind.pond) => ({ kind, verts: new Float32Array([x, z, x + w, z, x + w, z + d, x, z + d]), index: new Uint16Array([0, 1, 2, 0, 2, 3]) });
+  const inside = pond(1000, 2000, 60, 40);
+  const far = pond(1000, 9000, 60, 40);
+  // 兩端都在圍界外、中段橫跨機場的長條水塘
+  const across = pond(-3000, 2000, 8000, 30);
+  const river = pond(1000, 2000, 60, 40, RoadKind.waterArea);
+  const lake = pond(1000, 2000, 60, 40, RoadKind.lake);
+  assert.deepEqual(clearPonds([inside, far, across, river, lake], [airport]), [far, river, lake]);
+  assert.deepEqual(clearPonds([inside, far], []), [inside, far], '附近沒有機場時不變');
 });

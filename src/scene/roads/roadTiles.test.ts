@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BRIDGE_FLAG, KIND_STYLE, RoadKind, areaMask, buildRibbon, createSink, cutArea, parseRoadTile, shoreLines, subdivideArea } from './roadTiles';
 
-/** 依 tools/world/build_roads_v03.py 的格式組一個分塊 */
+/** 依 tools/world/build_roads_v04.py 的格式組一個分塊 */
 function makeTile(): ArrayBuffer {
   const parts: number[] = [];
   const u8 = (v: number) => parts.push(v & 255);

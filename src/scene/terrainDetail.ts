@@ -196,6 +196,10 @@ if (tdFadeMid > 0.001 && tdAir < 0.999) {
   // 植被需同時偏綠且有一定飽和度；灰白偏綠的水泥屋頂不算
   float wVeg = smoothstep(0.004, 0.03, a.g - max(a.r, a.b * 1.05)) * smoothstep(0.26, 0.46, sat);
   float wUrban = (1.0 - wVeg) * (1.0 - smoothstep(0.22, 0.40, sat)) * smoothstep(0.06, 0.16, lum);
+  // 程序化配色的範圍（沙灘、海岸草地、離島）不必由顏色猜測市街，直接依地表分類；灰褐色的灘地才不會長出屋頂格紋
+#if defined( USE_COLOR_ALPHA )
+  wUrban *= mix(1.0, clamp(vTDLand.y, 0.0, 1.0), clamp(vColor.a, 0.0, 1.0));
+#endif
   float wRock = smoothstep(0.32, 0.55, slope) * (1.0 - wUrban);
   wVeg *= 1.0 - wRock * 0.6;
   float wSoil = max(0.0, 1.0 - wVeg - wUrban - wRock);
