@@ -7,8 +7,8 @@ import type { GuidanceChannel, GuidanceMessage } from './guidanceTypes';
 // - 實際可用聲音依作業系統而異：macOS 內建中文（台灣）語音（例如「美佳」，需驗證），
 //   Windows 需安裝中文（台灣）語音套件。
 // 參考：MDN「SpeechSynthesis」「Using the Web Speech API」。
-// - 玩家可在設定指定指引與塔台聲音（P7-E，2026-12-19 使用者選擇強化內建語音而非下載開源模型）。
-// 之後若改用預先合成的開源語音檔，只要另寫一個 SpeechSink 實作替換即可。
+// - 玩家可在設定指定指引與塔台聲音。使用者兩度決定採用內建語音、不下載語音模型（2026-12-19、2026-12-23）。
+// - 機械感重的聲音（macOS 的 Eloquence、eSpeak）不會被自動選用，見 isRoboticVoice()。
 
 interface ChannelVoice {
   rate: number;
@@ -237,12 +237,19 @@ export class SpeechOutput implements SpeechSink {
   }
 }
 
-const toInfo = (v: SpeechSynthesisVoice): VoiceInfo => ({ name: v.name, lang: v.lang, localService: v.localService });
+const toInfo = (v: SpeechSynthesisVoice): VoiceInfo => ({
+  name: v.name,
+  lang: v.lang,
+  localService: v.localService,
+  voiceURI: v.voiceURI,
+});
 
 /**
  * 決定指引與塔台聲音（純函式，可測試）。
  * - 指定的名稱存在於清單時採用，否則自動取排序第一名。
- * - 塔台自動時，取與指引同語系的另一個聲音（讓塔台聽起來是另一個人）；沒有就共用指引聲音。
+ * - 塔台自動時，取與指引同語系的另一個自然聲音（讓塔台聽起來是另一個人）；沒有就共用指引聲音，靠音高區分。
+ *   機械感重的聲音不自動選用：塔台指示含航向與高度數字，聽得清楚比聽起來不同人重要。
+ *   自動選出的指引聲音在台灣多為女聲，有已知的台灣男聲時塔台優先採用，較容易分辨。
  */
 export function resolveVoices(
   ranked: readonly VoiceInfo[],
@@ -253,7 +260,8 @@ export function resolveVoices(
   const guideInfo = (has(preferredGuide) ? ranked.find((v) => v.name === preferredGuide) : ranked[0]) ?? null;
   const guide = guideInfo?.name ?? null;
   if (has(preferredTower)) return { guide, tower: preferredTower };
-  const other = ranked.find((v) => v.name !== guide && v.lang === guideInfo?.lang);
+  const others = ranked.filter((v) => v.name !== guide && v.lang === guideInfo?.lang && !isRoboticVoice(v));
+  const other = others.find((v) => MALE_VOICE_NAME.test(v.name)) ?? others[0];
   return { guide, tower: other?.name ?? guide };
 }
 
@@ -261,9 +269,31 @@ export interface VoiceInfo {
   name: string;
   lang: string;
   localService: boolean;
+  /** 瀏覽器提供的識別字；Safari 為系統識別字，Chrome 多與名稱相同（需驗證） */
+  voiceURI?: string;
 }
 
-/** 中文聲音排序（純函式，可測試）：zh-TW > cmn-Hant-TW > zh-HK > 其他 zh；本機聲音優先 */
+/** macOS 內建的 Eloquence 聲音名稱（Readium Speech 列為「極低品質」） */
+const ELOQUENCE_NAME = /^(eddy|flo|grandma|grandpa|jacques|reed|rocko|sandy|shelley)(?![a-z])/i;
+
+/**
+ * 是否為機械感重、數字不易聽清楚的聲音（純函式，可測試）。
+ * 名單依 Readium Speech 的 veryLowQuality 清單：Apple Eloquence 與 ChromeOS 的 eSpeak。
+ */
+export function isRoboticVoice(v: Pick<VoiceInfo, 'name' | 'voiceURI'>): boolean {
+  return ELOQUENCE_NAME.test(v.name) || /eloquence|espeak/i.test(`${v.name} ${v.voiceURI ?? ''}`);
+}
+
+/** 已知的台灣男聲（Edge 的 YunJhe、Windows 的 Zhiwei；依 Readium Speech 清單） */
+const MALE_VOICE_NAME = /yun-?jhe|zhiwei/i;
+
+/** 名稱標示為較高音質的版本（macOS 的 Enhanced／Premium、Edge 的 Natural；中文標示需驗證） */
+const HIGH_QUALITY_NAME = /enhanced|premium|natural|優化|增強|高音質/i;
+
+/**
+ * 中文聲音排序（純函式，可測試）：台灣 > 香港 > 其他中文；同地區內本機聲音優先，再比音質標示。
+ * 機械感重的聲音排在同地區其他聲音之後，但仍優先於其他地區的聲音（口音與用詞較一致）。
+ */
 export function rankChineseVoices(voices: readonly VoiceInfo[]): VoiceInfo[] {
   const score = (v: VoiceInfo): number => {
     const lang = v.lang.toLowerCase().replace('_', '-');
@@ -272,7 +302,9 @@ export function rankChineseVoices(voices: readonly VoiceInfo[]): VoiceInfo[] {
     else if (lang === 'zh-hk' || lang === 'yue-hant-hk') s = 15;
     else if (lang.startsWith('zh') || lang.startsWith('cmn')) s = 10;
     if (s < 0) return s;
+    if (isRoboticVoice(v)) return s - 1;
     if (v.localService) s += 3;
+    if (HIGH_QUALITY_NAME.test(v.name)) s += 1;
     // 部分系統把「台灣」寫在名稱裡
     if (/taiwan|台灣|臺灣|mei-?jia|美佳/i.test(v.name)) s += 2;
     return s;

@@ -27,7 +27,7 @@ import {
   runwayEnds,
   windComponents,
 } from './navMath';
-import { rankChineseVoices, resolveVoices, speechWatchdogSec } from './SpeechOutput';
+import { isRoboticVoice, rankChineseVoices, resolveVoices, speechWatchdogSec } from './SpeechOutput';
 import { handleTowerRequest, type TowerContext } from './towerController';
 import { parseVoiceCommand } from './voiceCommands';
 
@@ -407,6 +407,38 @@ test('聲音選擇：指定名稱存在時採用，否則自動；塔台自動�
   assert.deepEqual(resolveVoices(ranked, 'Tingting', null), { guide: 'Tingting', tower: 'Tingting' });
   assert.deepEqual(resolveVoices(ranked, '不存在的聲音', 'Tingting'), { guide: 'Meijia', tower: 'Tingting' });
   assert.deepEqual(resolveVoices([], 'Meijia', null), { guide: null, tower: null });
+});
+
+test('聲音選擇：機械感重的聲音不自動當塔台，但可手動指定', () => {
+  assert.equal(isRoboticVoice({ name: 'Eddy（中文（台灣））' }), true);
+  assert.equal(isRoboticVoice({ name: '奶奶', voiceURI: 'com.apple.eloquence.zh-TW.Grandma' }), true);
+  assert.equal(isRoboticVoice({ name: 'Meijia', voiceURI: 'com.apple.voice.compact.zh-TW.Meijia' }), false);
+  const mac = rankChineseVoices([
+    { name: 'Eddy (Chinese (Taiwan))', lang: 'zh-TW', localService: true },
+    { name: 'Flo (Chinese (Taiwan))', lang: 'zh-TW', localService: true },
+    { name: 'Meijia', lang: 'zh-TW', localService: true },
+    { name: 'Tingting', lang: 'zh-CN', localService: true },
+  ]);
+  assert.equal(mac[0].name, 'Meijia');
+  assert.equal(mac.at(-1)?.name, 'Tingting', '台灣的機械音仍排在其他地區聲音之前');
+  assert.deepEqual(resolveVoices(mac, null, null), { guide: 'Meijia', tower: 'Meijia' });
+  assert.equal(resolveVoices(mac, null, 'Eddy (Chinese (Taiwan))').tower, 'Eddy (Chinese (Taiwan))');
+});
+
+test('聲音選擇：塔台自動時優先採用已知的台灣男聲，高音質版本排在一般版本之前', () => {
+  const edge = rankChineseVoices([
+    { name: 'Microsoft HsiaoChen Online (Natural) - Chinese (Taiwan)', lang: 'zh-TW', localService: false },
+    { name: 'Microsoft HsiaoYu Online (Natural) - Chinese (Taiwanese Mandarin)', lang: 'zh-TW', localService: false },
+    { name: 'Microsoft YunJhe Online (Natural) - Chinese (Taiwan)', lang: 'zh-TW', localService: false },
+  ]);
+  const picked = resolveVoices(edge, null, null);
+  assert.match(picked.guide ?? '', /HsiaoChen/);
+  assert.match(picked.tower ?? '', /YunJhe/);
+  const enhanced = rankChineseVoices([
+    { name: 'Meijia', lang: 'zh-TW', localService: true },
+    { name: 'Meijia (Enhanced)', lang: 'zh-TW', localService: true },
+  ]);
+  assert.equal(enhanced[0].name, 'Meijia (Enhanced)');
 });
 
 test('聲音設定：名稱需為非空字串，否則為自動（null）', () => {

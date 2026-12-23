@@ -17,7 +17,7 @@ import { assignedHeading, speakFeet, speakHeading, speakKm, speakKnots, speakNum
 // 塔台對話（純函式）：依玩家請求與飛機狀態產生雙方對話文字。
 // 用語依使用者決定採純中文、數字一般念法；結構參考民航無線電通話「呼號＋單位＋指示」順序與複誦原則簡化
 // （遊戲用，非正式管制用語）。自動發生的通話（移交、落地許可、他機對話）見 atcDirector.ts。
-// speech 欄位由固定短句組成，數字一律用 radioPhrases.ts 轉成中文，方便預先產生語音檔。
+// speech 欄位由固定短句組成，數字一律用 radioPhrases.ts 轉成中文，念法一致且分段清楚。
 
 /** 遊戲中本機呼號（虛構） */
 export const CALLSIGN = '藍天 320';
