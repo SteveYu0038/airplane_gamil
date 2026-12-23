@@ -483,9 +483,14 @@ function bindStarluxA350Model(scene: THREE.Group, config: AircraftConfig): Airbu
   });
   const cockpitFlood = applyCockpitFlood(floodMats);
   useCockpitSkyLight(floodMats);
-  // 門縫與短艙接縫（v20 起）拉遠後不到一個像素，依像素大小淡出，避免斷續黑點
+  // 門縫、短艙接縫（v20 起）與機腹面板縫（v27 起）拉遠後不到一個像素，依像素大小淡出，避免斷續黑點
   ownedMaterials.push(
-    ...applySeamFade(scene, ['SLX_A350_Door_Seams', 'SLX_A350_Engine6_CowlSeams_L', 'SLX_A350_Engine6_CowlSeams_R'])
+    ...applySeamFade(scene, [
+      'SLX_A350_Door_Seams',
+      'SLX_A350_Engine6_CowlSeams_L',
+      'SLX_A350_Engine6_CowlSeams_R',
+      'SLX_A350_Belly_Seams',
+    ])
   );
   let lastNight = -1;
   let lastCabin = -1;
