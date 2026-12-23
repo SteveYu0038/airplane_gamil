@@ -5,9 +5,10 @@
 #       範圍內全部為 OpenStreetMap 衍生資料（ODbL-1.0，© OpenStreetMap contributors）。
 #
 # 用法（在 repo 根目錄執行）：
-#   python3 -I tools/world/build_coast_v01.py <land.parquet> <water.parquet> <v03 資料夾> public/world
+#   python3 -I tools/world/build_coast_v01.py <land.parquet> <water.parquet> <infra.parquet> <v03 資料夾> public/world
 #   land.parquet：base/land，subtype = land，欄位 subtype, class, geometry
 #   water.parquet：base/water（不含 ocean），欄位 subtype, class, geometry
+#   infra.parquet：base/infrastructure 的 breakwater 與 pier，欄位 class, geometry
 #   <v03 資料夾>：world_layout_v11.json 與它引用的分塊、區域檔（目前版本已不含這些檔案，可由 git 提交 9cb2cb7 取得）
 #
 # 原本的海陸界線由 DEM（GLO-90，海拔 0.5 m）判定，有兩個問題：
@@ -17,6 +18,7 @@
 #   1. 每個頂點算出到岸線的有號距離（陸地為正）。
 #   2. 岸線兩側的高度依同一坡度給定，地形網格與海面的交線因此落在實際岸線上（格內內插）。
 #   3. 海床坡度取自岸上的坡度：平原海岸平緩，斷崖陡降；離岸 900 m 以外沿用原本推估的海床。
+#   4. 來源把防波堤與突堤也算進陸地；它們寬度遠小於地形格，會變成一條沙洲，因此先從陸地扣除（結構另由模型繪製）。
 #   海床深度與新增陸地的高度是推估值，不是實測。
 import json, math, os, sys
 import numpy as np
@@ -25,7 +27,7 @@ import shapely
 from PIL import Image, ImageDraw
 from scipy import ndimage as ndi
 
-LAND, WATER, SRC, OUT = sys.argv[1:5]
+LAND, WATER, INFRA, SRC, OUT = sys.argv[1:6]
 SP, PX = 50.0, 10.0            # 地形格距、岸線取樣格（公尺）
 K = int(SP / PX)
 SEA, BEACH, FARM, URBAN, AIRPORT = 0, 1, 2, 3, 7
@@ -41,6 +43,8 @@ RECLAIMED = [(6650, -3300, 1500), (-46600, 142000, 2000)]
 # 高雄港貨櫃碼頭（src/scene/portLayout.ts 的碼頭線）：碼頭依原本的岸線配置，周圍不改
 KEEP_LINES = [[(-47516, 138785), (-47929, 138054)], [(-45975, 141181), (-45525, 141721)], [(-45577, 141137), (-45817, 140767)]]
 KEEP_M = 320.0
+# 防波堤與突堤：扣除時往外多扣的寬度，以及視為細長結構的最大平均寬度（公尺）
+WORK_MARGIN_M, WORK_WIDTH_M = 9.0, 40.0
 # 算進海面的內陸水域：寬闊的河口、潟湖與港池（其餘由道路與水系分塊畫成水面多邊形）
 OPEN_WATER = {'river', 'lake', 'water', 'canal', 'physical'}
 
@@ -61,6 +65,12 @@ def read(path, keep):
             if g.geom_type in ('Polygon', 'MultiPolygon'):
                 out.append(g)
     return out
+
+
+def read_works(path):
+    t = pq.read_table(path, columns=['class', 'geometry'])
+    g = [shapely.from_wkb(b) for c, b in zip(t.column('class').to_pylist(), t.column('geometry').to_pylist()) if c in ('breakwater', 'pier')]
+    return [q for q in g if q.geom_type != 'Point']
 
 
 def raster(geoms, tf, x0, z0, w, h):
@@ -130,13 +140,17 @@ def signed_distance(m, limit):
     return out
 
 
-def rebuild(h, c, x0, z0, land_g, water_g, river_g, tf, quays):
+def rebuild(h, c, x0, z0, land_g, water_g, river_g, works, tf, quays):
     """回傳新的高度、地表分類與統計"""
     rows, cols = h.shape
     H, W = (rows - 1) * K, (cols - 1) * K
     was = c > 0
     land10 = raster(land_g, tf, x0, z0, W, H) > 0
     water10 = raster(water_g, tf, x0, z0, W, H) > 0
+    thin = [shapely.transform(g, tf) for g in works]
+    thin = [g.buffer(WORK_MARGIN_M + (3 if g.geom_type == 'LineString' else 0)) for g in thin if 2 * g.area / max(g.length, 1) < WORK_WIDTH_M]
+    works10 = raster(thin, lambda a: a, x0, z0, W, H) > 0
+    land10 &= ~works10
     real = at_vertices(land10, rows, cols) >= .5
     wet = at_vertices(water10, rows, cols) >= .5
 
@@ -147,7 +161,8 @@ def rebuild(h, c, x0, z0, land_g, water_g, river_g, tf, quays):
     mouth = np.isin(lab, np.setdiff1d(np.unique(lab[ndi.binary_dilation(~real, np.ones((3, 3)), iterations=3)]), [0]))
     open_water = thick(lagoon, 1, 50) | mouth
     # 原本是陸地、岸線資料是海：成片的沙洲與潮間帶保留，細條改為海
-    flats = thick(was & ~real, 1, 30)
+    near_works = ndi.binary_dilation(at_vertices(works10, rows, cols) > 0, np.ones((3, 3)))
+    flats = thick(was & ~real & ~near_works, 1, 30)
     # 機場周邊依遊戲場站配置（1:1），不跟隨實際岸線
     field = ndi.binary_dilation(c == AIRPORT, np.ones((3, 3)), iterations=6)
     X, Z = np.meshgrid(x0 + np.arange(cols) * SP, z0 + np.arange(rows) * SP)
@@ -227,7 +242,8 @@ L = json.load(open(os.path.join(SRC, 'world_layout_v11.json'), encoding='utf-8')
 land_all = read(LAND, lambda s, c: True)
 river_all = read(WATER, lambda s, c: s in ('river', 'canal'))
 water_all = read(WATER, lambda s, c: s in OPEN_WATER and c not in ('wastewater', 'waterfall', 'cape', 'shoal'))
-print('陸域多邊形', len(land_all), '水域多邊形', len(water_all), flush=True)
+works_all = read_works(INFRA)
+print('陸域多邊形', len(land_all), '水域多邊形', len(water_all), '防波堤與突堤', len(works_all), flush=True)
 clip = lambda gs, b: [g for g in gs if shapely.intersects(g, shapely.box(*b))]
 stats = {}
 
@@ -252,7 +268,7 @@ for key in T['available']:
     h[s] = dec(np.frombuffer(raw, '<u2', n * n).reshape(n, n))
     c[s] = np.frombuffer(raw, np.uint8, n * n, n * n * 2).reshape(n, n)
 b = (119.8, 21.6, 122.3, 25.6)
-h2, c2, stats['main'] = rebuild(h, c, X0, Z0, clip(land_all, b), clip(water_all, b), clip(river_all, b), main_tf, KEEP_LINES)
+h2, c2, stats['main'] = rebuild(h, c, X0, Z0, clip(land_all, b), clip(water_all, b), clip(river_all, b), clip(works_all, b), main_tf, KEEP_LINES)
 print('本島', stats['main'], flush=True)
 dst = os.path.join(OUT, 'v04', 'tiles')
 os.makedirs(dst, exist_ok=True)
@@ -288,7 +304,7 @@ for reg in L['regions']:
     lat = lambda z: p['anchor_lat'] - (z - p['anchor_game_z']) / kz
     x1, z1 = g['origin_x'] + (g['cols'] - 1) * SP, g['origin_z'] + (g['rows'] - 1) * SP
     b = (lon(g['origin_x']), lat(z1), lon(x1), lat(g['origin_z']))
-    nh, nc, stats[reg['id']] = rebuild(rh, rc, g['origin_x'], g['origin_z'], clip(land_all, b), clip(water_all, b), clip(river_all, b), tf, [])
+    nh, nc, stats[reg['id']] = rebuild(rh, rc, g['origin_x'], g['origin_z'], clip(land_all, b), clip(water_all, b), clip(river_all, b), clip(works_all, b), tf, [])
     print(reg['name'], stats[reg['id']], flush=True)
     reg['height_file'], reg['landcover_file'] = FILES[reg['id']]
     enc(nh).tofile(os.path.join(OUT, reg['height_file']))
