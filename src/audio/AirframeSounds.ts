@@ -39,7 +39,7 @@ export class AirframeSounds {
     if (!ctx || !dest) return;
 
     // 風切：帶通噪音，中心頻率隨空速升高
-    const windSrc = mixer.loopNoise();
+    const windSrc = mixer.loopNoise('pink');
     if (windSrc) {
       this.windFilter = ctx.createBiquadFilter();
       this.windFilter.type = 'bandpass';
@@ -117,13 +117,13 @@ export class AirframeSounds {
     if (!ctx) return;
 
     if (this.windGain && this.windFilter) {
-      rampTo(this.windGain.gain, 0.5 * windGain(f.airspeedKnots), ctx, 0.15);
+      rampTo(this.windGain.gain, 0.1 * windGain(f.airspeedKnots), ctx, 0.15);
       rampTo(this.windFilter.frequency, windCenterHz(f.airspeedKnots), ctx, 0.15);
     }
 
     const roll = rollingGain(f.groundSpeedMs, f.onGround);
     if (this.rollGain && this.seamLfo && this.seamDepth) {
-      rampTo(this.rollGain.gain, 0.45 * roll, ctx, 0.05);
+      rampTo(this.rollGain.gain, 0.32 * roll, ctx, 0.05);
       rampTo(this.seamLfo.frequency, runwaySeamHz(f.groundSpeedMs), ctx, 0.1);
       // 低速時接縫聲明顯，高速時連成一片
       rampTo(this.seamDepth.gain, 0.45 * (1 - smoothstep(25, 60, f.groundSpeedMs)), ctx, 0.1);
@@ -131,7 +131,7 @@ export class AirframeSounds {
 
     if (this.brakeGain) {
       const braking = f.isBraking && f.onGround ? smoothstep(2, 20, f.groundSpeedMs) : 0;
-      rampTo(this.brakeGain.gain, 0.12 * braking, ctx, 0.08);
+      rampTo(this.brakeGain.gain, 0.07 * braking, ctx, 0.08);
     }
 
     // 起落架移動中或襟翼收放中，馬達運轉

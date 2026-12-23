@@ -3,14 +3,20 @@ import assert from 'node:assert/strict';
 import {
   ambientZoneWeights,
   AUDIO_BUSES,
+  BUS_TRIM_DB,
   busGain,
+  cabinGain,
+  dbToGain,
   DEFAULT_AUDIO_VOLUMES,
   engineLayerMix,
   engineLoudness,
   musicDuck,
   parseVolumes,
   rollingGain,
+  SPEECH_DUCK_DB,
+  speechSynthesisVolume,
   touchdownIntensity,
+  windCenterHz,
   windGain,
   type SoundZone,
 } from './audioMath';
@@ -31,7 +37,7 @@ test('音量讀取：超出範圍夾住、非數字回預設、靜音只影響�
   assert.equal(v.ui, DEFAULT_AUDIO_VOLUMES.ui);
   assert.equal(v.radio, 0.33);
   assert.equal(busGain(v, 'master', true), 0);
-  assert.equal(busGain(v, 'radio', true), 0.33);
+  assert.ok(Math.abs(busGain(v, 'radio', true) - 0.33 * dbToGain(BUS_TRIM_DB.radio)) < 1e-9);
   assert.deepEqual(parseVolumes(null), { ...DEFAULT_AUDIO_VOLUMES });
 });
 
@@ -84,10 +90,26 @@ test('風切與滾行：空速越快風聲越大；離地後沒有滾行聲', ()
   assert.ok(rollingGain(10, true) < rollingGain(30, true));
 });
 
-test('背景音樂：引擎大聲或無線電通話時壓低', () => {
-  assert.equal(musicDuck(0, false), 1);
-  assert.ok(musicDuck(1, false) < 0.6);
-  assert.ok(musicDuck(0, true) < musicDuck(0, false));
+test('背景音樂：引擎大聲時略為壓低，但仍聽得到', () => {
+  assert.equal(musicDuck(0), 1);
+  assert.ok(musicDuck(1) < 1 && musicDuck(1) > 0.5);
+});
+
+test('人聲優先：預設音量下語音給到最大；有人聲時引擎、環境與音樂都壓低', () => {
+  assert.equal(speechSynthesisVolume(DEFAULT_AUDIO_VOLUMES, false), 1);
+  assert.equal(speechSynthesisVolume(DEFAULT_AUDIO_VOLUMES, true), 0);
+  const half = speechSynthesisVolume({ master: 0.8, radio: 0.4 }, false);
+  assert.ok(half > 0.4 && half < 0.6, `滑桿減半時音量約減半：${half}`);
+  assert.equal(speechSynthesisVolume({ master: 0.8, radio: 0 }, false), 0);
+  assert.ok(SPEECH_DUCK_DB.world <= -6 && SPEECH_DUCK_DB.music <= -6);
+});
+
+test('人聲清晰度：引擎轟鳴與風切的主要頻率留在 1 kHz 以下', () => {
+  assert.ok(engineLayerMix(1).roarCutoffHz <= 1000);
+  assert.ok(windCenterHz(350) <= 1000);
+  // 起飛推力與慢車的響度差控制在 8 dB 內，不靠音量表現推力
+  assert.ok(20 * Math.log10(engineLoudness(1) / engineLoudness(0)) < 8);
+  assert.ok(cabinGain(true) < cabinGain(false));
 });
 
 test('環境音區域：區域內有聲、邊緣淡出、高空聽不到', () => {

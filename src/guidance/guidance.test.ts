@@ -27,7 +27,7 @@ import {
   runwayEnds,
   windComponents,
 } from './navMath';
-import { rankChineseVoices, resolveVoices } from './SpeechOutput';
+import { rankChineseVoices, resolveVoices, speechWatchdogSec } from './SpeechOutput';
 import { handleTowerRequest, type TowerContext } from './towerController';
 import { parseVoiceCommand } from './voiceCommands';
 
@@ -412,4 +412,10 @@ test('聲音設定：名稱需為非空字串，否則為自動（null）', () =
   assert.equal(parseGuidanceSettings({ voiceName: 'Meijia', towerVoiceName: 3 }).voiceName, 'Meijia');
   assert.equal(parseGuidanceSettings({ voiceName: 'Meijia', towerVoiceName: 3 }).towerVoiceName, null);
   assert.equal(parseGuidanceSettings({ voiceName: '   ' }).voiceName, null);
+});
+
+test('語音看門狗：依字數與語速估計上限，瀏覽器沒回報結束時音量仍會恢復', () => {
+  assert.ok(speechWatchdogSec('五百', 1) < speechWatchdogSec('藍天三二零，跑道三六可以起飛', 1));
+  assert.ok(speechWatchdogSec('藍天三二零，跑道三六可以起飛', 1.5) < speechWatchdogSec('藍天三二零，跑道三六可以起飛', 0.7));
+  assert.ok(speechWatchdogSec('長'.repeat(500), 1) <= 40);
 });

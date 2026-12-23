@@ -13,7 +13,7 @@ export const AUDIO_BUS_LABELS: Readonly<Record<AudioBus, string>> = {
   warning: '座艙警示',
   ui: '介面',
   music: '背景音樂',
-  radio: '無線電（塔台）',
+  radio: '語音與無線電',
 };
 
 export type AudioVolumes = Record<AudioBus, number>;
@@ -33,6 +33,41 @@ export function clamp01(value: number): number {
   return value < 0 ? 0 : value > 1 ? 1 : value;
 }
 
+/** 分貝轉線性增益 */
+export function dbToGain(db: number): number {
+  return Math.pow(10, db / 20);
+}
+
+/**
+ * 各音軌的固定混音增益（dB），與玩家滑桿相乘。
+ * 目的是讓預設音量下「人聲 > 警示 > 音樂與引擎 > 風切」；調整混音改這裡，不改玩家已保存的音量。
+ */
+export const BUS_TRIM_DB: Readonly<Record<AudioBus, number>> = Object.freeze({
+  master: 0,
+  engine: 0,
+  environment: 0,
+  warning: 6,
+  ui: 0,
+  music: 4,
+  radio: 3,
+});
+
+/** 有人聲時其他聲音的壓低量（dB） */
+export const SPEECH_DUCK_DB = Object.freeze({ world: -8, music: -9 });
+/** 壓低與恢復的時間常數（秒）：開口前快速讓出空間，說完後慢慢恢復，避免忽大忽小 */
+export const SPEECH_DUCK_ATTACK = 0.08;
+export const SPEECH_DUCK_RELEASE = 0.55;
+
+/**
+ * 瀏覽器語音（Web Speech）的音量 0..1。
+ * 語音直接由作業系統播放，不經過混音器，最大只能到 1；因此預設滑桿位置就給滿，
+ * 往下拉才變小聲（預設 0.8 × 0.8 × 1.6 ≈ 1）。
+ */
+export function speechSynthesisVolume(volumes: Pick<AudioVolumes, 'master' | 'radio'>, muted: boolean): number {
+  if (muted) return 0;
+  return clamp01(clamp01(volumes.master) * clamp01(volumes.radio) * 1.6);
+}
+
 /** 讀取保存的音量：數字夾在 0..1，非數字回到預設值 */
 export function parseVolumes(raw: unknown): AudioVolumes {
   const src = raw !== null && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
@@ -47,7 +82,7 @@ export function parseVolumes(raw: unknown): AudioVolumes {
 /** 音軌增益節點的值：總音軌在靜音時為 0；其他音軌回傳自身音量（與總音量相乘由節點串接完成） */
 export function busGain(volumes: AudioVolumes, bus: AudioBus, muted: boolean): number {
   if (bus === 'master') return muted ? 0 : clamp01(volumes.master);
-  return clamp01(volumes[bus]);
+  return clamp01(volumes[bus]) * dbToGain(BUS_TRIM_DB[bus]);
 }
 
 /** 平滑步階（0..1），兩端斜率為 0，用於淡入淡出避免斷點 */
@@ -97,16 +132,20 @@ export function engineLayerMix(n1Ratio: number): EngineLayerMix {
     mid,
     takeoff,
     // 風扇嘶叫在中低推力最明顯，高推力時被轟鳴蓋過但不消失
-    whine: 0.35 + 0.45 * smoothstep(0, 0.45, x) - 0.25 * smoothstep(0.6, 1, x),
-    roarCutoffHz: 220 + 1500 * x,
-    fanHz: 380 + 1150 * x,
+    whine: 0.35 + 0.45 * smoothstep(0, 0.45, x) - 0.35 * smoothstep(0.6, 1, x),
+    // 截止頻率壓在 900 Hz 以下，避開人聲子音的 1～4 kHz，長時間聽也不刺耳
+    roarCutoffHz: 200 + 700 * x,
+    fanHz: 340 + 760 * x,
     humHz: 58 + 70 * x,
   };
 }
 
-/** 引擎層整體響度（慢車也聽得到，起飛推力最大） */
+/**
+ * 引擎層整體響度（慢車也聽得到，起飛推力最大）。
+ * 慢車到起飛推力只差約 7 dB：推力變化主要靠音色分辨，不靠音量壓過其他聲音。
+ */
 export function engineLoudness(n1Ratio: number): number {
-  return 0.25 + 0.75 * Math.pow(clamp01(n1Ratio), 1.3);
+  return 0.45 + 0.55 * clamp01(n1Ratio);
 }
 
 /** 接地強度 0..1：依下沉率（ft/min，正值）；任何接地至少有輕微聲響 */
@@ -115,15 +154,15 @@ export function touchdownIntensity(sinkRateFpm: number): number {
   return 0.15 + 0.85 * smoothstep(60, 700, s);
 }
 
-/** 風切聲音量：依指示空速（kt），約 250 kt 達最大 */
+/** 風切聲音量：依指示空速（kt），約 250 kt 達最大；進場速度時已降到約三成 */
 export function windGain(airspeedKnots: number): number {
   const r = clamp01(Math.max(0, airspeedKnots) / 250);
   return r * r;
 }
 
-/** 風切聲帶通中心頻率（Hz） */
+/** 風切聲帶通中心頻率（Hz）：最高約 900 Hz，留出人聲清晰度所在的頻段 */
 export function windCenterHz(airspeedKnots: number): number {
-  return 350 + 6 * Math.min(320, Math.max(0, airspeedKnots));
+  return 260 + 2 * Math.min(320, Math.max(0, airspeedKnots));
 }
 
 /** 跑道滾行聲：只在輪上有重量時出聲，約 40 m/s 達最大 */
@@ -143,10 +182,14 @@ export function cabinCutoffHz(isCockpit: boolean): number {
   return isCockpit ? 950 : 18000;
 }
 
-/** 背景音樂壓低比例：引擎越大聲、無線電通話時，音樂越小聲（1 = 不壓低） */
-export function musicDuck(n1Ratio: number, radioActive: boolean): number {
-  const engineDuck = 1 - 0.5 * smoothstep(0.2, 0.9, n1Ratio);
-  return radioActive ? engineDuck * 0.3 : engineDuck;
+/** 座艙隔音的整體衰減：座艙離引擎較近，只有低通會比外部視角更大聲，需再壓低 */
+export function cabinGain(isCockpit: boolean): number {
+  return isCockpit ? dbToGain(-5) : 1;
+}
+
+/** 背景音樂壓低比例：引擎越大聲，音樂略小聲（1 = 不壓低）；有人聲時的壓低由混音器處理 */
+export function musicDuck(n1Ratio: number): number {
+  return 1 - 0.3 * smoothstep(0.5, 1, n1Ratio);
 }
 
 /** MIDI 音高轉頻率（A4 = 69 = 440 Hz） */
