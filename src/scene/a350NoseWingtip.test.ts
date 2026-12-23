@@ -1,47 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { readGlbPoints, type Point } from './glbTestPoints';
 
-type MeshoptView = { byteOffset?: number; byteLength: number; byteStride: number; count: number; mode: string; filter?: string };
-type Gltf = {
-  nodes: { name?: string; mesh?: number }[];
-  meshes: { primitives: { attributes: { POSITION: number } }[] }[];
-  accessors: { bufferView: number; byteOffset?: number; componentType: number; count: number }[];
-  bufferViews: { extensions?: { EXT_meshopt_compression?: MeshoptView; KHR_meshopt_compression?: MeshoptView } }[];
-};
-type Point = [number, number, number];
-
-/** 解出節點所有頂點（glTF 座標：機鼻朝 −Z、上為 +Y）。 */
-async function reader() {
-  await MeshoptDecoder.ready;
-  const buf = readFileSync('public/models/airbus_a350_1000.glb');
-  const jsonLen = buf.readUInt32LE(12);
-  const json = JSON.parse(buf.subarray(20, 20 + jsonLen).toString('utf8')) as Gltf;
-  const bin = buf.subarray(28 + jsonLen);
-  return (name: string): Point[] => {
-    const node = json.nodes.find((n) => n.name === name);
-    assert.ok(node?.mesh !== undefined, `缺少節點 ${name}`);
-    return json.meshes[node.mesh].primitives.flatMap((prim) => {
-      const acc = json.accessors[prim.attributes.POSITION];
-      assert.equal(acc.componentType, 5126, `${name} 位置為浮點數`);
-      const ext = json.bufferViews[acc.bufferView].extensions;
-      const view = ext?.EXT_meshopt_compression ?? ext?.KHR_meshopt_compression;
-      assert.ok(view, `${name} 使用 meshopt 壓縮`);
-      const out = new Uint8Array(view.count * view.byteStride);
-      const start = view.byteOffset ?? 0;
-      MeshoptDecoder.decodeGltfBuffer(out, view.count, view.byteStride, bin.subarray(start, start + view.byteLength), view.mode, view.filter);
-      const data = new DataView(out.buffer);
-      return Array.from({ length: acc.count }, (_, i): Point => {
-        const o = (acc.byteOffset ?? 0) + i * view.byteStride;
-        return [data.getFloat32(o, true), data.getFloat32(o + 4, true), data.getFloat32(o + 8, true)];
-      });
-    });
-  };
-}
+const FILE = 'public/models/airbus_a350_1000.glb';
 
 test('A350-1000 機鼻為圓鈍外形，不是尖錐（v28）', async () => {
-  const fuselage = (await reader())('SLX_A350_Fuselage');
+  const fuselage = (await readGlbPoints(FILE))('SLX_A350_Fuselage');
   const tip = Math.min(...fuselage.map((p) => p[2]));
   const height = (from: number, to: number) => {
     const ys = fuselage.filter((p) => p[2] >= tip + from && p[2] <= tip + to).map((p) => p[1]);
@@ -55,7 +19,7 @@ test('A350-1000 機鼻為圓鈍外形，不是尖錐（v28）', async () => {
 });
 
 test('A350-1000 小翼根部與機翼翼尖同高同厚，航行燈貼著前緣（v28）', async () => {
-  const points = await reader();
+  const points = await readGlbPoints(FILE);
   for (const side of ['L', 'R']) {
     const wing = points(`SLX_A350_Wing_${side}`);
     const winglet = points(`SLX_A350_Winglet_${side}`);
