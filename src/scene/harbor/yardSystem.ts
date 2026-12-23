@@ -1,0 +1,202 @@
+import * as THREE from 'three';
+import { getWorldBaseUrl } from '../../sim/terrainData';
+import { createGlowPoints, type GlowPoints } from '../port/glowPoints';
+import { createLampPool } from './harborMaterial';
+import { createHarborSink, Part, type HarborSink } from './harborMesh';
+import { YARD_FILE, YardKind, parseYard, type YardItem } from './yardData';
+import { createYardMaterial } from './yardMaterial';
+import { createYardSink, emitYard, floodLight, FLOOD_R_M, MAST_H_M, WARM_MAST, type YardSink } from './yardMesh';
+
+/**
+ * 港區設施（第六輪補修九）：倉庫、樓房、油槽、筒倉、貨櫃堆、散裝貨堆與高桿燈。
+ * - 資料在進入世界後才下載；以 2 km 分格合併成單一網格，靠近才建置，分散在多個影格完成。
+ * - 高桿燈的光點與地面光斑只在夜間顯示。
+ */
+
+const CELL_M = 2000;
+/** 每影格用於建置網格的時間上限（ms；所有分格合計） */
+const BUILD_MS = 2.5;
+/** 開始建置的距離為顯示距離的倍數；建到一半離開這個範圍就放棄 */
+const BUILD_REACH = 1.1;
+/** 顯示距離上限（m）；另依畫質的港口顯示距離縮短 */
+const FAR_M = 9000;
+/** 這個距離內才畫旋梯、欄杆、通風器等細件（m）；更遠時寬度不到一個像素 */
+const FINE_M = 2500;
+const POOL_R_M = 44;
+/** 地面緩升，光斑平面抬高一點才不會被地面蓋住 */
+const POOL_LIFT_M = 0.35;
+
+interface Cell {
+  x: number;
+  z: number;
+  items: YardItem[];
+  mesh: THREE.Mesh | null;
+  /** 索引中主要量體的數量，其後為近看才畫的細件 */
+  coarse: number;
+  lamps: GlowPoints | null;
+  pools: THREE.Mesh | null;
+}
+
+function emitPool(sink: HarborSink, it: YardItem, ox: number, oz: number): void {
+  const base = sink.pos.length / 3;
+  for (const [a, b] of [[-1, 1], [1, 1], [1, -1], [-1, -1]]) {
+    sink.pos.push(it.x - ox + a * POOL_R_M, it.y + POOL_LIFT_M, it.z - oz + b * POOL_R_M);
+    sink.normal.push(0, 1, 0);
+    sink.info.push(it.seed < WARM_MAST ? Part.poolWarm : Part.poolWhite, a * POOL_R_M, b * POOL_R_M);
+  }
+  sink.index.push(base, base + 1, base + 2, base, base + 2, base + 3);
+}
+
+function place(geo: THREE.BufferGeometry, mat: THREE.Material, name: string, c: Cell): THREE.Mesh {
+  geo.computeBoundingSphere();
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.name = name;
+  mesh.position.set(c.x, 0, c.z);
+  mesh.matrixAutoUpdate = false;
+  mesh.updateMatrix();
+  return mesh;
+}
+
+export class PortYardSystem {
+  readonly group = new THREE.Group();
+  private readonly mat = createYardMaterial();
+  private readonly poolMat = createLampPool(POOL_R_M, MAST_H_M, 0.85);
+  private cells: Cell[] = [];
+  private masts: YardItem[] = [];
+  private job: { cell: Cell; next: number; sink: YardSink; flood: number[] } | null = null;
+  private state: 'idle' | 'loading' | 'ready' | 'error' = 'idle';
+  private farM = 0;
+  private night = 0;
+  private disposed = false;
+
+  constructor() {
+    this.group.name = 'PortYards';
+  }
+
+  apply(farM: number): void {
+    this.farM = Math.min(farM, FAR_M);
+    this.group.visible = farM > 0;
+  }
+
+  setTimeOfDay(mode: 'day' | 'dusk'): void {
+    this.night = mode === 'day' ? 0 : 1;
+  }
+
+  getStats(): { ready: boolean; items: number; cells: number } {
+    return { ready: this.state === 'ready', items: this.cells.reduce((n, c) => n + c.items.length, 0), cells: this.cells.filter((c) => c.mesh?.visible).length };
+  }
+
+  private load(): void {
+    const base = getWorldBaseUrl();
+    if (base === null) return;
+    this.state = 'loading';
+    fetch(`${base}${YARD_FILE}`)
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.arrayBuffer();
+      })
+      .then((buf) => {
+        if (!this.disposed) this.setData(parseYard(buf));
+      })
+      .catch((e) => {
+        this.state = 'error';
+        console.warn('港區設施資料下載失敗，港區不顯示倉庫與油槽', e);
+      });
+  }
+
+  private setData(items: YardItem[]): void {
+    const byKey = new Map<string, Cell>();
+    for (const it of items) {
+      const [ix, iz] = [Math.floor(it.x / CELL_M), Math.floor(it.z / CELL_M)];
+      const key = `${ix}_${iz}`;
+      let c = byKey.get(key);
+      if (!c) byKey.set(key, (c = { x: (ix + 0.5) * CELL_M, z: (iz + 0.5) * CELL_M, items: [], mesh: null, coarse: 0, lamps: null, pools: null }));
+      c.items.push(it);
+    }
+    this.cells = [...byKey.values()];
+    this.masts = items.filter((it) => it.kind === YardKind.mast);
+    this.state = 'ready';
+  }
+
+  /** 產生一格的網格；到 end（ms）為止，未完成則下一影格接續 */
+  private build(c: Cell, end: number): void {
+    if (this.job?.cell !== c) this.job = { cell: c, next: 0, sink: createYardSink(), flood: [] };
+    const { sink, flood } = this.job;
+    while (this.job.next < c.items.length) {
+      if (performance.now() > end) return;
+      const it = c.items[this.job.next++];
+      const from = sink.pos.length / 3;
+      emitYard(sink, it, c.x, c.z);
+      const reach = FLOOD_R_M + Math.max(it.w, it.d);
+      floodLight(flood, sink, from, this.masts.filter((m) => Math.abs(m.x - it.x) < reach && Math.abs(m.z - it.z) < reach), c.x, c.z);
+    }
+    this.job = null;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(sink.pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(sink.normal, 3));
+    geo.setAttribute('aInfo', new THREE.Float32BufferAttribute(sink.info, 4));
+    geo.setAttribute('aDim', new THREE.Float32BufferAttribute(sink.dim, 2));
+    geo.setAttribute('aFlood', new THREE.Float32BufferAttribute(flood, 2));
+    geo.setIndex([...sink.index, ...sink.fine]);
+    c.coarse = sink.index.length;
+    c.mesh = place(geo, this.mat, 'HBR_Yard', c);
+    c.mesh.castShadow = true;
+    c.mesh.receiveShadow = true;
+    this.group.add(c.mesh);
+    const masts = c.items.filter((it) => it.kind === YardKind.mast);
+    if (!masts.length) return;
+    const pools = createHarborSink();
+    for (const it of masts) emitPool(pools, it, c.x, c.z);
+    const pg = new THREE.BufferGeometry();
+    pg.setAttribute('position', new THREE.Float32BufferAttribute(pools.pos, 3));
+    pg.setAttribute('normal', new THREE.Float32BufferAttribute(pools.normal, 3));
+    pg.setAttribute('aInfo', new THREE.Float32BufferAttribute(pools.info, 3));
+    pg.setIndex(pools.index);
+    c.pools = place(pg, this.poolMat, 'HBR_YardPools', c);
+    c.pools.renderOrder = 1;
+    c.lamps = createGlowPoints(
+      'HBR_YardLamps',
+      masts.map((it) => ({ x: it.x, y: it.y + MAST_H_M, z: it.z, color: it.seed < WARM_MAST ? 0xffb066 : 0xf2efe2, size: 5, mode: 0, phase: 0, nightOnly: 1 })),
+      new THREE.Vector3(c.x, 0, c.z)
+    );
+    this.group.add(c.pools, c.lamps.points);
+  }
+
+  update(cam: THREE.Vector3): void {
+    if (this.farM <= 0) return;
+    if (this.state === 'idle') this.load();
+    if (this.state !== 'ready') return;
+    const end = performance.now() + BUILD_MS;
+    const reach = this.farM * BUILD_REACH;
+    const distance = (c: Cell) => Math.max(Math.abs(c.x - cam.x), Math.abs(c.z - cam.z)) - CELL_M / 2;
+    // 建到一半就離開（例如切換機場）：放棄，才不會擋住其他格
+    if (this.job && distance(this.job.cell) >= reach) this.job = null;
+    for (const c of this.cells) {
+      const d = distance(c);
+      // 先完成進行中的一格，再開始下一格
+      if (!c.mesh && d < reach && (!this.job || this.job.cell === c) && performance.now() < end) this.build(c, end);
+      if (c.mesh) {
+        c.mesh.visible = d < this.farM;
+        c.mesh.geometry.setDrawRange(0, d < FINE_M ? Infinity : c.coarse);
+      }
+      if (c.lamps && c.pools) {
+        c.lamps.uniforms.uNight.value = this.night;
+        c.lamps.points.visible = c.pools.visible = this.night > 0 && d < this.farM;
+      }
+    }
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    for (const c of this.cells) {
+      c.mesh?.geometry.dispose();
+      c.pools?.geometry.dispose();
+      c.lamps?.dispose();
+    }
+    this.cells = [];
+    this.job = null;
+    this.group.clear();
+    this.mat.dispose();
+    this.poolMat.dispose();
+  }
+}

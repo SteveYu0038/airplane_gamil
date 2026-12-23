@@ -4,6 +4,7 @@ import { createGlowPoints, type GlowPoints } from '../port/glowPoints';
 import { HARBOR_FILE, nearSolid, parseHarbors, setHarborData, type HarborData, type HarborSolid } from './harborData';
 import { createHarborMaterials } from './harborMaterial';
 import { armorGeometry, createHarborSink, emitHead, emitLamp, emitPool, emitSolid, headLight, LAMP_H_M, placeArmor, quayLamps, type ArmorChunk, type HarborSink } from './harborMesh';
+import { PortYardSystem } from './yardSystem';
 
 /**
  * 人工岸線（第六輪補修七、八）：全台防波堤、突堤與碼頭面。
@@ -70,6 +71,8 @@ function toMesh(sink: HarborSink, mat: THREE.Material, x: number, z: number): TH
 
 export class HarborSystem {
   readonly group = new THREE.Group();
+  /** 碼頭後方的倉庫、油槽與堆場 */
+  private readonly yard = new PortYardSystem();
   private readonly mats = createHarborMaterials();
   private settings: HarborSettings = { farM: 0, armorM: 0 };
   private state: 'idle' | 'loading' | 'ready' | 'error' = 'idle';
@@ -86,6 +89,7 @@ export class HarborSystem {
 
   constructor() {
     this.group.name = 'Harbors';
+    this.group.add(this.yard.group);
     this.armor = [armorGeometry(8, true), armorGeometry(5, true), armorGeometry(3, false)].map((g, i) => {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(g.pos, 3));
@@ -109,11 +113,13 @@ export class HarborSystem {
     this.settings = { ...settings };
     this.mats.uArmor.value = settings.armorM;
     this.group.visible = settings.farM > 0;
+    this.yard.apply(settings.farM);
     this.sinceRefresh = Infinity;
   }
 
   setTimeOfDay(mode: 'day' | 'dusk'): void {
     this.night = mode === 'day' ? 0 : 1;
+    this.yard.setTimeOfDay(mode);
   }
 
   getStats(): HarborStats {
@@ -204,6 +210,7 @@ export class HarborSystem {
 
   update(cam: THREE.Vector3, elapsed: number, dt: number): void {
     if (this.settings.farM <= 0) return;
+    this.yard.update(cam);
     if (this.state === 'idle') this.load();
     if (this.state !== 'ready') return;
     this.mats.uTime.value = elapsed % 3600;
@@ -297,6 +304,7 @@ export class HarborSystem {
       m.dispose();
     });
     this.glow?.dispose();
+    this.yard.dispose();
     this.mats.dispose();
   }
 }

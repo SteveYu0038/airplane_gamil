@@ -97,6 +97,38 @@ const HARBOR_ALBEDO = /* glsl */ `
 }
 `;
 
+/**
+ * 燈具照在鋪面上的光斑（加法混合）：aInfo.yz 為離燈的水平距離，aInfo.x 為 poolWhite／poolWarm。
+ */
+export function createLampPool(radiusM: number, lampH: number, strength: number): THREE.MeshBasicMaterial {
+  // 光斑不受霧影響：加法混合若再混入霧色，遠處會變成發亮的方塊
+  const pool = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+  pool.name = 'HBR_LampPool';
+  pool.onBeforeCompile = (shader) => {
+    shader.uniforms.uHbNight = nightUniforms.uNight;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec3 aInfo;\nvarying vec3 vHb;\nvarying vec3 vHbWorld;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHb = aInfo;\nvHbWorld = (modelMatrix * vec4(position, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying vec3 vHb;\nvarying vec3 vHbWorld;\nuniform float uHbNight;\n${DETAIL_NOISE_GLSL}\n${QUAY_DECK}`)
+      .replace(
+        '#include <color_fragment>',
+        /* glsl */ `#include <color_fragment>
+{
+  float fw = max(max(fwidth(vHbWorld.x), fwidth(vHbWorld.z)), 1e-4);
+  // 點光源照在水平面上的照度：依燈高隨距離平方與入射角遞減，邊緣收到 0（亮度為遊戲設定值）
+  float r2 = dot(vHb.yz, vHb.yz);
+  float k = 1.0 + r2 / ${f1(lampH * lampH * 1.3)};
+  float lit = max(0.0, 1.0 - r2 / ${f1(radiusM * radiusM)}) / (k * sqrt(k));
+  vec3 lamp = ${is(Part.poolWarm)} ? vec3(1.0, 0.66, 0.36) : vec3(0.95, 0.93, 0.82);
+  diffuseColor = vec4(hbQuayDeck(vHbWorld, fw) * lamp * lit * uHbNight * ${strength.toFixed(2)}, 1.0);
+}`
+      );
+  };
+  pool.customProgramCacheKey = () => `hbr-pool-${radiusM}-${lampH}-${strength}`;
+  return pool;
+}
+
 export interface HarborMaterials {
   body: THREE.MeshStandardMaterial;
   armor: THREE.MeshStandardMaterial;
@@ -181,30 +213,7 @@ vHb = vec3(aShade, fract(sin(dot(floor(hbC.xz * 4.0), vec2(12.9898, 78.233))) * 
       );
   };
 
-  // 光斑不受霧影響：加法混合若再混入霧色，遠處會變成發亮的方塊
-  const pool = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
-  pool.name = 'HBR_LampPool';
-  pool.onBeforeCompile = (shader) => {
-    shader.uniforms.uHbNight = nightUniforms.uNight;
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 aInfo;\nvarying vec3 vHb;\nvarying vec3 vHbWorld;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHb = aInfo;\nvHbWorld = (modelMatrix * vec4(position, 1.0)).xyz;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vHb;\nvarying vec3 vHbWorld;\nuniform float uHbNight;\n${DETAIL_NOISE_GLSL}\n${QUAY_DECK}`)
-      .replace(
-        '#include <color_fragment>',
-        /* glsl */ `#include <color_fragment>
-{
-  float fw = max(max(fwidth(vHbWorld.x), fwidth(vHbWorld.z)), 1e-4);
-  // 點光源照在水平面上的照度：依燈高隨距離平方與入射角遞減，邊緣收到 0（亮度為遊戲設定值）
-  float r2 = dot(vHb.yz, vHb.yz);
-  float k = 1.0 + r2 / ${f1(LAMP_H_M * LAMP_H_M * 1.3)};
-  float lit = max(0.0, 1.0 - r2 / ${f1(POOL_R_M * POOL_R_M)}) / (k * sqrt(k));
-  vec3 lamp = ${is(Part.poolWarm)} ? vec3(1.0, 0.66, 0.36) : vec3(0.95, 0.93, 0.82);
-  diffuseColor = vec4(hbQuayDeck(vHbWorld, fw) * lamp * lit * uHbNight * 0.95, 1.0);
-}`
-      );
-  };
+  const pool = createLampPool(POOL_R_M, LAMP_H_M, 0.95);
 
   return {
     body,
