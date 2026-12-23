@@ -10,11 +10,6 @@ export interface RunwayConfig {
   spawnZ: number;
 }
 
-/** 航廈區錨點：航廈、塔台、機庫維持在原本的位置，不隨跑道延長移動 */
-export const AIRPORT_CONFIG = {
-  terminalCenterZ: 340,
-} as const;
-
 export const WORLD_CONFIG = {
   /** 舊版程序地形（未載入真實地形資料時的退回值與單元測試用） */
   terrainSize: 6400,
@@ -764,7 +759,12 @@ export const AIRPORT_SITES: ReadonlyArray<{
   cross: readonly [number, number];
   along: readonly [number, number];
   flatten: boolean;
+  /** 壓平範圍外緣的過渡寬度（公尺，預設 150） */
+  blendM?: number;
 }> = [
+  // 主機場：航廈、停機坪、貨運與維修區在跑道東側（桃園國際機場 05L/23R 側 OSM 配置，見 docs/airport-main-v06.md）；
+  // 周邊台地最高約 43 m，過渡放寬到 320 m 避免形成陡坡
+  { airport: 'main', cross: [24, 1290], along: [-1520, 1500], flatten: true, blendM: 320 },
   { airport: 'songshan', cross: [150, 780], along: [-720, 1200], flatten: true },
   { airport: 'hualien', cross: [-540, -170], along: [-200, 250], flatten: false },
   // 金門：平行滑行道、停機坪與航廈在跑道北側（左側）；地形已由 build_region_kinmen_v01.py 壓平（推估，需驗證）
@@ -867,10 +867,10 @@ export function sampleTerrainHeight(x: number, z: number): number {
       const c = sampleLandcover(x, z);
       if (c === LANDCOVER.forest || c === LANDCOVER.alpine) h += detailNoise.fbm(x * 0.006, z * 0.006, 3) * 6;
     }
-    // 機場場站壓平（松山航廈與停機坪一帶）：場站內精確平坦，外緣 150 m 平滑過渡
+    // 機場場站壓平：場站內精確平坦，外緣平滑過渡（預設 150 m）
     for (const { site, airport: a } of allSites()) {
       if (!site.flatten) continue;
-      const f = smoothstep(0, 150, siteDistance(site, a, x, z));
+      const f = smoothstep(0, site.blendM ?? 150, siteDistance(site, a, x, z));
       if (f < 1) h = a.elevation_m * (1 - f) + h * f;
     }
     // 主機場沿用既有平台形狀（精確平坦）
@@ -1068,6 +1068,9 @@ function sampleWorldBiomeColor(height: number, slope: number, x: number, z: numb
     base = lerpColor(COL_DEEP_BED, COL_SAND, smoothstep(-20, -1.0, height));
   } else if (c === LANDCOVER.beach) {
     base = COL_SAND;
+  } else if (c === LANDCOVER.airport || isInAirportSite(x, z, 60)) {
+    // 場站範圍（含原始土地覆蓋為農田、都市的主機場東側）一律為機場草皮
+    base = COL_AIRFIELD;
   } else if (c === LANDCOVER.farmland) {
     // 田區拼布：以約 140 m 的格子隨機配色，格子略為歪斜
     const px = Math.floor((x + z * 0.18) / 140);
@@ -1077,8 +1080,6 @@ function sampleWorldBiomeColor(height: number, slope: number, x: number, z: numb
   } else if (c === LANDCOVER.urban) {
     const park = detailNoise.noise2D(x * 0.003 + 4.2, z * 0.003 - 1.9);
     base = park > 0.55 ? COL_PARK : COL_URBAN;
-  } else if (c === LANDCOVER.airport) {
-    base = COL_AIRFIELD;
   } else if (c === LANDCOVER.alpine) {
     base = lerpColor(COL_ALPINE_GRASS, COL_ROCK, smoothstep(0.3, 0.7, slope));
   } else {

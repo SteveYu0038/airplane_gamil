@@ -96,7 +96,7 @@ test('進場淨空：八個進場端的 3° 下滑道（跑道頭越過高 15 m�
   setWorldDataForTesting(null);
 });
 
-test('機場場站：松山場站壓平到 6 m、花蓮場站只排除建築；場站外不受影響', () => {
+test('機場場站：主機場與松山場站壓平到機場標高、花蓮場站只排除建築；場站外不受影響', () => {
   setWorldDataForTesting(world);
   for (const site of AIRPORT_SITES) {
     const a = getAirports().find((ap) => ap.id === site.airport)!;
