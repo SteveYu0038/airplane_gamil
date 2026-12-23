@@ -24,6 +24,7 @@ interface Cell {
   builtAt: number;
 }
 interface Tile {
+  /** 橋梁，後面接著橋梁兩端的平面道路（只用來判斷護欄位置） */
   source: RoadLine[];
   /** 已索引的線數 */
   indexed: number;
@@ -87,7 +88,7 @@ export class BridgeSystem {
     this.scanTimer = 0;
   }
 
-  addTile(key: string, rect: WorldRect, data: RoadTile, skip?: (x: number, z: number) => boolean): void {
+  addTile(key: string, rect: WorldRect, data: RoadTile, approaches: readonly RoadLine[], skip?: (x: number, z: number) => boolean): void {
     const sx = (rect.maxX - rect.minX) / CELLS;
     const sz = (rect.maxZ - rect.minZ) / CELLS;
     const cells: Cell[] = [];
@@ -98,7 +99,7 @@ export class BridgeSystem {
         cells.push({ rect: { minX, maxX: minX + sx, minZ, maxZ: minZ + sz }, lines: [], piers: [], mesh: null, dirty: false, builtAt: -1e9 });
       }
     }
-    const tile: Tile = { source: data.lines.filter((l) => l.bridge), indexed: 0, decks: new DeckIndex(), cells, rect, skip };
+    const tile: Tile = { source: [...data.lines.filter((l) => l.bridge), ...approaches], indexed: 0, decks: new DeckIndex(), cells, rect, skip };
     for (const p of data.piers) this.cellOf(tile, p.x, p.z).piers.push(p);
     this.tiles.set(key, tile);
   }
@@ -151,20 +152,20 @@ export class BridgeSystem {
   update(cam: THREE.Vector3, dt: number, budgetMs: number): void {
     this.time += dt;
     const t0 = performance.now();
-    // 1. 索引：每次處理數十條線
+    // 1. 索引：引道與橋面都沿線取樣地面高度，長短差很多，因此每條線都檢查時間預算
     for (const t of this.tiles.values()) {
       while (t.indexed < t.source.length) {
         const line = t.source[t.indexed];
-        t.decks.add(line, t.indexed);
+        t.decks.add(line, t.indexed, this.surface);
         t.indexed++;
-        for (const part of splitLine(line, MAX_LINE_M)) {
+        for (const part of line.bridge ? splitLine(line, MAX_LINE_M) : []) {
           const n = part.y!.length;
           const m = Math.floor(n / 2);
           const x = n > 2 ? part.pts[m * 2] : (part.pts[0] + part.pts[2]) / 2;
           const z = n > 2 ? part.pts[m * 2 + 1] : (part.pts[1] + part.pts[3]) / 2;
           this.cellOf(t, x, z).lines.push(part);
         }
-        if ((t.indexed & 15) === 0 && performance.now() - t0 > budgetMs) return;
+        if (performance.now() - t0 > budgetMs) return;
       }
     }
     // 2. 決定要建立與釋放的格子

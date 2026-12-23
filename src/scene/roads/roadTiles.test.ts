@@ -56,7 +56,7 @@ test('帶狀網格：依間距細分、寬度正確、高度取自地形', () =>
 
 test('帶狀網格：skip 區域切斷折線（機場場站內不鋪路），直角轉彎斜接不爆開', () => {
   const sink = createSink();
-  buildRibbon(sink, new Float64Array([0, 0, 100, 0]), 4, RoadKind.minor, 10, () => 0, (x) => x > 40 && x < 60);
+  buildRibbon(sink, new Float64Array([0, 0, 100, 0]), 4, RoadKind.minor, 10, () => 0, { skip: (x) => x > 40 && x < 60 });
   // 0..40（5 點）與 60..100（5 點）兩段
   assert.equal(sink.pos.length / 3, 20);
   assert.equal(sink.index.length, (4 + 4) * 6);
@@ -170,7 +170,7 @@ test('水面涵蓋格：多邊形內為 true、外為 false，沒有水面時一
 test('帶狀網格：drape 時左右兩側各自貼地，道路維持橫向水平', () => {
   const slope = (_x: number, z: number) => z * 0.5;
   const stream = createSink();
-  buildRibbon(stream, new Float64Array([0, 0, 30, 0]), 4, RoadKind.stream, 10, slope, undefined, true);
+  buildRibbon(stream, new Float64Array([0, 0, 30, 0]), 4, RoadKind.stream, 10, slope, { drape: true });
   const road = createSink();
   buildRibbon(road, new Float64Array([0, 0, 30, 0]), 4, RoadKind.minor, 10, slope);
   for (let i = 0; i < stream.pos.length; i += 3) assert.equal(stream.pos[i + 1], stream.pos[i + 2] * 0.5);

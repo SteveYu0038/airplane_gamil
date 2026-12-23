@@ -66,6 +66,8 @@ export interface RoadLine {
   y?: Float32Array;
   /** 橋梁端點：1＝起點接地、2＝終點接地 */
   ends?: number;
+  /** 起點與終點的端面方向（沿線前進的單位向量 x, z, x, z；0＝垂直於自己的走向），由 roadJunctions.ts 填入 */
+  joint?: Float32Array;
 }
 export interface BridgePier {
   x: number;
@@ -160,12 +162,27 @@ export function createSink(): RibbonSink {
   return { pos: [], uv: [], kindW: [], index: [] };
 }
 
+/** 檢查是否進入 skip 範圍的間距（m） */
+const SKIP_CHECK_M = 12;
+
+export interface RibbonOptions {
+  /** true 的點會切斷折線（機場場站內不鋪路） */
+  skip?: (x: number, z: number) => boolean;
+  /** 左右兩側各自貼地（平面道路、山溪），沿斜坡時不會半邊埋進山坡；橋面維持橫向水平 */
+  drape?: boolean;
+  /** 兩端的端面方向（RoadLine.joint），與相接的線共用時轉折處不留缺口 */
+  joint?: ArrayLike<number>;
+  /**
+   * 地形格點間距（m）：改在地形三角形的邊（x、z、x＋z 為間距整數倍處）切分，不用 stepM。
+   * 每一小段都落在同一個三角形內，中心線與地面完全一致，不會被中間隆起的地面蓋住。
+   */
+  gridM?: number;
+}
+
 /**
- * 沿折線產生帶狀網格：每段先以 stepM 細分（讓網格貼合地形起伏），
+ * 沿折線產生帶狀網格：每段先細分（讓網格貼合地形起伏），
  * 轉角用斜接（miter）並限制最大倍率避免尖角爆開。
  * heightAt(x, z, t) 回傳路面高度；t 為該點在折線上的比例（0..1，橋面內插用）。
- * skip(x, z) 為 true 的點會切斷折線（機場場站內不鋪路）。
- * drape 為 true 時左右兩側各自貼地（山溪沿斜坡流下時不會半邊埋進山坡）；道路維持橫向水平。
  */
 export function buildRibbon(
   sink: RibbonSink,
@@ -174,8 +191,7 @@ export function buildRibbon(
   kind: number,
   stepM: number,
   heightAt: (x: number, z: number, t: number) => number,
-  skip?: (x: number, z: number) => boolean,
-  drape = false
+  { skip, drape = false, joint, gridM = 0 }: RibbonOptions = {}
 ): void {
   // 1. 細分
   const n0 = pts.length / 2;
@@ -194,27 +210,80 @@ export function buildRibbon(
     const bz = pts[i * 2 + 1];
     const len = Math.hypot(bx - ax, bz - az);
     if (len < 1e-3) continue;
-    const steps = Math.max(1, Math.ceil(len / stepM));
-    for (let s = 1; s <= steps; s++) {
-      const f = s / steps;
+    for (const f of gridM > 0 ? gridCuts(ax, az, bx, bz, len, gridM) : evenCuts(len, stepM)) {
       xs.push(ax + (bx - ax) * f);
       zs.push(az + (bz - az) * f);
       ds.push(acc + len * f);
     }
     acc += len;
   }
-  // 2. 依 skip 切成多段後逐段輸出
-  const half = widthM * 0.5;
-  let run: number[] = [];
-  const flush = () => {
-    if (run.length >= 2) emitRun(sink, run, xs, zs, ds, total, half, kind, widthM, heightAt, drape);
-    run = [];
+  // 2. 依 skip 切成多段後逐段輸出；切點以二分法求到 0.2 m 內，接在範圍邊緣
+  const last = xs.length - 1;
+  const emit = (run: number[]) => {
+    if (run.length >= 2) emitRun(sink, run, xs, zs, ds, total, last, widthM * 0.5, kind, widthM, heightAt, drape, joint);
   };
-  for (let i = 0; i < xs.length; i++) {
-    if (skip && skip(xs[i], zs[i])) flush();
-    else run.push(i);
+  if (!skip) {
+    emit(xs.map((_, i) => i));
+    return;
   }
-  flush();
+  let open = !skip(xs[0], zs[0]);
+  let run: number[] = open ? [0] : [];
+  for (let i = 1; i <= last; i++) {
+    const [ax, az, dx, dz] = [xs[i - 1], zs[i - 1], xs[i] - xs[i - 1], zs[i] - zs[i - 1]];
+    const n = Math.max(1, Math.ceil((ds[i] - ds[i - 1]) / SKIP_CHECK_M));
+    for (let k = 1; k <= n; k++) {
+      if (!skip(ax + (dx * k) / n, az + (dz * k) / n) === open) continue;
+      let lo = (k - 1) / n;
+      let hi = k / n;
+      for (let b = 0; b < 6; b++) {
+        const f = (lo + hi) / 2;
+        if (!skip(ax + dx * f, az + dz * f) === open) lo = f;
+        else hi = f;
+      }
+      const f = open ? lo : hi;
+      // 切點與相鄰頂點幾乎重合時不另加
+      if ((open ? f : 1 - f) * (ds[i] - ds[i - 1]) > 0.3) {
+        xs.push(ax + dx * f);
+        zs.push(az + dz * f);
+        ds.push(ds[i - 1] + (ds[i] - ds[i - 1]) * f);
+        run.push(xs.length - 1);
+      }
+      if (open) {
+        emit(run);
+        run = [];
+      }
+      open = !open;
+    }
+    if (open) run.push(i);
+  }
+  emit(run);
+}
+
+/** 線段切分點（0～1，含終點）：等分成不超過 stepM 的小段 */
+function evenCuts(len: number, stepM: number): number[] {
+  const n = Math.max(1, Math.ceil(len / stepM));
+  return Array.from({ length: n }, (_, i) => (i + 1) / n);
+}
+
+/** 線段切分點（0～1，含終點）：與地形三角形各邊的交點；相距不到 0.5 m 的合併 */
+function gridCuts(ax: number, az: number, bx: number, bz: number, len: number, gridM: number): number[] {
+  const cuts: number[] = [];
+  for (const [a, b] of [[ax, bx], [az, bz], [ax + az, bx + bz]]) {
+    const lo = Math.min(a, b) / gridM;
+    const hi = Math.max(a, b) / gridM;
+    for (let k = Math.floor(lo) + 1; k < hi; k++) cuts.push((k * gridM - a) / (b - a));
+  }
+  cuts.sort((p, q) => p - q);
+  const gap = 0.5 / len;
+  const out: number[] = [];
+  let last = 0;
+  for (const c of cuts) {
+    if (c - last < gap || 1 - c < gap) continue;
+    out.push(c);
+    last = c;
+  }
+  out.push(1);
+  return out;
 }
 
 /**
@@ -502,11 +571,13 @@ function emitRun(
   zs: number[],
   ds: number[],
   total: number,
+  last: number,
   half: number,
   kind: number,
   widthM: number,
   heightAt: (x: number, z: number, t: number) => number,
-  drape: boolean
+  drape: boolean,
+  joint?: ArrayLike<number>
 ): void {
   const base = sink.pos.length / 3;
   const m = run.length;
@@ -546,6 +617,12 @@ function emitRun(
     } else {
       tx /= tl;
       tz /= tl;
+    }
+    // 線的兩端：與相接的線共用端面
+    const j = i === 0 ? 0 : i === last ? 2 : -1;
+    if (joint && j >= 0 && (joint[j] !== 0 || joint[j + 1] !== 0)) {
+      tx = joint[j];
+      tz = joint[j + 1];
     }
     // 法線（左側）與斜接倍率（cos 半角的倒數，上限 2.5）
     const nx = -tz;

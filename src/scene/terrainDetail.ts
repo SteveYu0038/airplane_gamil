@@ -173,6 +173,12 @@ float tdAir = clamp(-vColor.a, 0.0, 1.0);
 #else
 float tdAir = 0.0;
 #endif
+// 影像中過曝的白色屋頂、溫室與碎石地：反照率收斂到淺色混凝土的範圍，陽光下才不會是一片純白（沙灘與機場另有配色）
+{
+  float l0 = dot(tdSat0, vec3(0.2126, 0.7152, 0.0722));
+  float k = (0.22 + (l0 - 0.22) * 0.30) / max(l0, 0.22);
+  diffuseColor.rgb *= mix(1.0, k, step(0.22, l0) * (1.0 - tdAir) * (1.0 - clamp(vTDLand.z, 0.0, 1.0)));
+}
 float tdFw = max(length(fwidth(vTDWorld.xz)), 1e-3); // 導數須在分支外計算
 // 草皮多為低角度斜看：像素涵蓋範圍沿視線拉長、橫向仍細。取長短軸的加權幾何平均，近處才保有草紋
 vec2 tdDx = dFdx(vTDWorld.xz), tdDy = dFdy(vTDWorld.xz);
