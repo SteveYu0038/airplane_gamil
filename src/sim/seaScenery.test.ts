@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { getAirports, sampleTerrainHeight, setWorldDataForTesting } from './terrainData';
 import { loadWorldFixture } from './worldFixture';
 import { LIGHTHOUSES, LIGHTHOUSE_YARD_M, isNearLighthouse, taiwanLonLatToGame } from '../scene/lighthouseSites';
-import { WIND_FARMS, isOpenWater } from '../scene/seaScenery';
+import { WIND_FARMS } from '../scene/seaScenery';
+import { isOpenWater } from '../scene/port/shipCourse';
 
 const fx = loadWorldFixture();
 const withWorld = (fn: () => void) => {

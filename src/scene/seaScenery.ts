@@ -19,6 +19,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { sampleTerrainHeight } from '../sim/terrainData';
+import { isNearHarborWork } from './harbor/harborData';
+import { advanceShip, isOpenWater, isShipWater, type ShipHandling, type ShipMotion } from './port/shipCourse';
 import { LIGHTHOUSES, taiwanLonLatToGame } from './lighthouseSites';
 import { createGlowPoints, type GlowPoint } from './port/glowPoints';
 import type { KitItem } from './port/kitBatch';
@@ -31,11 +33,6 @@ export interface SeaSceneryBundle {
   update: (camera: THREE.Vector3, elapsed: number, dt: number) => void;
   setTimeOfDay: (mode: 'day' | 'dusk') => void;
   dispose: () => void;
-}
-
-/** 水深夠的海面（地形低於海面 depth 公尺以下） */
-export function isOpenWater(x: number, z: number, depth = 4): boolean {
-  return sampleTerrainHeight(x, z) < -depth;
 }
 
 // ---------------------------------------------------------------------------
@@ -226,14 +223,9 @@ function rng(seed: number) {
 const _identity = new THREE.Matrix4();
 
 type ShipKind = 'container' | 'ferry' | 'fishing';
-interface Ship {
+interface Ship extends ShipMotion {
   kind: ShipKind;
   id: number;
-  x: number;
-  z: number;
-  heading: number; // 弧度，0 = 朝 −Z（北）
-  speed: number; // m/s
-  probeT: number;
   bob: number;
   wake: number; // 水面白沫實例索引
   placed: boolean;
@@ -243,10 +235,17 @@ interface Ship {
 }
 
 /** bow、stern、beam 為水線處尺寸（公尺，由模型量得），供水面白沫對齊船身 */
-const SHIP_SPEC: Record<ShipKind, { speed: [number, number]; length: number; bow: number; stern: number; beam: number }> = {
+export const SHIP_SPEC: Record<ShipKind, { speed: [number, number]; length: number; bow: number; stern: number; beam: number }> = {
   container: { speed: [7, 10], length: 220, bow: 105.5, stern: 106, beam: 32.2 },
   ferry: { speed: [8, 11], length: 120, bow: 53.5, stern: 57.8, beam: 19 },
   fishing: { speed: [0, 0.6], length: 24, bow: 10.1, stern: 11.4, beam: 6.2 },
+};
+
+/** 航行限制；berthDepth 為擺放時要求的水深（比航行時深，避免一開始就貼著淺灘） */
+export const SHIP_HANDLING: Record<ShipKind, ShipHandling & { berthDepth: number }> = {
+  container: { depth: 8, berthDepth: 12, clearM: 200, lookM: 1500, turnRate: (1 * Math.PI) / 180 },
+  ferry: { depth: 8, berthDepth: 12, clearM: 150, lookM: 1100, turnRate: (1.5 * Math.PI) / 180 },
+  fishing: { depth: 2, berthDepth: 3, clearM: 40, lookM: 160, turnRate: (3 * Math.PI) / 180 },
 };
 
 /** 漁船船身與甲板室飾色（線性）；null＝模型原色（藍） */
@@ -280,7 +279,7 @@ export function buildSeaScenery(kits: PortKits): SeaSceneryBundle {
       const cargo = kind === 'container' ? kits.props.add(loadKey(false, i % SEA_LOADS), _identity) : null;
       model.hidden = true;
       if (cargo) cargo.hidden = true;
-      ships.push({ model, cargo, kind, id: -1, x: 0, z: 0, heading: 0, speed: spec.speed[0] + rand() * (spec.speed[1] - spec.speed[0]), probeT: rand() * 2, bob: rand() * Math.PI * 2, wake: ships.length, placed: false });
+      ships.push({ model, cargo, kind, id: -1, x: 0, z: 0, heading: 0, course: 0, hold: false, speed: spec.speed[0] + rand() * (spec.speed[1] - spec.speed[0]), probeT: rand() * 2, bob: rand() * Math.PI * 2, wake: ships.length, placed: false });
     }
   }
   /** 把船放到相機周邊的開放海面；漁船以 5～8 艘為一群聚集 */
@@ -300,7 +299,8 @@ export function buildSeaScenery(kits: PortKits): SeaSceneryBundle {
         x = cam.x + Math.cos(ang) * r;
         z = cam.z + Math.sin(ang) * r;
       }
-      if (!isOpenWater(x, z, s.kind === 'fishing' ? 3 : 12)) continue;
+      const h = SHIP_HANDLING[s.kind];
+      if (!isShipWater(x, z, { depth: h.berthDepth, clearM: h.clearM })) continue;
       if (s.kind === 'fishing') {
         if (fleetLeft <= 0) {
           fleetX = x;
@@ -313,12 +313,15 @@ export function buildSeaScenery(kits: PortKits): SeaSceneryBundle {
       s.z = z;
       // 海峽（本島西側）大船以南北向航行為主
       s.heading = s.kind === 'container' && x < -20000 ? (rand() < 0.5 ? 0 : Math.PI) + (rand() - 0.5) * 0.35 : rand() * Math.PI * 2;
+      s.course = s.heading;
+      s.hold = false;
       s.placed = true;
       return;
     }
     s.placed = false;
   };
   const lastCam = new THREE.Vector3(Infinity, 0, Infinity);
+  let checkShip = 0;
 
   const turbines: Array<{ x: number; z: number; yaw: number; towerId: number; rotorId: number; phase: number; rpm: number; scale: number; base: string; tower: KitItem | null; rotor: KitItem | null }> = [];
   for (const farm of WIND_FARMS) {
@@ -445,26 +448,18 @@ export function buildSeaScenery(kits: PortKits): SeaSceneryBundle {
     const jumped = Math.hypot(cam.x - lastCam.x, cam.z - lastCam.z) > 15000;
     lastCam.copy(cam);
     if (jumped) fleetLeft = 0;
+    // 人工岸線在船隻擺放之後才下載完成：每幀檢查一艘，壓在防波堤或碼頭上的移到遠處重新擺放
+    const probe = ships[(checkShip = (checkShip + 1) % ships.length)];
+    if (probe.placed && isNearHarborWork(probe.x, probe.z, SHIP_SPEC[probe.kind].beam)) probe.placed = false;
     for (const s of ships) {
       if (jumped || !s.placed || Math.hypot(cam.x - s.x, cam.z - s.z) > SHIP_RECYCLE_M) place(s, cam, jumped ? 1500 : SHIP_RESPAWN_MIN_M);
       const near = s.placed;
       s.model.hidden = !near;
       if (s.cargo) s.cargo.hidden = !near;
       batch.setVisibleAt(s.id, near && !s.model.shown);
-      wakes.set(s.wake, s.x, s.z, s.heading, s.speed, near);
+      wakes.set(s.wake, s.x, s.z, s.heading, s.hold ? 0 : s.speed, near);
       if (!near) continue;
-      if (s.speed > 0.05) {
-        s.probeT -= step;
-        if (s.probeT <= 0) {
-          s.probeT = 2 + (s.id % 5) * 0.2;
-          const look = SHIP_SPEC[s.kind].length * 4 + 600;
-          const ax = s.x + Math.sin(s.heading) * look;
-          const az = s.z - Math.cos(s.heading) * look;
-          if (!isOpenWater(ax, az, s.kind === 'fishing' ? 2 : 8)) s.heading += Math.PI * (0.5 + ((s.id * 37) % 10) / 20);
-        }
-        s.x += Math.sin(s.heading) * s.speed * step;
-        s.z -= Math.cos(s.heading) * s.speed * step;
-      }
+      if (s.speed > 0.05) advanceShip(s, SHIP_HANDLING[s.kind], step, 2 + (s.id % 5) * 0.2);
       const bob = Math.sin(elapsed * 0.7 + s.bob) * (s.kind === 'fishing' ? 0.25 : 0.12);
       const roll = Math.sin(elapsed * 0.55 + s.bob * 1.7) * (s.kind === 'fishing' ? 0.05 : 0.012);
       const m = setTRS(s.id, s.x, bob, s.z, shipYaw(s.heading), 0, roll);
