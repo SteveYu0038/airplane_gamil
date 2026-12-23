@@ -155,6 +155,14 @@ try {
   } else fail('效能面板沒有統計資料');
   await page.keyboard.press('F3');
 
+  // 4b. 背景音樂：啟用聲音後下載並播放第一首曲目（即時合成只在曲目載入失敗時使用）
+  const musicOk = await page
+    .waitForFunction(() => document.body.dataset.music === 'departure', null, { timeout: 60_000, polling: 250 })
+    .then(() => true)
+    .catch(() => false);
+  if (musicOk) pass('背景音樂：「啟程」已載入並播放');
+  else fail(`背景音樂未播放曲目，狀態為「${await page.evaluate(() => document.body.dataset.music ?? '')}」`);
+
   // 5. 切換三種視角皆可繪製
   for (const expected of ['cockpit', 'orbit', 'chase']) {
     await page.keyboard.press('KeyC');
@@ -192,7 +200,7 @@ try {
   const noticesHref = await page.locator('[data-testid="third-party-notices-link"]').getAttribute('href', { timeout: UI_TIMEOUT_MS });
   const noticesRes = await page.request.get(new URL(noticesHref ?? '', page.url()).toString());
   const noticesText = noticesRes.ok() ? await noticesRes.text() : '';
-  if (!noticesText.includes('THIRD_PARTY_NOTICES') || !/^three@/m.test(noticesText)) {
+  if (!noticesText.includes('THIRD_PARTY_NOTICES') || !/^three@/m.test(noticesText) || !noticesText.includes('MuseScore_General')) {
     throw new Error(`第三方授權聲明檔缺漏或內容不完整（HTTP ${noticesRes.status()}）`);
   }
   await page.keyboard.press('Escape');

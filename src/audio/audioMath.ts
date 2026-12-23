@@ -48,7 +48,7 @@ export const BUS_TRIM_DB: Readonly<Record<AudioBus, number>> = Object.freeze({
   environment: 0,
   warning: 6,
   ui: 0,
-  music: 4,
+  music: 2,
   radio: 3,
 });
 

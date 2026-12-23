@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 效能預算檢查（第二輪 C3）：建置後執行，超出 tools/perf/budget.json 任一上限即以非 0 結束。
 // 檢查：部署單檔上限（Cloudflare 靜態資源 25 MiB）、首包與總 JS、首次載入資源總量（附加區域另列小計）、
-//       各模型檔案大小、依 D14／預算 v2 分級的三角面上限、貼圖最大解析度、貼圖顯示記憶體估算。
+//       音檔大小、各模型檔案大小、依 D14／預算 v2 分級的三角面上限、貼圖最大解析度、貼圖顯示記憶體估算。
 // 使用率達 budget.warnAtPct（預設 85%）標示「注意」但不算失敗，提醒下一批資產前先評估。
 // 用法：npm run build && npm run perf:budget
 // 在 GitHub Actions 中會把報告寫入 GITHUB_STEP_SUMMARY。
@@ -122,6 +122,17 @@ const sumOf = (re) => budget.firstLoad.files.filter((f) => re.test(f)).reduce((a
 note('　└ 模型（models/）', fmt(sumOf(/^models\//)));
 note('　└ 附加區域（world/region_*，啟動時全部載入）', fmt(sumOf(/^world\/region_/)));
 note(`　└ 世界版面＋總覽網格＋機場周邊分塊 ${tileCount} 塊`, fmt(sumOf(/^world\/(?!region_)/) + tileBytes));
+
+// 3b. 音檔（背景音樂、語音）：延後載入，只檢查單檔與合計大小
+if (budget.audio) {
+  const dir = path.join(PUBLIC, budget.audio.dir);
+  const files = fs.existsSync(dir) ? walk(dir) : [];
+  if (files.length > 0) {
+    const sizes = files.map((f) => ({ f: path.relative(PUBLIC, f), size: fs.statSync(f).size })).sort((a, b) => b.size - a.size);
+    check(`音檔最大單檔（${sizes[0].f}）`, sizes[0].size, budget.audio.fileMaxBytes);
+    check(`音檔合計（${sizes.length} 檔，延後載入）`, sizes.reduce((s, x) => s + x.size, 0), budget.audio.totalMaxBytes);
+  }
+}
 
 // 4. 模型三角面與貼圖
 const stats = JSON.parse(

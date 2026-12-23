@@ -2,6 +2,7 @@
 // 以 OfflineAudioContext 離線算出 GameAudio 在指定飛行狀態下的輸出，不需喇叭或音效卡。
 import * as THREE from 'three';
 import type { AudioVolumes } from '../../src/audio/audioMath';
+import type { AudioMixer } from '../../src/audio/AudioMixer';
 import { GameAudio, type AudioFrame } from '../../src/audio/GameAudio';
 import type { EventBus } from '../../src/game/eventBus';
 import type { GameEvent } from '../../src/game/gameEvents';
@@ -21,6 +22,15 @@ export interface MixScenario {
 }
 
 const SAMPLE_RATE = 48_000;
+/** 從曲子的這個位置開始取樣（秒），避開前奏 */
+const MUSIC_OFFSET_SEC = 40;
+let musicFile: ArrayBuffer | null = null;
+
+/** 播放器改由本工具直接送入曲目：離線運算時計時器與下載都不適用 */
+window.fetch = () => new Promise(() => {});
+function setMusic(base64: string): void {
+  musicFile = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)).buffer;
+}
 /** 外部視角的相機距離（公尺，取自 cameraRig 預設值）與座艙眼位 */
 const CHASE_CAMERA = new THREE.Vector3(0, 13, 47);
 const COCKPIT_CAMERA = new THREE.Vector3(0, 3, -15);
@@ -43,6 +53,13 @@ async function renderMix(s: MixScenario): Promise<string> {
   holder.AudioContext = original;
   const ctx = offline as OfflineAudioContext | null;
   if (!ctx) throw new Error('無法建立離線音訊');
+  const musicBus = (audio as unknown as { mixer: AudioMixer }).mixer.bus('music');
+  if (musicFile && musicBus) {
+    const music = ctx.createBufferSource();
+    music.buffer = await ctx.decodeAudioData(musicFile.slice(0));
+    music.connect(musicBus);
+    music.start(0, MUSIC_OFFSET_SEC);
+  }
 
   const frame = {
     dt: 0.1,
@@ -90,4 +107,4 @@ async function renderMix(s: MixScenario): Promise<string> {
   return btoa(binary);
 }
 
-(window as unknown as { renderMix: typeof renderMix }).renderMix = renderMix;
+Object.assign(window, { renderMix, setMusic });

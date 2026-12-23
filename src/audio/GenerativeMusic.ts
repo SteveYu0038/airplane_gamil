@@ -1,7 +1,7 @@
 import { midiToHz, MUSIC_CHORDS } from './audioMath';
 import { rampTo, type AudioMixer } from './AudioMixer';
 
-// 背景音樂：程式即時生成的環境音樂（零下載、無授權問題）。
+// 備援背景音樂：曲目檔無法載入時（例如離線）改用程式即時生成的環境音樂。
 // 四個和弦循環，每個和弦 9 秒，柔和襯底音色加回音；音量由「背景音樂」音軌控制，引擎大聲時自動壓低。
 
 const CHORD_SECONDS = 9;
@@ -15,9 +15,9 @@ export class GenerativeMusic {
   private chordIndex = 0;
   private enabled = false;
 
-  constructor(private readonly mixer: AudioMixer) {
+  constructor(private readonly mixer: AudioMixer, output?: AudioNode) {
     const ctx = mixer.ctx;
-    const dest = mixer.bus('music');
+    const dest = output ?? mixer.bus('music');
     if (!ctx || !dest) return;
 
     this.duck = ctx.createGain();

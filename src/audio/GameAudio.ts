@@ -8,13 +8,14 @@ import { AmbientSounds } from './AmbientSounds';
 import { AudioMixer, type AudioStatus } from './AudioMixer';
 import { DEFAULT_AUDIO_VOLUMES, musicDuck, type AudioVolumes, type SoundZone } from './audioMath';
 import { EngineSound, setListenerPose } from './EngineSound';
-import { GenerativeMusic } from './GenerativeMusic';
+import { musicMood, type MusicMood } from './musicDirector';
+import { MusicPlayer } from './MusicPlayer';
 import { playTone } from './synth';
 import { WarningSounds } from './WarningSounds';
 import { WeatherSounds } from './WeatherSounds';
 
 // 遊戲音訊總管：建立混音器與各音源，訂閱遊戲事件，並在每幀依飛行狀態更新聲音。
-// 所有聲音都是 Web Audio 即時合成，沒有需要下載的音檔；瀏覽器不支援音訊時遊戲照常進行。
+// 音效都是 Web Audio 即時合成；只有背景音樂是下載的曲目。瀏覽器不支援音訊時遊戲照常進行。
 
 export interface AudioFrame {
   dt: number;
@@ -29,9 +30,13 @@ export interface AudioFrame {
   cameraMode: CameraMode;
   /** 相機（飛機）處的降雨強度（0..1），未提供時為 0 */
   rain?: number;
+  /** 黃昏／夜間燈光時段：背景音樂改用「夜航」 */
+  night?: boolean;
 }
 
 const FEET_TO_METERS = 0.3048;
+/** 墜毀後音樂停頓的秒數 */
+const CRASH_MUSIC_GAP_SEC = 12;
 
 export class GameAudio {
   private readonly mixer = new AudioMixer();
@@ -39,7 +44,8 @@ export class GameAudio {
   private airframe: AirframeSounds | null = null;
   private warnings: WarningSounds | null = null;
   private ambient: AmbientSounds | null = null;
-  private music: GenerativeMusic | null = null;
+  private music: MusicPlayer | null = null;
+  private mood: MusicMood | null = null;
   private weather: WeatherSounds | null = null;
   private volumes: AudioVolumes = { ...DEFAULT_AUDIO_VOLUMES };
   private zones: readonly SoundZone[] = [];
@@ -81,7 +87,7 @@ export class GameAudio {
     this.warnings = new WarningSounds(this.mixer);
     this.ambient = new AmbientSounds(this.mixer);
     this.ambient.setZones(this.zones);
-    this.music = new GenerativeMusic(this.mixer);
+    this.music = new MusicPlayer(this.mixer);
     this.music.setEnabled(this.volumes.music > 0);
     this.weather = new WeatherSounds(this.mixer);
   }
@@ -94,6 +100,11 @@ export class GameAudio {
 
   public setMuted(muted: boolean): void {
     this.mixer.setMuted(muted);
+  }
+
+  /** 目前播放的背景音樂（煙霧測試與介面用） */
+  public getNowPlaying(): string | null {
+    return this.music?.getNowPlaying() ?? null;
   }
 
   /** 有人聲（塔台、指引、報高）時壓低引擎、環境與音樂 */
@@ -153,7 +164,9 @@ export class GameAudio {
     }
     this.warnings?.update();
     this.ambient?.update(f.rootPosition.x, f.rootPosition.z, t.aglFeet * FEET_TO_METERS);
-    this.music?.update(musicDuck(f.n1Ratio));
+    this.mood = musicMood(f.night ?? false, t.aglFeet, this.mood);
+    this.music?.setMood(this.mood);
+    this.music?.setDuck(musicDuck(f.n1Ratio));
     this.weather?.update(f.rain ?? 0, t.airspeedKnots);
   }
 
@@ -177,6 +190,7 @@ export class GameAudio {
       case 'crash':
         this.warnings?.silence();
         this.airframe?.crash(event.reason.includes('海'));
+        this.music?.interrupt(CRASH_MUSIC_GAP_SEC);
         break;
       case 'reset':
         this.warnings?.silence();
@@ -207,10 +221,14 @@ export class GameAudio {
         this.uiChime([880, 1320]);
         break;
       case 'missionCompleted':
-        this.uiChime([660, 880, 1100, 1320]);
+        if (!this.music?.playStinger('complete')) this.uiChime([660, 880, 1100, 1320]);
         break;
       case 'missionFailed':
         this.uiChime([520, 390]);
+        break;
+      // 平順落地播放短曲；任務完成的短曲優先，不會重疊
+      case 'landingReport':
+        if (event.grade === '優秀' || event.grade === '良好') this.music?.playStinger('landing');
         break;
       default:
         break;
