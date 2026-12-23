@@ -28,6 +28,7 @@ import { applyCockpitFlood, applyGrazingEmissiveFade } from './night/aircraftNig
 import { createControlSurfaceRig, type ControlSurfaceNames } from './controlSurfaceRig';
 import { createWheelSet, gearSequence } from './gearRig';
 import { A350_WING_FLEX, createWingFlexRig, wingLoadRatio } from './wingFlex';
+import { applySeamFade } from './seamFade';
 
 const BASE_URL = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
 export const AIRBUS_MODEL_URL = `${BASE_URL}models/airbus_a320neo.glb`;
@@ -479,6 +480,10 @@ function bindStarluxA350Model(scene: THREE.Group, config: AircraftConfig): Airbu
     }
   });
   const cockpitFlood = applyCockpitFlood(floodMats);
+  // 門縫與短艙接縫（v20 起）拉遠後不到一個像素，依像素大小淡出，避免斷續黑點
+  ownedMaterials.push(
+    ...applySeamFade(scene, ['SLX_A350_Door_Seams', 'SLX_A350_Engine6_CowlSeams_L', 'SLX_A350_Engine6_CowlSeams_R'])
+  );
   let lastNight = -1;
   let lastCabin = -1;
 
