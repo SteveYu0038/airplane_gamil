@@ -335,11 +335,12 @@ export class CameraRig {
       const eye = this.pilotEye;
       const off = COCKPIT_VIEW.eyeOffset;
       const neck = 0.1;
+      const neckBack = 0.03; // 往後看時上身會略為前傾，後移量遠小於側移，眼睛才不會碰到頭枕
       this._vDesiredCam
         .set(
           eye[0] + off[0] - Math.sin(this.headYaw) * neck,
           eye[1] + off[1],
-          eye[2] + off[2] + (1 - Math.cos(this.headYaw)) * neck,
+          eye[2] + off[2] + (1 - Math.cos(this.headYaw)) * neckBack,
         )
         .applyQuaternion(pose.quaternion)
         .add(pose.rootPosition);

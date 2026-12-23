@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
+import { readGlbPoints } from './glbTestPoints';
 import { CameraRig, COCKPIT_VIEW, cockpitVerticalFov, type CameraTargetPose } from './cameraRig';
 import { PHYSICS_CONSTANTS } from '../sim/flightPhysics';
 
@@ -81,4 +82,30 @@ test('駕駛艙環視：往上可越過頭頂看到 A350 頂板，畫面上方�
   camera.updateMatrixWorld();
   const after = new THREE.Vector3(0, 6.45, -31.25).project(camera);
   assert.ok(Math.abs(after.x) < Math.abs(center.x), `往右拖後頂板應往中央移動：${center.x} → ${after.x}`);
+});
+
+test('A350 機長眼位：預設視線看得到完整的 PFD 與 ND，轉頭往後不會碰到頭枕', async () => {
+  const { A350_1000_CONFIG } = await import('../sim/aircraftConfig');
+  const read = await readGlbPoints('public/models/airbus_a350_1000.glb');
+  const camera = new THREE.PerspectiveCamera(cockpitVerticalFov(COCKPIT_VIEW.hFovDeg, 16 / 9), 16 / 9, 0.05, 1000);
+  const rig = new CameraRig(camera);
+  rig.mode = 'cockpit';
+  rig.setAircraftView(A350_1000_CONFIG.pilotEye, { chaseDist: 60, chaseHeight: 12, chaseLookAhead: 20, orbitMin: 30, orbitMax: 200, orbitRadius: 80 });
+  const pose: CameraTargetPose = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), rootPosition: new THREE.Vector3() };
+  for (let i = 0; i < 90; i++) rig.update(1 / 30, pose, 0);
+  camera.updateMatrixWorld();
+  for (const name of ['PFD_L', 'ND_L']) {
+    for (const p of read(`SLX_A350_Cockpit_${name}`)) {
+      const v = new THREE.Vector3(...p).project(camera);
+      assert.ok(v.z < 1 && Math.abs(v.x) < 1 && Math.abs(v.y) < 1, `${name} 超出畫面：${v.toArray().map((n) => n.toFixed(2))}`);
+    }
+  }
+  const seat = read('SLX_A350_Cockpit_Seat_L').filter((p) => p[1] > 5.4);
+  for (const dir of [-1, 1]) {
+    rig.beginCockpitLook(640, 360);
+    rig.dragCockpitLook(640 + dir * 4000, 360);
+    for (let i = 0; i < 90; i++) rig.update(1 / 30, pose, 0);
+    const gap = Math.min(...seat.map((p) => camera.position.distanceTo(new THREE.Vector3(...p))));
+    assert.ok(gap > 0.1, `轉頭到底時眼睛距頭枕 ${gap.toFixed(3)} m`);
+  }
 });
