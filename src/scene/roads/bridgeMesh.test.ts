@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DeckIndex, createSolidSink, deckProfile, emitDeck, emitPier, lineDistances, splitLine, type SolidSink } from './bridgeMesh';
 import { RoadKind, parseRoadTile, type RoadLine } from './roadTiles';
+import { sampleTerrainHeight, setWorldDataForTesting } from '../../sim/terrainData';
+import { loadWorldFixture } from '../../sim/worldFixture';
 
 const bridge = (pts: number[], y: number[], ends = 0, kind: number = RoadKind.motorway): RoadLine => ({ kind, bridge: true, pts: new Float32Array(pts), y: new Float32Array(y), ends });
 const indexOf = (...lines: RoadLine[]) => {
@@ -106,8 +108,8 @@ test('橋墩：由地面下方到梁底，離地太低時不放；帽梁比墩�
   assert.equal(low.index.length, 0);
 });
 
-test('道路資料 v02：臺北分塊的橋面高度合理，橋墩都在橋面下方', () => {
-  const root = new URL('../../../public/world/roads/v02/', import.meta.url);
+test('道路資料 v03：臺北分塊的橋面高度合理，橋墩都在橋面下方', () => {
+  const root = new URL('../../../public/world/roads/v03/', import.meta.url);
   const m = JSON.parse(readFileSync(new URL('manifest.json', root), 'utf8')) as { tiles: string[]; origin_x: number; origin_z: number; tile_size_m: number; unit_m: number };
   assert.ok(m.tiles.includes('8_2'));
   const buf = readFileSync(new URL('r_8_2.bin', root));
@@ -120,4 +122,40 @@ test('道路資料 v02：臺北分塊的橋面高度合理，橋墩都在橋面�
   for (const l of bridges) for (const y of l.y!) assert.ok(y > -5 && y < 1200);
   assert.ok(t.piers.length > 1000);
   for (const p of t.piers) assert.ok(decks.hit(p.x, p.z, 0.5, -1, p.y, 1), `橋墩 (${p.x}, ${p.z}) 不在橋下`);
+});
+
+test('道路資料 v03：海面上沒有平面道路，橋梁不會往海上伸出後斷頭', () => {
+  setWorldDataForTesting(loadWorldFixture());
+  const root = new URL('../../../public/world/roads/v03/', import.meta.url);
+  const m = JSON.parse(readFileSync(new URL('manifest.json', root), 'utf8')) as { origin_x: number; origin_z: number; tile_size_m: number; unit_m: number };
+  // 高雄港南側、雲林麥寮（填海造地多，v02 有數十公里道路落在海面）
+  for (const [x, z] of [[-46705, 140429], [-54500, 90000]]) {
+    const ix = Math.floor((x - m.origin_x) / m.tile_size_m);
+    const iz = Math.floor((z - m.origin_z) / m.tile_size_m);
+    const buf = readFileSync(new URL(`r_${ix}_${iz}.bin`, root));
+    const t = parseRoadTile(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer, m.origin_x + (ix + 0.5) * m.tile_size_m, m.origin_z + (iz + 0.5) * m.tile_size_m, m.unit_m);
+    const users = new Map<string, number>();
+    const key = (px: number, pz: number) => `${px},${pz}`;
+    for (const l of t.lines) if (l.kind < 20) for (let i = 0; i < l.pts.length; i += 2) users.set(key(l.pts[i], l.pts[i + 1]), (users.get(key(l.pts[i], l.pts[i + 1])) ?? 0) + 1);
+    let sea = 0;
+    let total = 0;
+    for (const l of t.lines) {
+      if (l.kind >= 20) continue;
+      if (l.bridge) {
+        for (const i of [0, l.pts.length - 2]) {
+          const [px, pz] = [l.pts[i], l.pts[i + 1]];
+          const onEdge = Math.abs(px - m.origin_x - Math.round((px - m.origin_x) / m.tile_size_m) * m.tile_size_m) < 1 || Math.abs(pz - m.origin_z - Math.round((pz - m.origin_z) / m.tile_size_m) * m.tile_size_m) < 1;
+          if (!onEdge && users.get(key(px, pz)) === 1) assert.ok(sampleTerrainHeight(px, pz) > -0.6, `橋梁在海上斷頭 (${px}, ${pz})`);
+        }
+        continue;
+      }
+      for (let i = 2; i < l.pts.length; i += 2) {
+        const len = Math.hypot(l.pts[i] - l.pts[i - 2], l.pts[i + 1] - l.pts[i - 1]);
+        total += len;
+        if (sampleTerrainHeight((l.pts[i] + l.pts[i - 2]) / 2, (l.pts[i + 1] + l.pts[i - 1]) / 2) < -0.5) sea += len;
+      }
+    }
+    assert.ok(total > 1000 && sea / total < 0.002, `海面上的平面道路 ${sea.toFixed(0)}／${total.toFixed(0)} m`);
+  }
+  setWorldDataForTesting(null);
 });

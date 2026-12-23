@@ -56,7 +56,7 @@
     "sources": [
       { "name": "地形", "dir": "world/v03/tiles", "pattern": "^t_(\\d+_\\d+)\\.bin$" },
       { "name": "衛星", "dir": "world/sat/v01", "pattern": "^t_(\\d+_\\d+)\\.webp$" },
-      { "name": "道路", "dir": "world/roads/v02", "pattern": "^r_(\\d+_\\d+)\\.bin$" }
+      { "name": "道路", "dir": "world/roads/v03", "pattern": "^r_(\\d+_\\d+)\\.bin$" }
     ]
   },
   "audio": {

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { CoastField } from './coastField';
 import type { SeaLook } from './seaState';
 import { sunGlint } from '../atmosphere/sunState';
+import { useWaterSkyLight } from '../atmosphere/skyLight';
 
 /**
  * V6 海面材質（取代 W3 寫在 terrainMesh 的海浪著色器，W3 的湧浪與白浪做法保留並擴充）：
@@ -49,6 +50,7 @@ export function createOceanMaterial(isSoftwareGl: boolean, near: CoastField, far
     transparent: true,
     opacity: 0.92,
   });
+  useWaterSkyLight(material);
 
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = uniforms.uTime;
