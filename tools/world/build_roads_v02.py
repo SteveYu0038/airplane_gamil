@@ -226,7 +226,10 @@ with tempfile.TemporaryDirectory() as td:
     a, b = os.path.join(td, 'in.f64'), os.path.join(td, 'out.f64')
     XY.tofile(a)
     subprocess.run(['node', '--import', 'tsx', os.path.join(REPO, 'tools/world/sample_terrain_heights.ts'), a, b], check=True, cwd=REPO)
-    G, CEIL = np.fromfile(b).reshape(-1, 2).T
+    G, CEIL, CUT = np.fromfile(b).reshape(-1, 3).T
+# 執行期在機場、港區與地標場地內不鋪路：橋面在進入前先降到地面，不會懸空截斷
+fixed |= CUT > 0
+LIMIT = np.where(CEIL <= -1e8, G + 0.8, np.maximum(CEIL - 4.0, G + 0.8))
 
 cond = 1 / el
 L = sparse.coo_matrix((np.concatenate((cond, cond)), (np.concatenate((ei, ej)), np.concatenate((ej, ei)))), shape=(N, N)).tocsr()
@@ -248,9 +251,9 @@ def smooth(target, length, pin=None):
     return h
 
 
-def cone(start, sign):
-    """離接地點越遠可以越高（sign=1）或越低（sign=−1）的坡度限制"""
-    fx = np.flatnonzero(fixed)
+def cone(start, sign, at=None):
+    """離 at 指定的點（預設為接地點）越遠可以越高（sign=1）或越低（sign=−1）的坡度限制"""
+    fx = np.flatnonzero(fixed if at is None else at)
     v = sign * start[fx]
     base = v.min() - 1
     w = el * eg
@@ -269,10 +272,11 @@ def cone(start, sign):
 C = smooth(np.asarray(node_c), 60)
 ground_ref = smooth(G, 90, G)
 want = np.minimum(np.maximum(ground_ref + C, cone(G, -1)), cone(G, 1))
+# 進場面限制同樣以坡度銜接，不在邊界突然下降
+bound = cone(LIMIT, 1, LIMIT < 1e8)
 across = smooth(G, 260, G)                       # 跨越河谷：兩端高度之間保持平順
 H = smooth(np.maximum(want, across), 22, G)
-limit = np.where(CEIL <= -1e8, G + 0.8, np.maximum(CEIL - 4.0, G + 0.8))
-H = np.minimum(H, limit)
+H = np.minimum(H, bound)
 near = np.minimum(1.0, (cone(np.zeros(N), 1)) / 0.6)   # 接地點附近不強制抬高
 H = np.maximum(H, G + 0.8 * near)
 H[fixed] = G[fixed]
