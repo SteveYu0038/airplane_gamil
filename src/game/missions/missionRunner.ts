@@ -15,6 +15,7 @@ import { gradeFor, scoreLanding, type LandingSample } from './landingScore';
 import type {
   LandingScore,
   MissionDefinition,
+  MissionFailCode,
   MissionFlightGoal,
   MissionGuidance,
   MissionHudState,
@@ -75,6 +76,16 @@ interface LandingState {
   liftoffAt: number | null;
 }
 
+/** 檢查點的任務進度（與飛行狀態一起保存，見 checkpoint.ts） */
+export interface MissionSnapshot {
+  def: MissionDefinition;
+  /** 正在進行的目標 */
+  index: number;
+  elapsedSec: number;
+  tookOff: boolean;
+  penalties: readonly MissionPenalty[];
+}
+
 interface FlightQueueItem {
   type: 'touchdown' | 'liftoff';
   sinkRateFpm?: number;
@@ -112,6 +123,8 @@ export class MissionRunner {
   private elapsed = 0;
   private tookOff = false;
   private penalties: MissionPenalty[] = [];
+  /** 本次任務由檢查點重試的次數 */
+  private retries = 0;
   private readonly penaltyAt = new Map<PenaltyKind, number>();
   private readonly promptAt = new Map<string, number>();
   private lastPrompt: { text: string; priority: MissionPromptPriority; at: number } | null = null;
@@ -140,7 +153,7 @@ export class MissionRunner {
       }),
       events.on('tailStrike', () => this.addPenalty('tailStrike')),
       events.on('crash', (e) => {
-        if (this.status === 'active') this.fail(`墜毀：${e.reason}`);
+        if (this.status === 'active') this.fail('crash', `墜毀：${e.reason}`);
       }),
     );
   }
@@ -167,12 +180,34 @@ export class MissionRunner {
 
   /** 開始（或重新開始）任務；呼叫端需先把飛機放到任務起點 */
   public start(def: MissionDefinition): void {
-    this.def = def;
+    this.retries = 0;
+    this.enter({ def, index: 0, elapsedSec: 0, tookOff: def.start.kind === 'air', penalties: [] });
+    this.events.emit({ type: 'missionStarted', missionId: def.id, title: def.title });
+    this.prompt(`任務開始：${def.title}。${def.summary}`, 'info');
+    this.announceObjective(null);
+  }
+
+  /** 目前進度，供檢查點保存；沒有進行中的任務時為 null */
+  public snapshot(): MissionSnapshot | null {
+    if (!this.def || this.status !== 'active') return null;
+    return { def: this.def, index: this.index, elapsedSec: this.elapsed, tookOff: this.tookOff, penalties: [...this.penalties] };
+  }
+
+  /** 由檢查點繼續；用時與扣分回到檢查點當時，成績標示為重試。呼叫端需先還原飛行狀態 */
+  public resume(snap: MissionSnapshot): void {
+    this.retries += 1;
+    this.enter(snap);
+    this.prompt('已回到檢查點，請繼續飛行。', 'info');
+    this.announceObjective(null);
+  }
+
+  private enter(snap: MissionSnapshot): void {
+    this.def = snap.def;
     this.status = 'active';
-    this.index = 0;
-    this.elapsed = 0;
-    this.tookOff = def.start.kind === 'air';
-    this.penalties = [];
+    this.index = snap.index;
+    this.elapsed = snap.elapsedSec;
+    this.tookOff = snap.tookOff;
+    this.penalties = [...snap.penalties];
     this.penaltyAt.clear();
     this.promptAt.clear();
     this.lastPrompt = null;
@@ -181,9 +216,6 @@ export class MissionRunner {
     this.queue.length = 0;
     this.lastFrame = null;
     this.resetObjectiveState();
-    this.events.emit({ type: 'missionStarted', missionId: def.id, title: def.title });
-    this.prompt(`任務開始：${def.title}。${def.summary}`, 'info');
-    this.announceObjective(null);
   }
 
   /** 放棄任務（回到自由飛行） */
@@ -215,7 +247,7 @@ export class MissionRunner {
     const t = frame.telemetry;
 
     if (t.crashed) {
-      this.fail(`墜毀：${t.crashReason ?? '未知原因'}`);
+      this.fail('crash', `墜毀：${t.crashReason ?? '未知原因'}`);
       return;
     }
 
@@ -567,7 +599,7 @@ export class MissionRunner {
     if (!this.landing.touchdown || !t.onGround) return false;
 
     if (!isOnAirportRunway(airport, frame.x, frame.z, EXCURSION_MARGIN_M) && t.groundSpeedKnots > EXCURSION_MIN_GS_KT) {
-      this.fail('衝出跑道');
+      this.fail('excursion', '衝出跑道');
       return false;
     }
     return t.groundSpeedKnots < LANDING_COMPLETE_GS_KT;
@@ -588,7 +620,7 @@ export class MissionRunner {
     const t = snap.telemetry;
     if (!this.tookOff) return;
     if (!obj || obj.kind !== 'land') {
-      this.fail('尚未完成航線就落地');
+      this.fail('earlyLanding', '尚未完成航線就落地');
       return;
     }
     if (this.landing.touchdown) return; // 彈跳後再次接地，沿用第一次的接地資料
@@ -596,12 +628,13 @@ export class MissionRunner {
     const airport = this.getAirports().find((a) => a.id === obj.airportId);
     if (!airport) return;
     if (t.gearProgress < 0.9) {
-      this.fail('未放下起落架就接地');
+      this.fail('gearUp', '未放下起落架就接地');
       return;
     }
     if (!isOnAirportRunway(airport, snap.x, snap.z, 3)) {
       const otherAirport = this.getAirports().find((a) => a.id !== airport.id && isOnAirportRunway(a, snap.x, snap.z, 3));
-      this.fail(otherAirport ? `降落在錯誤的機場（目標：${obj.airportName}）` : '未在跑道上接地');
+      if (otherAirport) this.fail('wrongAirport', `降落在錯誤的機場（目標：${obj.airportName}）`);
+      else this.fail('offRunway', '未在跑道上接地');
       return;
     }
 
@@ -767,12 +800,14 @@ export class MissionRunner {
       penalties,
       landing,
       failReason: null,
+      failCode: null,
+      retries: this.retries,
     };
     this.prompt(`任務完成！評等 ${grade}，得分 ${score}`, 'info');
     this.events.emit({ type: 'missionCompleted', missionId: def.id, score, grade });
   }
 
-  private fail(reason: string): void {
+  private fail(code: MissionFailCode, reason: string): void {
     const def = this.def;
     if (!def || this.status !== 'active') return;
     this.status = 'failed';
@@ -788,6 +823,8 @@ export class MissionRunner {
       penalties,
       landing: null,
       failReason: reason,
+      failCode: code,
+      retries: this.retries,
     };
     this.prompt(`任務失敗：${reason}`, 'warning');
     this.events.emit({ type: 'missionFailed', missionId: def.id, reason });

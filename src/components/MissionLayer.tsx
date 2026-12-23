@@ -3,7 +3,7 @@ import { CheckCircle2, ChevronUp, Circle, Flag, ListChecks, Navigation, Play, Ro
 import type { FlightEngine } from '../scene/FlightEngine';
 import { AIRCRAFT_CATALOG, type BuiltInAircraftId } from '../sim/aircraftCatalog';
 import { formatClock } from '../game/missions/missionRunner';
-import { loadMissionRecords, saveMissionResult, type MissionRecords } from '../game/missions/missionRecords';
+import { loadMissionRecords, recordWithBest, saveMissionResult, type MissionRecords } from '../game/missions/missionRecords';
 import { nextTutorialMission, orderMissionsForMenu } from '../game/missions/missionCatalog';
 import {
   DIFFICULTY_LABELS,
@@ -145,11 +145,11 @@ export const MissionLayer: React.FC<MissionLayerProps> = ({ engineRef, menu, inF
         <MissionTracker hud={hud} onAbort={() => engineRef.current?.abortMission()} onRestart={() => engineRef.current?.resetAircraft()} />
       )}
 
-      {inFlight && (status === 'completed' || status === 'failed') && hud?.result && !menuOpen && (
+      {inFlight && status === 'completed' && hud?.result && !menuOpen && (
         <MissionResultPanel
           title={hud.title}
           result={hud.result}
-          record={records[hud.result.missionId]}
+          best={recordWithBest(records[hud.result.missionId])}
           newBest={newBest}
           onRetry={() => engineRef.current?.resetAircraft()}
           onMenu={onOpenMenu}
@@ -394,8 +394,10 @@ const MissionMenu: React.FC<{
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[13px] font-semibold">{m.title}</span>
-                        {rec && rec.completions > 0 ? (
+                        {recordWithBest(rec) ? (
                           <span className={`text-sm font-bold font-telemetry ${GRADE_STYLES[rec.bestGrade]}`}>{rec.bestGrade}</span>
+                        ) : rec && rec.completions > 0 ? (
+                          <span className="text-[11px] text-fuchsia-200/85">重試完成</span>
                         ) : (
                           <span className="text-[10px] text-fuchsia-200/40">未完成</span>
                         )}
@@ -438,7 +440,7 @@ const MissionMenu: React.FC<{
                   <span>起點：{selected.start.label}</span>
                   <span>難度：{DIFFICULTY_LABELS[selected.difficulty]}</span>
                   {selected.parTimeSec && <span>標準時間：{formatClock(selected.parTimeSec)}</span>}
-                  {records[selected.id]?.completions ? (
+                  {recordWithBest(records[selected.id]) ? (
                     <span>
                       最佳：{records[selected.id].bestScore} 分（{records[selected.id].bestGrade}，{formatClock(records[selected.id].bestTimeSec)}）
                     </span>
@@ -507,40 +509,42 @@ const MissionMenu: React.FC<{
 const MissionResultPanel: React.FC<{
   title: string;
   result: MissionResult;
-  record: MissionRecords[string] | undefined;
+  /** 正式成績；沒有時為 null */
+  best: MissionRecords[string] | null;
   newBest: boolean;
   onRetry: () => void;
   onMenu: () => void;
   onClose: () => void;
-}> = ({ title, result, record, newBest, onRetry, onMenu, onClose }) => (
+}> = ({ title, result, best, newBest, onRetry, onMenu, onClose }) => (
   <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/45 pointer-events-auto" role="dialog" aria-modal="true" aria-label="任務結算" data-testid="mission-result">
     <div className="w-[min(460px,calc(100vw-24px))] max-h-[88vh] overflow-y-auto bg-[#0c0712]/96 border border-fuchsia-400/50 text-fuchsia-50 shadow-2xl">
       <div className="px-4 py-3 border-b border-fuchsia-400/30">
-        <div className="text-[10px] tracking-widest text-fuchsia-300/80">{result.success ? 'MISSION COMPLETE' : 'MISSION FAILED'}</div>
+        <div className="text-[10px] tracking-widest text-fuchsia-300/80">MISSION COMPLETE</div>
         <h2 className="text-base font-semibold">{title}</h2>
       </div>
 
       <div className="px-4 py-3 flex items-center gap-4 border-b border-fuchsia-400/20">
-        <div className={`text-5xl font-bold font-telemetry ${result.success ? GRADE_STYLES[result.grade] : 'text-rose-300'}`} data-testid="mission-grade">
-          {result.success ? result.grade : '✕'}
+        <div className={`text-5xl font-bold font-telemetry ${GRADE_STYLES[result.grade]}`} data-testid="mission-grade">
+          {result.grade}
         </div>
         <div className="text-xs space-y-0.5">
-          {result.success ? (
-            <div className="text-lg font-semibold">
-              {result.score} <span className="text-xs font-normal text-fuchsia-200/70">/ 100 分</span>
-            </div>
-          ) : (
-            <div className="text-sm font-semibold text-rose-200">{result.failReason}</div>
-          )}
+          <div className="text-lg font-semibold">
+            {result.score} <span className="text-xs font-normal text-fuchsia-200/70">/ 100 分</span>
+          </div>
           <div className="text-fuchsia-200/75">用時 {formatClock(result.elapsedSec)}</div>
-          {result.success && newBest && (
+          {result.retries > 0 && (
+            <div className="text-amber-200" data-testid="mission-retried">
+              由檢查點重試 {result.retries} 次，不列入最佳紀錄
+            </div>
+          )}
+          {newBest && (
             <div className="flex items-center gap-1 text-amber-300">
               <Trophy className="w-3.5 h-3.5" /> 新紀錄！
             </div>
           )}
-          {record && record.completions > 0 && !newBest && (
+          {best && !newBest && (
             <div className="text-fuchsia-200/60">
-              最佳 {record.bestScore} 分（{record.bestGrade}）
+              最佳 {best.bestScore} 分（{best.bestGrade}）
             </div>
           )}
         </div>

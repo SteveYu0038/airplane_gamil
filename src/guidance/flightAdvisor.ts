@@ -98,7 +98,7 @@ export function adviseFlight(ctx: AdvisorContext): AdvisorResult {
 
   switch (ctx.phase) {
     case 'crashed':
-      next = { text: '飛機已損毀，按 R 重置', keyHint: 'R' };
+      next = { text: '飛機已損毀，按 R 重新開始', keyHint: 'R' };
       break;
 
     case 'parked':

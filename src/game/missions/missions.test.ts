@@ -22,7 +22,7 @@ import { bearingDeg, glideAltitudeFt, pointOnCenterline, runwayDesignator, runwa
 import { gradeFor, scoreLanding } from './landingScore';
 import { buildMissionCatalog, missionSpawnSpec, nextTutorialMission, orderMissionsForMenu } from './missionCatalog';
 import { loadWorldFixture } from '../../sim/worldFixture';
-import { mergeMissionResult, sanitizeRecords } from './missionRecords';
+import { mergeMissionResult, recordWithBest, sanitizeRecords } from './missionRecords';
 import { MissionRunner, type MissionFrame } from './missionRunner';
 import type { MissionDefinition, MissionResult } from './missionTypes';
 
@@ -455,6 +455,8 @@ test('任務紀錄：保留最佳成績、累計次數，並略過格式錯誤�
     penalties: [],
     landing: null,
     failReason: null,
+    failCode: null,
+    retries: 0,
   };
   let { records, isNewBest } = mergeMissionResult({}, ok);
   assert.equal(isNewBest, true);
@@ -466,6 +468,36 @@ test('任務紀錄：保留最佳成績、累計次數，並略過格式錯誤�
   assert.equal(records.m.attempts, 3);
   assert.equal(records.m.bestTimeSec, 100);
   assert.deepEqual(sanitizeRecords({ a: { bestScore: 'x' }, b: records.m, c: null }), { b: records.m });
+  // 舊版紀錄沒有 retryCompletions：視為全部是正式成績
+  const { retryCompletions: _, ...legacy } = records.m;
+  assert.deepEqual(sanitizeRecords({ b: legacy }), { b: records.m });
+});
+
+test('任務紀錄：由檢查點重試完成的成績計入完成次數，不列入最佳紀錄', () => {
+  const retried: MissionResult = {
+    missionId: 'm',
+    success: true,
+    score: 95,
+    grade: 'S',
+    elapsedSec: 80,
+    qualityScore: 100,
+    penalties: [],
+    landing: null,
+    failReason: null,
+    failCode: null,
+    retries: 1,
+  };
+  let { records, isNewBest } = mergeMissionResult({}, retried);
+  assert.equal(isNewBest, false);
+  assert.equal(records.m.completions, 1);
+  assert.equal(recordWithBest(records.m), null);
+  // 之後正式完成一次，即使分數較低也是第一筆正式成績
+  ({ records, isNewBest } = mergeMissionResult(records, { ...retried, score: 60, grade: 'C', retries: 0 }));
+  assert.equal(isNewBest, true);
+  assert.equal(recordWithBest(records.m)?.bestScore, 60);
+  ({ records, isNewBest } = mergeMissionResult(records, retried));
+  assert.equal(isNewBest, false);
+  assert.equal(records.m.bestScore, 60);
 });
 
 test('新手教學路徑：依序 1～4 為起飛、基本操控、起落航線、進場', () => {

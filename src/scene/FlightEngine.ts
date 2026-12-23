@@ -3,6 +3,7 @@ import {
   computeFlightTelemetry,
   createInitialAircraftState,
   cycleAutobrake,
+  cloneAircraftState,
   cycleFlaps,
   FIXED_TIME_STEP,
   setControlLaw,
@@ -64,7 +65,9 @@ import { hudWeatherLook, nextHudMode, type HudColor, type HudMode, type HudWaypo
 import { DEFAULT_AUDIO_VOLUMES, speechSynthesisVolume, type AudioVolumes, type SoundZone } from '../audio/audioMath';
 import { buildSoundZones } from '../audio/soundZones';
 import { CAMERA_MODES, CameraRig, type CameraMode, type CameraTargetPose } from './cameraRig';
+import { CheckpointRecorder } from '../game/checkpoint';
 import { EventBus } from '../game/eventBus';
+import { explainFailure, type FlightFailure } from '../game/failure';
 import type { GameEvent } from '../game/gameEvents';
 import type { NavPose } from '../game/navMath';
 import { PerfMonitor, type FullPerfStats } from '../game/perfMonitor';
@@ -164,6 +167,8 @@ export class FlightEngine {
   private readonly audio: GameAudio;
   /** 飛行任務（訂閱上方事件判定進度，並發送任務事件） */
   public readonly missions = new MissionRunner(this.events, getAirports);
+  /** 失敗後重試用的檢查點 */
+  private readonly checkpoints = new CheckpointRecorder();
   /** 任務目標的 3D 標記 */
   private readonly missionMarker = new MissionMarker();
   /** 3D 手動飛行輔助走廊與導入點浮標 */
@@ -659,8 +664,43 @@ export class FlightEngine {
     this.missions.clear();
   }
 
+  /** 墜毀或任務失敗，等待玩家選擇重試方式 */
+  public hasFailure(): boolean {
+    return this.physics.crashed || this.missions.getStatus() === 'failed';
+  }
+
+  /** 失敗畫面的內容；沒有失敗時為 null */
+  public describeFailure(): FlightFailure | null {
+    if (!this.hasFailure()) return null;
+    const failed = this.missions.getStatus() === 'failed';
+    const result = failed ? this.missions.getResult() : null;
+    return {
+      ...explainFailure({
+        crash: this.physics.crashInfo,
+        failCode: result?.failCode ?? null,
+        failReason: result?.failReason ?? null,
+        config: this.physics.config,
+        guide: this.currentAircraft.guideSpeeds,
+      }),
+      crashed: this.physics.crashed,
+      missionTitle: failed ? (this.missions.definition?.title ?? null) : null,
+      checkpointLabel: this.checkpoints.best(this.physics.simTime)?.label ?? null,
+    };
+  }
+
+  /** 由最近的檢查點繼續；沒有檢查點時回傳 false */
+  public retryFromCheckpoint(): boolean {
+    const point = this.checkpoints.best(this.physics.simTime);
+    if (!point) return false;
+    this.respawn(cloneAircraftState(point.state));
+    this.checkpoints.keep(point);
+    if (point.mission) this.missions.resume(point.mission);
+    return true;
+  }
+
   private respawn(state: AircraftPhysicsState): void {
     this.physics = state;
+    this.checkpoints.reset();
     this.pilot.reset();
     this.timeWarp.reset();
     this.weather.applyToPhysics(true);
@@ -1040,6 +1080,7 @@ export class FlightEngine {
 
     if (!paused) {
       this.missions.update({ dt: simDt, x: this.physics.position.x, z: this.physics.position.z, telemetry, touchdown });
+      this.checkpoints.update(this.physics, telemetry, this.missions);
     }
     this.interp.interpolate(this.physics, this.stepper.alpha);
 

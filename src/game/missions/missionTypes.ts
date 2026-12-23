@@ -146,6 +146,9 @@ export interface MissionPenalty {
   points: number;
 }
 
+/** 任務失敗的種類（失敗說明用） */
+export type MissionFailCode = 'crash' | 'earlyLanding' | 'gearUp' | 'wrongAirport' | 'offRunway' | 'excursion';
+
 export interface MissionResult {
   missionId: string;
   success: boolean;
@@ -159,6 +162,9 @@ export interface MissionResult {
   landing: LandingScore | null;
   /** 失敗原因（success = false 時） */
   failReason: string | null;
+  failCode: MissionFailCode | null;
+  /** 本次由檢查點重試的次數；大於 0 時不列入最佳紀錄 */
+  retries: number;
 }
 
 export type MissionPromptPriority = 'info' | 'warning';

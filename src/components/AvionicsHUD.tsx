@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertTriangle, RotateCcw } from 'lucide-react';
+import { AlertTriangle } from 'lucide-react';
 import { headingDiff } from '../guidance/navMath';
 import { AUTOBRAKE_LABELS, FLAP_LABELS, type FlightTelemetry } from '../sim/flightPhysics';
 import type { CameraMode } from '../scene/FlightEngine';
@@ -7,7 +7,6 @@ import type { CameraMode } from '../scene/FlightEngine';
 interface AvionicsHUDProps {
   telemetry: FlightTelemetry;
   cameraMode: CameraMode;
-  onReset: () => void;
   aircraftName?: string;
   flapLabels?: readonly string[];
   targetHeadingDeg?: number | null;
@@ -34,7 +33,6 @@ function formatHeadingLabel(deg: number): string {
 export const AvionicsHUD: React.FC<AvionicsHUDProps> = ({
   telemetry,
   cameraMode,
-  onReset,
   aircraftName,
   flapLabels,
   targetHeadingDeg = null,
@@ -684,35 +682,6 @@ export const AvionicsHUD: React.FC<AvionicsHUDProps> = ({
         {/* 只列固定按鍵；操作建議統一由「下一步」與教練顯示，避免各自給出不同指示 */}
         <span className="text-cyan-300 hidden md:inline">F／V 襟翼 · G 起落架 · C 切換視角 · H 重複提示</span>
       </div>
-
-      {/* Crash Recovery Modal Overlay */}
-      {telemetry.crashed && (
-        <div className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-[#040c10]/65">
-          <div className="w-full max-w-sm p-6 bg-[#071920]/95 border border-amber-400/70 text-center shadow-2xl">
-            <div className="flex justify-center mb-3">
-              <AlertTriangle className="w-10 h-10 text-amber-400" />
-            </div>
-            <h2 className="text-xl font-bold text-amber-200 font-avionics mb-1.5">
-              機體觸地受損
-            </h2>
-            <p className="text-sm text-amber-100 mb-1.5">{telemetry.crashReason ?? '機體受損'}</p>
-            <p className="text-sm text-emerald-100/80 mb-5">
-              可立即重置客機返回出發跑道起點重新起飛。
-            </p>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onReset();
-              }}
-              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm transition-colors cursor-pointer"
-            >
-              <RotateCcw className="w-4 h-4" />
-              <span>重置至跑道起點 (R)</span>
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   );
 };
