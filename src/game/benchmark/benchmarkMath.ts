@@ -111,8 +111,8 @@ const MIPMAP_FACTOR = 4 / 3;
 
 /**
  * 估算執行期顯示記憶體（位元組）。依程式設定推算，不是驅動程式回報值：
- * - 合成器：半浮點色彩 8 B／像素 × 取樣數、深度 4 B × 取樣數、解析用乒乓緩衝 2 × 8 B；
- *   N8AO 以 3 張半浮點緩衝估算（半解析度為 1/4 像素），泛光 mip 鏈約 1/3 張，SMAA 2 張 RGBA8。
+ * - 合成器：場景影像半浮點色彩 8 B＋深度 4 B／像素，多重取樣時另加同規格 × 取樣數（第六輪起只有一張多重取樣緩衝）；
+ *   N8AO 為 1 張全解析度輸出加 3 張半浮點緩衝（半解析度為 1/4 像素），泛光 mip 鏈約 1/3 張，SMAA 2 張 RGBA8。
  * - 未啟用合成器：畫布 RGBA8＋深度，antialias 時 × 4。
  * - 陰影圖：深度 4 B＋色彩 4 B／像素（保守）。
  * - 衛星分塊：RGBA8 含 mipmap。
@@ -121,10 +121,8 @@ export function estimateGpuMemory(i: GpuMemoryInputs): GpuMemoryEstimate {
   const px = Math.max(0, i.bufferWidth) * Math.max(0, i.bufferHeight);
   let rt: number;
   if (i.postFx) {
-    const samples = Math.max(1, i.multisampling);
-    rt = px * (8 * samples + 4 * samples + 2 * 8);
-    if (i.ao === 'full') rt += px * 3 * 8;
-    else if (i.ao === 'half') rt += (px / 4) * 3 * 8;
+    rt = px * (8 + 4) * (1 + (i.multisampling > 0 ? i.multisampling : 0));
+    if (i.ao !== 'off') rt += px * 8 + px * 3 * 8 * (i.ao === 'half' ? 0.25 : 1);
     if (i.bloom) rt += (px * 8) / 3;
     if (i.multisampling === 0) rt += px * 2 * 4;
   } else {
@@ -176,7 +174,7 @@ export interface BenchEnvironment {
   startedAt: string;
   timing: BenchTiming;
   /** 量測模式（舊報告沒有此欄＝standard） */
-  mode?: 'standard' | 'ablate';
+  mode?: 'standard' | 'ablate' | 'ablate-runway';
 }
 
 export interface BenchReport {
@@ -220,7 +218,7 @@ export function segmentQualityLabel(r: BenchSegmentResult): string {
 export function formatReportMarkdown(report: BenchReport): string {
   const e = report.env;
   const lines = [
-    `效能基準${e.mode === 'ablate' ? '（拆解）' : ''} ${e.startedAt}｜${e.build}`,
+    `效能基準${e.mode && e.mode !== 'standard' ? '（拆解）' : ''} ${e.startedAt}｜${e.build}`,
     `GPU：${e.gpu}｜螢幕像素比 ${e.devicePixelRatio}｜螢幕 ${e.screen}｜視窗 ${e.viewport}${e.softwareGl ? '｜軟體繪製' : ''}`,
     '',
     '| 場景 | 畫質 | fps | 平均 ms | P95 ms | P99 ms | 卡頓幀 | 繪製呼叫（平均／最高） | 三角面（最高） | 顯示記憶體估算 MiB | 達標 |',

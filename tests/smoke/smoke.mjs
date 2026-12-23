@@ -661,7 +661,7 @@ try {
     }
   }
 
-  // 13k. S5 拆解量測：?bench=ablate-fast&postfx=1 在台北進場「高」畫質逐項關閉（postfx=1 讓軟體繪製也套用覆寫），共 12 段
+  // 13k. S5 拆解量測：?bench=ablate-fast&postfx=1 在台北進場「高」畫質逐項關閉（postfx=1 讓軟體繪製也套用覆寫），共 14 段
   {
     const abPage = await browser.newPage({ viewport: { width: 960, height: 540 } });
     const abErrors = [];
@@ -689,8 +689,8 @@ try {
       };
     });
     await abPage.close();
-    if (state === 'done' && summary.mode === 'ablate' && summary.segments === 12 && summary.variants === 12 && summary.postfxOff && summary.rows === 12 && abErrors.length === 0) {
-      pass('拆解量測：12 個變體完成，後處理覆寫生效');
+    if (state === 'done' && summary.mode === 'ablate' && summary.segments === 14 && summary.variants === 14 && summary.postfxOff && summary.rows === 14 && abErrors.length === 0) {
+      pass('拆解量測：14 個變體完成，後處理覆寫生效');
     } else {
       fail(`拆解量測異常：狀態 ${state}、${JSON.stringify(summary)}、錯誤 ${abErrors.slice(0, 2).join(' | ')}`);
     }
