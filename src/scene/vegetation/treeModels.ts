@@ -1,6 +1,6 @@
 // 全島植被的樹木模型（近景 3D）與遠景樹圖集烘焙。第五輪第四批起改為「樹幹＋枝葉卡片」。
 //
-// - 模型以公尺為單位、樹根在原點。樹冠由數十片枝葉卡片組成，貼圖為 foliage.webp（tools/vegetation/bake_foliage_atlas.py）。
+// - 模型以公尺為單位、樹根在原點。樹冠由數十片枝葉卡片組成，貼圖為 foliage_v02.webp（tools/vegetation/bake_foliage_atlas.py）。
 // - 樹冠法線以「由樹冠中心向外」為主、卡片本身的方向為輔：受光柔和，又保有葉叢的明暗變化。
 // - 頂點顏色＝樹種基色 × 環境光遮蔽（樹冠內側、下方較暗）；vegLeaf＝樹冠的遮蔽值（樹幹為 0）。
 // - 遠景圖集：同一批模型在初始化時由 4 個方位 × 3 個仰角烘焙出顏色與法線，遠景面片依視角取用，受光與近景一致。
@@ -18,8 +18,11 @@ export interface TreeModel {
   foliage: THREE.Color;
 }
 
-/** foliage.webp 的格（4 欄 × 2 列） */
-export const TILE = { broadA: 0, broadB: 1, conifer: 2, pine: 3, frond: 4, bamboo: 5, shrub: 6, bark: 7 } as const;
+/** foliage_v02.webp 的格（4 欄 × 3 列，每格 512²） */
+export const TILE = { broadA: 0, broadB: 1, conifer: 2, pine: 3, frond: 4, bamboo: 5, shrub: 6, bark: 7, casuarina: 8, acacia: 9, pandanus: 10, coconut: 11 } as const;
+export const FOLIAGE_COLS = 4;
+export const FOLIAGE_ROWS = 3;
+export const FOLIAGE_TILE_PX = 512;
 /** 貼圖每格正規化後的線性平均亮度（與烘焙腳本的 MEAN 一致） */
 export const FOLIAGE_MEAN = 0.3;
 
@@ -29,8 +32,14 @@ export const SPECIES_MODELS: Readonly<Record<Species, readonly number[]>> = {
   [Species.Conifer]: [3, 4],
   [Species.Palm]: [5],
   [Species.Bamboo]: [6],
+  [Species.Pine]: [4],
+  [Species.Casuarina]: [7],
+  [Species.CasuarinaWind]: [8],
+  [Species.Acacia]: [9],
+  [Species.Pandanus]: [10],
+  [Species.Coconut]: [11],
 };
-export const MODEL_COUNT = 7;
+export const MODEL_COUNT = 12;
 
 /** 可重現的亂數（mulberry32） */
 function random(seed: number): () => number {
@@ -72,8 +81,8 @@ class Builder {
     this.pos.push(p.x, p.y, p.z);
     this.nor.push(n.x, n.y, n.z);
     // 內縮 3 個像素，避免 mipmap 取到相鄰格
-    const m = 3 / 512;
-    this.uv.push(((tile % 4) + m + (1 - 2 * m) * u) / 4, 1 - (Math.floor(tile / 4) + 1 - m - (1 - 2 * m) * v) / 2);
+    const m = 3 / FOLIAGE_TILE_PX;
+    this.uv.push(((tile % FOLIAGE_COLS) + m + (1 - 2 * m) * u) / FOLIAGE_COLS, 1 - (Math.floor(tile / FOLIAGE_COLS) + 1 - m - (1 - 2 * m) * v) / FOLIAGE_ROWS);
     this.col.push(c.r * shade, c.g * shade, c.b * shade);
     this.leaf.push(leaf);
     return this.pos.length / 3 - 1;
@@ -376,8 +385,143 @@ function bamboo(): TreeModel {
   return b.build(7.4, leaf);
 }
 
+/**
+ * 木麻黃：主幹直立、樹冠狹長而疏鬆，枝條斜上、綠色小枝下垂。
+ * 樹高取海岸造林樣區的平均值 8.6～13.0 m（來源見 docs/coastal-trees-r6f.md）。
+ */
+function casuarina(): TreeModel {
+  const b = new Builder(random(97));
+  const leaf = srgb(0x4a5a41);
+  const bark = srgb(0x7d7064);
+  const H = 10.8;
+  const trunk = (y: number) => V(0.2 * Math.sin(y * 0.42), y, 0.16 * Math.sin(y * 0.31 + 1.2));
+  b.limb([trunk(-0.6), trunk(3.2), trunk(6.8), trunk(H - 0.8)], 0.17, 0.03, 6, bark, 0.5);
+  const N = 30;
+  for (let i = 0; i < N; i++) {
+    const k = i / (N - 1);
+    const y = 1.7 + (H - 2.9) * k;
+    const a = i * 2.39996 + b.between(-0.35, 0.35);
+    // 樹冠最寬處約在三分之一高度，往上逐漸收尖；長短不一，輪廓參差
+    const L = (0.4 + 2.05 * Math.pow(Math.sin(Math.PI * Math.min(1, 0.24 + 0.74 * k)), 0.9)) * b.between(0.6, 1.25);
+    const dir = V(Math.cos(a), 0, Math.sin(a));
+    const o = trunk(y);
+    const lift = b.between(0.5, 0.95) + 0.6 * k;
+    const tip = V(o.x + dir.x * L, y + L * lift, o.z + dir.z * L);
+    if (k < 0.7 && i % 3 !== 2) b.limb([o, V(o.x + dir.x * L * 0.5, y + L * lift * 0.4, o.z + dir.z * L * 0.5), tip], 0.04, 0.01, 3, bark, 0.6);
+    // 每根枝條三片枝葉，各朝不同方向，由任何角度看都有疏密
+    for (let j = 0; j < 3; j++) {
+      const t = [0.45, 0.95, 0.8][j];
+      const w = a + [0.2, 1.4, -1.15][j] + b.between(-0.3, 0.3);
+      const h = b.between(0.8, 1.15) * (1 - 0.3 * k);
+      const p = V(o.x + dir.x * L * t, y + L * lift * t + h * 0.5, o.z + dir.z * L * t);
+      const up = V(dir.x * 0.5, 1, dir.z * 0.5).normalize();
+      const x = V(-Math.sin(w), 0, Math.cos(w));
+      x.addScaledVector(up, -x.dot(up)).normalize();
+      b.card(p, x.multiplyScalar(h * 0.85), up.multiplyScalar(h * 1.2), TILE.casuarina, leaf, (q) => V(q.x, 0.75 + (q.y - 6) * 0.1, q.z).normalize(), (q) => 0.5 + 0.5 * THREE.MathUtils.clamp(0.25 + (0.45 * Math.hypot(q.x, q.z)) / 2.2 + 0.35 * (q.y / H), 0, 1));
+    }
+  }
+  // 樹梢
+  for (const a of [0.4, 1.9]) b.card(V(trunk(H).x, H + 0.1, trunk(H).z), V(Math.cos(a) * 0.5, 0, Math.sin(a) * 0.5), V(0, 1.0, 0), TILE.casuarina, leaf, (q) => V(q.x, 0.9, q.z).normalize(), () => 1);
+  return b.build(6.2, leaf);
+}
+
+/** 第一線的木麻黃：長年受同一方向強風，樹幹傾斜、枝條集中在下風側（模型的 +X），迎風面只剩短枝 */
+function casuarinaWind(): TreeModel {
+  const b = new Builder(random(101));
+  const leaf = srgb(0x4e5c42);
+  const bark = srgb(0x85796c);
+  const H = 8.2;
+  const trunk = (t: number) => V(0.35 * t + 2.3 * t * t, H * (0.98 * t - 0.12 * t * t), 0.22 * Math.sin(t * 5));
+  b.limb([trunk(-0.05), trunk(0.3), trunk(0.6), trunk(0.92)], 0.2, 0.04, 6, bark, 0.5);
+  for (let i = 0; i < 24; i++) {
+    const k = i / 23;
+    const t = 0.26 + 0.7 * k;
+    const o = trunk(t);
+    // 方位集中在下風側 ±100°
+    const a = Math.sin(i * 2.39996) * 1.75;
+    const lee = 0.5 + 0.5 * Math.cos(a);
+    const L = (0.6 + 2.1 * lee) * b.between(0.75, 1.15) * (1 - 0.35 * k);
+    const dir = V(Math.cos(a), 0, Math.sin(a));
+    const lift = 0.22 + 0.3 * k;
+    const tip = V(o.x + dir.x * L, o.y + L * lift, o.z + dir.z * L);
+    if (i % 5 !== 4) b.limb([o, V((o.x + tip.x) / 2, o.y + L * lift * 0.65, (o.z + tip.z) / 2), tip], 0.055, 0.012, 3, bark, 0.6);
+    for (let j = 0; j < 3; j++) {
+      const s = [0.55, 1.0, 0.85][j];
+      const w = a + [0.2, 1.4, -1.0][j] + b.between(-0.3, 0.3);
+      const h = b.between(0.75, 1.05);
+      const p = V(o.x + dir.x * L * s, o.y + L * lift * s + h * 0.25, o.z + dir.z * L * s);
+      // 小枝順風倒向下風側
+      const up = V(0.75, 1, dir.z * 0.25).normalize();
+      const x = V(-Math.sin(w), 0, Math.cos(w));
+      x.addScaledVector(up, -x.dot(up)).normalize();
+      b.card(p, x.multiplyScalar(h), up.multiplyScalar(h), TILE.casuarina, leaf, (q) => V(q.x - 1.6, 1.5 + (q.y - 5) * 0.2, q.z).normalize(), (q) => 0.5 + 0.5 * THREE.MathUtils.clamp(0.2 + 0.7 * (q.y / H) + 0.1 * lee, 0, 1));
+    }
+  }
+  return b.build(5.2, leaf);
+}
+
+/** 相思樹：樹幹低處分叉、樹冠圓而細密，常成片生長在低海拔山坡與離島 */
+function acacia(): TreeModel {
+  const b = new Builder(random(107));
+  const leaf = srgb(0x566b2f);
+  const bark = srgb(0x6a6158);
+  const blobs: Blob[] = [
+    { c: V(0.3, 7.6, 0.1), r: 2.5, ry: 1.9 },
+    { c: V(2.4, 6.3, 0.9), r: 2.0, ry: 1.5 },
+    { c: V(-2.2, 6.6, -0.5), r: 2.1, ry: 1.6 },
+    { c: V(-0.5, 6.0, 2.4), r: 1.9, ry: 1.4 },
+    { c: V(0.7, 5.8, -2.4), r: 2.0, ry: 1.4 },
+  ];
+  b.limb([V(0, -0.6, 0), V(0.15, 1.1, 0.05), V(0.05, 2.3, 0)], 0.3, 0.22, 6, bark, 0.5);
+  for (const k of blobs) b.limb([V(0.05, 2.1, 0), V(k.c.x * 0.5, 4.1, k.c.z * 0.5), V(k.c.x * 0.9, k.c.y, k.c.z * 0.9)], 0.16, 0.04, 4, bark, 0.65);
+  foliageOnBlobs(b, blobs, 6.4, [1.6, 2.2], [TILE.acacia], leaf, V(0, 5.2, 0), 4.4);
+  undergrowth(b, 3, 1.8, leaf);
+  return b.build(6.2, leaf);
+}
+
+/** 林投：多莖叢生、莖頂各有一叢帶狀葉，貼近沙灘與礁岩海岸成片生長；樣區平均樹高 2.6 m */
+function pandanus(): TreeModel {
+  const b = new Builder(random(109));
+  const leaf = srgb(0x5d7340);
+  const bark = srgb(0x8b8272);
+  for (let i = 0; i < 10; i++) {
+    const a = i * 2.39996;
+    const r = 1.75 * Math.sqrt((i + 0.3) / 10);
+    const h = b.between(0.55, 1.5) * (1.15 - 0.28 * r);
+    const top = V(Math.cos(a) * r, h, Math.sin(a) * r);
+    b.limb([V(top.x * 0.45, -0.3, top.z * 0.45), V(top.x * 0.8, h * 0.5, top.z * 0.8), top], 0.07, 0.06, 4, bark, 0.5);
+    const s = b.between(0.85, 1.1);
+    for (let j = 0; j < 3; j++) {
+      const w = a + (j * Math.PI) / 3 + b.between(-0.2, 0.2);
+      const up = V(Math.cos(a) * 0.28 * r, 1, Math.sin(a) * 0.28 * r).normalize();
+      const x = V(-Math.sin(w), 0, Math.cos(w));
+      x.addScaledVector(up, -x.dot(up)).normalize();
+      b.card(V().copy(top).addScaledVector(up, 0.44 * s), x.multiplyScalar(s), V().copy(up).multiplyScalar(s), TILE.pandanus, leaf, (q) => V(q.x * 0.5, 1.4, q.z * 0.5).normalize(), (q) => 0.45 + 0.55 * THREE.MathUtils.clamp(q.y / 2.2, 0, 1));
+    }
+  }
+  return b.build(1.4, leaf);
+}
+
+/** 椰子：樹幹細長微彎、頂端一大叢下垂的羽狀葉（南部海岸與海邊聚落） */
+function coconut(): TreeModel {
+  const b = new Builder(random(113));
+  const bark = srgb(0x978c7c);
+  const leaf = srgb(0x5d7a33);
+  const top = V(1.1, 9.6, 0.2);
+  b.limb([V(0, -0.5, 0), V(0.2, 0.6, 0), V(0.75, 4.6, 0.1), top], 0.27, 0.13, 6, bark, 0.65);
+  for (let k = 0; k < 15; k++) {
+    const a = k * 2.39996;
+    const rise = 1 - k / 14;
+    const L = b.between(3.5, 4.3);
+    const out = 0.62 + 0.38 * (1 - rise);
+    const path = [0, 0.28, 0.62, 1].map((t) => V(top.x + Math.cos(a) * L * t * out, top.y + Math.sin(t * 2.0) * (0.25 + 1.9 * rise) - t * t * (2.6 - 1.5 * rise), top.z + Math.sin(a) * L * t * out));
+    b.ribbon(path, V(-Math.sin(a), 0, Math.cos(a)), 0.95, TILE.coconut, leaf, (p) => V((p.x - top.x) * 0.5, 1.3, (p.z - top.z) * 0.5).normalize(), (t) => 0.6 + 0.4 * t, 0.5);
+  }
+  return b.build(9.4, leaf);
+}
+
 export function buildTreeModels(): TreeModel[] {
-  return [broadleafRound(), broadleafWide(), broadleafTall(), coniferCone(), coniferLayered(), palm(), bamboo()];
+  return [broadleafRound(), broadleafWide(), broadleafTall(), coniferCone(), coniferLayered(), palm(), bamboo(), casuarina(), casuarinaWind(), acacia(), pandanus(), coconut()];
 }
 
 /** 遠景圖集：列＝模型，欄＝仰角 × 方位 */

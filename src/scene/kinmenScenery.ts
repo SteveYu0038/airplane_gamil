@@ -1,21 +1,10 @@
 import * as THREE from 'three';
-import {
-  LANDCOVER,
-  getWorldLayout,
-  isInAirfield,
-  isInAnyRunwayCorridor,
-  sampleLandcover,
-  sampleTerrainHeight,
-  sampleTerrainSlope,
-  type WorldBridge,
-} from '../sim/terrainData';
+import { getWorldLayout, sampleTerrainHeight, type WorldBridge } from '../sim/terrainData';
 
 /**
- * 離島區域景物（world_layout regions / bridges）：
+ * 離島區域景物（world_layout bridges）：
  * - 跨海大橋（金門大橋；v04 起含澎湖跨海大橋，style = girder 時為無橋塔的連續梁）：引橋墩柱、橋面、護欄、5 座橋塔與斜拉索（矮塔斜張外形為推估，需驗證）。
- * - 防風林與造林：金門平地常見成排的木麻黃（細長樹冠），以獨立的 InstancedMesh 建立，
- *   不與北台灣樹木共用，避免包圍球橫跨台灣海峽而無法裁切。
- * 每類物件一個 InstancedMesh，繪製呼叫固定（約 10 次）。
+ * 每類物件一個 InstancedMesh。金門的防風林見 vegetation/windbreaks.ts。
  */
 export interface KinmenSceneryBundle {
   group: THREE.Group;
@@ -43,7 +32,6 @@ export function buildKinmenScenery(): KinmenSceneryBundle {
   group.name = 'KinmenScenery';
   const disposables: Array<{ dispose: () => void }> = [];
   const layout = getWorldLayout();
-  const region = layout?.regions?.find((r) => r.id === 'kinmen');
   if (!layout) return { group, setTimeOfDay: () => {}, dispose: () => {} };
 
   const dummy = new THREE.Object3D();
@@ -177,59 +165,6 @@ export function buildKinmenScenery(): KinmenSceneryBundle {
     instanced(`Bridge_${b.id}_Towers`, boxGeo, concrete, towers);
     instanced(`Bridge_${b.id}_Cables`, boxGeo, cableMat, cables);
     instanced(`Bridge_${b.id}_Lamps`, boxGeo, lampMat, lamps);
-  }
-
-  // ---------------------------------------------------------------------------
-  // 金門防風林與造林（細長樹冠，近似木麻黃；樹種比例依一般描述，需驗證）
-  // ---------------------------------------------------------------------------
-  let seed = 20261212;
-  const rand = () => {
-    seed = (seed * 48271) % 2147483647;
-    return (seed - 1) / 2147483646;
-  };
-  const cx = region?.projection.anchor_game_x ?? 0;
-  const cz = region?.projection.anchor_game_z ?? 0;
-  const trees: THREE.Matrix4[] = [];
-  const crowns: Array<{ m: THREE.Matrix4; tint: number }> = [];
-  const WANT = region ? 5200 : 0;
-  for (let i = 0; i < WANT * 6 && trees.length < WANT; i++) {
-    const x = cx - 14000 + rand() * 26000;
-    const z = cz - 9000 + rand() * 14000;
-    const cover = sampleLandcover(x, z);
-    if (cover !== LANDCOVER.forest && cover !== LANDCOVER.farmland) continue;
-    // 農田只在田埂（每 120 m 一排的防風林帶）上種樹
-    if (cover === LANDCOVER.farmland) {
-      const row = Math.abs((((x * 0.45 + z * 0.89) % 120) + 120) % 120 - 60);
-      if (row > 4 || rand() < 0.3) continue;
-    }
-    if (isInAnyRunwayCorridor(x, z) || isInAirfield(x, z, 26)) continue;
-    const y = sampleTerrainHeight(x, z);
-    if (y < 1.5 || sampleTerrainSlope(x, z) > 0.55) continue;
-    const s = 0.8 + rand() * 0.6;
-    const rot = rand() * Math.PI * 2;
-    dummy.position.set(x, y - 0.2, z);
-    dummy.rotation.set(0, rot, 0);
-    dummy.scale.set(s, s * (0.9 + rand() * 0.4), s);
-    dummy.updateMatrix();
-    trees.push(dummy.matrix.clone());
-    crowns.push({ m: dummy.matrix.clone(), tint: rand() });
-  }
-  const trunkGeo = new THREE.CylinderGeometry(0.25, 0.4, 5, 5);
-  trunkGeo.translate(0, 2.5, 0);
-  const crownGeo = new THREE.CylinderGeometry(0.6, 2.2, 11, 6);
-  crownGeo.translate(0, 9.5, 0);
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5a4636, roughness: 0.95 });
-  const crownMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 });
-  disposables.push(trunkGeo, crownGeo, trunkMat, crownMat);
-  instanced('Kinmen_TreeTrunks', trunkGeo, trunkMat, trees);
-  const crownMesh = instanced('Kinmen_TreeCrowns', crownGeo, crownMat, crowns.map((c) => c.m));
-  if (crownMesh) {
-    const col = new THREE.Color();
-    crowns.forEach((c, i) => {
-      col.setHSL(0.27 + (c.tint - 0.5) * 0.05, 0.32, 0.2 + c.tint * 0.08);
-      crownMesh.setColorAt(i, col);
-    });
-    if (crownMesh.instanceColor) crownMesh.instanceColor.needsUpdate = true;
   }
 
   return {

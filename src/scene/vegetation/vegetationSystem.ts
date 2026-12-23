@@ -28,10 +28,13 @@ import { isNearLighthouse } from '../lighthouseSites';
 import { isInPortYard } from '../portLayout';
 import { FarTreeChunks } from './farChunks';
 import { SatelliteVegMask } from './satelliteVegMask';
-import { registerShade, SHADE_ORDER, SHADE_OUTPUT } from '../atmosphere/shadeUnion';
+import { keepShadeAlpha, registerShade, SHADE_ORDER, SHADE_OUTPUT } from '../atmosphere/shadeUnion';
 import { sunState } from '../atmosphere/sunState';
 import {
+  FOLIAGE_COLS,
   FOLIAGE_MEAN,
+  FOLIAGE_ROWS,
+  FOLIAGE_TILE_PX,
   IMPOSTOR_AZIMUTHS,
   IMPOSTOR_CELL_PX,
   IMPOSTOR_ELEVATIONS,
@@ -42,7 +45,7 @@ import {
   type ImpostorAtlas,
   type TreeModel,
 } from './treeModels';
-import { hash2, heightFactor, packRgb, pickSpecies, townTreeDensity, treeDensity, type SiteSample, type Species } from './vegetationRules';
+import { hash2, heightFactor, packRgb, pickSpecies, townTreeDensity, treeDensity, Species, WIND_LEAN_ROT, type SiteSample } from './vegetationRules';
 
 export interface VegetationSettings {
   enabled: boolean;
@@ -54,7 +57,7 @@ export interface VegetationSettings {
   density: number;
 }
 
-/** 指定位置的樹（地標庭園等人工栽植）：世界座標與樹根高度由呼叫端決定，不隨地形重算 */
+/** 指定位置的樹（地標庭園、農田林帶等人工栽植）：世界座標與樹根高度由呼叫端決定，不隨地形重算 */
 export interface PlantedTree {
   x: number;
   y: number;
@@ -62,6 +65,8 @@ export interface PlantedTree {
   /** 樹高（公尺） */
   h: number;
   species: Species;
+  /** 樹根改為隨地形（忽略 y），並避開房屋、道路與水面 */
+  onGround?: boolean;
 }
 
 export const VEGETATION_OFF: Readonly<VegetationSettings> = { enabled: false, nearM: 0, farM: 0, density: 0 };
@@ -82,8 +87,8 @@ const REBASE_M = 12000;
 const SHADE_FAR_M = 900;
 const SHADE_MAX_DENSITY = 0.8;
 /** 枝葉貼圖（進入遊戲後背景下載；載入前不顯示樹木） */
-const FOLIAGE_URL = '/textures/foliage.webp';
-const FOLIAGE_N_URL = '/textures/foliage_n.webp';
+const FOLIAGE_URL = '/textures/foliage_v02.webp';
+const FOLIAGE_N_URL = '/textures/foliage_n_v02.webp';
 const FOLIAGE_RETRY_S = 5;
 const FOLIAGE_MAX_TRIES = 4;
 /** 遠景疏化：保留比例 = clamp((參考距離 / 距離)^指數, 下限, 1)；參考距離＝遠景距離的 KEEP_REF 倍 */
@@ -331,6 +336,7 @@ const transmit = (n: string, ao: string) => /* glsl */ `#include <lights_fragmen
 /** 近景：樹幹＋枝葉卡片。以 alpha-to-coverage 讓葉緣在多重取樣時平滑 */
 function nearMaterial(shared: ReturnType<typeof vegUniforms>, extra: Record<string, THREE.IUniform>): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0, side: THREE.DoubleSide, alphaToCoverage: true });
+  keepShadeAlpha(mat);
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, shared, extra);
     shader.vertexShader = shader.vertexShader
@@ -371,7 +377,7 @@ function nearMaterial(shared: ReturnType<typeof vegUniforms>, extra: Record<stri
         '#include <map_fragment>',
         `vec4 vegTex = texture2D(uFoliage, vVegUv);
         // mipmap 會讓葉緣的不透明度變低：依 mip 層級補回，遠處的樹才不會變稀疏
-        vec2 vegTexel = fwidth(vVegUv) * vec2(2048.0, 1024.0);
+        vec2 vegTexel = fwidth(vVegUv) * vec2(${(FOLIAGE_COLS * FOLIAGE_TILE_PX).toFixed(1)}, ${(FOLIAGE_ROWS * FOLIAGE_TILE_PX).toFixed(1)});
         float vegMip = max(0.0, log2(max(vegTexel.x, vegTexel.y)));
         float vegAlpha = vegTex.a * (1.0 + vegMip * 0.2);
         diffuseColor.rgb *= vegTex.rgb * vVegTint / ${FOLIAGE_MEAN.toFixed(2)};`
@@ -401,7 +407,7 @@ function nearMaterial(shared: ReturnType<typeof vegUniforms>, extra: Record<stri
       .replace('#include <lights_fragment_end>', transmit('normal', 'vVegAo'));
     applyFarShadow(shader);
   };
-  mat.customProgramCacheKey = () => 'veg-near-r5';
+  mat.customProgramCacheKey = () => 'veg-near-r6f';
   return mat;
 }
 
@@ -1152,7 +1158,7 @@ export class VegetationSystem {
         px[n] = x - this.anchor.x;
         py[n] = y - 0.25;
         pz[n] = z - this.anchor.z;
-        scale[n] = heightFactor(site, hash2(gx, gz, 3)) * (inTown ? TOWN_TREE_SCALE : 1);
+        scale[n] = heightFactor(site, hash2(gx, gz, 3), sp) * (inTown ? TOWN_TREE_SCALE : 1);
         const variants = SPECIES_MODELS[sp];
         const mi = variants[Math.min(variants.length - 1, Math.floor(hash2(gx, gz, 8) * variants.length))];
         model[n] = mi;
@@ -1160,7 +1166,8 @@ export class VegetationSystem {
         slope[n * 2 + 1] = ((h[k + SUB_N] - h[k]) * (1 - ti) + (h[k + SUB_N + 1] - h[k + 1]) * ti) / SUB_M;
         open[n] = p < SHADE_MAX_DENSITY ? 1 : 0;
         rank[n] = hash2(gx, gz, 7);
-        aux[n * 4] = hash2(gx, gz, 4) * Math.PI * 2;
+        // 風剪樹朝同一個下風側傾斜（±20°），其餘隨機旋轉
+        aux[n * 4] = sp === Species.CasuarinaWind ? WIND_LEAN_ROT + (hash2(gx, gz, 4) - 0.5) * 0.7 : hash2(gx, gz, 4) * Math.PI * 2;
         // 只有影像本身是植被時才取它的顏色（灰白的路面、屋頂、裸地不拿來染樹冠）
         const vegHere = (veg[k] * (1 - ti) + veg[k + 1] * ti) * (1 - tj) + (veg[k + SUB_N] * (1 - ti) + veg[k + SUB_N + 1] * ti) * tj;
         if (vegHere > 0.35 && sr[k] >= 0 && sr[k + 1] >= 0 && sr[k + SUB_N] >= 0 && sr[k + SUB_N + 1] >= 0) {
@@ -1174,14 +1181,13 @@ export class VegetationSystem {
         n++;
       }
     }
-    c.wild = n;
-    for (const t of planted) {
+    const plant = (t: PlantedTree, y: number) => {
       const gx = Math.round(t.x * 4);
       const gz = Math.round(t.z * 4);
       const variants = SPECIES_MODELS[t.species];
       const mi = variants[Math.min(variants.length - 1, Math.floor(hash2(gx, gz, 8) * variants.length))];
       px[n] = t.x - this.anchor.x;
-      py[n] = t.y;
+      py[n] = y;
       pz[n] = t.z - this.anchor.z;
       scale[n] = t.h / this.models[mi].height;
       model[n] = mi;
@@ -1192,7 +1198,16 @@ export class VegetationSystem {
       aux[n * 4 + 2] = 0.85 + hash2(gx, gz, 6) * 0.3;
       aux[n * 4 + 3] = mi + rank[n] * 0.99;
       n++;
+    };
+    // 隨地形的栽植樹排在前段，地形細節更新時與野生的樹一起重算樹根
+    for (const t of planted) {
+      if (!t.onGround || hash2(Math.round(t.x * 4), Math.round(t.z * 4), 9) > this.settings.density) continue;
+      const y = this.terrain.surfaceHeight(t.x, t.z);
+      if (y === null || y < 1.5 || (town && this.obstacles!.covers(t.x, t.z)) || (wet === 'ok' && this.water!.covers(t.x, t.z)) || isAtLakeLevel(t.x, t.z, y)) continue;
+      plant(t, y - 0.25);
     }
+    c.wild = n;
+    for (const t of planted) if (!t.onGround) plant(t, t.y);
     c.n = n;
     c.px = px.slice(0, n);
     c.py = py.slice(0, n);

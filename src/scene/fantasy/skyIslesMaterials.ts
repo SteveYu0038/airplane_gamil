@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { keepShadeAlpha } from '../atmosphere/shadeUnion';
 import { nightUniforms } from '../night/nightLights';
 
 /**
@@ -246,7 +247,9 @@ skGlow = (uCryA * vSkMask.z * vSkMask.z * (0.4 + 1.3 * smoothstep(0.45, 0.75, sk
 /** 枝葉卡片：柔和樹冠法線、透光、微風；mode＝world（古樹）或 small（小樹） */
 export function leafMaterial(mode: 'world' | 'small'): THREE.MeshStandardMaterial {
   const world = mode === 'world';
-  return patch(new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, side: THREE.DoubleSide, alphaToCoverage: true }), {
+  const mat = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, side: THREE.DoubleSide, alphaToCoverage: true });
+  keepShadeAlpha(mat);
+  return patch(mat, {
     key: `leaf-${mode}`,
     vertexPars: 'varying vec2 vSkUv;\n',
     vertex: world

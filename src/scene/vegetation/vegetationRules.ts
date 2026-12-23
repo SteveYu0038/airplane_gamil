@@ -8,6 +8,7 @@
 //   約 1,500–2,500 m 針闊葉混合、2,500 m 以上針葉林、約 3,500 m 以上森林界線），需驗證；
 //   世界資料的高度為實際海拔 × 0.8，換算時先除回實際海拔。
 // - 南部（約北緯 23.5° 以南）低海拔農地與海岸多檳榔、椰子，依一般理解設定比例，需驗證。
+// - 海岸低地與離島的樹種、比例與樹高依林業文獻整理，見 docs/coastal-trees-r6f.md。
 
 import { LANDCOVER } from '../../sim/terrainData';
 
@@ -22,9 +23,20 @@ export const enum Species {
   Conifer = 1,
   Palm = 2,
   Bamboo = 3,
+  /** 松（低海拔的濕地松等，只用松形造型） */
+  Pine = 4,
+  Casuarina = 5,
+  /** 第一線受風傾斜的木麻黃 */
+  CasuarinaWind = 6,
+  Acacia = 7,
+  Pandanus = 8,
+  Coconut = 9,
 }
-export const SPECIES_COUNT = 4;
-export const SPECIES_NAMES = ['broadleaf', 'conifer', 'palm', 'bamboo'] as const;
+export const SPECIES_COUNT = 10;
+export const SPECIES_NAMES = ['broadleaf', 'conifer', 'palm', 'bamboo', 'pine', 'casuarina', 'casuarinaWind', 'acacia', 'pandanus', 'coconut'] as const;
+
+/** 風剪樹的旋轉角：模型的下風側為 +X，東北季風把樹冠推向西南（世界 −X、+Z） */
+export const WIND_LEAN_ROT = (-3 * Math.PI) / 4;
 
 export interface SiteSample {
   /** 地表分類（LANDCOVER） */
@@ -82,8 +94,9 @@ export function treeDensity(s: SiteSample): number {
       d = veg * (0.03 + 0.72 * canopy * canopy);
       break;
     case LANDCOVER.coastal:
-      // 沙灘後方的低地：影像偏綠處成片種防風林，其餘為草地與沙地
-      d = veg * (0.10 + 0.80 * canopy);
+      // 沙灘後方的低地：影像偏綠處成片種防風林，其餘為草地與沙地。
+      // 木麻黃的樹冠窄，看得到樹冠的地方要種得比一般森林密才會連成林帶
+      d = veg * (0.10 + 0.90 * smoothstep(0, 0.75, canopy));
       break;
     default:
       return 0;
@@ -115,32 +128,61 @@ export function townTreeDensity(x: number, z: number, veg: number): number {
  */
 export function pickSpecies(s: SiteSample, r: number): Species {
   const e = realElevation(s.elevation);
-  // 海岸防風林：木麻黃為主（以針葉樹形代表），夾雜闊葉樹
-  if (s.cover === LANDCOVER.coastal) return r < 0.72 ? Species.Conifer : Species.Broadleaf;
-  // 離島：木麻黃（以針葉樹形代表）與低矮闊葉樹，不種檳榔、竹
-  if (s.dryland) return r < 0.45 ? Species.Conifer : Species.Broadleaf;
+  if (s.dryland) return pickIslandSpecies(e, s.dryland, r);
   const south = smoothstep(TROPIC_Z - 15000, TROPIC_Z + 15000, s.z);
-  // 南部低海拔：農地多檳榔園、森林邊緣少量椰子與檳榔
+  if (s.cover === LANDCOVER.coastal) {
+    // 海岸保安林：木麻黃約 58%、林投約 11%，其餘為黃槿、構樹、朴樹等闊葉樹。
+    // 越靠近海（高度越低）林投與風剪樹越多；南部夾雜椰子
+    const front = 1 - smoothstep(3, 9, e);
+    const wind = 0.04 + 0.16 * front;
+    const pandanus = wind + 0.05 + 0.14 * front;
+    if (r < wind) return Species.CasuarinaWind;
+    if (r < pandanus) return Species.Pandanus;
+    if (r < 0.69) return Species.Casuarina;
+    return r > 1 - 0.1 * south ? Species.Coconut : Species.Broadleaf;
+  }
+  // 南部低海拔：農地多檳榔園（零星椰子）、森林邊緣少量檳榔
   if (e < 350 && south > 0) {
     const palm = s.cover === LANDCOVER.farmland ? 0.7 * south : 0.12 * south;
-    if (r < palm) return Species.Palm;
+    if (r < palm) return r < palm * 0.08 ? Species.Coconut : Species.Palm;
   }
   // 北部低海拔農地的樹冠多為聚落竹叢與果樹
   if (s.cover === LANDCOVER.farmland && e < 500 && r > 0.72) return Species.Bamboo;
   // 低中海拔山坡的竹林（孟宗竹、桂竹等），約 200–1,200 m
   if (e > 200 && e < 1200 && r > 0.88) return Species.Bamboo;
+  // 低海拔山坡與聚落旁的相思樹林
+  if (e < 700 && r > 0.56 && r < 0.72) return Species.Acacia;
   // 1,500–2,500 m 針闊葉混合，往上逐漸全為針葉
   const coniferShare = smoothstep(1500, 2500, e);
   const r2 = (r * 7.31) % 1;
   return r2 < coniferShare ? Species.Conifer : Species.Broadleaf;
 }
 
-/** 樹高倍率：海拔越高越矮（接近森林界線），各樹種基準高度在模型內 */
-export function heightFactor(s: SiteSample, r: number): number {
+/** 離島：金門以木麻黃、濕地松、相思樹造林；澎湖以受風傾斜的木麻黃與低矮闊葉樹（銀合歡等）為主。不種檳榔、竹 */
+function pickIslandSpecies(e: number, dryland: number, r: number): Species {
+  if (dryland > 0.75) {
+    if (r < 0.42) return Species.CasuarinaWind;
+    if (r > 0.88 && e < 15) return Species.Pandanus;
+    return Species.Broadleaf;
+  }
+  if (r < 0.06) return Species.CasuarinaWind;
+  if (r < 0.42) return Species.Casuarina;
+  if (r < 0.54) return Species.Pine;
+  if (r < 0.70) return Species.Acacia;
+  return Species.Broadleaf;
+}
+
+/**
+ * 樹高倍率：海拔越高越矮（接近森林界線），各樹種基準高度在模型內。
+ * 海岸低地的闊葉樹受風與鹽霧影響較矮（樣區平均約 5～8 m），離島次之；木麻黃與林投的基準高度已是海岸的尺寸。
+ */
+export function heightFactor(s: SiteSample, r: number, species: Species = Species.Broadleaf): number {
   const e = realElevation(s.elevation);
   const alpine = 1 - 0.45 * smoothstep(2900, 3600, e);
   const wind = 1 - 0.45 * smoothstep(0.5, 1, s.dryland ?? 0);
-  return (0.92 + r * 0.55) * alpine * wind;
+  const tall = species === Species.Broadleaf || species === Species.Acacia || species === Species.Pine;
+  const salt = !tall ? 1 : s.cover === LANDCOVER.coastal ? 0.55 : s.dryland ? 0.8 : 1;
+  return (0.92 + r * 0.55) * alpine * wind * salt;
 }
 
 /** 把 sRGB 顏色（0～255）壓成一個浮點數（24 位元整數，float32 可精確表示）；著色器再拆回 */
