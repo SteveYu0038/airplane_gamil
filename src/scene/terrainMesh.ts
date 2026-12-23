@@ -31,6 +31,7 @@ import type { ProceduralTexturePack } from './proceduralTextures';
 import type { SatelliteRange } from './terrainSatellite';
 import { buildUrbanMetropolis } from './urbanCity';
 import { RoadSystem, type RoadSettings, type RoadStats } from './roads/roadSystem';
+import { HarborSystem, type HarborSettings, type HarborStats } from './harbor/harborSystem';
 import { CoastField } from './water/coastField';
 import { createOceanMaterial, OCEAN_DAY_COLOR, OCEAN_DUSK_COLOR } from './water/oceanMaterial';
 import { coastTurbidity, seaLookFromWind } from './water/seaState';
@@ -59,6 +60,9 @@ export interface IslandWorldBundle {
   getBuildingStats: () => BuildingFieldStats;
   /** V5 道路、鐵路、河川：畫質設定與統計 */
   setRoads: (settings: RoadSettings) => void;
+  /** 防波堤、突堤與消波塊的顯示距離 */
+  setHarbors: (settings: HarborSettings) => void;
+  getHarborStats: () => HarborStats;
   /** 機場近景細部（空橋、地勤車、標線、停放客機）的顯示距離（公尺，依畫質） */
   setAirportDetail: (distanceM: number) => void;
   /** 各地地標的分層與隱藏距離（依畫質） */
@@ -279,6 +283,10 @@ export function buildIslandWorld(
 
   group.add(roads.group);
 
+  // 人工岸線：全台防波堤、突堤與消波塊
+  const harbors = new HarborSystem();
+  group.add(harbors.group);
+
   // Update loop for ocean ripples, airport radar, windsock, and tower beacon
   const update = (elapsedTime: number, dt: number) => {
     oceanUniforms.uTime.value = elapsedTime;
@@ -301,6 +309,7 @@ export function buildIslandWorld(
     portKits.update(seaCam, elapsedTime);
     vegetation.update(seaCam, dt);
     roads.update(seaCam, dt);
+    harbors.update(seaCam, elapsedTime, dt);
     suburbs.update(seaCam, dt);
     buildings.update(seaCam);
     // 海岸場建置分散在多幀：近場每幀 1.5 ms、遠場 0.5 ms；幀很慢時（軟體繪製）改用幀時間的 4%／1.5%，
@@ -327,6 +336,7 @@ export function buildIslandWorld(
     southLandmarks.setTimeOfDay(mode);
     landmarks.setTimeOfDay(mode);
     seaScenery.setTimeOfDay(mode);
+    harbors.setTimeOfDay(mode);
     themeIslands.setTimeOfDay(mode);
     airportLights.setTimeOfDay(mode);
     if (mode === 'day') {
@@ -352,6 +362,8 @@ export function buildIslandWorld(
     getSuburbStats: () => suburbs.getStats(),
     getBuildingStats: () => buildings.getStats(),
     setRoads: (settings) => roads.apply(settings),
+    setHarbors: (settings) => harbors.apply(settings),
+    getHarborStats: () => harbors.getStats(),
     setAirportDetail: (m) => {
       mainAirport.setDetailDistance(m);
       secondaryAirports.setDetailDistance(m);
@@ -376,6 +388,7 @@ export function buildIslandWorld(
       vegetation.dispose();
       suburbs.dispose();
       roads.dispose();
+      harbors.dispose();
       metropolis.dispose();
       buildings.dispose();
       secondaryAirports.dispose();
