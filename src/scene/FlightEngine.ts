@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {
   computeFlightTelemetry,
+  crashFromCollision,
   createInitialAircraftState,
   cycleAutobrake,
   cloneAircraftState,
@@ -24,6 +25,7 @@ import type { FlightAssistCue } from '../guidance/flightAssist';
 import { FlightAssistVisuals } from './flightAssistVisuals';
 import { FlightInputController, type FlightAction, type GamepadSnapshot } from './flightInput';
 import { sampleTerrainHeight, WORLD_CONFIG, getAirports, getWorldLayout, tilesReadyAround } from '../sim/terrainData';
+import { SKY_ISLES_MISSION_ID } from '../sim/skyIslesLayout';
 import {
   TIME_WARP_BLOCK_TEXT,
   TIME_WARP_LIMITS,
@@ -155,6 +157,10 @@ export class FlightEngine {
   /** 鏡頭震動與粒子特效（訂閱遊戲事件） */
   private readonly feedback: FlightFeedback;
   private readonly _drawSize = new THREE.Vector2();
+  private fantasyEnabled = true;
+  private readonly _hitFrom = new THREE.Vector3();
+  private readonly _hitA = new THREE.Vector3();
+  private readonly _hitB = new THREE.Vector3();
 
   private physics: AircraftPhysicsState;
   /** 天候、燈光模式與物理風場 */
@@ -443,6 +449,7 @@ export class FlightEngine {
     this.world.setSuburbs(this.isSoftwareGl && !this.postFxOnSoftwareGl ? SUBURBS_SOFTWARE_GL : p.suburbs);
     this.world.setAirportDetail(p.airportDetailM);
     this.world.setLandmarkRange(p.landmarks);
+    this.world.fantasy.setQuality(quality, this.isSoftwareGl && !this.postFxOnSoftwareGl);
     this.envRig.setCloudSettings(this.isSoftwareGl && !this.postFxOnSoftwareGl ? CLOUDS_SOFTWARE_GL : p.clouds);
     document.body.dataset.roads = roads.enabled ? 'on' : 'off';
     this.applyBenchOverride(veg);
@@ -552,6 +559,27 @@ export class FlightEngine {
   /** 鏡頭震動開關（設定面板） */
   public setCameraShakeEnabled(enabled: boolean): void {
     this.feedback.setShakeEnabled(enabled);
+  }
+
+  /** 奇幻元素（浮光群島）；相關任務進行中一律顯示 */
+  public setFantasyEnabled(enabled: boolean): void {
+    this.fantasyEnabled = enabled;
+  }
+
+  /** 浮空島不屬於地形高度場：以重心移動路徑、機身軸線與翼展三條線段檢查是否撞上 */
+  private checkFantasyCollision(): void {
+    const { fantasy } = this.world;
+    const p = this.physics;
+    if (p.crashed || fantasy.getState() !== 'ready') return;
+    const half = p.config.reference.span / 2;
+    let hit = fantasy.hit(this._hitFrom, p.position);
+    for (const [x, z] of [[half, 0], [0, half]]) {
+      if (hit) break;
+      this._hitA.set(x, 0, z).applyQuaternion(p.quaternion).add(p.position);
+      this._hitB.set(-x, 0, -z).applyQuaternion(p.quaternion).add(p.position);
+      hit = fantasy.hit(this._hitA, this._hitB);
+    }
+    if (hit) crashFromCollision(p, '浮光群島');
   }
 
   public setAudioVolumes(volumes: AudioVolumes): void {
@@ -783,7 +811,7 @@ export class FlightEngine {
   /** 效能基準：地形與衛星分塊是否已在目前位置載入完成 */
   public isStreamingSettled(): boolean {
     const t = this.world.getTerrainStats();
-    return t.pending === 0 && tilesReadyAround(this.camera.position.x, this.camera.position.z, 4000);
+    return t.pending === 0 && this.world.fantasy.getState() !== 'loading' && tilesReadyAround(this.camera.position.x, this.camera.position.z, 4000);
   }
 
   /** 效能基準：放到指定起點（空中起點啟用自動駕駛保持），相機切到指定視角 */
@@ -1060,7 +1088,9 @@ export class FlightEngine {
       if (r.event) pilotEvent = r.event;
       const stepInput = r.input;
       lastStepInput = stepInput;
+      this._hitFrom.copy(this.physics.position);
       stepFlightPhysics(this.physics, stepInput, FIXED_TIME_STEP);
+      this.checkFantasyCollision();
       const next = computeFlightTelemetry(this.physics);
       const stepEvents = detectFlightEvents(this.prevTelemetry, next);
       if (stepEvents.some((e) => e.type === 'touchdown')) {
@@ -1117,6 +1147,8 @@ export class FlightEngine {
     });
 
     const sw = this.weather.surfaceWind;
+    this.world.fantasy.setCraft(this.renderRootPos);
+    this.world.fantasy.setEnabled(this.fantasyEnabled || (this.missions.active && this.missions.definition?.id === SKY_ISLES_MISSION_ID));
     this.world.setSeaWind(sw.windSpeedKt, sw.windFromDeg);
     // V2 雲：雲層高度的風約為地面風 1.5 倍（一般理解，需驗證），最少 3 m/s；風向角為風的來向
     {

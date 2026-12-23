@@ -176,6 +176,14 @@
       "maxFileBytes": 4194304
     },
     {
+      "file": "sky_isles.glb",
+      "tier": "B",
+      "groupBy": "^SKY_([A-Za-z0-9]+)_",
+      "groupByFallback": "其他",
+      "maxTrianglesPerGroup": 120000,
+      "maxFileBytes": 8388608
+    },
+    {
       "file": "landmark_taipei_101.glb",
       "tier": "B",
       "groups": [

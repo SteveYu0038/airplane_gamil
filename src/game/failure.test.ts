@@ -33,6 +33,13 @@ test('失敗說明：未放起落架、落海、失速、撞地各有對應的�
   assert.equal(crash({ cause: 'structure', part: 'nose_cone', sinkRateFpm: 700, pitchDeg: -5 }).title, '機頭先碰到地面');
 });
 
+test('失敗說明：撞上浮空島時寫出名稱、速度與避開的作法', () => {
+  const r = crash({ cause: 'obstacle', part: '浮光群島', indicatedKt: 212, sinkRateFpm: 0 });
+  assert.equal(r.title, '撞上浮光群島');
+  assert.match(r.cause, /212 節/);
+  assert.match(r.advice.join(''), /光環中央.*185 節/);
+});
+
 test('失敗說明：所有情況都有原因與 1～3 項作法，且不出現內部代號', () => {
   const reports: FailureReport[] = [];
   for (const cause of ['water', 'gear', 'belly', 'structure'] as const) {

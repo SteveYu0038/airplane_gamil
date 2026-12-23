@@ -9,6 +9,7 @@ import {
   sampleTerrainHeight,
   WORLD_CONFIG,
 } from '../../sim/terrainData';
+import { SKY_ISLES } from '../../sim/skyIslesLayout';
 
 export interface MapRaster {
   canvas: HTMLCanvasElement;
@@ -25,7 +26,20 @@ export interface MapRaster {
   label: string;
   /** 主網格與所有附加區域的外接範圍（「全圖」用） */
   bounds: { originX: number; originZ: number; widthM: number; heightM: number };
+  /** 已載入世界資料時才有浮光群島（虛構奇幻區域） */
+  hasSkyIsles: boolean;
 }
+
+/** 地圖視圖範圍（世界座標，西北角與寬高） */
+export type MapArea = Pick<MapRaster, 'originX' | 'originZ' | 'widthM' | 'heightM'>;
+
+/** 浮光群島的視圖範圍 */
+export const SKY_ISLES_AREA: MapArea = {
+  originX: SKY_ISLES.center.x - SKY_ISLES.radius_m - 1000,
+  originZ: SKY_ISLES.center.z - SKY_ISLES.radius_m - 2500,
+  widthM: SKY_ISLES.radius_m * 2 + 2000,
+  heightM: SKY_ISLES.radius_m * 2 + 5000,
+};
 
 type RGB = [number, number, number];
 
@@ -58,9 +72,13 @@ export function getMapRaster(): MapRaster {
 }
 
 function buildRaster(): MapRaster {
-  const main = buildGridRaster(getWorldGrid(), '台灣');
+  const grid = getWorldGrid();
+  const main = buildGridRaster(grid, '台灣');
   main.extras = getWorldRegions().map((r) => buildGridRaster(r, r.name, true));
-  const all = [main, ...main.extras];
+  const all: MapArea[] = [main, ...main.extras];
+  // 浮光群島在地形網格北緣之外，「全圖」要一併納入；未載入世界資料時沒有這個區域
+  main.hasSkyIsles = grid !== null;
+  if (main.hasSkyIsles) all.push(SKY_ISLES_AREA);
   const x0 = Math.min(...all.map((r) => r.originX));
   const z0 = Math.min(...all.map((r) => r.originZ));
   const x1 = Math.max(...all.map((r) => r.originX + r.widthM));
@@ -184,6 +202,6 @@ function buildGridRaster(grid: GridLike, label: string, fadeSea = false): MapRas
   });
 }
 
-function finish(r: Omit<MapRaster, 'extras' | 'bounds'>): MapRaster {
-  return { ...r, extras: [], bounds: { originX: r.originX, originZ: r.originZ, widthM: r.widthM, heightM: r.heightM } };
+function finish(r: Omit<MapRaster, 'extras' | 'bounds' | 'hasSkyIsles'>): MapRaster {
+  return { ...r, extras: [], hasSkyIsles: false, bounds: { originX: r.originX, originZ: r.originZ, widthM: r.widthM, heightM: r.heightM } };
 }

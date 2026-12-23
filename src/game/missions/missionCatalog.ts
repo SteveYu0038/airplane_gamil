@@ -1,3 +1,4 @@
+import { SKY_ISLES_MISSION_ID, skyRings } from '../../sim/skyIslesLayout';
 import type { WorldAirport, WorldLandmark } from '../../sim/terrainData';
 import { glideAltitudeFt, pointOnCenterline, runwayEnd } from './geo';
 import type { SpawnSpec } from '../../sim/spawn';
@@ -588,6 +589,50 @@ export function buildMissionCatalog({ airports, landmarks, aircraft = AIRCRAFT_C
         }),
         landObjective(windmill),
       ],
+    });
+  }
+
+  // 15. 浮光群島（虛構奇幻區域）：空中起點，依序穿越八座光環；只在載入世界資料時提供
+  if (airports.length > 1) {
+    const rings = skyRings();
+    const toFt = (m: number) => Math.round((m * 3.28084) / 50) * 50;
+    /** 星環航線以襟翼 1 的低速飛行：25° 坡度的轉彎半徑約 2 km，跟著指引即可依序穿環 */
+    const ringKt = configSpeedKt(1, speeds);
+    missions.push({
+      id: SKY_ISLES_MISSION_ID,
+      title: '浮光群島：穿越星環（虛構）',
+      summary: '主機場西北方外海上空的奇幻浮空島群：依序穿越八座光環，飛越瀑布、星環門與天穹古樹。',
+      briefing: [
+        `起點在群島南方約 5 公里、4,300 呎，襟翼 1、保持 ${ringKt} kt 左右，前方第一座為晨星光環。`,
+        '光環內徑約 240 公尺、中央的星環門約 330 公尺；從光環旁 350 公尺內、指定高度通過也算完成。',
+        '島嶼、石橋、尖塔與光環都有實體，撞上即墜毀；天鯨、瀑布與雲霧可以穿過。',
+        '全程轉彎坡度約 25°，可用 AR 飛行指引（Y）對準下一座光環。黃昏與夜間會出現極光。',
+      ],
+      difficulty: 'medium',
+      estMinutes: 5,
+      parTimeSec: 300,
+      start: {
+        kind: 'air',
+        x: rings[0].worldX + 900,
+        z: rings[0].worldZ + 5000,
+        altitudeFt: 4300,
+        headingDeg: 350,
+        speedKt: ringKt,
+        flaps: 1,
+        gearDown: false,
+        throttle: 0.5,
+        label: '浮光群島南方海面上空',
+      },
+      objectives: rings.map((r) =>
+        waypoint(r.name, r.worldX, r.worldZ, {
+          radiusM: 350,
+          minFt: toFt(r.alt) - 500,
+          maxFt: toFt(r.alt) + 500,
+          targetFt: toFt(r.alt),
+          speedKt: ringKt,
+          flaps: 1,
+        }),
+      ),
     });
   }
 

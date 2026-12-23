@@ -158,12 +158,12 @@ export interface FlightControlSystemState {
 }
 
 /** 墜毀的種類 */
-export type CrashCause = 'water' | 'gear' | 'belly' | 'structure';
+export type CrashCause = 'water' | 'gear' | 'belly' | 'structure' | 'obstacle';
 
 /** 撞擊當下的狀態，供失敗說明使用（墜毀後速度歸零，之後無法再取得） */
 export interface CrashInfo {
   cause: CrashCause;
-  /** 先觸地的部位（接觸點 id）；觸水時為 null */
+  /** 先觸地的部位（接觸點 id）；觸水時為 null；撞上空中實體時為該實體的名稱 */
   part: string | null;
   sinkRateFpm: number;
   bankDeg: number;
@@ -1282,6 +1282,11 @@ function structureName(id: string): string {
   if (id.startsWith('wingtip')) return '翼尖';
   if (id.startsWith('nose')) return '機頭';
   return '機身';
+}
+
+/** 撞上地形以外的實體（例如浮空島）：由引擎的碰撞檢查呼叫；已墜毀時不重複處理 */
+export function crashFromCollision(state: AircraftPhysicsState, obstacle: string): void {
+  if (!state.crashed) crash(state, 'obstacle', obstacle, `撞上${obstacle}`);
 }
 
 function crash(state: AircraftPhysicsState, cause: CrashCause, part: string | null, reason: string): void {

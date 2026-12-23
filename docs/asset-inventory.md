@@ -18,6 +18,7 @@
 | `airport_terminal` | 機場航廈（含空橋、塔台；由 `airport_kit` 取代，代碼保留不用） | 機場 | — | 封存 | — | — | — | — | 2026-12-23 起由 `airport_main` 取代程式生成的航廈 | — |
 | `city_kit` | 台灣城市建築套件（北部公寓 4/5/6F、華廈 8F／12F、透天厝、騎樓街屋、南部透天與騎樓、巴洛克立面街屋、鐵皮工廠、三合院、住宅大樓 20F／30F、集合住宅 15F、辦公大樓（玻璃帷幕、石材、28F）、百貨商場、閩南古厝、硓𥑮石古厝、洋樓、廟宇、校園；立面有冷氣機、外凸鐵窗、陽台、雨遮、直立招牌、女兒牆、頂樓鐵皮與水塔） | 城市 | v03 | 已整合 | 每棟 78～5,380 | 1.75 MiB（壓縮後） | 1 張 2048×4096 底色圖集＋2 張 1024×2048（夜間窗光、ORM）KTX2（ETC1S） | `CityKit_v03.blend`（腳本 `tools/blender/build_city_kit_v03.py`；v01、v02 腳本保留） | `public/models/city_kit.glb`；近景細模與遠景立面圖集 `src/scene/buildings/`，選型 `src/scene/cityDetail.ts`、`src/scene/suburb/suburbLayout.ts` | 2026-12-23（第五輪第五批之一） |
 | `island_kit` | 虛構主題島建築套件：8 種主題（荷蘭風、地中海風、英倫歐陸風、東南亞風、中東風、南太平洋風、北歐風、日式風）共 40 個元件（含風車葉片可動件、樹木、碼頭、小船、燈塔、運河），以建築風格呈現，不複製特定建築 | 世界 | v01 | 已整合（W4：風車島、藍灣島） | 每件 6～1,924；全套 10,917 | 0.49 MiB（壓縮後；原 0.86） | 1 張 2048² 圖集（底色＋夜間窗光）KTX2（ETC1S） | `IslandKit_v01.blend`（腳本 `tools/blender/build_island_kit.py`） | `public/models/island_kit.glb`（相機距主題島 45 km 內延遲載入） | 2026-12-18（P6-Q5 PR） |
+| `sky_isles` | 浮光群島（虛構奇幻區域）：16 座浮空島、天穹古樹、星環門與光環、聖殿、尖塔、石拱、石橋、三種小樹、水晶、碎岩、天鯨、光羽，皆有距離 LOD；頂點烘焙環境遮蔽與日間、黃昏、月光的受光 | 世界 | v01 | 已整合 | 全檔 488,574（含各層 LOD；單組最高為主島，三層合計 93,760） | 7.51 MiB（壓縮後，相機 27 km 內才下載） | 1024² 岩石細節（UASTC）＋ 2048×1024 枝葉圖集 KTX2 各 1 張 | `SkyIsles_v01.blend`（由未壓縮 GLB 匯入；腳本 `tools/blender/sky_isles/`，配置 `src/sim/skyIslesLayout.json`） | `public/models/sky_isles.glb`（`src/scene/fantasy/`） | 2026-12-23 |
 | `world_north_taiwan` | 台灣世界地形（v03 起為全島：10 km 分塊高度與地表分類、500 m 總覽網格、配置、PAPI；代碼沿用） | 世界 | world_v04（分塊沿用 v03） | 已整合 | 串流（約 30 萬～75 萬，依視點） | 分塊合計約 15 MB（126 塊、每塊約 121 KB，依位置延遲載入）＋總覽 0.28 MB | — | 腳本 `tools/world/build_world_v03.py`（v03）、`build_world_v02.py`、`add_papi_v02.py`；v02 = v01 + 松山 28 進場走廊壓低；來源資料 Copernicus DEM GLO-90；`world_layout_v02.json` 於 PR #22 原地加入金門（規範 v1.1 起不再原地修改，下次變更升為 v03） | `public/world/world_*_v02.*` | 2026-12-03（PR #6、#12） |
 | `landmark_taipei_101` | 台北101（基座、8 節外傾塔身與每層窗台帶、雙階梯轉角、古錢幣、轉角如意、91 樓觀景平台、頂部收分與尖塔、航空障礙燈、弧頂裙樓） | 地標 | v02 | 已整合 | LOD0 20,652／LOD1 1,386 | 0.60 MiB（P3 壓縮後；原 1.27） | 4 張 1024² KTX2（帷幕玻璃 BaseColor／ORM／Normal／夜間窗光）＋2 張 512² KTX2（裙樓），ETC1S | `Taipei101_v02.blend`（貼圖 `textures/v02/`；腳本 `tools/blender/build_landmark_taipei_101.py`；v01 保留） | `public/models/landmark_taipei_101.glb` | 2026-12-03（PR #8 v01、PR #13 v02） |
 | `landmarks_north` | 北部特色建築 12 處：圓山大飯店、中正紀念堂與兩廳院、總統府、臺北大巨蛋與國父紀念館、美麗華摩天輪（轉動）、臺北小巨蛋、南山廣場、臺北車站與新光摩天大樓、國立故宮博物院、臺北表演藝術中心、淡江大橋、蘭陽博物館；輪廓依 OSM，立面與部分高度為推估，需驗證 | 地標 | v02（場地設施與近景材質細節；樹木改由植被系統種植） | 已整合 | LOD0 每處 3,924～50,996（合計 217,056）／LOD1 86～5,780（合計 22,239） | 遠景檔 0.81 MiB＋近景檔 5.93 MiB（壓縮後） | 不含貼圖，共用 `landmarks_base` | `LandmarksNorth_v02.blend`（貼圖 `textures/v01/`；腳本 `tools/blender/build_landmarks_north.py`、`landmark_lib.py`、`landmark_site.py`；輪廓資料 `tools/blender/data/landmark_footprints_north_osm.json`） | `public/models/landmarks_north.glb`、`landmarks_north_near.glb`；`src/scene/landmarks/landmarkSystem.ts`；位置在 `world_layout_v10.json` | 2026-12-23（第五輪第五批之二） |
@@ -53,6 +54,7 @@
 | `parked_aircraft` | 每型每層 ≤ 39,522 ／ 60,000 | 2.16 ／ 8 MiB | 符合；接近機場時才下載 |
 | `gse_kit` | 每種兩層合計 ≤ 2,000 ／ 8,000 | 0.63 ／ 4 MiB | 符合；接近機場時才下載 |
 | `city_kit` | 每棟 ≤ 5,380 ／ 每棟 8,000 | 1.75 ／ 4 MiB | 符合 |
+| `sky_isles` | 單組三層合計 ≤ 93,760 ／ 每組 120,000（78%） | 7.51 ／ 8 MiB（94%） | 符合；接近時才下載，再加內容前先拆成近景與遠景兩檔 |
 | `island_kit` | 單件 ≤ 1,924 ／ 8,000；單一主題全部元件 ≤ 2,574 ／ 每座島 60,000（依配置實算：每座島約 5,700～20,600，最大為風車島） | 0.49 ／ 10 MiB | 符合 |
 
 > 上限為初始建議值，需於 MacBook Pro 實機驗證（見規範第 5.2 節）。
@@ -66,6 +68,7 @@
 | `airbus_a320neo` | 自製（Blender） | — | 本專案保留所有權利 | 自製（不適用） |
 | `airbus_a350_1000` | 自製（Blender 腳本，依 Airbus 公開尺寸推估）；塗裝文字以 Cormorant Garamond、Noto Serif TC、座艙標字以 Inter 字型繪入貼圖（字型檔不隨遊戲發佈） | https://fontsource.org/fonts/cormorant-garamond 、https://fontsource.org/fonts/noto-serif-tc 、https://rsms.me/inter/ | 模型與貼圖本專案保留所有權利；字型 SIL Open Font License 1.1 | 2026-12-20 |
 | `city_kit` | 自製（Blender 腳本程序化產生） | — | 本專案保留所有權利 | 自製（不適用） |
+| `sky_isles` | 自製（Python 腳本程序化產生模型、貼圖與烘焙，無外部素材） | — | 本專案保留所有權利 | 自製（不適用） |
 | `island_kit` | 自製（Blender 腳本程序化產生） | — | 本專案保留所有權利 | 自製（不適用） |
 | `landmark_taipei_101` | 自製（Blender，依公開外觀建模） | — | 本專案保留所有權利 | 自製（不適用） |
 | `airport_kit`、`airport_songshan`、`airport_hualien`、`airport_kinmen`、`airport_kaohsiung`、`airport_penghu` | OpenStreetMap（場站配置，經 Overture Maps release 2026-12-16.0 取得）＋自製模型與程序化貼圖；招牌字以 Noto Sans TC 轉成網格（字型檔不隨遊戲發佈） | https://www.openstreetmap.org/copyright 、https://fonts.google.com/noto/specimen/Noto+Sans+TC | 配置資料 ODbL 1.0；字型 SIL Open Font License 1.1；模型與貼圖本專案保留所有權利 | 2026-12-23 |

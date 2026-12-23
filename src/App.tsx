@@ -257,6 +257,7 @@ export default function App() {
   const [weather, setWeather] = useState<WeatherSettings>(initialSettings.weather);
   const [weatherMode, setWeatherMode] = useState<WeatherMode>(initialSettings.weatherMode);
   const [cameraShake, setCameraShake] = useState(initialSettings.cameraShake);
+  const [fantasy, setFantasy] = useState(initialSettings.fantasy);
   const [dynamicResolution, setDynamicResolution] = useState(initialSettings.dynamicResolution);
   const [hudMode, setHudMode] = useState<HudMode>(initialSettings.hudMode);
   const [timeWarp, setTimeWarp] = useState<TimeWarpLevel>(1);
@@ -448,6 +449,7 @@ export default function App() {
       weather,
       weatherMode,
       cameraShake,
+      fantasy,
       guidance: guidanceSettings,
       aircraftId,
       pilotMode,
@@ -470,6 +472,7 @@ export default function App() {
     weather,
     weatherMode,
     cameraShake,
+    fantasy,
     guidanceSettings,
     aircraftId,
     pilotMode,
@@ -614,6 +617,10 @@ export default function App() {
   useEffect(() => {
     engineRef.current?.setCameraShakeEnabled(cameraShake);
   }, [cameraShake]);
+
+  useEffect(() => {
+    engineRef.current?.setFantasyEnabled(fantasy);
+  }, [fantasy]);
 
   useEffect(() => {
     // 效能基準量測固定解析度，期間不套用
@@ -952,6 +959,8 @@ export default function App() {
         onWeatherModeChange={handleWeatherModeChange}
         cameraShake={cameraShake}
         onCameraShakeToggle={setCameraShake}
+        fantasy={fantasy}
+        onFantasyToggle={setFantasy}
         dynamicResolution={dynamicResolution}
         onDynamicResolutionToggle={setDynamicResolution}
         hudMode={hudMode}

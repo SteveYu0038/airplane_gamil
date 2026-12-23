@@ -81,6 +81,8 @@ interface SettingsPanelProps {
   onWeatherModeChange: (mode: WeatherMode) => void;
   cameraShake: boolean;
   onCameraShakeToggle: (enabled: boolean) => void;
+  fantasy: boolean;
+  onFantasyToggle: (enabled: boolean) => void;
   dynamicResolution: boolean;
   onDynamicResolutionToggle: (enabled: boolean) => void;
   hudMode: HudMode;
@@ -132,6 +134,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   onWeatherModeChange,
   cameraShake,
   onCameraShakeToggle,
+  fantasy,
+  onFantasyToggle,
   dynamicResolution,
   onDynamicResolutionToggle,
   hudMode,
@@ -538,6 +542,28 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               }`}
             >
               {cameraShake ? '已開啟' : '已關閉'}
+            </button>
+          </div>
+
+          {/* 5b-2. 奇幻元素：主機場西北方外海的浮光群島（虛構） */}
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] text-emerald-200/90">奇幻元素（浮光群島）</span>
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-pressed={fantasy}
+              data-testid="fantasy-toggle"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onFantasyToggle(!fantasy);
+              }}
+              className={`px-2.5 py-1 border text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                fantasy
+                  ? 'bg-cyan-500/25 border-cyan-400 text-cyan-100'
+                  : 'bg-[#082028]/70 border-emerald-500/30 text-emerald-300/75 hover:border-emerald-400/50'
+              }`}
+            >
+              {fantasy ? '已開啟' : '已關閉'}
             </button>
           </div>
 

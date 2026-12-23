@@ -3,7 +3,7 @@
 ## 要點
 
 - 由主選單「教學」「任務」或飛行中按 **J** 開啟任務選單；可選使用機型（教學預設 A320neo），按下開始後飛機移到任務起點；任務中按 **R** 重新開始。
-- 共 14 個任務，其中 4 個為教學 1～4（見 [tutorial-difficulty.md](tutorial-difficulty.md)）；清單以 `missionCatalog.ts` 為準。
+- 共 15 個任務，其中 4 個為教學 1～4（見 [tutorial-difficulty.md](tutorial-difficulty.md)），1 個為虛構奇幻區域「浮光群島」（見 [fantasy-realm.md](fantasy-realm.md)）；清單以 `missionCatalog.ts` 為準。
 - 選單開啟時飛行暫停，任務計時同時停止。
 - 評分：飛行品質（100 分扣除超速、失速、機尾觸地、超過標準時間）＋落地評分（下沉率、接地點、中心線、姿態、彈跳），等級 S／A／B／C／D，最佳紀錄存在瀏覽器 localStorage。
 - 失敗時可由最近完成的目標重試（見 [game-shell.md](game-shell.md)「失敗說明與檢查點重試」）；重試後完成的成績標示重試次數，不列入最佳紀錄。
