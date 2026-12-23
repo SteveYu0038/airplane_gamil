@@ -2,12 +2,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import * as THREE from 'three';
 import { getAirportBlendFactor, isAirfieldGround, isInLandmarkSite, LANDCOVER, sampleGroundCover, sampleTerrainHeight, setWorldDataForTesting } from '../../sim/terrainData';
 import { loadWorldFixture } from '../../sim/worldFixture';
 import { isInPortYard } from '../portLayout';
 import type { RoadManifest } from '../roads/roadData';
 import { KIND_STYLE, parseRoadTile } from '../roads/roadTiles';
 import { YARD_FILE, YardKind, parseYard, type YardItem } from './yardData';
+import { PortYardSystem } from './yardSystem';
 import { CONTAINER, MAST_H_M, YardPart, containerStacks, createYardSink, emitYard, floodLight } from './yardMesh';
 
 const raw = readFileSync(`public/world/${YARD_FILE}`);
@@ -161,4 +163,36 @@ test('高桿燈照明：越近越亮、背光面與範圍外為 0，冷暖分開
   assert.equal(sum(light(mast(400, 0.2)), 0), 0);
   // 朝 −x 的端面背對位於 +x 的燈
   for (let i = 0; i < s.pos.length / 3; i++) if (s.info[i * 4] === YardPart.boxEnd && s.normal[i * 3] < -0.9) assert.equal(near[i * 2], 0);
+});
+
+test('分幀建置：一個影格內所有分格共用時間上限，離開範圍的半成品不會擋住其他格', (t) => {
+  // 每查一次時間就過 0.5 ms，上限 2.5 ms 約可處理 4 個設施
+  let clock = 0;
+  t.mock.method(performance, 'now', () => (clock += 0.5));
+  const sys = new PortYardSystem();
+  const inner = sys as unknown as { state: string; setData(items: YardItem[]): void; cells: Array<{ x: number; items: unknown[]; mesh: unknown }>; job: unknown };
+  const row = (x: number, n: number) => Array.from({ length: n }, (_, i) => ({ ...base, x: x + (i % 10) * 60, z: 100 + Math.floor(i / 10) * 60 }));
+  inner.setData([...row(100, 40), ...[1, 2, 3, 4].flatMap((k) => row(100 + k * 2000, 3))]);
+  sys.apply(5000);
+  const built = () => inner.cells.filter((c) => c.mesh).length;
+  // 小格各只有 3 個設施：一個影格最多完成一格，不會每格各用一次上限
+  const cam = new THREE.Vector3(9000, 100, 1000);
+  for (let i = 0; i < 4; i++) {
+    const before = built();
+    sys.update(cam);
+    assert.ok(built() - before <= 1, `一個影格完成 ${built() - before} 格`);
+  }
+  // 40 個設施的大格建到一半，移到它的 1.1～1.2 倍距離之間：放棄它，其他格照常完成
+  sys.update(new THREE.Vector3(1000, 100, 1000));
+  sys.update(new THREE.Vector3(1000, 100, 1000));
+  assert.ok(inner.job, '大格應該還沒建完');
+  const big = inner.cells.find((c) => c.items.length === 40)!;
+  const away = new THREE.Vector3(big.x + 1000 + 5000 * 1.15, 100, 1000);
+  for (let i = 0; i < 40; i++) sys.update(away);
+  assert.equal(big.mesh, null);
+  assert.equal(built(), 4);
+  // 回到附近後重新建置
+  for (let i = 0; i < 40; i++) sys.update(new THREE.Vector3(1000, 100, 1000));
+  assert.equal(built(), 5);
+  sys.dispose();
 });

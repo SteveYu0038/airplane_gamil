@@ -14,8 +14,10 @@ import { createYardSink, emitYard, floodLight, FLOOD_R_M, MAST_H_M, WARM_MAST, t
  */
 
 const CELL_M = 2000;
-/** 每影格用於建置網格的時間上限（ms） */
+/** 每影格用於建置網格的時間上限（ms；所有分格合計） */
 const BUILD_MS = 2.5;
+/** 開始建置的距離為顯示距離的倍數；建到一半離開這個範圍就放棄 */
+const BUILD_REACH = 1.1;
 /** 顯示距離上限（m）；另依畫質的港口顯示距離縮短 */
 const FAR_M = 9000;
 /** 這個距離內才畫旋梯、欄杆、通風器等細件（m）；更遠時寬度不到一個像素 */
@@ -116,13 +118,12 @@ export class PortYardSystem {
     this.state = 'ready';
   }
 
-  /** 產生一格的網格；每影格最多花 BUILD_MS，未完成則下一影格接續。回傳是否完成 */
-  private build(c: Cell): boolean {
+  /** 產生一格的網格；到 end（ms）為止，未完成則下一影格接續 */
+  private build(c: Cell, end: number): void {
     if (this.job?.cell !== c) this.job = { cell: c, next: 0, sink: createYardSink(), flood: [] };
     const { sink, flood } = this.job;
-    const end = performance.now() + BUILD_MS;
     while (this.job.next < c.items.length) {
-      if (performance.now() > end) return false;
+      if (performance.now() > end) return;
       const it = c.items[this.job.next++];
       const from = sink.pos.length / 3;
       emitYard(sink, it, c.x, c.z);
@@ -143,7 +144,7 @@ export class PortYardSystem {
     c.mesh.receiveShadow = true;
     this.group.add(c.mesh);
     const masts = c.items.filter((it) => it.kind === YardKind.mast);
-    if (!masts.length) return true;
+    if (!masts.length) return;
     const pools = createHarborSink();
     for (const it of masts) emitPool(pools, it, c.x, c.z);
     const pg = new THREE.BufferGeometry();
@@ -159,21 +160,21 @@ export class PortYardSystem {
       new THREE.Vector3(c.x, 0, c.z)
     );
     this.group.add(c.pools, c.lamps.points);
-    return true;
   }
 
   update(cam: THREE.Vector3): void {
     if (this.farM <= 0) return;
     if (this.state === 'idle') this.load();
     if (this.state !== 'ready') return;
-    let busy = false;
+    const end = performance.now() + BUILD_MS;
+    const reach = this.farM * BUILD_REACH;
     const distance = (c: Cell) => Math.max(Math.abs(c.x - cam.x), Math.abs(c.z - cam.z)) - CELL_M / 2;
     // 建到一半就離開（例如切換機場）：放棄，才不會擋住其他格
-    if (this.job && distance(this.job.cell) > this.farM * 1.2) this.job = null;
+    if (this.job && distance(this.job.cell) >= reach) this.job = null;
     for (const c of this.cells) {
       const d = distance(c);
       // 先完成進行中的一格，再開始下一格
-      if (!c.mesh && !busy && d < this.farM * 1.1 && (!this.job || this.job.cell === c)) busy = !this.build(c) || c.items.length > 40;
+      if (!c.mesh && d < reach && (!this.job || this.job.cell === c) && performance.now() < end) this.build(c, end);
       if (c.mesh) {
         c.mesh.visible = d < this.farM;
         c.mesh.geometry.setDrawRange(0, d < FINE_M ? Infinity : c.coarse);
