@@ -191,22 +191,40 @@ test('湖面附近：岸邊 0.8 m 以下不種樹，較高的岸坡與湖外可�
   });
 });
 
-test('高雄港船席：碼頭朝海、彼此不重疊；場地內外判定與碼頭方向一致', async () => {
-  const { planBerths, isInPortYard, portBerths, touchesPort, YARD } = await import('../scene/portLayout');
+test('高雄港碼頭：岸線朝海、後線在陸地、碼頭面高於地形；場地內外判定與方向一致', async () => {
+  const { planTerminals, portTerminals, terminalToWorld, isInPortYard, touchesPort, nearRunwayPath } = await import('../scene/portLayout');
+  const { planTerminal, CRANE_Z, CRANE_MIN_PITCH_M, BERTH_OFFSET_M, SHIP } = await import('../scene/port/terminalPlan');
   withWorld(() => {
     const port = fx.layout.landmarks.find((l) => l.id === 'kaohsiung_port')!;
-    const berths = planBerths(port);
-    assert.ok(berths.length >= 4, `船席 ${berths.length}`);
-    assert.deepEqual(portBerths(), berths);
-    for (const [i, b] of berths.entries()) {
-      // 本地 (lx, lz) → 世界座標（three 的 Y 軸旋轉）
-      const at = (lx: number, lz: number): [number, number] => [b.x + Math.cos(b.yaw) * lx + Math.sin(b.yaw) * lz, b.z - Math.sin(b.yaw) * lx + Math.cos(b.yaw) * lz];
-      assert.equal(sampleLandcover(...at(0, -50)), LANDCOVER.sea, `船席 ${i} 外側應為海`);
-      assert.notEqual(sampleLandcover(...at(0, YARD.landward)), LANDCOVER.sea, `船席 ${i} 後線應為陸地`);
-      assert.equal(isInPortYard(...at(0, YARD.landward - 2)), true);
-      assert.equal(isInPortYard(...at(YARD.halfW - 2, -YARD.seaward + 2)), true);
-      assert.ok(touchesPort(b.x, b.z, b.x, b.z));
-      for (const o of berths.slice(i + 1)) assert.ok(Math.hypot(o.x - b.x, o.z - b.z) >= 96);
+    const terminals = planTerminals(port);
+    assert.equal(terminals.length, 3);
+    assert.deepEqual(portTerminals(), terminals);
+    for (const t of terminals) {
+      const at = (lx: number, lz: number) => terminalToWorld(t, lx, lz);
+      const half = t.length / 2;
+      for (let lx = -half; lx <= half; lx += 20) {
+        for (let lz = 0; lz <= t.depth; lz += 20) assert.ok(sampleTerrainHeight(...at(lx, lz)) < t.top, `${t.id} (${lx.toFixed(0)}, ${lz}) 地形穿出碼頭面`);
+      }
+      assert.ok(t.top >= 3 && t.top < 8, `${t.id} 碼頭面 ${t.top}`);
+      assert.ok(sampleTerrainHeight(...at(0, t.depth)) > 0, `${t.id} 後線應為陸地`);
+      assert.equal(isInPortYard(...at(0, t.depth - 2)), true);
+      assert.equal(isInPortYard(...at(half - 2, 2)), true);
+      assert.equal(isInPortYard(...at(0, -5)), false);
+      assert.equal(isInPortYard(...at(0, -5), 10), true);
+      assert.ok(touchesPort(t.x, t.z, t.x, t.z));
+
+      const plan = planTerminal(t);
+      assert.ok(plan.ships.length >= 1 && plan.cranes.length >= 3, `${t.id} 船 ${plan.ships.length}、起重機 ${plan.cranes.length}`);
+      for (const [i, c] of plan.cranes.entries()) {
+        assert.equal(nearRunwayPath(...at(c.x, CRANE_Z)), false, `${t.id} 起重機 ${i} 太靠近跑道延伸線`);
+        if (i) assert.ok(c.x - plan.cranes[i - 1].x >= CRANE_MIN_PITCH_M, `${t.id} 起重機 ${i - 1}、${i} 相撞`);
+      }
+      for (const [i, s] of plan.ships.entries()) {
+        // 船身兩端與外舷都在水上，且相鄰兩船不重疊
+        for (const lx of [-1, 0, 1]) assert.ok(sampleTerrainHeight(...at(s.x + (lx * SHIP.length) / 2, -BERTH_OFFSET_M - SHIP.halfBeam)) < 0, `${t.id} 船 ${i} 靠到陸地`);
+        if (i) assert.ok(s.x - plan.ships[i - 1].x > SHIP.length + 20);
+      }
+      for (const b of plan.blocks) assert.ok(Math.abs(b.x) + (b.bays * 12.62) / 2 < half && b.z + 15 < t.depth, `${t.id} 堆場超出場地`);
     }
     assert.equal(isInPortYard(port.x + 9000, port.z), false);
     assert.equal(touchesPort(port.x + 9000, port.z, port.x + 9600, port.z + 600), false);

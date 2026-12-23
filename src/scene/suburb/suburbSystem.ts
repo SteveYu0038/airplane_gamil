@@ -13,6 +13,7 @@ import {
   sampleTerrainHeight,
   tilesReadyAround,
 } from '../../sim/terrainData';
+import { isNearLighthouse } from '../lighthouseSites';
 import { isInPortYard, portReadyFor } from '../portLayout';
 import { setTownDistance } from '../terrainDetail';
 import type { TreeObstacles } from '../vegetation/vegetationSystem';
@@ -102,7 +103,7 @@ function siteFor(cell: Pick<Cell, 'x' | 'z' | 'onWater'>): SuburbSite {
     const c = sampleGroundCover(x, z);
     if (c !== LANDCOVER.urban && c !== LANDCOVER.farmland) return 0;
     if (sampleTerrainHeight(x, z) < MIN_LAND_M || cell.onWater(x, z)) return 0;
-    if (getAirportBlendFactor(x, z) < 0.95 || isInAnyRunwayCorridor(x, z, 14) || isInAirportSite(x, z) || isInLandmarkSite(x, z, 20) || isInPortYard(x, z, 20)) return 0;
+    if (getAirportBlendFactor(x, z) < 0.95 || isInAnyRunwayCorridor(x, z, 14) || isInAirportSite(x, z) || isInLandmarkSite(x, z, 20) || isInPortYard(x, z, 20) || isNearLighthouse(x, z, 20)) return 0;
     if (c !== LANDCOVER.urban) return 2;
     return isInAnyRunwayCorridor(x, z, 24) ? 3 : 1;
   };

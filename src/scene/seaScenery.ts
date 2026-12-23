@@ -6,31 +6,31 @@
  *   離開 32 km 即移到相機周邊的新位置。大船沿航向移動、遇陸地轉向；漁船成群停泊，夜間點亮集魚燈。
  * - 離岸風場：彰化外海、苗栗外海兩處（位置依公開資料概略設定，需驗證）。
  * - 海豚與鯨魚：花蓮、龜山島外海的海豚群會週期性躍出水面；花蓮外海的鯨魚會定時浮出並噴氣。
- * - 燈塔：北海岸、東北角與高雄港口的燈塔，夜間閃光（鵝鑾鼻燈塔在 southLandmarks.ts）。
+ * - 燈塔：北海岸、東北角與高雄港口的燈塔，夜間閃光（選址在 lighthouseSites.ts；鵝鑾鼻燈塔在 southLandmarks.ts）。
  *
- * 燈光 Points 為自訂著色器，同時支援反向深度與對數深度（見 renderSetup 的 chooseDepthMode）。
- * 繪製呼叫：所有實體以一個 BatchedMesh 繪製（支援 WEBGL_multi_draw 時為 1 次），
- * 燈光與噴氣以一個 Points 繪製，船尾浪以一個 InstancedMesh 繪製，合計約 3 次。
+ * 近處的船隻、風機與燈塔使用精細模型（第七輪，port/portKits.ts，靠近才下載），
+ * 超出模型顯示距離或尚未下載時，改用本檔以程式產生的簡化模型。
+ * 繪製呼叫：簡化模型以一個 BatchedMesh 繪製（支援 WEBGL_multi_draw 時為 1 次），
+ * 燈光與噴氣以一個 Points（port/glowPoints.ts）、船隻的吃水線白沫與航跡（port/shipWake.ts）以一個 InstancedMesh 繪製，合計約 3 次；
+ * 精細模型另計最多 3 次（貨櫃輪、貨櫃、海上套件）。
  *
  * 尺寸為一般船舶與風機的代表值（1:1），模型為泛用造型，不代表特定船公司或廠牌。
  */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { sampleTerrainHeight } from '../sim/terrainData';
+import { lighthouseSites, taiwanLonLatToGame } from './lighthouseSites';
+import { createGlowPoints, type GlowPoint } from './port/glowPoints';
+import type { KitItem } from './port/kitBatch';
+import type { PortKits } from './port/portKits';
+import { HULL_PAINT, loadKey, SEA_LOADS } from './port/portTerminal';
+import { createShipWakes } from './port/shipWake';
 
 export interface SeaSceneryBundle {
   group: THREE.Group;
   update: (camera: THREE.Vector3, elapsed: number, dt: number) => void;
   setTimeOfDay: (mode: 'day' | 'dusk') => void;
   dispose: () => void;
-}
-
-/** 台灣本島投影（水平 0.5 倍）：經緯度 → 遊戲座標（與 tools/world 腳本一致） */
-export function taiwanLonLatToGame(lon: number, lat: number): { x: number; z: number } {
-  return {
-    x: (lon - 121.2328) * 111320 * Math.cos((25.0777 * Math.PI) / 180) * 0.5,
-    z: 1380 + (25.0777 - lat) * 110950 * 0.5,
-  };
 }
 
 /** 水深夠的海面（地形低於海面 depth 公尺以下） */
@@ -87,29 +87,30 @@ function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
 }
 
 function containerShipGeometry(): THREE.BufferGeometry {
-  const parts = [hull(220, 32, 9, 12, 0x5a1f1c), box(31.6, 1.2, 205, 0, 12.6, 4, 0x2a2e33)];
+  // 比例與配色對應精細模型（SEA_ContainerShip），切換時不跳色
+  const parts = [hull(220, 32, 9, 8.5, 0x24384a), box(29, 1.2, 200, 0, 9.4, 4, 0x3a3f3c)];
   const colors = [0x8c2f24, 0x2d5f8a, 0x3f7d4a, 0xb58a2a, 0x7a7f86, 0x9a4b2a];
-  // 貨櫃堆（艙蓋上 7 排，每排高度不一）
-  for (let i = 0; i < 7; i++) {
-    const zc = -72 + i * 22;
-    const h = 8 + ((i * 5) % 4) * 2.6;
-    parts.push(box(27, h, 18, 0, 13.2 + h / 2, zc, colors[i % colors.length]));
+  // 貨櫃堆（艙蓋上 10 排、船樓後 1 排，每排高度不一）
+  for (let i = 0; i < 11; i++) {
+    const zc = i < 10 ? -73.5 + i * 14 : 94.7;
+    const h = 11 + ((i * 5) % 4) * 1.4;
+    parts.push(box(29, h, 12.2, 0, 10.4 + h / 2, zc, colors[i % colors.length]));
   }
-  // 船橋與煙囪（船尾）
-  parts.push(box(30, 22, 14, 0, 24, 88, 0xe8e8e4));
-  parts.push(box(34, 2, 6, 0, 33.5, 84, 0xe8e8e4));
-  parts.push(box(6, 10, 6, 0, 40, 96, 0x2b2b2b));
+  // 船樓與煙囪（船尾）
+  parts.push(box(26, 25, 11, 0, 21, 69, 0xe8e8e4));
+  parts.push(box(32, 2.6, 6, 0, 32.5, 67, 0xe8e8e4));
+  parts.push(box(8, 22, 8, 0, 28, 84, 0x24384a));
   return merge(parts);
 }
 
 function ferryGeometry(): THREE.BufferGeometry {
   return merge([
     hull(120, 21, 5, 8, 0xf2f2ee),
-    box(20.4, 1.6, 100, 0, 7.4, 4, 0x2f5d9a),
+    box(20.4, 1.6, 100, 0, 7.4, 4, 0x2a7f8c),
     box(19, 7, 78, 0, 11.5, 10, 0xf2f2ee),
     box(17, 5, 46, 0, 17.5, 4, 0xf2f2ee),
     box(15, 2.2, 10, 0, 21.1, -14, 0x1c2430),
-    box(4, 7, 5, 0, 23, 26, 0x2f5d9a),
+    box(4, 7, 5, 0, 23, 26, 0x2a7f8c),
   ]);
 }
 
@@ -157,15 +158,15 @@ function turbineTowerGeometry(): THREE.BufferGeometry {
   return merge([colored(base, 0xe0b42a), colored(tower, 0xf1f1ef), box(4.2, 4.4, 12, 0, 111, 2.5, 0xf1f1ef)]);
 }
 
-/** 三葉轉子（直徑約 150 m），以實例矩陣繞本地 Z 旋轉 */
+/** 三葉轉子（直徑 167 m），以實例矩陣繞本地 Z 旋轉 */
 function rotorGeometry(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   const hub = new THREE.SphereGeometry(2.4, 8, 6);
   hub.scale(1, 1, 1.5);
   parts.push(colored(hub, 0xf1f1ef));
   for (let k = 0; k < 3; k++) {
-    const blade = new THREE.BoxGeometry(2.6, 74, 0.6);
-    blade.translate(0, 39, 0);
+    const blade = new THREE.BoxGeometry(2.6, 81, 0.6);
+    blade.translate(0, 43, 0);
     blade.rotateZ((k * 2 * Math.PI) / 3);
     parts.push(colored(blade, 0xf4f4f2));
   }
@@ -187,19 +188,16 @@ function lighthouseGeometry(): THREE.BufferGeometry {
 // ---------------------------------------------------------------------------
 // 擺放資料
 // ---------------------------------------------------------------------------
-/** 離岸風場（彰化外海、苗栗外海）：中心經緯度、排列與間距（遊戲公尺），需驗證 */
+/**
+ * 離岸風場（彰化外海、苗栗外海）：中心經緯度、排列與間距（遊戲公尺），需驗證。
+ * 基座與轉子直徑依公開資料：彰化為三腳套管式、167 m，苗栗為單樁、154 m（後者由機型名稱推得，需驗證）。
+ */
 export const WIND_FARMS = [
-  { id: 'changhua', lon: 120.24, lat: 24.12, rows: 6, cols: 8, spacing: 560, headingDeg: 20 },
-  { id: 'miaoli', lon: 120.78, lat: 24.71, rows: 3, cols: 7, spacing: 520, headingDeg: 30 },
+  { id: 'changhua', lon: 120.24, lat: 24.12, rows: 6, cols: 8, spacing: 560, headingDeg: 20, base: 'SEA_Jacket', rotorM: 167 },
+  { id: 'miaoli', lon: 120.78, lat: 24.71, rows: 3, cols: 7, spacing: 520, headingDeg: 30, base: 'SEA_Monopile', rotorM: 154 },
 ] as const;
-
-/** 燈塔：北海岸、東北角、高雄港口（經緯度依公開資料概略設定，需驗證） */
-export const LIGHTHOUSES = [
-  { id: 'fugui_cape', lon: 121.5365, lat: 25.2975 },
-  { id: 'bitou_cape', lon: 121.9225, lat: 25.1285 },
-  { id: 'sandiao_cape', lon: 121.9962, lat: 25.0097 },
-  { id: 'qihou', lon: 120.2695, lat: 22.6145 },
-] as const;
+/** 風機轉子中心：輪轂高與塔架中心前方的距離（sea_props.glb） */
+const HUB = { y: 110.2, forward: 7.3 } as const;
 
 /** 海豚群與鯨魚的活動中心（遊戲座標）：花蓮外海、龜山島外海 */
 const DOLPHIN_PODS = [
@@ -225,6 +223,8 @@ function rng(seed: number) {
   };
 }
 
+const _identity = new THREE.Matrix4();
+
 type ShipKind = 'container' | 'ferry' | 'fishing';
 interface Ship {
   kind: ShipKind;
@@ -235,18 +235,24 @@ interface Ship {
   speed: number; // m/s
   probeT: number;
   bob: number;
-  wake: number; // 船尾浪實例索引（-1 表示無）
+  wake: number; // 水面白沫實例索引
   placed: boolean;
+  /** 精細模型（貨櫃輪另有貨櫃堆） */
+  model: KitItem;
+  cargo: KitItem | null;
 }
 
-const SHIP_SPEC: Record<ShipKind, { speed: [number, number]; length: number; beam: number }> = {
-  container: { speed: [7, 10], length: 220, beam: 32 },
-  ferry: { speed: [8, 11], length: 120, beam: 21 },
-  fishing: { speed: [0, 0.6], length: 24, beam: 6 },
+/** bow、stern、beam 為水線處尺寸（公尺，由模型量得），供水面白沫對齊船身 */
+const SHIP_SPEC: Record<ShipKind, { speed: [number, number]; length: number; bow: number; stern: number; beam: number }> = {
+  container: { speed: [7, 10], length: 220, bow: 105.5, stern: 106, beam: 32.2 },
+  ferry: { speed: [8, 11], length: 120, bow: 53.5, stern: 57.8, beam: 19 },
+  fishing: { speed: [0, 0.6], length: 24, bow: 10.1, stern: 11.4, beam: 6.2 },
 };
 
+/** 漁船船身與甲板室飾色（線性）；null＝模型原色（藍） */
+const BOAT_PAINT = [null, null, new THREE.Color(0.015, 0.16, 0.09), new THREE.Color(0.32, 0.03, 0.02), new THREE.Color(0.02, 0.17, 0.2)];
 
-export function buildSeaScenery(): SeaSceneryBundle {
+export function buildSeaScenery(kits: PortKits): SeaSceneryBundle {
   const group = new THREE.Group();
   group.name = 'SeaScenery';
   const rand = rng(20261218);
@@ -267,7 +273,14 @@ export function buildSeaScenery(): SeaSceneryBundle {
   for (const kind of ['container', 'ferry', 'fishing'] as const) {
     for (let i = 0; i < SHIP_POOL[kind]; i++) {
       const spec = SHIP_SPEC[kind];
-      ships.push({ kind, id: -1, x: 0, z: 0, heading: 0, speed: spec.speed[0] + rand() * (spec.speed[1] - spec.speed[0]), probeT: rand() * 2, bob: rand() * Math.PI * 2, wake: -1, placed: false });
+      const model =
+        kind === 'container'
+          ? kits.ship.add('SEA_ContainerShip_AtSea', _identity, HULL_PAINT[i % HULL_PAINT.length])
+          : kits.sea.add(kind === 'ferry' ? 'SEA_Ferry' : 'SEA_FishingBoat', _identity, kind === 'ferry' ? null : BOAT_PAINT[i % BOAT_PAINT.length]);
+      const cargo = kind === 'container' ? kits.props.add(loadKey(false, i % SEA_LOADS), _identity) : null;
+      model.hidden = true;
+      if (cargo) cargo.hidden = true;
+      ships.push({ model, cargo, kind, id: -1, x: 0, z: 0, heading: 0, speed: spec.speed[0] + rand() * (spec.speed[1] - spec.speed[0]), probeT: rand() * 2, bob: rand() * Math.PI * 2, wake: ships.length, placed: false });
     }
   }
   /** 把船放到相機周邊的開放海面；漁船以 5～8 艘為一群聚集 */
@@ -307,7 +320,7 @@ export function buildSeaScenery(): SeaSceneryBundle {
   };
   const lastCam = new THREE.Vector3(Infinity, 0, Infinity);
 
-  const turbines: Array<{ x: number; z: number; yaw: number; rotorId: number; phase: number; rpm: number }> = [];
+  const turbines: Array<{ x: number; z: number; yaw: number; towerId: number; rotorId: number; phase: number; rpm: number; scale: number; base: string; tower: KitItem | null; rotor: KitItem | null }> = [];
   for (const farm of WIND_FARMS) {
     const c = taiwanLonLatToGame(farm.lon, farm.lat);
     const h = (farm.headingDeg * Math.PI) / 180;
@@ -321,30 +334,12 @@ export function buildSeaScenery(): SeaSceneryBundle {
         const z = c.z + u * az + v * ax;
         if (!isOpenWater(x, z, 5)) continue;
         // 東北季風為主：轉子面朝東北（約 30°）
-        turbines.push({ x, z, yaw: (30 * Math.PI) / 180, rotorId: -1, phase: rand() * Math.PI * 2, rpm: 9 + rand() * 2 });
+        turbines.push({ x, z, yaw: (30 * Math.PI) / 180, towerId: -1, rotorId: -1, scale: farm.rotorM / 167, base: farm.base, tower: null, rotor: null, phase: rand() * Math.PI * 2, rpm: 9 + rand() * 2 });
       }
     }
   }
 
-  const lighthouses: Array<{ x: number; z: number; y: number; period: number }> = [];
-  for (const lh of LIGHTHOUSES) {
-    const p = taiwanLonLatToGame(lh.lon, lh.lat);
-    // 投影後若落在海上，往周邊找最近的陸地
-    let best: { x: number; z: number; y: number } | null = null;
-    for (let rr = 0; rr <= 1500 && !best; rr += 100) {
-      for (let a = 0; a < 16; a++) {
-        const x = p.x + Math.cos((a / 16) * Math.PI * 2) * rr;
-        const z = p.z + Math.sin((a / 16) * Math.PI * 2) * rr;
-        const y = sampleTerrainHeight(x, z);
-        if (y > 3) {
-          best = { x, z, y };
-          break;
-        }
-        if (rr === 0) break;
-      }
-    }
-    if (best) lighthouses.push({ ...best, period: 6 + lighthouses.length * 2.5 });
-  }
+  const lighthouses = lighthouseSites().map((site) => ({ ...site, y: sampleTerrainHeight(site.x, site.z), probeT: 0 }));
 
   const dolphins: Array<{ cx: number; cz: number; heading: number; phase: number; period: number; id: number }> = [];
   for (const pod of DOLPHIN_PODS) {
@@ -386,12 +381,14 @@ export function buildSeaScenery(): SeaSceneryBundle {
   const e = new THREE.Euler();
   const pos = new THREE.Vector3();
   const one = new THREE.Vector3(1, 1, 1);
-  const setTRS = (id: number, x: number, y: number, z: number, yaw: number, pitch = 0, roll = 0) => {
+  const setTRS = (id: number, x: number, y: number, z: number, yaw: number, pitch = 0, roll = 0, scale = one) => {
     e.set(pitch, yaw, roll, 'YXZ');
     q.setFromEuler(e);
-    m4.compose(pos.set(x, y, z), q, one);
+    m4.compose(pos.set(x, y, z), q, scale);
     batch.setMatrixAt(id, m4);
+    return m4;
   };
+  const rotorScale = new THREE.Vector3();
   /** 船艏朝 −Z：航向 heading（0 = 北）對應繞 Y 軸 −heading */
   const shipYaw = (heading: number) => -heading;
 
@@ -401,61 +398,26 @@ export function buildSeaScenery(): SeaSceneryBundle {
     if (s.kind === 'fishing') batch.setColorAt(s.id, new THREE.Color().setHSL(0.55 + rand() * 0.1, 0.25, 0.75 + rand() * 0.2));
   }
   for (const t of turbines) {
-    const tid = batch.addInstance(geoId.turbine);
-    setTRS(tid, t.x, 0, t.z, t.yaw);
+    t.towerId = batch.addInstance(geoId.turbine);
+    const m = setTRS(t.towerId, t.x, 0, t.z, t.yaw);
+    t.tower = kits.sea.add('SEA_TurbineTower', m);
+    kits.sea.add(t.base, m);
     t.rotorId = batch.addInstance(geoId.rotor);
+    t.rotor = kits.sea.add('SEA_TurbineRotor', m);
   }
-  for (const lh of lighthouses) setTRS(batch.addInstance(geoId.lighthouse), lh.x, lh.y - 0.5, lh.z, 0);
+  const lighthouseModels = lighthouses.map((lh) => {
+    const id = batch.addInstance(geoId.lighthouse);
+    return { id, item: kits.sea.add('SEA_Lighthouse', setTRS(id, lh.x, lh.y - 0.5, lh.z, 0)) };
+  });
   for (const d of dolphins) d.id = batch.addInstance(geoId.dolphin);
   for (const w of whales) w.id = batch.addInstance(geoId.whale);
 
-  // ---- 船尾浪：每艘移動中的大船一片拉長的白色漸層 ----
-  const wakeCanvas = document.createElement('canvas');
-  wakeCanvas.width = 64;
-  wakeCanvas.height = 256;
-  {
-    const ctx = wakeCanvas.getContext('2d');
-    if (ctx) {
-      const g = ctx.createLinearGradient(0, 0, 0, 256);
-      g.addColorStop(0, 'rgba(255,255,255,0.9)');
-      g.addColorStop(1, 'rgba(255,255,255,0)');
-      ctx.fillStyle = g;
-      // V 字形尾浪：中央較亮、向兩側擴散
-      for (let y = 0; y < 256; y++) {
-        const half = 6 + (y / 256) * 26;
-        ctx.globalAlpha = 1;
-        ctx.fillRect(32 - half, y, half * 2, 1);
-      }
-    }
-  }
-  const wakeTex = new THREE.CanvasTexture(wakeCanvas);
-  wakeTex.colorSpace = THREE.SRGBColorSpace;
-  const wakeGeo = new THREE.PlaneGeometry(1, 1);
-  wakeGeo.rotateX(-Math.PI / 2);
-  wakeGeo.translate(0, 0, 0.5); // 由船尾向後延伸
-  const wakeMat = new THREE.MeshBasicMaterial({ map: wakeTex, transparent: true, depthWrite: false, opacity: 0.55 });
-  const movers = ships.filter((s) => s.kind !== 'fishing');
-  const wakes = new THREE.InstancedMesh(wakeGeo, wakeMat, Math.max(1, movers.length));
-  wakes.name = 'SeaScenery_Wakes';
-  wakes.frustumCulled = false;
-  wakes.renderOrder = 1;
-  movers.forEach((s, i) => (s.wake = i));
-  wakes.count = movers.length;
-  group.add(wakes);
+  // ---- 吃水線白沫、船艏波與航跡：全部船隻一次繪製 ----
+  const wakes = createShipWakes(ships.map((s) => ({ ...SHIP_SPEC[s.kind], cruise: SHIP_SPEC[s.kind].speed[1] })));
+  group.add(wakes.mesh);
 
   // ---- 燈光與噴氣：單一 Points ----
-  // 每個點：位置、顏色、大小（公尺）、閃爍型態（0 恆亮、1 慢閃、2 燈塔閃光、3 噴氣）、相位、是否只在夜間
-  interface LightPt {
-    x: number;
-    y: number;
-    z: number;
-    color: number;
-    size: number;
-    mode: number;
-    phase: number;
-    nightOnly: number;
-  }
-  const pts: LightPt[] = [];
+  const pts: GlowPoint[] = [];
   const fishingLightIdx: Array<{ ship: Ship; idx: number }> = [];
   for (const s of ships) {
     if (s.kind !== 'fishing') continue;
@@ -463,103 +425,21 @@ export function buildSeaScenery(): SeaSceneryBundle {
     pts.push({ x: s.x, y: 9.5, z: s.z, color: 0xd8ffe8, size: 60, mode: 0, phase: 0, nightOnly: 1 });
   }
   for (const t of turbines) pts.push({ x: t.x, y: 116, z: t.z, color: 0xff2a1a, size: 22, mode: 1, phase: 0, nightOnly: 1 });
-  lighthouses.forEach((lh, i) => pts.push({ x: lh.x, y: lh.y + 19.5, z: lh.z, color: 0xfff2c8, size: 60, mode: 2, phase: i * 1.3, nightOnly: 1 }));
+  const lighthouseLightStart = pts.length;
+  lighthouses.forEach((lh, i) => pts.push({ x: lh.x, y: lh.y + 18.5, z: lh.z, color: 0xfff2c8, size: 60, mode: 2, phase: i * 1.3, nightOnly: 1 }));
   // 鯨魚噴氣：每頭 24 顆粒子（位置每幀更新）
   const spoutStart = pts.length;
   const SPOUT_N = 24;
   for (let w = 0; w < whales.length; w++) for (let i = 0; i < SPOUT_N; i++) pts.push({ x: 0, y: -100, z: 0, color: 0xffffff, size: 2.2, mode: 3, phase: i / SPOUT_N, nightOnly: 0 });
 
-  const pGeo = new THREE.BufferGeometry();
-  const pPos = new Float32Array(pts.length * 3);
-  const pCol = new Float32Array(pts.length * 3);
-  const pSize = new Float32Array(pts.length);
-  const pMode = new Float32Array(pts.length);
-  const pPhase = new Float32Array(pts.length);
-  const pNight = new Float32Array(pts.length);
-  const tmpC = new THREE.Color();
-  pts.forEach((p, i) => {
-    pPos.set([p.x, p.y, p.z], i * 3);
-    tmpC.setHex(p.color);
-    pCol.set([tmpC.r, tmpC.g, tmpC.b], i * 3);
-    pSize[i] = p.size;
-    pMode[i] = p.mode;
-    pPhase[i] = p.phase;
-    pNight[i] = p.nightOnly;
-  });
-  const posAttr = new THREE.BufferAttribute(pPos, 3);
-  posAttr.setUsage(THREE.DynamicDrawUsage);
-  pGeo.setAttribute('position', posAttr);
-  pGeo.setAttribute('color', new THREE.BufferAttribute(pCol, 3));
-  pGeo.setAttribute('aSize', new THREE.BufferAttribute(pSize, 1));
-  pGeo.setAttribute('aMode', new THREE.BufferAttribute(pMode, 1));
-  pGeo.setAttribute('aPhase', new THREE.BufferAttribute(pPhase, 1));
-  pGeo.setAttribute('aNight', new THREE.BufferAttribute(pNight, 1));
-  pGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e7);
-  const pUniforms = {
-    uTime: { value: 0 },
-    uNight: { value: 0 },
-    uScale: { value: 900 },
-  };
-  const pMat = new THREE.ShaderMaterial({
-    uniforms: pUniforms,
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    vertexShader: /* glsl */ `
-      attribute float aSize;
-      attribute float aMode;
-      attribute float aPhase;
-      attribute float aNight;
-      uniform float uTime;
-      uniform float uNight;
-      uniform float uScale;
-      varying vec3 vColor;
-      varying float vAlpha;
-      #include <common>
-      #include <logdepthbuf_pars_vertex>
-      void main() {
-        vColor = color;
-        float on = 1.0;
-        if (aMode > 0.5 && aMode < 1.5) on = step(0.5, fract(uTime * 0.5 + aPhase)) ;           // 風機航空障礙燈：每 2 秒閃一次
-        else if (aMode > 1.5 && aMode < 2.5) on = smoothstep(0.82, 1.0, sin(uTime * 6.2831 / 6.0 + aPhase)); // 燈塔：約 6 秒一閃
-        float vis = mix(1.0, uNight, aNight);
-        vAlpha = on * vis;
-        vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        gl_Position = projectionMatrix * mv;
-        // 依距離衰減，但遠處保留至少 2 像素可見
-        gl_PointSize = max(3.0, aSize * uScale / max(1.0, -mv.z)) * step(0.001, vAlpha);
-        #include <logdepthbuf_vertex>
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      varying vec3 vColor;
-      varying float vAlpha;
-      #include <logdepthbuf_pars_fragment>
-      void main() {
-        #include <logdepthbuf_fragment>
-        vec2 d = gl_PointCoord - 0.5;
-        float r = length(d) * 2.0;
-        // 亮核心＋柔和光暈
-        float a = ((1.0 - smoothstep(0.0, 1.0, r)) * 0.55 + (1.0 - smoothstep(0.0, 0.35, r)) * 0.9) * vAlpha;
-        if (a < 0.01) discard;
-        // 加法混合（SRC_ALPHA, ONE）：顏色只乘一次 alpha，核心再加亮
-        gl_FragColor = vec4(vColor * 1.8, min(1.0, a));
-      }
-    `,
-    vertexColors: true,
-  });
-  const points = new THREE.Points(pGeo, pMat);
-  points.name = 'SeaScenery_Lights';
-  points.frustumCulled = false;
-  points.renderOrder = 2;
-  group.add(points);
+  const glow = createGlowPoints('SeaScenery_Lights', pts);
+  const pPos = glow.positions;
+  group.add(glow.points);
 
   // ---- 每幀更新 ----
-  const fwd = new THREE.Vector3();
-  const wakeScale = new THREE.Vector3();
-  let wakeDirty = true;
   const update = (cam: THREE.Vector3, elapsed: number, dt: number) => {
-    pUniforms.uTime.value = elapsed;
+    glow.uniforms.uTime.value = elapsed;
+    wakes.uniforms.uTime.value = elapsed;
     const step = Math.min(dt, 0.1);
     // 相機瞬移（重生、任務開始）時，船隻全部重新擺放，並允許放在近處
     const jumped = Math.hypot(cam.x - lastCam.x, cam.z - lastCam.z) > 15000;
@@ -568,12 +448,10 @@ export function buildSeaScenery(): SeaSceneryBundle {
     for (const s of ships) {
       if (jumped || !s.placed || Math.hypot(cam.x - s.x, cam.z - s.z) > SHIP_RECYCLE_M) place(s, cam, jumped ? 1500 : SHIP_RESPAWN_MIN_M);
       const near = s.placed;
-      batch.setVisibleAt(s.id, near);
-      if (s.wake >= 0 && !near) {
-        m4.makeScale(0, 0, 0);
-        wakes.setMatrixAt(s.wake, m4);
-        wakeDirty = true;
-      }
+      s.model.hidden = !near;
+      if (s.cargo) s.cargo.hidden = !near;
+      batch.setVisibleAt(s.id, near && !s.model.shown);
+      wakes.set(s.wake, s.x, s.z, s.heading, s.speed, near);
       if (!near) continue;
       if (s.speed > 0.05) {
         s.probeT -= step;
@@ -589,21 +467,9 @@ export function buildSeaScenery(): SeaSceneryBundle {
       }
       const bob = Math.sin(elapsed * 0.7 + s.bob) * (s.kind === 'fishing' ? 0.25 : 0.12);
       const roll = Math.sin(elapsed * 0.55 + s.bob * 1.7) * (s.kind === 'fishing' ? 0.05 : 0.012);
-      setTRS(s.id, s.x, bob, s.z, shipYaw(s.heading), 0, roll);
-      if (s.wake >= 0) {
-        const spec = SHIP_SPEC[s.kind];
-        const len = spec.length * 3.2;
-        fwd.set(Math.sin(s.heading), 0, -Math.cos(s.heading));
-        e.set(0, shipYaw(s.heading), 0);
-        q.setFromEuler(e);
-        m4.compose(pos.set(s.x - fwd.x * spec.length * 0.48, 0.25, s.z - fwd.z * spec.length * 0.48), q, wakeScale.set(spec.beam * 2.4, 1, len));
-        wakes.setMatrixAt(s.wake, m4);
-        wakeDirty = true;
-      }
-    }
-    if (wakeDirty) {
-      wakes.instanceMatrix.needsUpdate = true;
-      wakeDirty = false;
+      const m = setTRS(s.id, s.x, bob, s.z, shipYaw(s.heading), 0, roll);
+      (s.kind === 'container' ? kits.ship : kits.sea).move(s.model, m);
+      if (s.cargo) kits.props.move(s.cargo, m);
     }
     // 漁船燈跟隨漁船
     for (const f of fishingLightIdx) {
@@ -614,14 +480,29 @@ export function buildSeaScenery(): SeaSceneryBundle {
     // 風機轉子
     for (const t of turbines) {
       const near = Math.hypot(cam.x - t.x, cam.z - t.z) < 60000;
-      batch.setVisibleAt(t.rotorId, near);
+      const detailed = t.tower!.shown;
+      batch.setVisibleAt(t.towerId, !detailed);
+      batch.setVisibleAt(t.rotorId, near && !detailed);
       if (!near) continue;
       const ang = t.phase + elapsed * ((t.rpm * 2 * Math.PI) / 60);
-      // 轉子位於機艙前方（朝東北）：沿偏航方向前移 8 m
-      const hx = t.x - Math.sin(t.yaw) * 8;
-      const hz = t.z - Math.cos(t.yaw) * 8;
-      setTRS(t.rotorId, hx, 111, hz, t.yaw, 0, ang);
+      // 轉子位於機艙前方（朝東北）
+      const hx = t.x - Math.sin(t.yaw) * HUB.forward;
+      const hz = t.z - Math.cos(t.yaw) * HUB.forward;
+      kits.sea.move(t.rotor!, setTRS(t.rotorId, hx, HUB.y, hz, t.yaw, 0, ang, rotorScale.setScalar(t.scale)));
     }
+    lighthouseModels.forEach(({ id, item }, i) => {
+      batch.setVisibleAt(id, !item.shown);
+      // 靠近後改用細部地形的高度（建立時只有概略地形）
+      const lh = lighthouses[i];
+      if ((lh.probeT -= step) > 0) return;
+      lh.probeT = 1;
+      if (Math.hypot(cam.x - lh.x, cam.z - lh.z) > 20000) return;
+      const y = sampleTerrainHeight(lh.x, lh.z);
+      if (Math.abs(y - lh.y) < 0.05) return;
+      lh.y = y;
+      kits.sea.move(item, setTRS(id, lh.x, y - 0.5, lh.z, 0));
+      pPos[(lighthouseLightStart + i) * 3 + 1] = y + 18.5;
+    });
     // 海豚：週期性躍出水面（拋物線），水下時下沉隱藏
     for (const d of dolphins) {
       const near = Math.hypot(cam.x - d.cx, cam.z - d.cz) < 8000;
@@ -660,11 +541,11 @@ export function buildSeaScenery(): SeaSceneryBundle {
         pPos[k + 2] = z - Math.cos(w.heading) * -4 + Math.sin(i * 2.4) * spread;
       }
     });
-    posAttr.needsUpdate = true;
+    glow.position.needsUpdate = true;
   };
 
   const setTimeOfDay = (mode: 'day' | 'dusk') => {
-    pUniforms.uNight.value = mode === 'day' ? 0 : 1;
+    glow.uniforms.uNight.value = mode === 'day' ? 0 : 1;
   };
 
   return {
@@ -675,12 +556,8 @@ export function buildSeaScenery(): SeaSceneryBundle {
       batch.dispose();
       Object.values(geos).forEach((g) => g.dispose());
       material.dispose();
-      wakeGeo.dispose();
-      wakeMat.dispose();
-      wakeTex.dispose();
       wakes.dispose();
-      pGeo.dispose();
-      pMat.dispose();
+      glow.dispose();
     },
   };
 }

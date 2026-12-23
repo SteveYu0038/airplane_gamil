@@ -32,6 +32,10 @@
 | `airport_penghu` | 澎湖馬公機場：依 OSM 實際配置的場站 `APT_Site_penghu`（航廈、3 座空橋、塔台、場站建物、鋪面、停車場、9 個停放位置）；立面、屋頂、塔台外形與停放位置為推估，需驗證 | 機場 | v09（機場套件） | 已整合 | 場站合計 31,227 | `airport_penghu.glb` 0.79 MiB（壓縮後，30 km 內才下載） | 不含貼圖，沿用 `airport_kit` 材質 | `AirportKit_v09.blend`（腳本 `tools/blender/build_airport_kit.py`＋`airport_regional_site.py`；配置資料 `tools/blender/data/airport_layout_regional_osm.json`，由 `make_airport_layout_regional.py` 產生，© OpenStreetMap contributors，ODbL 1.0） | `src/scene/secondaryAirports.ts` 載入 `APT_Site_penghu`，由 `src/scene/airportSite.ts` 掛載 | 2026-12-23（第五輪第二批） |
 | `parked_aircraft` | 停放客機：窄體 `ACFT_N`、廣體 `ACFT_W` 各兩層（分別由 `airbus_a320neo` v12、`airbus_a350_1000` v39 外觀簡化；廣體縮短機身為 A350-900 級，長度為推估，需驗證），八種虛構塗裝由著色器繪製；六座機場共用 | 載具 | v02 | 已整合 | 窄體 24,901／4,613、廣體 40,182／5,493（LOD0／LOD1） | 2.11 MiB（壓縮後，接近機場時才下載） | 4 張 4096×2048（底色、法線）＋ 2 張 2048×1024（ORM）KTX2 | `ApronFleet_v02.blend`（腳本 `tools/blender/build_apron_fleet.py`＋`apron_fleet_atlas.py`） | `public/models/parked_aircraft.glb`（`src/scene/apronFleet.ts`） | 2026-12-23（A350 F43） |
 | `gse_kit` | 地勤設備 18 種各兩層：推機車、拖桿、輸送帶車、拖車頭、行李車、貨盤車、升降平台、餐勤車、加油車、電源車、登機梯、接駁車、勤務車、交通錐、輪檔；六座機場共用 | 載具 | v01 | 已整合 | 每種 LOD0 ≤ 1,700、LOD1 ≤ 320（合計 20,528） | 0.63 MiB（壓縮後，接近機場時才下載） | 2 張 1024² KTX2（底色、ORM） | `GseKit_v01.blend`（腳本 `tools/blender/build_gse_kit.py`） | `public/models/gse_kit.glb`（`src/scene/apronFleet.ts`、`apronLayout.ts`） | 2026-12-23（第五輪第二批） |
+| `port_crane` | 岸肩貨櫃起重機：箱型梁、欄杆、梯子、機房、行走機構，小車與吊具可動；兩種塗裝由著色器換色 | 地標 | v03 | 已整合 | 21,252／9,144／3,047（另小車、吊具） | 3.10 MiB（壓縮後，接近港口時才下載） | 底色 4096²、法線與 ORM 2048² KTX2 | `PortCrane_v03` | `public/models/port_crane.glb`；`src/scene/port/` | 2026-12-23（第七輪第一批） |
+| `port_props` | 港口小件：門式起重機、拖車、照明桿、繫船柱、防舷材、消波塊、40 呎高櫃 4 款（虛構品牌） | 地標 | v01 | 已整合 | 門式機 4,506、拖車 1,792、其餘 ≤ 306（LOD0） | 1.06 MiB（同上） | 3 張 2048² KTX2 | `PortProps_v01` | `public/models/port_props.glb`；`src/scene/port/` | 2026-12-23（第七輪第一批） |
+| `container_ship` | 貨櫃輪（長 220 m，虛構船名與船公司）；船上貨櫃由程式堆疊，船身 5 色由著色器換色 | 載具 | v02 | 已整合 | 18,736／8,999／2,772 | 2.59 MiB（同上） | 底色 4096²、法線與 ORM 2048² KTX2 | `ContainerShip_v02` | `public/models/container_ship.glb`；`src/scene/port/`、`src/scene/seaScenery.ts` | 2026-12-23（第七輪第一批） |
+| `sea_props` | 海上套件：渡輪、漁船、燈塔、離岸風機塔架與轉子、三腳基座、單樁基座，各三級 | 載具 | v03 | 已整合 | 渡輪 6,564、漁船 7,646、其餘 ≤ 1,972（LOD0） | 2.49 MiB（同上） | 底色 4096²、法線與 ORM 2048² KTX2 | `SeaProps_v03` | `public/models/sea_props.glb`；`src/scene/seaScenery.ts` | 2026-12-23（第七輪第一批） |
 | `world_region_kinmen` | 金門區域地形（大金門、烈嶼與周邊海域，1:1 比例）與金門大橋、防風林、閩南聚落 | 世界 | region_kinmen_v02（v01 平移至台灣正西方並裁切東側海域） | 已整合 | 串流（區域 448 塊，遠離時被視距裁切） | 1.6 MB（未壓縮：高度 1.09 MiB＋分類 0.54 MiB） | — | `tools/world/build_region_kinmen_v01.py`（來源：Copernicus DEM GLO-30 N24 E118 圖塊；跑道：OurAirports） | `public/world/region_kinmen_*_v01.bin`；`world_layout_v02.json` 的 `regions`／`bridges`；`src/scene/kinmenScenery.ts` | 2026-12-13（PR #22） |
 | `world_region_penghu` | 澎湖區域地形（澎湖本島、白沙、西嶼與周邊海域，1:1 比例）與澎湖跨海大橋、馬公等 4 個鄉鎮聚落 | 世界 | region_penghu_v01 | 已整合 | 串流（遠離時被視距裁切） | 1.2 MB（高度 0.81 MB＋分類 0.41 MB） | — | `tools/world/build_world_v04.py`（來源：Copernicus DEM GLO-30 N23 E119 圖塊；跑道：OurAirports） | `public/world/region_penghu_*_v01.bin`；`world_layout_v04.json` 的 `regions`／`bridges` | 2026-12-18（P5 PR） |
 | `world_region_isl` | 虛構主題島地形區域 8 座：風車島、藍灣島（v05，有跑道）與古堡島、櫻嶼、峽灣島、椰影環礁、金塔島、沙丘島（v06，無跑道），程序化產生，非真實地理；建物配置在世界版面的 `islands` | 世界 | region_isl_*_v01 | 已整合 | 串流（遠離時被視距裁切） | 0.53 MB（16 檔合計） | — | `tools/world/build_world_v05.py`、`build_world_v06.py`（程序化，無外部資料） | `public/world/region_isl_*_v01.bin`；`world_layout_v06.json` 的 `regions`／`islands` | 2026-12-19（P6-W4 續 PR） |
@@ -55,6 +59,8 @@
 | `gse_kit` | 每種兩層合計 ≤ 2,000 ／ 8,000 | 0.63 ／ 4 MiB | 符合；接近機場時才下載 |
 | `city_kit` | 每棟 ≤ 5,380 ／ 每棟 8,000 | 1.75 ／ 4 MiB | 符合 |
 | `sky_isles` | 單組三層合計 ≤ 93,760 ／ 每組 120,000（78%） | 7.51 ／ 8 MiB（94%） | 符合；接近時才下載，再加內容前先拆成近景與遠景兩檔 |
+| `port_crane`、`container_ship` | 三級合計 33,443、30,507 ／ 每組 40,000 | 3.10、2.59 ／ 8 MiB | 符合；接近時才下載 |
+| `port_props`、`sea_props` | 每件三級合計 ≤ 7,284、10,825 ／ 每組 12,000、16,000 | 1.06、2.49 ／ 8 MiB | 符合；接近時才下載。全部模型貼圖顯示記憶體 490.5 ／ 512 MiB（96%），下一批大型模型前需先提出釋放方案 |
 | `island_kit` | 單件 ≤ 1,924 ／ 8,000；單一主題全部元件 ≤ 2,574 ／ 每座島 60,000（依配置實算：每座島約 5,700～20,600，最大為風車島） | 0.49 ／ 10 MiB | 符合 |
 
 > 上限為初始建議值，需於 MacBook Pro 實機驗證（見規範第 5.2 節）。
@@ -75,6 +81,7 @@
 | `cloud_textures` | 自製（程序化密度場離線積分） | — | 本專案保留所有權利 | 自製（不適用） |
 | `foliage_textures` | 自製（程序化繪製） | — | 本專案保留所有權利 | 自製（不適用） |
 | `parked_aircraft`、`gse_kit` | 自製（客機由本專案 A320neo、A350-1000 模型簡化，地勤設備以 Blender 腳本產生）；塗裝與航空公司名稱皆虛構 | — | 本專案保留所有權利 | 自製（不適用） |
+| `port_crane`、`port_props`、`container_ship`、`sea_props` | 自製（Blender 腳本程序化產生；尺寸依製造商公開技術文件，見 `docs/port-sea-r7.md` 第 1.2 節）；品牌、船名與編號皆虛構 | — | 本專案保留所有權利 | 自製（不適用） |
 | `landmarks_north` | OpenStreetMap（建物輪廓與部分高度，經 Overture Maps release 2026-12-16.0 取得）＋自製模型與程序化貼圖 | https://www.openstreetmap.org/copyright | 輪廓資料 ODbL 1.0；模型與貼圖本專案保留所有權利 | 2026-12-23 |
 | `landmarks_central`、`landmarks_south`、`landmarks_kaohsiung`、`landmarks_island` | OpenStreetMap（建物輪廓與部分高度，經 Overture Maps release 2026-12-16.0 取得）＋自製模型 | https://www.openstreetmap.org/copyright | 輪廓資料 ODbL 1.0；模型本專案保留所有權利 | 2026-12-23 |
 | `world_north_taiwan` | Copernicus DEM GLO-90（高程） | https://registry.opendata.aws/copernicus-dem | Copernicus DEM 授權（GLO-90，免費，需署名） | 2026-11-29 |
@@ -224,3 +231,4 @@
 | 2026-12-23 | 世界場景修正（第六輪第一批）：依第 5 次 Mac 檢核修正夜間光點與路燈、離島旱地與樹木、海岸外移處的海水色地面、高雄港民房、進場面內的高樓、自動降落選場、雲的明暗、陰天反光帶、碎浪線、濕跑道；沒有新增模型、貼圖或下載檔，首次載入不變；說明見 `docs/world-fixes-r6.md` | 第六輪第一批 PR |
 | 2026-12-23 | 繪製成本（第六輪第二批）：後處理移除重複的多重取樣複製與深度複製；遠景樹改為分塊剔除、分幀上傳；新增 `?bench=ablate-runway`；沒有新增或修改資產，畫質設定不變；說明見 `docs/render-cost-r6.md` | 第六輪第二批 PR |
 | 2026-12-23 | 道路資料 v02（第六輪第三批）：讀取鐵路橋梁與隧道標記，切除施工中與廢棄路線，加入捷運高架段、橋面高度與橋墩；橋梁與高架改為立體結構；橋面高度與橋墩為推估；說明見 `docs/bridges-r6.md` | 第六輪第三批 PR |
+| 2026-12-23 | 高雄港碼頭與海上船隊（第七輪第一批）：新增 `port_crane`、`port_props`、`container_ship`、`sea_props`，高雄港改為三段連續碼頭，船隻加上水線白沫與航跡，燈塔重新選址；四檔皆靠近才下載，首次載入不變；說明見 `docs/port-sea-r7.md` | 第七輪第一批 PR |

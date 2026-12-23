@@ -54,9 +54,21 @@
     "$comment": "v2.1 新增串流預算：同一個 10 km 分塊的延後載入資源（地形高度＋衛星影像＋道路向量）合計上限。巡航約 7.5 km／分，上限預留之後提高衛星解析度與加入建築分塊。",
     "tileMaxBytes": 1572864,
     "sources": [
-      { "name": "地形", "dir": "world/v03/tiles", "pattern": "^t_(\\d+_\\d+)\\.bin$" },
-      { "name": "衛星", "dir": "world/sat/v01", "pattern": "^t_(\\d+_\\d+)\\.webp$" },
-      { "name": "道路", "dir": "world/roads/v03", "pattern": "^r_(\\d+_\\d+)\\.bin$" }
+      {
+        "name": "地形",
+        "dir": "world/v03/tiles",
+        "pattern": "^t_(\\d+_\\d+)\\.bin$"
+      },
+      {
+        "name": "衛星",
+        "dir": "world/sat/v01",
+        "pattern": "^t_(\\d+_\\d+)\\.webp$"
+      },
+      {
+        "name": "道路",
+        "dir": "world/roads/v03",
+        "pattern": "^r_(\\d+_\\d+)\\.bin$"
+      }
     ]
   },
   "audio": {
@@ -295,6 +307,38 @@
       "tier": "B",
       "maxTrianglesPerNode": 4,
       "maxFileBytes": 4194304
+    },
+    {
+      "file": "port_crane.glb",
+      "tier": "B",
+      "groupBy": "^PORT_([A-Za-z]+)_LOD\\d$",
+      "groupByFallback": "其他",
+      "maxTrianglesPerGroup": 40000,
+      "maxFileBytes": 8388608
+    },
+    {
+      "file": "port_props.glb",
+      "tier": "B",
+      "groupBy": "^PORT_([A-Za-z]+)(?:\\d|_LOD\\d)$",
+      "groupByFallback": "其他",
+      "maxTrianglesPerGroup": 12000,
+      "maxFileBytes": 8388608
+    },
+    {
+      "file": "container_ship.glb",
+      "tier": "B",
+      "groupBy": "^SEA_([A-Za-z]+)_LOD\\d$",
+      "groupByFallback": "其他",
+      "maxTrianglesPerGroup": 40000,
+      "maxFileBytes": 8388608
+    },
+    {
+      "file": "sea_props.glb",
+      "tier": "B",
+      "groupBy": "^SEA_([A-Za-z]+)_LOD\\d$",
+      "groupByFallback": "其他",
+      "maxTrianglesPerGroup": 16000,
+      "maxFileBytes": 8388608
     }
   ]
 }

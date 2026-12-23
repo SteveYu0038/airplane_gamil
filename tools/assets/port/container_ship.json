@@ -1,0 +1,15 @@
+{
+  "lods": [
+    "container_ship_LOD0.glb",
+    "container_ship_LOD1.glb",
+    "container_ship_LOD2.glb"
+  ],
+  "material": "M_SEA_ContainerShip",
+  "root": "SEA_ContainerShip",
+  "dataSize": 2048,
+  "items": {
+    "container_ship_body": {
+      "as": "SEA_ContainerShip"
+    }
+  }
+}

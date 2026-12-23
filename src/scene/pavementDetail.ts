@@ -29,7 +29,7 @@ export function thresholdStripes(widthM: number): { perSide: number; pitchM: num
   return { perSide, pitchM: Math.min(3.4, (widthM / 2 - 3.5) / perSide) };
 }
 
-const PAVEMENT_PARS = /* glsl */ `
+export const PAVEMENT_PARS = /* glsl */ `
 varying vec2 vPv;
 ${DETAIL_NOISE_GLSL}
 // 寬 w、中心 c 的線條在像素範圍 fw 內的涵蓋比例
@@ -190,7 +190,7 @@ const SIMPLE_ALBEDO = (fn: string) => /* glsl */ `
 export const pavementWet = { value: 0 };
 
 /** 濕鋪面：水膜填滿孔隙使底色變深、表面變光滑，會映出天空；低窪處先積水、較晚乾 */
-const WET_GLSL = /* glsl */ `
+export const WET_GLSL = /* glsl */ `
 if (uPvWet > 0.002) {
   vec2 q = mat2(0.829, 0.559, -0.559, 0.829) * vPv;
   float low = tdNoise(q / 13.0 + 5.0) * 0.55 + tdNoise(q / 3.1 + 17.0) * 0.45;
