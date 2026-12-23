@@ -1,0 +1,257 @@
+import * as THREE from 'three';
+import type { WorldRect } from '../../sim/terrainData';
+import { DETAIL_NOISE_GLSL } from '../terrainDetail';
+import { DeckIndex, createSolidSink, deckProfile, emitDeck, emitPier, lineDistances, splitLine, type SolidSink } from './bridgeMesh';
+import type { BridgePier, RoadLine, RoadTile } from './roadTiles';
+
+/**
+ * 橋梁與高架結構的串流：每個 10 km 道路分塊再分成 4×4 格，只建立相機附近 distanceM 內的格子，
+ * 每格一個網格（鏡頭外整格剔除）。索引與網格建置都分幀執行。
+ */
+
+const CELLS = 4;
+/** 長橋先切段，每段歸到中點所在的格子 */
+const MAX_LINE_M = 900;
+const RELEASE_MARGIN_M = 900;
+const REBUILD_MIN_INTERVAL_S = 4;
+
+interface Cell {
+  rect: WorldRect;
+  lines: RoadLine[];
+  piers: BridgePier[];
+  mesh: THREE.Mesh | null;
+  dirty: boolean;
+  builtAt: number;
+}
+interface Tile {
+  source: RoadLine[];
+  /** 已索引的線數 */
+  indexed: number;
+  decks: DeckIndex;
+  cells: Cell[];
+  rect: WorldRect;
+  skip?: (x: number, z: number) => boolean;
+}
+interface Job {
+  tile: Tile;
+  cell: Cell;
+  next: number;
+  sink: SolidSink;
+}
+
+const rectDistance = (r: WorldRect, x: number, z: number): number =>
+  Math.hypot(Math.max(0, r.minX - x, x - r.maxX), Math.max(0, r.minZ - z, z - r.maxZ));
+
+/** 混凝土：明暗由頂點屬性指定，再加上大面積色差與沿立面往下的水痕 */
+function createConcreteMaterial(): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.93, metalness: 0, envMapIntensity: 0.5, flatShading: true });
+  mat.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aShade;\nvarying float vShade;\nvarying vec3 vSolidPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvShade = aShade;\nvSolidPos = (modelMatrix * vec4(position, 1.0)).xyz;');
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying float vShade;\nvarying vec3 vSolidPos;\n${DETAIL_NOISE_GLSL}`)
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        {
+          vec2 p = vSolidPos.xz;
+          float fw = max(length(fwidth(vSolidPos)), 1e-3);
+          float broad = tdNoise(p / 37.0 + 2.0);
+          // 水痕：橫向約 0.7 m 一道，沿高度拉長
+          float streak = mix(0.5, tdNoise(vec2((p.x + p.y) / 0.7, vSolidPos.y / 3.5)), tdLod(0.7, fw));
+          diffuseColor.rgb = mix(vec3(0.300, 0.292, 0.270), vec3(0.375, 0.366, 0.340), broad) * vShade * (0.86 + 0.24 * streak);
+        }`
+      );
+  };
+  mat.customProgramCacheKey = () => 'bridge-concrete-r6';
+  return mat;
+}
+
+export class BridgeSystem {
+  readonly group = new THREE.Group();
+  private readonly material = createConcreteMaterial();
+  private readonly tiles = new Map<string, Tile>();
+  private distanceM = 0;
+  private job: Job | null = null;
+  private time = 0;
+  private scanTimer = 0;
+  private queue: Array<{ tile: Tile; cell: Cell }> = [];
+
+  constructor(private readonly surface: (x: number, z: number) => number) {
+    this.group.name = 'Bridges';
+  }
+
+  setDistance(m: number): void {
+    this.distanceM = m;
+    this.scanTimer = 0;
+  }
+
+  addTile(key: string, rect: WorldRect, data: RoadTile, skip?: (x: number, z: number) => boolean): void {
+    const sx = (rect.maxX - rect.minX) / CELLS;
+    const sz = (rect.maxZ - rect.minZ) / CELLS;
+    const cells: Cell[] = [];
+    for (let iz = 0; iz < CELLS; iz++) {
+      for (let ix = 0; ix < CELLS; ix++) {
+        const minX = rect.minX + ix * sx;
+        const minZ = rect.minZ + iz * sz;
+        cells.push({ rect: { minX, maxX: minX + sx, minZ, maxZ: minZ + sz }, lines: [], piers: [], mesh: null, dirty: false, builtAt: -1e9 });
+      }
+    }
+    const tile: Tile = { source: data.lines.filter((l) => l.bridge), indexed: 0, decks: new DeckIndex(), cells, rect, skip };
+    for (const p of data.piers) this.cellOf(tile, p.x, p.z).piers.push(p);
+    this.tiles.set(key, tile);
+  }
+
+  removeTile(key: string): void {
+    const t = this.tiles.get(key);
+    if (!t) return;
+    for (const c of t.cells) this.release(c);
+    if (this.job?.tile === t) this.job = null;
+    this.queue = this.queue.filter((q) => q.tile !== t);
+    this.tiles.delete(key);
+  }
+
+  /** 地形換細節層級：接地處的高度要重算 */
+  markDirty(r: WorldRect): void {
+    for (const t of this.tiles.values()) {
+      for (const c of t.cells) {
+        if (r.maxX < c.rect.minX || r.minX > c.rect.maxX || r.maxZ < c.rect.minZ || r.minZ > c.rect.maxZ) continue;
+        if (c.mesh) c.dirty = true;
+      }
+    }
+  }
+
+  /** 分塊的橋面索引是否已完成（樹木要避開橋面） */
+  isIndexed(key: string): boolean {
+    const t = this.tiles.get(key);
+    return !t || t.indexed >= t.source.length;
+  }
+
+  /** (x, z) 是否在橋面下方或旁邊 4 m 內（樹冠半徑） */
+  covers(key: string, x: number, z: number): boolean {
+    return this.tiles.get(key)?.decks.hit(x, z, 4) ?? false;
+  }
+
+  getStats(): { cells: number; pending: number; triangles: number } {
+    let cells = 0;
+    let triangles = 0;
+    let pending = this.queue.length + (this.job ? 1 : 0);
+    for (const t of this.tiles.values()) {
+      if (t.indexed < t.source.length && this.distanceM > 0) pending++;
+      for (const c of t.cells) {
+        if (!c.mesh) continue;
+        cells++;
+        triangles += c.mesh.geometry.index!.count / 3;
+      }
+    }
+    return { cells, pending, triangles };
+  }
+
+  update(cam: THREE.Vector3, dt: number, budgetMs: number): void {
+    this.time += dt;
+    const t0 = performance.now();
+    // 1. 索引：每次處理數十條線
+    for (const t of this.tiles.values()) {
+      while (t.indexed < t.source.length) {
+        const line = t.source[t.indexed];
+        t.decks.add(line, t.indexed);
+        t.indexed++;
+        for (const part of splitLine(line, MAX_LINE_M)) {
+          const n = part.y!.length;
+          const m = Math.floor(n / 2);
+          const x = n > 2 ? part.pts[m * 2] : (part.pts[0] + part.pts[2]) / 2;
+          const z = n > 2 ? part.pts[m * 2 + 1] : (part.pts[1] + part.pts[3]) / 2;
+          this.cellOf(t, x, z).lines.push(part);
+        }
+        if ((t.indexed & 15) === 0 && performance.now() - t0 > budgetMs) return;
+      }
+    }
+    // 2. 決定要建立與釋放的格子
+    this.scanTimer -= dt;
+    if (this.scanTimer <= 0) {
+      this.scanTimer = 0.5;
+      this.scan(cam);
+    }
+    // 3. 建立網格
+    while (performance.now() - t0 < budgetMs) {
+      if (!this.job) {
+        const q = this.queue.shift();
+        if (!q) return;
+        this.job = { ...q, next: 0, sink: createSolidSink() };
+      }
+      if (this.step(this.job, t0, budgetMs)) {
+        this.finish(this.job);
+        this.job = null;
+      }
+    }
+  }
+
+  private cellOf(t: Tile, x: number, z: number): Cell {
+    const f = (v: number, a: number, b: number) => Math.max(0, Math.min(CELLS - 1, Math.floor(((v - a) / (b - a)) * CELLS)));
+    return t.cells[f(z, t.rect.minZ, t.rect.maxZ) * CELLS + f(x, t.rect.minX, t.rect.maxX)];
+  }
+
+  private scan(cam: THREE.Vector3): void {
+    const want: Array<{ tile: Tile; cell: Cell; d: number }> = [];
+    for (const tile of this.tiles.values()) {
+      if (tile.indexed < tile.source.length) continue;
+      for (const cell of tile.cells) {
+        if (!cell.lines.length && !cell.piers.length) continue;
+        const d = Math.hypot(rectDistance(cell.rect, cam.x, cam.z), Math.max(0, cam.y - 1500));
+        if (d > this.distanceM + (cell.mesh ? RELEASE_MARGIN_M : 0) || this.distanceM <= 0) {
+          this.release(cell);
+          continue;
+        }
+        if (this.job?.cell === cell) continue;
+        if (!cell.mesh ? cell.builtAt < 0 || cell.dirty : cell.dirty && this.time - cell.builtAt > REBUILD_MIN_INTERVAL_S) want.push({ tile, cell, d });
+      }
+    }
+    want.sort((a, b) => a.d - b.d);
+    this.queue = want;
+  }
+
+  private step(job: Job, t0: number, budgetMs: number): boolean {
+    const { cell, tile, sink } = job;
+    while (job.next < cell.lines.length) {
+      const line = cell.lines[job.next++];
+      const d = lineDistances(line.pts);
+      emitDeck(sink, line, -1, deckProfile(line, this.surface, d), tile.decks, tile.skip, d);
+      if ((job.next & 7) === 0 && performance.now() - t0 > budgetMs) return false;
+    }
+    for (const p of cell.piers) if (!tile.skip?.(p.x, p.z)) emitPier(sink, p, this.surface(p.x, p.z));
+    return true;
+  }
+
+  private finish({ cell, sink }: Job): void {
+    this.release(cell);
+    cell.dirty = false;
+    cell.builtAt = this.time;
+    if (!sink.index.length) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(sink.pos, 3));
+    g.setAttribute('aShade', new THREE.Uint8BufferAttribute(sink.shade.map((v) => Math.round(v * 255)), 1, true));
+    g.setIndex(sink.pos.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(sink.index, 1) : new THREE.Uint16BufferAttribute(sink.index, 1));
+    g.computeBoundingSphere();
+    const mesh = new THREE.Mesh(g, this.material);
+    mesh.name = 'BridgeCell';
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.userData.noFarShadow = true;
+    cell.mesh = mesh;
+    this.group.add(mesh);
+  }
+
+  private release(cell: Cell): void {
+    cell.builtAt = -1e9;
+    if (!cell.mesh) return;
+    this.group.remove(cell.mesh);
+    cell.mesh.geometry.dispose();
+    cell.mesh = null;
+  }
+
+  dispose(): void {
+    for (const k of [...this.tiles.keys()]) this.removeTile(k);
+    this.material.dispose();
+  }
+}

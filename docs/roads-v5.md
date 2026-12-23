@@ -25,6 +25,8 @@
 | 輸出 | `public/world/roads/v01/`：124 個 10 km 分塊（`r_<ix>_<iz>.bin`）＋`manifest.json`，合計 11.2 MiB，最大分塊約 515 KB |
 | 署名 | 致謝頁「OpenStreetMap」項目（© OpenStreetMap contributors；Overture Maps Foundation） |
 
+> 2026-12-23 起改用 v02（RD02 格式，修正鐵路橋隧標記並加入橋面高度），見 `docs/bridges-r6.md`。本節為 v01 的記錄。
+
 建置腳本：`tools/world/build_roads_v01.py`（以 `python3 -I` 執行，參數為道路 parquet、水系 parquet、輸出資料夾）。
 
 1. 先依遊戲投影（與 `build_world_v03.py` 相同）換算座標，再依 Overture 的 `road_flags` 範圍切掉隧道段、標記橋梁段。
@@ -91,7 +93,7 @@
 - 衛星影像本身也有道路與河川的顏色，向量河面範圍（含高灘地）有時比衛星影像的水面寬。
 - 原本世界資料以海平面平面表示的河道（V6 的海面）仍在，部分河段會同時看到兩種水面；V6 海岸場會把河道當成淺水，岸邊出現白色沖刷帶。之後可考慮在有向量河面處關閉海面。
 - 隧道段直接切除，山區道路會在隧道口斷開（符合實景）。
-- 高架道路沒有橋墩；只有 OSM 標記為橋的段落會抬高。
+- 高架與橋梁自第六輪起有橋面高度與橋墩，見 `docs/bridges-r6.md`。
 - 離島（金門、澎湖）與主題島沒有道路資料。
 
 ## 7. 測試

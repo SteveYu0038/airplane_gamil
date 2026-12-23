@@ -15,11 +15,16 @@ const ActionRow: React.FC<{ axis: string; tip: FlightAssistActionTip | null }> =
       className={`flex items-center justify-between gap-2 px-1.5 py-0.5 border text-[10.5px] ${
         tip.urgent
           ? 'bg-amber-500/18 border-amber-400/70 text-amber-100 font-semibold'
-          : 'bg-[#081f28]/85 border-emerald-500/30 text-emerald-100'
+          : tip.prepare
+            ? 'bg-[#081f28]/60 border-dashed border-emerald-500/30 text-emerald-100/75'
+            : 'bg-[#081f28]/85 border-emerald-500/30 text-emerald-100'
       }`}
     >
       <span className="text-[10px] text-cyan-300/90 shrink-0">{axis}</span>
       <span className="truncate flex-1">{tip.label}</span>
+      {(tip.tap !== undefined || tip.prepare) && (
+        <span className="text-[10px] text-cyan-200/80 shrink-0">{tip.prepare ? '稍後' : tip.tap ? '輕點' : '按住'}</span>
+      )}
       <kbd className="px-1 py-0 bg-[#051419] border border-cyan-400/50 text-[10px] font-telemetry font-bold text-cyan-200 shrink-0">
         {tip.key}
       </kbd>

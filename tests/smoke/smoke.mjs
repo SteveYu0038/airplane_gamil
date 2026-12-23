@@ -21,6 +21,13 @@ const ACCEL_TIMEOUT_MS = 60_000;
 /** 判定「有在加速」的最低空速（kt） */
 const MIN_AIRSPEED_KT = 10;
 
+/**
+ * 等待介面反應（面板開關、設定保存、視角切換）的上限（ms）。
+ * CI 以軟體繪製，實測單幀 3.3～7.0 秒（依執行機器而異），按鍵與點擊要等一到兩幀才反映到畫面，
+ * 因此上限必須大於數幀的時間；條件成立就立即往下走，不會拖慢正常執行。
+ */
+const UI_TIMEOUT_MS = 20_000;
+
 const failures = [];
 const fail = (msg) => {
   failures.push(msg);
@@ -136,8 +143,8 @@ try {
 
   // 4. 效能面板（F3）與效能統計
   await page.keyboard.press('F3');
-  await page.locator('[data-testid="perf-overlay"]').waitFor({ timeout: 5_000 });
-  await page.waitForFunction(() => document.body.dataset.perf !== undefined, null, { timeout: 5_000 });
+  await page.locator('[data-testid="perf-overlay"]').waitFor({ timeout: UI_TIMEOUT_MS });
+  await page.waitForFunction(() => document.body.dataset.perf !== undefined, null, { timeout: UI_TIMEOUT_MS });
   await sleep(1_000);
   const perf = JSON.parse(await page.evaluate(() => document.body.dataset.perf ?? '{}'));
   if (perf.samples > 0 && perf.drawCalls > 0) {
@@ -151,14 +158,14 @@ try {
   // 5. 切換三種視角皆可繪製
   for (const expected of ['cockpit', 'orbit', 'chase']) {
     await page.keyboard.press('KeyC');
-    await page.waitForFunction((m) => document.body.dataset.camera === m, expected, { timeout: 5_000 });
+    await page.waitForFunction((m) => document.body.dataset.camera === m, expected, { timeout: UI_TIMEOUT_MS });
     await sleep(500);
   }
   pass('三種視角（駕駛艙、繞機、追蹤）切換正常');
 
   // 6. 設定保存：切到駕駛艙視角後重新整理，應維持駕駛艙視角
   await page.keyboard.press('KeyC');
-  await page.waitForFunction(() => document.body.dataset.camera === 'cockpit', null, { timeout: 5_000 });
+  await page.waitForFunction(() => document.body.dataset.camera === 'cockpit', null, { timeout: UI_TIMEOUT_MS });
   await page.reload({ waitUntil: 'load' });
   await page.waitForFunction(() => document.body.dataset.airspeed !== undefined, null, { timeout: 20_000 });
   const cameraAfterReload = await page.evaluate(() => document.body.dataset.camera);
@@ -168,28 +175,28 @@ try {
   // 7. 音量設定：調整引擎音量後重新整理應保留；素材致謝頁可開關
   await page.getByRole('button', { name: '環境與畫質設定' }).click();
   const engineSlider = page.locator('input[data-bus="engine"]');
-  await engineSlider.waitFor({ timeout: 5_000 });
+  await engineSlider.waitFor({ timeout: UI_TIMEOUT_MS });
   await engineSlider.fill('40');
   await page.waitForFunction(
     () => JSON.parse(localStorage.getItem('airplane-gamil.settings') ?? '{}')?.settings?.volumes?.engine === 0.4,
     null,
-    { timeout: 5_000 },
+    { timeout: UI_TIMEOUT_MS },
   );
   await page.getByRole('button', { name: '素材致謝' }).click();
-  await page.locator('[data-testid="credits-panel"]').waitFor({ timeout: 5_000 });
+  await page.locator('[data-testid="credits-panel"]').waitFor({ timeout: UI_TIMEOUT_MS });
   // OpenStreetMap（ODbL）、Copernicus DEM 與 ESA WorldCover（Q4 地表色彩，CC BY 4.0）署名必須出現在致謝頁
-  await page.locator('[data-testid="credits-panel"]').getByText('© OpenStreetMap contributors').waitFor({ timeout: 5_000 });
-  await page.locator('[data-testid="credits-panel"]').getByText('produced using Copernicus WorldDEM-90', { exact: false }).waitFor({ timeout: 5_000 });
-  await page.locator('[data-testid="credits-panel"]').getByText('Contains modified Copernicus Sentinel data (2021)', { exact: false }).waitFor({ timeout: 5_000 });
+  await page.locator('[data-testid="credits-panel"]').getByText('© OpenStreetMap contributors').waitFor({ timeout: UI_TIMEOUT_MS });
+  await page.locator('[data-testid="credits-panel"]').getByText('produced using Copernicus WorldDEM-90', { exact: false }).waitFor({ timeout: UI_TIMEOUT_MS });
+  await page.locator('[data-testid="credits-panel"]').getByText('Contains modified Copernicus Sentinel data (2021)', { exact: false }).waitFor({ timeout: UI_TIMEOUT_MS });
   // 第三方授權聲明：致謝頁要有連結，且建置產物中的 THIRD_PARTY_NOTICES.txt 必須存在並收錄 three
-  const noticesHref = await page.locator('[data-testid="third-party-notices-link"]').getAttribute('href', { timeout: 5_000 });
+  const noticesHref = await page.locator('[data-testid="third-party-notices-link"]').getAttribute('href', { timeout: UI_TIMEOUT_MS });
   const noticesRes = await page.request.get(new URL(noticesHref ?? '', page.url()).toString());
   const noticesText = noticesRes.ok() ? await noticesRes.text() : '';
   if (!noticesText.includes('THIRD_PARTY_NOTICES') || !/^three@/m.test(noticesText)) {
     throw new Error(`第三方授權聲明檔缺漏或內容不完整（HTTP ${noticesRes.status()}）`);
   }
   await page.keyboard.press('Escape');
-  await page.locator('[data-testid="credits-panel"]').waitFor({ state: 'detached', timeout: 5_000 });
+  await page.locator('[data-testid="credits-panel"]').waitFor({ state: 'detached', timeout: UI_TIMEOUT_MS });
   await page.reload({ waitUntil: 'load' });
   await page.waitForFunction(() => document.body.dataset.airspeed !== undefined, null, { timeout: 20_000 });
   await page.getByRole('button', { name: '環境與畫質設定' }).click();
@@ -217,7 +224,7 @@ try {
       return w?.windFromDeg === 90 && w?.windSpeedKt === 15 && w?.turbulence === 'light';
     },
     null,
-    { timeout: 5_000 },
+    { timeout: UI_TIMEOUT_MS },
   );
   const windShown = await page
     .waitForFunction(() => /風 \d{3}\/\d+/.test(document.querySelector('[data-testid="hud-wind"]')?.textContent ?? ''), null, {
@@ -230,7 +237,7 @@ try {
   await page.locator('[data-testid="camera-shake-toggle"]').click();
   const shakeSaved = await page
     .waitForFunction(() => JSON.parse(localStorage.getItem('airplane-gamil.settings') ?? '{}')?.settings?.cameraShake === false, null, {
-      timeout: 5_000,
+      timeout: UI_TIMEOUT_MS,
     })
     .then(() => true)
     .catch(() => false);
@@ -240,7 +247,7 @@ try {
   await page.keyboard.press('KeyK');
   const autobrakeOk = await page
     .waitForFunction(() => (document.querySelector('[data-testid="hud-autobrake"]')?.textContent ?? '').includes('LO'), null, {
-      timeout: 5_000,
+      timeout: UI_TIMEOUT_MS,
     })
     .then(() => true)
     .catch(() => false);
@@ -254,7 +261,7 @@ try {
     .catch(() => false);
   await page.keyboard.press('KeyT');
   const menuShown = await page
-    .waitForSelector('[data-testid="radio-menu"]', { timeout: 10_000 })
+    .waitForSelector('[data-testid="radio-menu"]', { timeout: UI_TIMEOUT_MS })
     .then(() => true)
     .catch(() => false);
   await page.keyboard.press('Digit1');
@@ -291,13 +298,13 @@ try {
         return s?.weatherMode === 'thunderstorm' && s?.timeOfDay === 'night';
       },
       null,
-      { timeout: 5_000 },
+      { timeout: UI_TIMEOUT_MS },
     )
     .then(() => true)
     .catch(() => false);
   const badgeOk = await page
     .waitForFunction(() => document.querySelector('[data-testid="weather-badge"]')?.getAttribute('data-weather-preset') === 'thunderstorm', null, {
-      timeout: 10_000,
+      timeout: UI_TIMEOUT_MS,
       polling: 250,
     })
     .then(() => true)
@@ -321,7 +328,7 @@ try {
   await page.keyboard.press('Escape');
   const worldMapClosed = await page
     .locator('[data-testid="world-map"]')
-    .waitFor({ state: 'detached', timeout: 5_000 })
+    .waitFor({ state: 'detached', timeout: UI_TIMEOUT_MS })
     .then(() => true)
     .catch(() => false);
   if (miniMapOk && worldMapOpen && worldMapClosed) pass('全景地圖（M）可開啟與關閉，小地圖正常顯示');
@@ -330,12 +337,12 @@ try {
   // 11. 自動駕駛：切換為自動再切回手動
   await page.locator('[data-testid="pilot-mode-autopilot"]').click();
   const apOn = await page
-    .waitForFunction(() => document.body.dataset.pilotMode === 'autopilot', null, { timeout: 5_000 })
+    .waitForFunction(() => document.body.dataset.pilotMode === 'autopilot', null, { timeout: UI_TIMEOUT_MS })
     .then(() => true)
     .catch(() => false);
   await page.locator('[data-testid="pilot-mode-manual"]').click();
   const apOff = await page
-    .waitForFunction(() => document.body.dataset.pilotMode === 'manual', null, { timeout: 5_000 })
+    .waitForFunction(() => document.body.dataset.pilotMode === 'manual', null, { timeout: UI_TIMEOUT_MS })
     .then(() => true)
     .catch(() => false);
   if (apOn && apOff) pass('自動駕駛可啟用並切回手動');
@@ -405,7 +412,7 @@ try {
   // 13. 任務：資料驅動，逐一開始任務選單中的每個任務，確認進入進行中並能放棄
   //     日後新增機場或任務時自動納入檢查，不需修改此段。
   await page.keyboard.press('KeyJ');
-  await page.locator('[data-testid="mission-menu"]').waitFor({ timeout: 5_000 });
+  await page.locator('[data-testid="mission-menu"]').waitFor({ timeout: UI_TIMEOUT_MS });
   const missionIds = await page.$$eval('[data-testid^="mission-item-"]', (els) =>
     els.map((el) => el.getAttribute('data-testid').replace('mission-item-', '')),
   );
@@ -425,7 +432,7 @@ try {
       await sleep(800);
       await page.getByRole('button', { name: '放棄任務' }).click();
       await page
-        .waitForFunction(() => !String(document.body.dataset.mission ?? '').endsWith(':active'), null, { timeout: 5_000 })
+        .waitForFunction(() => !String(document.body.dataset.mission ?? '').endsWith(':active'), null, { timeout: UI_TIMEOUT_MS })
         .catch(() => missionFailures.push(`${id}（無法放棄）`));
     }
   }
@@ -451,10 +458,10 @@ try {
       const cam = await page.evaluate(() => document.body.dataset.camera);
       // 軟體繪製幀率很低：等 HUD 在新視角至少更新一幀（依預期狀態等待，逾時則記錄實際值）
       const want = cam === 'cockpit' ? 'combiner' : 'full';
-      await page.waitForFunction((w) => document.body.dataset.hudClip === w, want, { timeout: 10_000, polling: 200 }).catch(() => {});
+      await page.waitForFunction((w) => document.body.dataset.hudClip === w, want, { timeout: UI_TIMEOUT_MS, polling: 200 }).catch(() => {});
       states.push(`${cam}:${await page.evaluate(() => document.body.dataset.hudClip)}`);
       await page.keyboard.press('KeyC');
-      await page.waitForFunction((c) => document.body.dataset.camera !== c, cam, { timeout: 5_000 }).catch(() => {});
+      await page.waitForFunction((c) => document.body.dataset.camera !== c, cam, { timeout: UI_TIMEOUT_MS }).catch(() => {});
     }
     while ((await page.evaluate(() => document.body.dataset.camera)) !== startCam) {
       await page.keyboard.press('KeyC');
@@ -501,7 +508,7 @@ try {
     pass('WebGL 內容恢復：此瀏覽器不支援 WEBGL_lose_context，略過');
   } else {
     const lostShown = await page
-      .waitForSelector('[data-testid="webgl-lost"]', { timeout: 5_000 })
+      .waitForSelector('[data-testid="webgl-lost"]', { timeout: UI_TIMEOUT_MS })
       .then(() => true)
       .catch(() => false);
     await sleep(500);
@@ -528,7 +535,7 @@ try {
   // 13e. 新手教學與難度（E）：任務選單教學 1～4 排最前；難度預設一次切換 HUD 與飛行輔助，套用後可還原
   {
     await page.keyboard.press('KeyJ');
-    await page.locator('[data-testid="mission-menu"]').waitFor({ timeout: 5_000 });
+    await page.locator('[data-testid="mission-menu"]').waitFor({ timeout: UI_TIMEOUT_MS });
     const steps = await page.$$eval('[data-tutorial-step]', (els) => els.map((el) => el.getAttribute('data-tutorial-step')));
     const firstItem = await page.$eval('[data-testid^="mission-item-"]', (el) => el.getAttribute('data-testid'));
     await page.keyboard.press('KeyJ');
@@ -542,7 +549,7 @@ try {
     for (const level of ['beginner', 'realistic', 'standard']) {
       await page.locator(`[data-difficulty-option="${level}"]`).click();
       await page
-        .waitForFunction((w) => document.querySelector('[data-testid="difficulty-settings"]')?.getAttribute('data-difficulty') === w, level, { timeout: 5_000, polling: 200 })
+        .waitForFunction((w) => document.querySelector('[data-testid="difficulty-settings"]')?.getAttribute('data-difficulty') === w, level, { timeout: UI_TIMEOUT_MS, polling: 200 })
         .catch(() => {});
       const shown = await page.getAttribute('[data-testid="difficulty-settings"]', 'data-difficulty');
       diffSeq.push(`${shown}:${await page.evaluate(() => document.body.dataset.hudMode)}`);
@@ -573,7 +580,8 @@ try {
       .then(() => true)
       .catch(() => false);
     await fxPage.waitForTimeout(4000);
-    const shot = await fxPage.screenshot();
+    // 軟體繪製加上後處理時一幀可能要數秒，CI 主機忙碌時會超過預設的 30 秒
+    const shot = await fxPage.screenshot({ timeout: 90_000 });
     await fxPage.close();
     if (offState === 'off' && fxOn && shot.length > 40_000 && fxErrors.length === 0) {
       pass(`後處理：軟體繪製預設關閉；強制開啟後合成器正常繪製（截圖 ${Math.round(shot.length / 1024)} KiB）`);
@@ -612,6 +620,12 @@ try {
       .catch(() => 0);
     if (roadState === 'on' && meshes > 0) pass(`道路：已啟用，網格 ${meshes} 個`);
     else fail(`道路異常：狀態 ${roadState}、網格 ${meshes}`);
+    const bridges = await page
+      .waitForFunction(() => Number(document.body.dataset.bridges ?? 0) > 0, null, { timeout: 60_000, polling: 500 })
+      .then(() => page.evaluate(() => Number(document.body.dataset.bridges)))
+      .catch(() => 0);
+    if (bridges > 0) pass(`橋梁與高架：已建立 ${bridges} 格`);
+    else fail('橋梁與高架未建立');
   }
 
   // 13i-1. 市郊房屋：主機場（桃園）周邊沿道路產生

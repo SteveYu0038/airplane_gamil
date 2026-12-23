@@ -312,6 +312,11 @@ export class FlightEngine {
     this.guidance.onSpeakingChange = (speaking) => this.audio.setSpeechActive(speaking);
     this.guidance.setGuideSpeeds(this.currentAircraft.guideSpeeds);
     this.guidance.setFlightAssist(this.pilot.flightAssistEnabled);
+    this.guidance.setFlightGoalSource(() => ({
+      config: this.currentAircraft.config,
+      missionGuidance: this.missions.getGuidance(),
+      missionGoal: this.missions.getFlightGoal(),
+    }));
     this.session = new FlightSession({
       missions: this.missions,
       aircraft: this.aircraft,
@@ -1096,8 +1101,10 @@ export class FlightEngine {
       // V6 海岸場：建好後為 ready
       const ws = this.world.getWaterStats();
       document.body.dataset.coastfield = ws.coastReady ? 'ready' : 'pending';
-      // V5 道路網格數
-      document.body.dataset.roadmeshes = String(this.world.getRoadStats().meshes);
+      // V5 道路網格數、橋梁結構格數
+      const roadStats = this.world.getRoadStats();
+      document.body.dataset.roadmeshes = String(roadStats.meshes);
+      document.body.dataset.bridges = String(roadStats.bridgeCells);
       // 市郊房屋棟數
       document.body.dataset.suburbs = String(this.world.getSuburbStats().buildings);
       // 已載入並顯示的地標數

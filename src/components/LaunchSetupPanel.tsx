@@ -396,7 +396,7 @@ export const LaunchSetupPanel: React.FC<LaunchSetupPanelProps> = ({
               }}
               className="flex-1 min-w-0 bg-[#051419] border border-emerald-500/40 text-emerald-100 px-1 py-0.5 cursor-pointer"
             >
-              <option value="">不指定（指引最近機場）</option>
+              <option value="">不指定（自由飛行）</option>
               {airports
                 .filter((apt) => apt.id !== `apt_${departure.airportId}`)
                 .map((apt) => (

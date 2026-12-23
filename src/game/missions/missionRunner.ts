@@ -15,6 +15,7 @@ import { gradeFor, scoreLanding, type LandingSample } from './landingScore';
 import type {
   LandingScore,
   MissionDefinition,
+  MissionFlightGoal,
   MissionGuidance,
   MissionHudState,
   MissionMapPoint,
@@ -53,6 +54,10 @@ const EXCURSION_MIN_GS_KT = 20;
 const BOUNCE_MIN_AIRBORNE_SEC = 0.5;
 /** 即將抵達航點的提示距離（公尺） */
 const APPROACH_PROMPT_M = 3000;
+/** 抵達航點前至少提早提示的秒數（依地速換算距離） */
+const APPROACH_PROMPT_SEC = 12;
+/** 轉彎小於此角度（度）時不另外提示 */
+const MIN_TURN_HINT_DEG = 15;
 
 /** 違規扣分 */
 const PENALTY = {
@@ -85,6 +90,14 @@ function formatDistance(m: number): string {
 
 function formatBearing(deg: number): string {
   return `${String(Math.round(deg) % 360).padStart(3, '0')}°`;
+}
+
+/** 高度範圍的建議飛行高度：有上下限取中值，只有單邊時保留 400 呎餘裕 */
+function midAltitudeFt(minFt?: number, maxFt?: number): number | null {
+  if (minFt !== undefined && maxFt !== undefined) return Math.round((minFt + maxFt) / 2 / 50) * 50;
+  if (minFt !== undefined) return minFt + 400;
+  if (maxFt !== undefined) return maxFt - 400;
+  return null;
 }
 
 export function formatClock(sec: number): string {
@@ -224,6 +237,84 @@ export class MissionRunner {
     return this.status === 'active' ? this.guidance : null;
   }
 
+  /** 目前目標要求的航向、高度、速度與組態；沒有進行中的任務時為 null */
+  public getFlightGoal(): MissionFlightGoal | null {
+    const def = this.def;
+    const obj = def?.objectives[this.index];
+    if (!def || !obj || this.status !== 'active') return null;
+    const goal: MissionFlightGoal = {
+      kind: obj.kind,
+      label: obj.text,
+      headingDeg: this.referenceHeading(def),
+      headingRequired: false,
+      targetFt: null,
+      speedKt: null,
+      flaps: null,
+      gearDown: null,
+      airportId: null,
+      orbit: null,
+    };
+    switch (obj.kind) {
+      case 'takeoff':
+      case 'configure':
+        // 往下一個有高度要求的目標爬升（例如 3,000 呎）
+        goal.targetFt = this.nextTargetFt(def) ?? 3000;
+        goal.speedKt = this.nextSpeedKt(def);
+        break;
+      case 'altitude':
+        goal.targetFt = obj.minFt + 200;
+        break;
+      case 'hold':
+        goal.headingRequired = obj.headingDeg !== undefined;
+        goal.targetFt = midAltitudeFt(obj.minFt, obj.maxFt);
+        goal.speedKt = obj.speedKt ?? null;
+        break;
+      case 'waypoint':
+        goal.label = obj.name;
+        goal.targetFt = obj.targetFt ?? midAltitudeFt(obj.minFt, obj.maxFt);
+        goal.speedKt = obj.speedKt ?? null;
+        goal.flaps = obj.flaps ?? null;
+        goal.gearDown = obj.gearDown ?? null;
+        break;
+      case 'orbit':
+        goal.label = `環繞 ${obj.name}`;
+        goal.targetFt = midAltitudeFt(obj.minFt, obj.maxFt);
+        goal.speedKt = obj.speedKt ?? null;
+        goal.orbit = { minRadiusM: obj.minRadiusM, maxRadiusM: obj.maxRadiusM };
+        break;
+      case 'land':
+        goal.label = obj.airportName;
+        goal.airportId = obj.airportId;
+        break;
+    }
+    return goal;
+  }
+
+  /** 目前應保持的航向：由目前目標往回找最近一個有指定航向者，都沒有時為起點航向 */
+  private referenceHeading(def: MissionDefinition): number {
+    for (let i = this.index; i >= 0; i--) {
+      const o = def.objectives[i];
+      if (o?.kind === 'hold' && o.headingDeg !== undefined) return o.headingDeg;
+    }
+    const s = def.start;
+    if (s.kind === 'air') return s.headingDeg;
+    const airport = this.getAirports().find((a) => a.id === s.airportId);
+    return airport ? runwayEnd(airport, s.reverse).headingDeg : 0;
+  }
+
+  private nextTargetFt(def: MissionDefinition): number | null {
+    for (const o of def.objectives.slice(this.index)) {
+      if (o.kind === 'altitude') return o.minFt + 200;
+      if (o.kind === 'waypoint') return o.targetFt ?? midAltitudeFt(o.minFt, o.maxFt);
+    }
+    return null;
+  }
+
+  private nextSpeedKt(def: MissionDefinition): number | null {
+    for (const o of def.objectives.slice(this.index)) if (o.kind === 'waypoint') return o.speedKt ?? null;
+    return null;
+  }
+
   public getHudState(): MissionHudState {
     const def = this.def;
     const obj = def?.objectives[this.index];
@@ -327,7 +418,7 @@ export class MissionRunner {
         const gearOk = !obj.gearUp || (!t.gearDeployed && t.gearProgress < 0.05);
         const flapsOk = !obj.flapsUp || t.flaps === 0;
         if (!t.onGround && !gearOk) this.prompt('正爬升率建立後請按 G 收起落架', 'info', 'cfg-gear', 25);
-        else if (!t.onGround && !flapsOk && t.airspeedKnots > 180) this.prompt('速度已足夠，請按 V 收襟翼', 'info', 'cfg-flaps', 25);
+        else if (!t.onGround && !flapsOk && t.airspeedKnots > (obj.flapsUpKt ?? 180)) this.prompt('速度已足夠，請按 V 收襟翼', 'info', 'cfg-flaps', 25);
         return !t.onGround && gearOk && flapsOk;
       }
       case 'altitude':
@@ -335,9 +426,12 @@ export class MissionRunner {
       case 'waypoint': {
         const g = this.guidance;
         if (!g) return false;
-        if (!this.approachPrompted && g.distanceM < APPROACH_PROMPT_M && obj.radiusM < APPROACH_PROMPT_M) {
+        // 提早提示：至少在判定通過前約 12 秒，並先告知下一個航向，讓玩家有時間準備轉彎
+        const promptAtM = Math.max(APPROACH_PROMPT_M, obj.radiusM + t.groundSpeedKnots * 0.514444 * APPROACH_PROMPT_SEC);
+        if (!this.approachPrompted && g.distanceM < promptAtM && obj.radiusM < g.distanceM) {
           this.approachPrompted = true;
-          this.prompt(`即將抵達「${obj.name}」，距離 ${formatDistance(g.distanceM)}`, 'info');
+          const turn = this.nextTurnText(obj, t.headingDeg);
+          this.prompt(`即將抵達「${obj.name}」，距離 ${formatDistance(g.distanceM)}${turn ? `，接著${turn}` : ''}`, 'info');
         }
         if (g.distanceM > obj.radiusM * 2.5) return false;
         if (g.altitudeStatus === 'low') {
@@ -357,6 +451,31 @@ export class MissionRunner {
       case 'land':
         return this.evaluateLanding(obj, frame);
     }
+  }
+
+  /** 通過航點後的轉彎方向與航向，例如「左轉航向 270」；差距很小時為 null */
+  private nextTurnText(from: { x: number; z: number }, headingDeg: number): string | null {
+    const next = this.def?.objectives[this.index + 1];
+    if (!next) return null;
+    let nextHeading: number;
+    if (next.kind === 'waypoint' || next.kind === 'orbit') {
+      nextHeading = bearingDeg(from.x, from.z, next.x, next.z);
+    } else if (next.kind === 'land') {
+      const airport = this.getAirports().find((a) => a.id === next.airportId);
+      if (!airport) return null;
+      nextHeading = this.approachEndFrom(airport, from).headingDeg;
+    } else return null;
+    const diff = wrap180(nextHeading - headingDeg);
+    if (Math.abs(diff) < MIN_TURN_HINT_DEG) return null;
+    const h = Math.round(nextHeading) % 360;
+    return `${diff < 0 ? '左' : '右'}轉航向 ${String(h === 0 ? 360 : h).padStart(3, '0')}`;
+  }
+
+  /** 由某點進場時使用的跑道方向：該點在跑道頭外側、且離延長線較近的一端 */
+  private approachEndFrom(airport: WorldAirport, p: { x: number; z: number }): RunwayEnd {
+    const ends = [runwayEnd(airport, false), runwayEnd(airport, true)];
+    const dist = (end: RunwayEnd) => Math.hypot(end.thresholdX - p.x, end.thresholdZ - p.z);
+    return dist(ends[0]) <= dist(ends[1]) ? ends[0] : ends[1];
   }
 
   private altitudeStatus(altFt: number, minFt?: number, maxFt?: number): 'ok' | 'low' | 'high' | null {

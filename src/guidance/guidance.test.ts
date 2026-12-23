@@ -184,7 +184,9 @@ test('指引：起飛前依序提示襟翼、請求起飛、推油門；抬輪�
   const t0 = telemetry({ onGround: true, onRunway: true, flaps: 0, gearDeployed: true });
   assert.equal(adviseFlight({ ...base, phase: 'parked', telemetry: t0, takeoffCleared: false }).nextStep?.keyHint, 'F');
   const t1 = telemetry({ onGround: true, onRunway: true, flaps: 1 });
-  assert.equal(adviseFlight({ ...base, phase: 'parked', telemetry: t1, takeoffCleared: false }).nextStep?.keyHint, 'T');
+  const parked = adviseFlight({ ...base, phase: 'parked', telemetry: t1, takeoffCleared: false }).nextStep;
+  assert.equal(parked?.keyHint, 'W', '塔台許可為可選，不擋住起飛');
+  assert.match(parked?.text ?? '', /按 T/);
   assert.equal(adviseFlight({ ...base, phase: 'parked', telemetry: t1, takeoffCleared: true }).nextStep?.keyHint, 'W');
   const roll = adviseFlight({ ...base, phase: 'takeoffRoll', telemetry: telemetry({ throttlePct: 100, airspeedKnots: 145, onGround: true }), takeoffCleared: true });
   assert.equal(roll.nextStep?.keyHint, '↓');
