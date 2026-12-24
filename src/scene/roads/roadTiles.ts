@@ -12,6 +12,9 @@
 
 export const BRIDGE_FLAG = 0x80;
 
+/** 夜間明暗程度寫入頂點屬性「道路類別」的小數部分：kind + dark × DARK_PACK，仍可用四捨五入取回類別 */
+export const DARK_PACK = 0.45;
+
 export const RoadKind = {
   motorway: 1,
   trunk: 2,
@@ -164,7 +167,7 @@ export interface RibbonSink {
   pos: number[];
   /** u：橫向 −1..1；v：沿線距離（m） */
   uv: number[];
-  /** 類別代碼與寬度（m） */
+  /** 類別代碼（小數部分為夜間明暗，見 roadLight.ts）與路燈光色（0 暖、1 白） */
   kindW: number[];
   index: number[];
 }
@@ -190,6 +193,10 @@ export interface RibbonOptions {
   gridM?: number;
   /** 地形格線的起點（離島各自的地形不對齊世界原點） */
   gridAt?: readonly [number, number];
+  /** 夜間明暗程度（0＝全線設燈、1＝不設燈）；水面與鐵路不給 */
+  dark?: (x: number, z: number) => number;
+  /** 路燈光色（0 暖、1 白） */
+  white?: number;
 }
 
 /**
@@ -204,7 +211,7 @@ export function buildRibbon(
   kind: number,
   stepM: number,
   heightAt: (x: number, z: number, t: number) => number,
-  { skip, drape = false, joint, gridM = 0, gridAt = [0, 0] }: RibbonOptions = {}
+  { skip, drape = false, joint, gridM = 0, gridAt = [0, 0], dark, white = 0 }: RibbonOptions = {}
 ): void {
   // 1. 細分
   const n0 = pts.length / 2;
@@ -233,7 +240,7 @@ export function buildRibbon(
   // 2. 依 skip 切成多段後逐段輸出；切點以二分法求到 0.2 m 內，接在範圍邊緣
   const last = xs.length - 1;
   const emit = (run: number[]) => {
-    if (run.length >= 2) emitRun(sink, run, xs, zs, ds, total, last, widthM * 0.5, kind, widthM, heightAt, drape, joint);
+    if (run.length >= 2) emitRun(sink, run, xs, zs, ds, total, last, widthM * 0.5, kind, white, heightAt, drape, joint, dark);
   };
   if (!skip) {
     emit(xs.map((_, i) => i));
@@ -587,10 +594,11 @@ function emitRun(
   last: number,
   half: number,
   kind: number,
-  widthM: number,
+  white: number,
   heightAt: (x: number, z: number, t: number) => number,
   drape: boolean,
-  joint?: ArrayLike<number>
+  joint?: ArrayLike<number>,
+  dark?: (x: number, z: number) => number
 ): void {
   const base = sink.pos.length / 3;
   const m = run.length;
@@ -647,7 +655,8 @@ function emitRun(
     const y = drape ? 0 : heightAt(xs[i], zs[i], t);
     sink.pos.push(lx, drape ? heightAt(lx, lz, t) : y, lz, rx, drape ? heightAt(rx, rz, t) : y, rz);
     sink.uv.push(-1, ds[i], 1, ds[i]);
-    sink.kindW.push(kind, widthM, kind, widthM);
+    const code = kind + (dark ? dark(xs[i], zs[i]) * DARK_PACK : 0);
+    sink.kindW.push(code, white, code, white);
   }
   for (let r = 0; r < m - 1; r++) {
     const a = base + r * 2;

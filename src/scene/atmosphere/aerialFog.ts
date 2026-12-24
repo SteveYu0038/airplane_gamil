@@ -22,6 +22,40 @@ export const fogSunDir = new Float32Array([0, 1, 0]);
 /** 光暈顏色（場景線性亮度，與霧色相加） */
 export const fogGlow = new Float32Array([0, 0, 0]);
 
+/**
+ * 發光點（加法混合）用的透光率：燈光隨霧減弱，不加上霧色。放在頂點著色器，
+ * 材質要開 fog 並帶 UniformsLib.fog 與 fogAP；公式與下方的 fog_fragment 相同。
+ */
+export const FOG_EXTINCTION_GLSL = /* glsl */ `
+#ifdef USE_FOG
+	uniform vec4 fogAP;
+	#ifdef FOG_EXP2
+		uniform float fogDensity;
+	#else
+		uniform float fogNear;
+		uniform float fogFar;
+	#endif
+#endif
+float fogExtinction( vec3 world, float depth ) {
+#ifdef USE_FOG
+	#ifdef FOG_EXP2
+		float keep = exp( - fogDensity * fogDensity * depth * depth );
+	#else
+		float keep = 1.0 - smoothstep( fogNear, fogFar, depth );
+	#endif
+	if ( fogAP.w > 0.5 ) {
+		vec3 ray = world - cameraPosition;
+		float bry = fogAP.y * ray.y;
+		float path = length( ray ) * ( abs( bry ) > 1e-4 ? ( 1.0 - exp( - bry ) ) / bry : 1.0 );
+		keep *= exp( - fogAP.x * exp( - fogAP.y * max( cameraPosition.y, 0.0 ) ) * path );
+	}
+	return keep;
+#else
+	return 1.0;
+#endif
+}
+`;
+
 let installed = false;
 
 /** 安裝改寫後的霧片段與共用 uniform；在第一次繪製前呼叫一次（重複呼叫無作用） */

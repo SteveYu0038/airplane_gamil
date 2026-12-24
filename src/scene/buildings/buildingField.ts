@@ -123,6 +123,17 @@ const GLASS_NORMAL = /* glsl */ `
   }`;
 /** 玻璃正面反射率約 0.14（清玻璃雙面約 0.08，常見的鍍膜與隔熱紙較高；遊戲設定，需驗證）：窗戶映出天空，不會是黑洞 */
 export const GLASS_REFLECT = 'material.specularColor += 0.10 * (1.0 - smoothstep(0.25, 0.5, roughnessFactor));\nmaterial.specularColorBlended += 0.10 * (1.0 - smoothstep(0.25, 0.5, roughnessFactor));';
+/**
+ * 路燈與招牌照到低樓層的光：離地越高越暗，每棟強弱不同；另加一層很弱的街區散射光，牆面才不會是純黑的剪影。
+ * 強度為遊戲設定（需驗證）。放在窗光之後（窗光是整個自發光的倍率）。
+ */
+const NIGHT_STREET = /* glsl */ `
+  if (uWinNight > 0.001) {
+    // 燈具朝下、多半低於屋頂：屋面幾乎照不到
+    float bldLow = exp(-max(vBldY, 0.0) / 5.0) * mix(0.35, 1.0, fract(vBldTint.w * 13.7)) * (1.0 - 0.85 * smoothstep(0.35, 0.75, abs(normalize(vWinNormal).y)));
+    vec3 bldLamp = mix(vec3(1.0, 0.70, 0.42), vec3(1.0, 0.88, 0.72), step(0.5, fract(vBldTint.w * 5.3)));
+    totalEmissiveRadiance += diffuseColor.rgb * bldLamp * (0.22 * bldLow + 0.010) * uWinNight;
+  }`;
 /** 街道與對面受光牆面反射的日光：背光牆面不會只剩天空的藍色。反射率約 0.32 為遊戲設定（需驗證） */
 export const STREET_BOUNCE = /* glsl */ `
   #if NUM_DIR_LIGHTS > 0
@@ -216,9 +227,10 @@ function nearMaterial(src: THREE.MeshStandardMaterial, shared: Uniforms): THREE.
       )
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${GLASS_NORMAL}`)
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\n${GLASS_REFLECT}`)
-      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${STREET_BOUNCE}`);
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${STREET_BOUNCE}`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${NIGHT_STREET}`);
   };
-  mat.customProgramCacheKey = () => 'bld-near-2';
+  mat.customProgramCacheKey = () => 'bld-near-3';
   applyWindowLights(mat, { frame: false, litRatio: 0.45 });
   return mat;
 }
@@ -320,11 +332,12 @@ function farMaterial(shared: Uniforms, extra: Uniforms): THREE.MeshStandardMater
       .replace(
         '#include <emissivemap_fragment>',
         `totalEmissiveRadiance *= bldG.rgb;
-        #include <emissivemap_fragment>`
+        #include <emissivemap_fragment>
+        ${NIGHT_STREET}`
       );
     applyFarShadow(shader);
   };
-  mat.customProgramCacheKey = () => 'bld-far-2';
+  mat.customProgramCacheKey = () => 'bld-far-3';
   applyWindowLights(mat, { frame: false, litRatio: 0.45 });
   return mat;
 }
