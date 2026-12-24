@@ -1,5 +1,6 @@
 # 持續整合：每個 PR 與推送到 main 時執行型別檢查、單元測試、建置與瀏覽器煙霧測試。
 # 套件安裝與 Cloudflare Workers Builds 相同，使用 bun 與 bun.lock（--frozen-lockfile）。
+# 煙霧測試以軟體繪製，單一工作約 13～20 分鐘，遇到較慢的執行機會超過時限；分成遊戲流程與效能基準兩段平行執行，項目不變。
 name: CI
 
 on:
@@ -13,7 +14,7 @@ concurrency:
 
 jobs:
   check:
-    name: 型別檢查、測試、建置、煙霧測試
+    name: 型別檢查、測試、建置
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -46,16 +47,45 @@ jobs:
       - name: 效能預算檢查
         run: bun run perf:budget
 
+  smoke:
+    name: 煙霧測試（${{ matrix.title }}）
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: game
+            title: 遊戲流程
+          - part: bench
+            title: 效能基準
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+
+      - name: 安裝套件
+        run: bun install --frozen-lockfile
+
+      - name: 建置
+        run: bun run build
+
       - name: 安裝 Playwright Chromium
         run: npx playwright install --with-deps chromium
 
       - name: 瀏覽器煙霧測試
         run: bun run test:smoke
+        env:
+          SMOKE_PART: ${{ matrix.part }}
 
       - name: 上傳煙霧測試截圖
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: smoke-screenshot
+          name: smoke-screenshot-${{ matrix.part }}
           path: test-results/
           if-no-files-found: ignore
