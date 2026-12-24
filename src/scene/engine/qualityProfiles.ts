@@ -8,6 +8,7 @@ import type { VegetationSettings } from '../vegetation/vegetationSystem';
 import type { SuburbSettings } from '../suburb/suburbSystem';
 import type { LandmarkRange } from '../landmarks/landmarkSystem';
 import type { RoadSettings } from '../roads/roadSystem';
+import type { CliffSettings } from '../cliffs/cliffSystem';
 import type { HarborSettings } from '../harbor/harborSystem';
 import type { DamSettings } from '../dams/damSystem';
 import type { SatelliteRange } from '../terrainSatellite';
@@ -49,6 +50,8 @@ export interface QualityProfile {
   harbors: HarborSettings;
   /** 高壩與長壩的顯示距離；較小的壩與低堰依比例縮短 */
   dams: DamSettings;
+  /** 崖面突岩、落石與巨礫：顯示距離倍率 */
+  cliffs: CliffSettings;
   /** 衛星分塊影像載入／釋放距離（公尺）與開關（資源預算 R6；低畫質只用總覽影像） */
   satellite: SatelliteRange;
   /** 主機場近景細部（空橋、地勤車、車輛、標線、立面細部）顯示距離（公尺）；停放客機為其 1.6 倍 */
@@ -70,6 +73,7 @@ export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> =
     roads: { enabled: true, nearM: 5000, farM: 14000, bridgesM: 6000, lampsM: 8000, trafficM: 3500 },
     harbors: { farM: 16000, armorM: 1000 },
     dams: { farM: 14000 },
+    cliffs: { enabled: true, scale: 1.4 },
     clouds: { enabled: true, radiusM: 42000, maxPuffs: 9000 },
     airportDetailM: 9000,
     landmarks: { lod0M: 5200, farM: 32000 },
@@ -83,6 +87,7 @@ export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> =
     roads: { enabled: true, nearM: 3500, farM: 11000, bridgesM: 4500, lampsM: 6000, trafficM: 2600 },
     harbors: { farM: 13000, armorM: 750 },
     dams: { farM: 11000 },
+    cliffs: { enabled: true, scale: 1 },
     clouds: { enabled: true, radiusM: 34000, maxPuffs: 7000 },
     airportDetailM: 6500,
     landmarks: { lod0M: 3600, farM: 26000 },
@@ -95,6 +100,7 @@ export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> =
     roads: { enabled: true, nearM: 2000, farM: 8000, bridgesM: 3000, lampsM: 4000, trafficM: 1700 },
     harbors: { farM: 9000, armorM: 450 },
     dams: { farM: 8000 },
+    cliffs: { enabled: true, scale: 0.65 },
     clouds: { enabled: true, radiusM: 24000, maxPuffs: 4500 },
     airportDetailM: 4000,
     landmarks: { lod0M: 2400, farM: 18000 },
@@ -107,6 +113,7 @@ export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> =
     roads: { enabled: true, nearM: 0, farM: 5000, bridgesM: 1500, lampsM: 0, trafficM: 0 },
     harbors: { farM: 6000, armorM: 220 },
     dams: { farM: 5500 },
+    cliffs: { enabled: true, scale: 0.4 },
     clouds: { enabled: true, radiusM: 16000, maxPuffs: 2500 },
     airportDetailM: 2500,
     landmarks: { lod0M: 1200, farM: 12000 },

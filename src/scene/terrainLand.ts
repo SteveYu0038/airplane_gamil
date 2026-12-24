@@ -266,10 +266,10 @@ export const LAND_ALBEDO_GLSL = /* glsl */ `
   float tdLandN = tdNoise(vTDWorld.xz / 21.0 + 77.0) - 0.5;
   // 分類格為 50 m：以雜訊擾動門檻，邊界才不會是直線與階梯
   // 港區的農地與市街權重皆為 1；其他分類相鄰時兩者之和不超過 1
-  float tdYard = clamp(vTDLand.x + vTDLand.y - 1.0, 0.0, 1.0);
+  float tdYard = clamp(tdLand.x + tdLand.y - 1.0, 0.0, 1.0);
   float tdPortW = smoothstep(0.30, 0.55, tdYard + tdLandN * 0.25);
-  float tdFarmW = smoothstep(0.35, 0.65, vTDLand.x - tdYard + tdLandN * 0.45) * (1.0 - tdPortW);
-  float tdTownW = smoothstep(0.35, 0.65, vTDLand.y - tdYard + tdLandN * 0.45) * (1.0 - tdFarmW) * (1.0 - tdPortW);
+  float tdFarmW = smoothstep(0.35, 0.65, tdLand.x - tdYard + tdLandN * 0.45) * (1.0 - tdPortW);
+  float tdTownW = smoothstep(0.35, 0.65, tdLand.y - tdYard + tdLandN * 0.45) * (1.0 - tdFarmW) * (1.0 - tdPortW);
   float tdFlat = smoothstep(0.90, 0.985, vTDNormal.y);
   float tdLum0 = dot(tdSat0, vec3(0.2126, 0.7152, 0.0722));
   if (tdFarmW * (1.0 - tdAir) > 0.003) {

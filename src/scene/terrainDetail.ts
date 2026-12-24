@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { COAST_ALBEDO_GLSL } from './terrainCoast';
 import { LAND_ALBEDO_GLSL, LAND_PARS_GLSL } from './terrainLand';
 import { sunState } from './atmosphere/sunState';
+import { MOUNTAIN_ALBEDO_GLSL, MOUNTAIN_NORMAL_GLSL, MOUNTAIN_PARS_GLSL, MOUNTAIN_WEIGHT_GLSL, mountainUniforms } from './terrainMountain';
 
 /**
  * V3 地表近景細節材質（第三輪世界寫實化）。
@@ -17,6 +18,7 @@ import { sunState } from './atmosphere/sunState';
  *
  * - 沙灘（第五輪）：由頂點屬性 aLand 指定，見 terrainCoast.ts；濕沙、漂流物、沙紋與濱海植物
  * - 農地與市街（第五輪）：由頂點屬性 aLand（地表分類）指定，見 terrainLand.ts；田塊、田埂、菜畦、市區地坪與遠處屋頂
+ * - 山區（第七輪）：森林、高山與陡坡改用林冠、岩壁圖磚，見 terrainMountain.ts
  * - 影像為海、地形為陸地處（第六輪）：機場墊高與海岸外移的地面，影像仍是海水色，改為草地或沙地（TERRAIN_SEA_FILL）
  *
  * 另有中尺度（26／47／60 m）變化，淡出距離為近景 3 倍，從進場高度就看得到。
@@ -110,6 +112,7 @@ varying vec3 vTDNormal;
 
 ${DETAIL_NOISE_GLSL}
 ${LAND_PARS_GLSL}
+${MOUNTAIN_PARS_GLSL}
 // 機場草皮：回傳底色，h 為草束高度（公尺，給法線擾動）
 vec3 tdAirfieldGrass(vec2 pos, float fw, out float h) {
   // 雜訊座標轉 34°：避免斑塊沿格線（與多數跑道、割草方向平行）排成馬賽克
@@ -173,6 +176,7 @@ float tdAir = clamp(-vColor.a, 0.0, 1.0);
 #else
 float tdAir = 0.0;
 #endif
+${MOUNTAIN_WEIGHT_GLSL}
 // 影像中過曝的白色屋頂、溫室與碎石地：反照率收斂到淺色混凝土的範圍，陽光下才不會是一片純白（沙灘與機場另有配色）
 {
   float l0 = dot(tdSat0, vec3(0.2126, 0.7152, 0.0722));
@@ -183,7 +187,7 @@ float tdFw = max(length(fwidth(vTDWorld.xz)), 1e-3); // 導數須在分支外計
 // 草皮多為低角度斜看：像素涵蓋範圍沿視線拉長、橫向仍細。取長短軸的加權幾何平均，近處才保有草紋
 vec2 tdDx = dFdx(vTDWorld.xz), tdDy = dFdy(vTDWorld.xz);
 float tdFwGrass = max(tdFw * pow(clamp(abs(tdDx.x * tdDy.y - tdDx.y * tdDy.x) / (tdFw * tdFw), 1e-4, 1.0), 0.30), 1e-3);
-if (tdFadeMid > 0.001 && tdAir < 0.999) {
+if (tdFadeMid > 0.001 && tdAir < 0.999 && tdMtn < 0.997) {
   vec2 xz = vTDWorld.xz;
   float fw = tdFw;
   vec3 a = diffuseColor.rgb;
@@ -198,7 +202,7 @@ if (tdFadeMid > 0.001 && tdAir < 0.999) {
   float wUrban = (1.0 - wVeg) * (1.0 - smoothstep(0.22, 0.40, sat)) * smoothstep(0.06, 0.16, lum);
   // 程序化配色的範圍（沙灘、海岸草地、離島）不必由顏色猜測市街，直接依地表分類；灰褐色的灘地才不會長出屋頂格紋
 #if defined( USE_COLOR_ALPHA )
-  wUrban *= mix(1.0, clamp(vTDLand.y, 0.0, 1.0), clamp(vColor.a, 0.0, 1.0));
+  wUrban *= mix(1.0, clamp(tdLand.y, 0.0, 1.0), clamp(vColor.a, 0.0, 1.0));
 #endif
   float wRock = smoothstep(0.32, 0.55, slope) * (1.0 - wUrban);
   wVeg *= 1.0 - wRock * 0.6;
@@ -268,6 +272,7 @@ if (tdFadeMid > 0.001 && tdAir < 0.999) {
 }
 ${LAND_ALBEDO_GLSL}
 ${COAST_ALBEDO_GLSL}
+${MOUNTAIN_ALBEDO_GLSL}
 if (tdAir > 0.001) {
   float tdGrassH;
   vec3 tdGrass = tdAirfieldGrass(vTDWorld.xz, tdFwGrass, tdGrassH);
@@ -285,6 +290,7 @@ if (tdFadeMid > 0.001) {
   normal = perturbNormalArb(-vViewPosition, normal, tdDH, faceDirection);
 }
 #endif
+${MOUNTAIN_NORMAL_GLSL}
 `;
 
 /**
@@ -348,6 +354,7 @@ export function applyTerrainDetail(shader: THREE.WebGLProgramParametersWithUnifo
   shader.uniforms.uTDMow = terrainDetailUniforms.uTDMow;
   shader.uniforms.uTDTown = terrainDetailUniforms.uTDTown;
   shader.uniforms.uSunState = sunState;
+  Object.assign(shader.uniforms, mountainUniforms);
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', `#include <common>\n${TERRAIN_DETAIL_VERTEX_PARS}`)
     .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>\n${TERRAIN_DETAIL_VERTEX}`);

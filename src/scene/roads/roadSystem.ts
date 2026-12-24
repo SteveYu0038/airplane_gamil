@@ -30,6 +30,7 @@ import { TrafficSystem } from './trafficSystem';
 import { RING_OFFSET_M } from '../../sim/airfield';
 import { airfieldTiles, loadRoadManifest, loadRoadTile, tileWaterMask, type RoadManifest } from './roadData';
 import type { WorldRect } from '../../sim/terrainData';
+import { tileClearance } from './roadClearance';
 import {
   DARK_PACK,
   KIND_STYLE,
@@ -682,7 +683,7 @@ export class RoadSystem implements TreeObstacles {
     return this.tiles.get(`${Math.floor((x - m.origin_x) / m.tile_size_m)}_${Math.floor((z - m.origin_z) / m.tile_size_m)}`);
   }
 
-  /** 樹木產生前詢問：範圍內的水面與橋梁資料是否已載入（樹不長在湖泊、寬河道裡，也不穿過橋面） */
+  /** 樹木產生前詢問：範圍內的水面與橋梁資料是否已載入（樹不長在水面與路面上，也不穿過橋面） */
   state(x0: number, z0: number, x1: number, z1: number): 'none' | 'wait' | 'ok' {
     if (!this.settings.enabled || this.manifestState === 'error') return 'none';
     if (!this.manifest) return 'wait';
@@ -696,7 +697,8 @@ export class RoadSystem implements TreeObstacles {
 
   covers(x: number, z: number): boolean {
     const t = this.tileAt(x, z);
-    return (t?.data ? tileWaterMask(t.data)(x, z) || this.bridges.covers(t.key, x, z) : false) || isOnDam(x, z);
+    const flat = t?.data ? tileWaterMask(t.data)(x, z) || this.bridges.covers(t.key, x, z) || tileClearance(t.data)(x, z) : false;
+    return flat || isOnDam(x, z);
   }
 
   update(cam: THREE.Vector3, dt: number): void {

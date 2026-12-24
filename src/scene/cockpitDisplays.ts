@@ -17,10 +17,11 @@ import * as THREE from 'three';
 import type { AutopilotStatus } from '../sim/autopilot';
 import { getFlapLabel, type AircraftPhysicsState, type FlightTelemetry } from '../sim/flightPhysics';
 import { ANNUNCIATOR_H, ANNUNCIATOR_W, AnnunciatorLogic, drawAnnunciators } from './cockpitAnnunciators';
+import { AUX_H, AUX_W, FlightClock, drawAux } from './cockpitAuxDisplay';
 import { AMBER, CYAN, GREEN, RED, SCREEN_BG, WHITE, text } from './displayDraw';
 import { FCU_H, FCU_W, WIDE_H, WIDE_W, drawEwd, drawFcu, drawNdWide, drawOis, drawPfdWide, drawSd } from './cockpitDisplaysWide';
 
-export type ScreenKind = 'pfd' | 'nd' | 'ecamUpper' | 'ecamLower' | 'ewd' | 'sd' | 'ois' | 'fcu' | 'annunciator';
+export type ScreenKind = 'pfd' | 'nd' | 'ecamUpper' | 'ecamLower' | 'ewd' | 'sd' | 'ois' | 'fcu' | 'annunciator' | 'aux';
 
 export interface DisplayLayout {
   width: number;
@@ -56,6 +57,7 @@ export const A350_DISPLAY_LAYOUT: DisplayLayout = {
     ['SLX_A350_Cockpit_OIS_R', 'ois'],
     ['SLX_A350_Cockpit_FCU_Display', 'fcu'],
     ['SLX_A350_Cockpit_Annunciators', 'annunciator'],
+    ['SLX_A350_Cockpit_AuxDisplays', 'aux'],
   ],
 };
 
@@ -70,12 +72,14 @@ export const REFRESH_SEC: Record<ScreenKind, number> = {
   ois: 1 / 2,
   fcu: 1 / 6,
   annunciator: 1 / 12,
+  aux: 1 / 6,
 };
 
 /** 與版面預設不同的畫布尺寸 */
 const KIND_SIZE: Partial<Record<ScreenKind, readonly [number, number]>> = {
   fcu: [FCU_W, FCU_H],
   annunciator: [ANNUNCIATOR_W, ANNUNCIATOR_H],
+  aux: [AUX_W, AUX_H],
 };
 
 interface Screen {
@@ -90,6 +94,7 @@ interface Screen {
 export class CockpitDisplays {
   private readonly screens = new Map<ScreenKind, Screen>();
   private readonly annunciators = new AnnunciatorLogic();
+  private readonly flightClock = new FlightClock();
   /** 找到並接上畫面的螢幕網格名稱 */
   readonly boundScreens: string[] = [];
 
@@ -139,6 +144,7 @@ export class CockpitDisplays {
       ctx.fillRect(0, 0, screen.canvas.width, screen.canvas.height);
       if (screen.kind === 'fcu') drawFcu(ctx, autopilot ?? null);
       else if (screen.kind === 'annunciator') drawAnnunciators(ctx, this.annunciators.update(elapsed, t, autopilot ?? null));
+      else if (screen.kind === 'aux') drawAux(ctx, t, this.flightClock.update(physics.simTime, t.onGround), new Date());
       else drawScreen(ctx, screen.kind, wide, t, physics);
       ctx.restore();
       screen.texture.needsUpdate = true;
@@ -159,7 +165,7 @@ export class CockpitDisplays {
   }
 }
 
-function drawScreen(ctx: CanvasRenderingContext2D, kind: Exclude<ScreenKind, 'fcu' | 'annunciator'>, wide: boolean, t: FlightTelemetry, physics: AircraftPhysicsState) {
+function drawScreen(ctx: CanvasRenderingContext2D, kind: Exclude<ScreenKind, 'fcu' | 'annunciator' | 'aux'>, wide: boolean, t: FlightTelemetry, physics: AircraftPhysicsState) {
   switch (kind) {
     case 'pfd':
       if (wide) drawPfdWide(ctx, t, physics);
