@@ -210,7 +210,7 @@ airplane_gamil/
 | 輸入 | 只接受 Blender 匯出的未壓縮 GLB；已壓縮檔會被拒絕，避免重複壓縮累積失真 |
 | 遊戲端 | `src/scene/loaders/gltf.ts` 的 `createGltfLoader()` 掛好 MeshoptDecoder 與 KTX2Loader；新增載入點一律使用此函式 |
 
-用法：`node tools/assets/optimize/optimize.mjs <未壓縮.glb> public/models/<資產代碼>.glb`。
+用法：`node tools/assets/optimize/optimize.mjs <未壓縮.glb> public/models/<資產代碼>.glb`。塗裝這類大塊異色斜向交界的貼圖，可用 `--fine <名稱規則>` 改為 UASTC、`--half <名稱規則>` 縮為一半邊長（見 `docs/a350-f71.md`）。
 
 > 取捨：ETC1S 下載量與 WebP 相近（A320neo 4 張 4096² 由 2.9 MiB 增為 3.5 MiB），但在 GPU 上維持壓縮格式，視訊記憶體約由 360 MB 降到約 45–90 MB（依 GPU 支援的轉碼格式，估算值需於 G2 檢核點在實機驗證）。
 

@@ -120,6 +120,8 @@ export interface RoadLine {
   joint?: Float32Array;
   /** 起點與終點的節點上最寬道路的半寬（m），由 roadJunctions.ts 填入；路基在節點的高度由此決定 */
   nodeHalf?: [number, number];
+  /** 起點與終點的路口範圍（m）：與其他方向的路面相疊的長度，路基在這段維持節點的高度；由 roadJunctions.ts 填入 */
+  nodePad?: [number, number];
   /** 該端的路面不可收窄（接橋梁、快速道路或鐵路）：1＝起點、2＝終點，由 roadJunctions.ts 填入 */
   nodeWide?: number;
   /** 沒有接到其他道路的一端：1＝起點、2＝終點，由 roadJunctions.ts 填入；資料切除的隧道在此處進洞 */

@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { createSolidSink } from '../roads/bridgeMesh';
 import { CarriagewayFinder } from '../roads/carriageway';
 import { HoldFlow, type HoldLane, type HoldSource } from '../roads/crossingFlow';
-import { BenchPlanner, type BenchProfile } from '../roads/roadBench';
+import { BenchPlanner } from '../roads/roadBench';
 import { RoadKind, isRailway, parseRoadTile, type RoadLine } from '../roads/roadTiles';
 import { emitWalls } from '../roads/roadWalls';
 import { SignalPlanner } from '../roads/signalPlan';
@@ -249,7 +249,8 @@ test('坡地平交道：路面漸升到軌面，擋土牆在平交道處斷開',
   const [rail, road, old] = [bench.of(lines[0])!, bench.of(lines[1])!, before.of(lines[1])!];
   const top = rail.edge(150, ground(0));
   assert.ok(top - old.edge(120, ground(0)) > 0.5, '調整前軌面較高');
-  for (const x of [-2, 0, 2]) assert.ok(Math.abs(road.edge(120 + x, ground(x)) - top) < 0.12, `${x}: ${road.edge(120 + x, ground(x))}、${top}`);
+  // 鋪面範圍內都與軌面同高，不隨山坡傾斜
+  for (const x of [-3.4, -2, 0, 2, 3.4]) assert.ok(Math.abs(road.edge(120 + x, ground(x)) - top) < 0.12, `${x}: ${road.edge(120 + x, ground(x))}、${top}`);
   // 遠處不變；山坡本身的坡度 0.3，引道另外增加的坡度有限
   for (const s of [20, 60, 180, 220]) assert.equal(road.raised(s), 0);
   for (let s = 60; s < 180; s++) assert.ok(Math.abs(road.level(s + 1) - road.level(s)) < 0.46, `${s}`);
@@ -264,16 +265,51 @@ test('坡地平交道：路面漸升到軌面，擋土牆在平交道處斷開',
 test('平地道路升到軌面時也有路基；高差太大或太小都不調整', () => {
   const lines = [line(RoadKind.railDouble, [0, -150, 0, 150]), line(RoadKind.residential, [-120, 0, 120, 0])];
   const [c] = plan(lines);
-  const at = (rail: number) => crossingRaise(c, lines, () => 10, (ln) => (ln === lines[0] ? ({ edge: () => rail } as unknown as BenchProfile) : null));
+  const at = (rail: number) => crossingRaise(c, lines, () => 10, (ln) => (ln === lines[0] ? { edge: () => rail } : null))?.points ?? null;
   assert.equal(at(10.05), null);
   assert.equal(at(13), null);
   const up = at(11)!;
   assert.ok(up.every(([u], i) => i === 0 || u >= up[i - 1][0]) && up[0][1] === 0 && up[up.length - 1][1] === 0);
-  assert.ok(Math.max(...up.map(([, e]) => e)) === 1);
+  // 路面略低於軌面，鋪面才不會被蓋住
+  assert.ok(Math.abs(Math.max(...up.map(([, e]) => e)) - 0.95) < 1e-6);
   // 節點就在旁邊：引道不超過路的端點
   const short = [lines[0], line(RoadKind.residential, [-120, 0, 8, 0])];
-  const near = crossingRaise(plan(short)[0], short, () => 10, (ln) => (ln === short[0] ? ({ edge: () => 11 } as unknown as BenchProfile) : null))!;
+  const near = crossingRaise(plan(short)[0], short, () => 10, (ln) => (ln === short[0] ? { edge: () => 11 } : null))!.points;
   assert.ok(near[near.length - 1][0] <= 8 + 1e-6 && near[near.length - 1][1] === 0);
+});
+
+test('平交道緊鄰路口：節點與相接的各條路一起升降，引道延續到路口之後', () => {
+  // 鐵路比地面高 1 m；路口離軌道 6 m，另一端的節點接橋梁
+  const rail = line(RoadKind.railDouble, [0, -150, 0, 150]);
+  const roads = [line(RoadKind.residential, [-120, 0, 6, 0]), line(RoadKind.residential, [6, 0, 100, 0]), line(RoadKind.residential, [6, 0, 6, 8]), line(RoadKind.residential, [6, 8, 6, 90]), line(RoadKind.residential, [6, 8, 100, 0])];
+  const lines = [rail, ...roads];
+  const high = { edge: () => 11 };
+  const [c] = plan(lines);
+  const adjust = crossingLevels([c], lines, () => 10);
+  const raises = roads.map((l) => adjust(l, (o) => (o === rail ? high : null))?.raises ?? []);
+  /** 沿線距離 s 處的升降量 */
+  const at = (i: number, s: number): number => {
+    let out = 0;
+    for (const p of raises[i]) for (let k = 1; k < p.length; k++) if (s >= p[k - 1][0] - 1e-6 && s <= p[k][0] + 1e-6) out = Math.max(out, p[k - 1][1] + ((p[k][1] - p[k - 1][1]) * (s - p[k - 1][0])) / (p[k][0] - p[k - 1][0] || 1));
+    return out;
+  };
+  const node = at(0, 126);
+  assert.ok(node > 0.5 && node < 1, `${node}`);
+  assert.ok(Math.abs(at(1, 0) - node) < 1e-6 && Math.abs(at(2, 0) - node) < 1e-6);
+  // 第二個節點：由兩條路到達，取最短距離，三條路同高
+  const next = at(2, 8);
+  assert.ok(next > 0.05 && next < node, `${next}`);
+  assert.ok(Math.abs(at(3, 0) - next) < 1e-6 && Math.abs(at(4, 0) - next) < 1e-6);
+  assert.ok(at(1, 40) === 0 && at(3, 40) === 0);
+  // 相接的是橋梁時，節點不動，引道在節點前結束
+  const fixed = [rail, roads[0], { ...roads[1], bridge: true }];
+  const [end] = crossingLevels(plan(fixed), fixed, () => 10)(fixed[1], (o) => (o === rail ? high : null))!.raises;
+  assert.equal(end[end.length - 1][1], 0);
+  // 死巷維持軌面的高度；在分塊邊界上切斷時則要降回原高度
+  const stub = [rail, line(RoadKind.residential, [-120, 0, 6, 0])];
+  const last = (rect?: { minX: number; maxX: number; minZ: number; maxZ: number }) => crossingLevels(plan(stub), stub, () => 10, rect)(stub[1], (o) => (o === rail ? high : null))!.raises[0].at(-1)!;
+  assert.ok(last()[1] > 0.5);
+  assert.equal(last({ minX: -500, maxX: 6, minZ: -500, maxZ: 500 })[1], 0);
 });
 
 test('輕軌穿過號誌路口：車輛停在路口的停止線，路口中央不畫停止線', () => {

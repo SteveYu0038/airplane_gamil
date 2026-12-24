@@ -26,6 +26,7 @@ import { LAMP_AT_GLSL } from './roadLamps';
 import { DARK_LIT, DARK_SPARSE, DarkGrid, JUNCTION_LAMP_M, SPARSE_EVERY, SPARSE_PHASE, hasLamps, lampWhite, roadDark } from './roadLight';
 import { deckProfile, lineDistances } from './bridgeMesh';
 import { JunctionPlanner, TRIMS } from './roadJunctions';
+import { RoadIndex } from './roadMerge';
 import { BOX_M, STOP_FROM_M, STOP_LINE_M, SignalPlanner, ZEBRA_FROM_M, ZEBRA_M } from './signalPlan';
 import { SignalSystem } from './signalSystem';
 import { crossingLevels } from '../rail/crossingLevels';
@@ -1016,7 +1017,8 @@ export class RoadSystem implements TreeObstacles {
       if (!t.ways!.step(late) || !t.junctions!.step(late) || !t.signals!.step(late) || !t.crossings!.step(late)) return false;
       const { lines } = t.data!;
       clearSignals(t.crossings!.crossings, t.signals!.junctions, lines);
-      t.bench!.adjuster = crossingLevels(t.crossings!.crossings, lines, (x, z) => this.groundAt(x, z));
+      t.bench!.mergeBy(new RoadIndex(lines, t.rect));
+      t.bench!.adjuster = crossingLevels(t.crossings!.crossings, lines, (x, z) => this.groundAt(x, z), t.rect);
       t.status = 'ready';
       this.scanTimer = 0;
       const { approaches, trims } = t.junctions!.plan!;
