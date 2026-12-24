@@ -66,8 +66,8 @@ test('澎湖跨海大橋：跨兩個分塊的車道線在邊界相接，兩端�
 });
 
 test('高屏溪斜張橋：換掉國道的一般高架橋，端點、方向與車道數不變，主跨下方沒有橋墩', () => {
-  const raw = load('v06', '3_14').tile;
-  const { b, tiles: [{ tile, before }], great } = build('kaoping_bridge', 'v06', ['3_14']);
+  const raw = load('v07', '3_14').tile;
+  const { b, tiles: [{ tile, before }], great } = build('kaoping_bridge', 'v07', ['3_14']);
   assert.equal(great.length, 2);
   assert.equal(tile.lines.length, before.lines);
   assert.ok(tile.piers.length < before.piers);

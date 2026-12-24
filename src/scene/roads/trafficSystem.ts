@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import type { WorldRect } from '../../sim/terrainData';
 import { nightUniforms } from '../night/nightLights';
-import { deckProfile, lineDistances } from './bridgeMesh';
+import { lineSurface } from './lineSurface';
 import type { BenchPlanner } from './roadBench';
 import { DARK_LIT, type DarkGrid } from './roadLight';
-import { KIND_STYLE, type RoadLine } from './roadTiles';
+import type { RoadLine } from './roadTiles';
 import {
   CAST_M,
   PATH_TEX_W,
@@ -42,7 +42,6 @@ import {
   timeFactor,
   unpackDensity,
   type CarPose,
-  type LineSurface,
   type Onward,
   type Route,
   type RouteLeg,
@@ -373,25 +372,9 @@ export class TrafficSystem {
     t.path = new Float32Array(Math.max(1, Math.ceil(offset / PATH_TEX_W)) * PATH_TEX_W * PATH_STRIDE);
   }
 
-  private surfaceOf(t: Tile, id: number): LineSurface {
-    const ln = t.lines[id];
-    const wide = KIND_STYLE[ln.kind].widthM;
-    const skip = ln.airfield ? undefined : t.skip;
-    if (ln.bridge) {
-      const deck = deckProfile(ln, this.surface, lineDistances(ln.pts));
-      return { height: (s, x, z) => Math.max(deck(s), this.surface(x, z)), width: () => wide, hidden: (_, x, z) => skip?.(x, z) ?? false };
-    }
-    const bench = t.bench?.of(ln);
-    return {
-      height: (s, x, z) => (bench ? bench.edge(s, this.surface(x, z)) : this.surface(x, z)),
-      width: (s) => bench?.width(s) ?? wide,
-      hidden: (s, x, z) => (bench?.inTunnel(s) ?? false) || (skip?.(x, z) ?? false),
-    };
-  }
-
   private sample(t: Tile, state: RouteState): void {
     const { route, legs } = state;
-    sampleRoute(legs, t.lines, (id) => this.surfaceOf(t, id), (_, x, z) => t.dark.at(x, z), t.path, route, t.ox, t.oz);
+    sampleRoute(legs, t.lines, (id) => lineSurface(t.lines[id], this.surface, t.bench, t.skip), (_, x, z) => t.dark.at(x, z), t.path, route, t.ox, t.oz);
     state.dirty = false;
     state.builtAt = this.time;
     if (t.view) {

@@ -137,7 +137,7 @@ export class BridgeSystem {
     }
     cells.push(...banks);
     const near = new Set(approaches);
-    const plain = data.lines.filter((l) => !l.bridge && !l.airfield && l.kind <= RoadKind.lightRail && !near.has(l));
+    const plain = data.lines.filter((l) => !l.bridge && !l.airfield && l.kind < RoadKind.river && !near.has(l));
     const tile: Tile = { source: [...data.lines.filter((l) => l.bridge), ...approaches, ...plain], approaches: near, bench, indexed: 0, decks: new DeckIndex(), cells, rect, skip };
     for (const p of data.piers) this.cellOf(tile, p.x, p.z).piers.push(p);
     for (const w of data.walls ?? []) this.cellOf(tile, w[0], w[1]).walls.push(w);

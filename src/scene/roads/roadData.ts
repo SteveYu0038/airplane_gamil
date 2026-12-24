@@ -20,7 +20,7 @@ export interface RoadManifest {
 }
 
 /** 本島道路資料 */
-const MAIN_DIR = 'roads/v06';
+export const MAIN_DIR = 'roads/v07';
 /** 金門縣與澎湖縣的道路資料；分塊方式與原點同本島，鍵值不重複 */
 const ISLANDS_DIR = 'roads/islands_v02';
 /** 設有號誌的節點（全島與離島一個檔案），需要時才下載 */

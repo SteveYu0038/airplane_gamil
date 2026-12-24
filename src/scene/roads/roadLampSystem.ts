@@ -327,7 +327,7 @@ export class RoadLampSystem {
         const id = job.next++;
         const ln = tile.lines[id];
         // 道路與鐵路；水面不擋（橋上的燈在水面上方）
-        const hit = ln.kind <= RoadKind.lightRail && this.touches(ln, mask);
+        const hit = ln.kind < RoadKind.river && this.touches(ln, mask);
         if (hit) {
           mask.paint(ln, id);
           if (hasLamps(ln.kind)) near.push(id);

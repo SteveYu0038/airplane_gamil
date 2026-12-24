@@ -39,7 +39,7 @@ PLANTS = json.load(open(os.path.join(HERE, 'data', 'power_plants_v01.json'), enc
 # 重建時本步驟早於廠區整平（v16）與地表分類（v17），先讀水壩步驟輸出的 v15
 LAYOUT_FILE = next(p for p in (os.path.join(OUT, f'world_layout_{v}.json') for v in ('v17', 'v16', 'v15')) if os.path.exists(p))
 L = json.load(open(LAYOUT_FILE, encoding='utf-8'))
-WIDTH = {1: 11, 2: 10, 3: 10, 4: 8, 5: 6.5, 6: 4.5, 7: 4, 10: 5, 11: 4, 20: 16, 21: 8, 22: 5}
+WIDTH = {1: 11, 2: 10, 3: 10, 4: 8, 5: 6.5, 6: 4.5, 7: 4, 10: 5, 11: 4.4, 12: 9.4, 13: 8.4, 14: 11, 15: 5, 16: 5.8, 17: 9.4, 20: 16, 21: 8, 22: 5}
 # 設施種類，與 src/scene/power/siteData.ts、plantData.ts 一致
 SHED, BLOCK, TANK, SILO, PILE, MAST, BUND, POLY = 0, 1, 2, 3, 5, 6, 7, -1
 BAND, COLOR, PLAIN, STEEL, GIRAFFE = 30, 31, 32, 33, 34
@@ -119,7 +119,7 @@ stree = STRtree(sgeo)
 
 # ---- 公共道路、水路、電塔與變電所 ----
 def tiles():
-    for folder in ('v06', 'islands_v02'):
+    for folder in ('v07', 'islands_v02'):
         M = json.load(open(os.path.join(OUT, 'roads', folder, 'manifest.json'), encoding='utf-8'))
         s = M['tile_size_m']
         for key in M['tiles']:

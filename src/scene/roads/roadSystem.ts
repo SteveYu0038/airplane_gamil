@@ -28,6 +28,9 @@ import { deckProfile, lineDistances } from './bridgeMesh';
 import { JunctionPlanner, TRIMS } from './roadJunctions';
 import { BOX_M, STOP_FROM_M, STOP_LINE_M, SignalPlanner, ZEBRA_FROM_M, ZEBRA_M } from './signalPlan';
 import { SignalSystem } from './signalSystem';
+import { OverheadSystem } from '../rail/overheadSystem';
+import { RAIL_PARS_GLSL } from '../rail/railSurface';
+import { TrainSystem } from '../rail/trainSystem';
 import { TrafficSystem } from './trafficSystem';
 import { RING_OFFSET_M } from '../../sim/airfield';
 import { airfieldTiles, loadRoadManifest, loadRoadTile, tileWaterMask, type RoadManifest } from './roadData';
@@ -49,7 +52,7 @@ import {
 } from './roadTiles';
 
 /**
- * V5 道路、鐵路與河川：依相機距離載入向量分塊（world/roads/v06/），沿地形鋪帶狀網格。
+ * V5 道路、鐵路與河川：依相機距離載入向量分塊（world/roads/v07/），沿地形鋪帶狀網格。
  * - 橋梁與高架依資料內的橋面高度抬高；梁側、護欄與橋墩見 bridgeSystem.ts。
  * - 主要道路（國道～縣道）、鐵路、河川與水面在 farM 內顯示；巷道與小溪在 nearM 內顯示。
  * - 網格建置分幀執行（每幀限時），地形換細節層級時重建該分塊。
@@ -92,6 +95,10 @@ export interface RoadStats {
   /** 已安排的號誌桿數、目前顯示的數量 */
   signals: number;
   signalPosts: number;
+  /** 目前顯示的列車車廂、電車線桿與電線段數 */
+  trainCars: number;
+  masts: number;
+  railWires: number;
   /** 累計建置耗時（ms） */
   buildMs: number;
 }
@@ -175,6 +182,11 @@ const BRIDGE_BUDGET_MS = 1;
 const LAMP_BUDGET_MS = 1;
 const TRAFFIC_BUDGET_MS = 1;
 const REBUILD_MIN_INTERVAL_S = 4;
+const RAIL_BUDGET_MS = 1;
+/** 列車的顯示距離為車流的兩倍（車身長得多），不超過主要道路的顯示距離；電車線桿的比例與上限（m） */
+const TRAIN_SHARE = 2;
+const MAST_SHARE = 0.75;
+const MAST_MAX_M = 2600;
 
 const _cam = new THREE.Vector3();
 
@@ -304,7 +316,7 @@ function createRoadMaterial(uniforms: RoadUniforms): THREE.MeshStandardMaterial 
         float rdNoise(vec2 p) {
           vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(rdHash(i), rdHash(i + vec2(1.0, 0.0)), f.x), mix(rdHash(i + vec2(0.0, 1.0)), rdHash(i + vec2(1.0, 1.0)), f.x), f.y);
-        }`
+        }${RAIL_PARS_GLSL}`
       )
       .replace(
         '#include <color_fragment>',
@@ -319,9 +331,9 @@ function createRoadMaterial(uniforms: RoadUniforms): THREE.MeshStandardMaterial 
           if (kind < 2.5) col = vec3(0.034, 0.034, 0.036);
           else if (kind < 5.5) col = vec3(0.042, 0.042, 0.044);
           else if (kind < 7.5) col = vec3(0.075, 0.073, 0.068);
-          else col = vec3(0.085, 0.074, 0.060); // 鐵道道碴
+          else col = rdRailway(kind, u, v);
           // 路面不均勻（補綴、輪跡）
-          col *= 0.88 + 0.24 * rdNoise(vec2(v * 0.08, u * 1.7 + kind));
+          if (kind < 9.5) col *= 0.88 + 0.24 * rdNoise(vec2(v * 0.08, u * 1.7 + kind));
           float fwV = max(fwidth(v), 0.02);
           float edgeVis = u < 0.0 ? rdShow(vTrimA.x, vTrimB.x, v, fwV) : rdShow(vTrimA.z, vTrimB.z, v, fwV);
           float markVis = rdShow(vTrimA.y, vTrimB.y, v, fwV);
@@ -352,12 +364,6 @@ function createRoadMaterial(uniforms: RoadUniforms): THREE.MeshStandardMaterial 
           } else if (kind < 5.5) {
             // 行車分向線：黃虛線，線段 4 m、間距 6 m
             col = mix(col, vec3(0.62, 0.45, 0.05), rdLine(u, 0.0, 0.03) * max(rdDash(v, 10.0, 0.4), solid) * markVis);
-          } else if (kind > 9.5 && kind < 11.5) {
-            // 兩條鋼軌與枕木
-            float rails = max(rdLine(u, -0.28, 0.035), rdLine(u, 0.28, 0.035));
-            float sleepers = rdDash(v, 0.65, 0.35) * step(au, 0.48);
-            col = mix(col, vec3(0.09, 0.07, 0.05), sleepers * markVis * 0.6);
-            col = mix(col, vec3(0.20), rails * markVis);
           }
           if (min(vMarks.x, vMarks.y) < 24.0 && kind < 7.5) {
             float halfM = rdLampAt(kind).x;
@@ -670,6 +676,8 @@ export class RoadSystem implements TreeObstacles {
   private readonly lamps: RoadLampSystem;
   private readonly traffic: TrafficSystem;
   private readonly signals: SignalSystem;
+  private readonly trains: TrainSystem;
+  private readonly overhead: OverheadSystem;
   private disposed = false;
 
   constructor(private readonly terrain: TerrainStreamer) {
@@ -680,12 +688,16 @@ export class RoadSystem implements TreeObstacles {
     this.lamps = new RoadLampSystem((x, z) => this.groundAt(x, z));
     this.traffic = new TrafficSystem((x, z) => this.groundAt(x, z));
     this.signals = new SignalSystem((x, z) => this.groundAt(x, z), this.traffic.clock);
-    this.group.add(this.bridges.group, this.lamps.group, this.traffic.group, this.signals.group);
+    this.trains = new TrainSystem((x, z) => this.groundAt(x, z));
+    this.overhead = new OverheadSystem((x, z) => this.groundAt(x, z));
+    this.group.add(this.bridges.group, this.lamps.group, this.traffic.group, this.signals.group, this.trains.group, this.overhead.group);
     terrain.onSurfaceChanged((r) => {
       this.bridges.markDirty(r);
       this.lamps.markDirty(r);
       this.traffic.markDirty(r);
       this.signals.markDirty(r);
+      this.trains.markDirty(r);
+      this.overhead.markDirty(r);
       for (const t of this.tiles.values()) {
         if (r.maxX < t.rect.minX || r.minX > t.rect.maxX || r.maxZ < t.rect.minZ || r.minZ > t.rect.maxZ) continue;
         t.bench?.reset(r);
@@ -731,6 +743,9 @@ export class RoadSystem implements TreeObstacles {
     this.lamps.setDistance(settings.enabled ? settings.lampsM : 0);
     this.traffic.setDistance(settings.enabled ? settings.trafficM : 0, settings.lampsM);
     this.signals.setDistance(settings.enabled ? settings.lampsM : 0);
+    const { trafficM, farM } = settings;
+    this.trains.setDistance(settings.enabled ? Math.min(farM, trafficM * TRAIN_SHARE) : 0, settings.lampsM);
+    this.overhead.setDistance(settings.enabled ? Math.min(MAST_MAX_M, trafficM * MAST_SHARE) : 0);
     this.scanTimer = 0;
   }
 
@@ -751,7 +766,9 @@ export class RoadSystem implements TreeObstacles {
     const l = this.lamps.getStats();
     const c = this.traffic.getStats();
     const g = this.signals.getStats();
-    return { tilesLoaded: loaded, meshes, pendingBuilds: planning + this.jobs.length + b.pending + l.pending + c.pending + g.pending, bridgeCells: b.cells, bridgeTriangles: b.triangles, lamps: l.lamps, lampPoles: l.poles, cars: c.cars, carModels: c.near, signals: g.signals, signalPosts: g.posts, buildMs: Math.round(this.buildMs) };
+    const r = this.trains.getStats();
+    const o = this.overhead.getStats();
+    return { tilesLoaded: loaded, meshes, pendingBuilds: planning + this.jobs.length + b.pending + l.pending + c.pending + g.pending + r.pending + o.pending, bridgeCells: b.cells, bridgeTriangles: b.triangles, lamps: l.lamps, lampPoles: l.poles, cars: c.cars, carModels: c.near, signals: g.signals, signalPosts: g.posts, trainCars: r.cars, masts: o.masts, railWires: o.wires, buildMs: Math.round(this.buildMs) };
   }
 
   private tileAt(x: number, z: number): TileState | undefined {
@@ -806,6 +823,9 @@ export class RoadSystem implements TreeObstacles {
     // 車流最後：路燈排好後才計算行車路線
     this.traffic.update(cam, dt, this.jobs.length || this.lamps.getStats().pending ? 0 : Math.max(TRAFFIC_BUDGET_MS, frameMs * 0.03));
     this.signals.update(cam, dt, this.jobs.length ? 0 : LAMP_BUDGET_MS);
+    const rail = this.jobs.length ? 0 : Math.max(RAIL_BUDGET_MS, frameMs * 0.03);
+    this.trains.update(cam, dt, rail);
+    this.overhead.update(cam, dt, rail);
   }
 
   private loadManifest(): void {
@@ -900,6 +920,8 @@ export class RoadSystem implements TreeObstacles {
           this.lamps.removeTile(t.key);
           this.traffic.removeTile(t.key);
           this.signals.removeTile(t.key);
+          this.trains.removeTile(t.key);
+          this.overhead.removeTile(t.key);
         }
         continue;
       }
@@ -962,6 +984,8 @@ export class RoadSystem implements TreeObstacles {
       const planner = t.junctions!;
       this.traffic.addTile(t.key, t.rect, lines, (id, atEnd) => planner.onward(id, atEnd), t.dark!, skip, t.bench!);
       this.signals.addTile(t.key, t.rect, lines, t.signals!.junctions, skip, t.bench!);
+      this.trains.addTile(t.key, lines, skip, t.bench!);
+      this.overhead.addTile(t.key, t.rect, lines, skip, t.bench!);
     }
     return true;
   }
@@ -1152,6 +1176,8 @@ export class RoadSystem implements TreeObstacles {
     this.lamps.dispose();
     this.traffic.dispose();
     this.signals.dispose();
+    this.trains.dispose();
+    this.overhead.dispose();
     this.roadMat.dispose();
     this.waterMat.dispose();
   }

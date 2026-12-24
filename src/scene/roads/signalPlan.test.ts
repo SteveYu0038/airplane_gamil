@@ -132,7 +132,7 @@ test('停止線：機車停在行人穿越道旁，汽車停在機慢車停等�
 
 const root = new URL('../../../public/world/', import.meta.url);
 test('號誌資料：座標與道路的端點相同；全台約 4 萬個節點，離島也有', () => {
-  const m = JSON.parse(readFileSync(new URL('roads/v06/manifest.json', root), 'utf8')) as { tiles: string[]; origin_x: number; origin_z: number; tile_size_m: number; unit_m: number };
+  const m = JSON.parse(readFileSync(new URL('roads/v07/manifest.json', root), 'utf8')) as { tiles: string[]; origin_x: number; origin_z: number; tile_size_m: number; unit_m: number };
   const buf = readFileSync(new URL('signals_v01.bin', root));
   assert.ok(buf.byteLength < 200 * 1024, `${buf.byteLength} bytes`);
   const all = parseSignals(new Uint8Array(buf).buffer);
@@ -146,7 +146,7 @@ test('號誌資料：座標與道路的端點相同；全台約 4 萬個節點�
   // 臺北市區的一個分塊：每個號誌都在道路節點上，大多數的路口有停止線與號誌桿
   const [ix, iz] = [8, 2];
   const [cx, cz] = [m.origin_x + (ix + 0.5) * m.tile_size_m, m.origin_z + (iz + 0.5) * m.tile_size_m];
-  const tile = parseRoadTile(new Uint8Array(readFileSync(new URL(`roads/v06/r_${ix}_${iz}.bin`, root))).buffer, cx, cz, m.unit_m);
+  const tile = parseRoadTile(new Uint8Array(readFileSync(new URL(`roads/v07/r_${ix}_${iz}.bin`, root))).buffer, cx, cz, m.unit_m);
   const at = Float32Array.from(all.get(`${ix}_${iz}`)!, (v, i) => (i % 2 ? cz : cx) + v * m.unit_m);
   const ends = new Set(tile.lines.flatMap(({ pts }) => [`${pts[0]},${pts[1]}`, `${pts[pts.length - 2]},${pts[pts.length - 1]}`]));
   for (let i = 0; i < at.length; i += 2) assert.ok(ends.has(`${at[i]},${at[i + 1]}`), `號誌 ${at[i]}, ${at[i + 1]} 不在道路端點`);

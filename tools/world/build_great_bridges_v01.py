@@ -11,7 +11,7 @@
 # 內容：
 #   1. 金門大橋：全橋中心線；主橋段來源分成兩個方向繞過中央橋塔，取兩線的平均。
 #   2. 澎湖跨海大橋：中心線（含兩端海堤）；來源標為橋梁的範圍即跨水道的橋梁段與海堤上的通水口。
-#   3. 高屏溪斜張橋：沿用本島道路資料（v06）國道 3 號兩個方向的中心線平均，兩端與既有路面同高。
+#   3. 高屏溪斜張橋：沿用本島道路資料（v07）國道 3 號兩個方向的中心線平均，兩端與既有路面同高。
 #   4. 將 world_layout 的 bridges 端點改成實際位置；移除離島分塊中接到舊端點的引道。
 # 橋面高度、墩位與造型由 src/sim/greatBridges.ts 決定。
 import glob, json, math, os, struct, sys
@@ -98,7 +98,7 @@ data['penghu_bridge'] = {'axis': tidy(np.asarray(cut.coords), 0.4), 'open': [[ro
 
 # ---- 高屏溪斜張橋 ----
 two = []
-for path in glob.glob(os.path.join(OUT, 'roads', 'v06', 'r_3_14.bin')):
+for path in glob.glob(os.path.join(OUT, 'roads', 'v07', 'r_3_14.bin')):
     for kind, bridge, _, pts, y, _ in read_tile(path)[2]:
         if kind == 1 and bridge and LineString(pts).length > 1500 and LineString(pts).distance(shapely.Point(-39050, 129450)) < 50:
             two.append((pts, y))

@@ -9,7 +9,7 @@
 #
 # 用法（在 repo 根目錄執行）：
 #   python3 -I tools/world/build_power_sites_v02.py <infrastructure.parquet> <buildings.parquet> <public/world>
-# 須在 build_roads_v06.py、build_islands_v02.py、build_power_v01.py 之後執行：設備要讓出道路、水路與電塔。
+# 須在 build_railway_v01.py（roads/v07）、build_islands_v02.py、build_power_v01.py 之後執行：設備要讓出道路、水路與電塔。
 #
 # 內容：
 #   1. 範圍：扣除道路、軌道與水路；主要城市的市區、機場、港區與地標場地內的不做（市區高樓不會讓出空間）。
@@ -34,7 +34,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 L = json.load(open(os.path.join(OUT, 'world_layout_v17.json'), encoding='utf-8'))
 MIN_AREA_M2 = 150.0                 # 遊戲面積；更小的不做
 CITY_KEEP = 1.05                    # 離城市中心超過半徑的這個倍數才做
-WIDTH = {1: 11, 2: 10, 3: 10, 4: 8, 5: 6.5, 6: 4.5, 7: 4, 10: 5, 11: 4, 20: 16, 21: 8, 22: 5}
+WIDTH = {1: 11, 2: 10, 3: 10, 4: 8, 5: 6.5, 6: 4.5, 7: 4, 10: 5, 11: 4.4, 12: 9.4, 13: 8.4, 14: 11, 15: 5, 16: 5.8, 17: 9.4, 20: 16, 21: 8, 22: 5}
 # 設施種類，與 src/scene/power/siteData.ts 一致
 BLOCK, MAST, BAY345, BAY161, TRAFO, HALL = 1, 6, 20, 21, 22, 23
 NAMES = {BLOCK: '控制大樓', MAST: '高桿燈', BAY345: '345 kV 間隔', BAY161: '161 kV 間隔', TRAFO: '變壓器', HALL: '設備大樓'}
@@ -105,7 +105,7 @@ print('變電所', len(geo), '→', len(sites), dict(skip))
 
 # ---- 道路、水路與電塔 ----
 def tiles():
-    for folder in ('v06', 'islands_v02'):
+    for folder in ('v07', 'islands_v02'):
         M = json.load(open(os.path.join(OUT, 'roads', folder, 'manifest.json'), encoding='utf-8'))
         s = M['tile_size_m']
         for key in M['tiles']:

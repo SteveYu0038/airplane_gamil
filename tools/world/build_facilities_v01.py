@@ -23,6 +23,9 @@ import shapely.affinity
 from shapely import STRtree
 from shapely.geometry import Polygon
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from rail_lines import railways  # noqa: E402
+
 BLD, LAND, OUT, *ROADS = sys.argv[1:]
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 DEST = os.path.join(OUT, 'facilities/v01')
@@ -80,7 +83,6 @@ for r in L['regions']:
 
 tree = ast.parse(open(os.path.join(REPO, 'tools/world/find_quays_v01.py'), encoding='utf-8').read())
 ROAD_W = next(ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', '') == 'ROAD_W')
-ROAD_W = {**ROAD_W, 'standard_gauge': 5.0, 'light_rail': 4.0}
 
 
 def site_rings(name):
@@ -199,6 +201,8 @@ for f in ROADS:
     g = shapely.from_wkb(r.column('geometry').to_numpy(zero_copy_only=False)[ok])
     roads_raw.append((np.array([ROAD_W[v] for v in c[ok]]), g, shapely.bounds(g)))
 
+
+rails = list(railways(OUT))
 rects, polys, pads = [], [], []         # rects：(x, z, 種類, 寬, 深, 高, 角度, 是否在市街)；polys：(環, 種類, 高)；pads：(環, 開口)
 for fid, scale, proj, bounds in FRAMES:
     inside = (lonlat[:, 0] > bounds[0]) & (lonlat[:, 0] < bounds[2]) & (lonlat[:, 1] > bounds[1]) & (lonlat[:, 1] < bounds[3])
@@ -214,6 +218,9 @@ for fid, scale, proj, bounds in FRAMES:
         k = (b[:, 2] > bounds[0]) & (b[:, 0] < bounds[2]) & (b[:, 3] > bounds[1]) & (b[:, 1] < bounds[3])
         widths.append(w[k])
         lines.append(shapely.transform(rg[k], proj))
+    if scale < 1:
+        widths.append(np.array([w for w, _ in rails]))
+        lines.append(np.array([v for _, v in rails]))
     widths, lines = np.concatenate(widths), np.concatenate(lines)
     line_tree = STRtree(lines)
     near = [[] for _ in sel]
