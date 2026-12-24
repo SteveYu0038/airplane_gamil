@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 
 type TexRef = { index: number };
 type Gltf = {
-  nodes: { name?: string; mesh?: number }[];
+  nodes: { name?: string; mesh?: number; children?: number[] }[];
   meshes: { primitives: { material: number; attributes: Record<string, number> }[] }[];
   materials: { name: string; pbrMetallicRoughness: { baseColorTexture?: TexRef; metallicRoughnessTexture?: TexRef } }[];
   textures: { source?: number; sampler?: number; extensions?: { KHR_texture_basisu?: { source: number } } }[];
@@ -28,11 +28,11 @@ const imageName = (ref?: TexRef) => {
   return json.images[(t.extensions?.KHR_texture_basisu?.source ?? t.source) as number].name;
 };
 
-test('A350-1000：碳纖與翼尖小翼使用 v34 貼圖，機翼使用 v59 淺灰漆', () => {
+test('A350-1000：碳纖與翼尖小翼使用 v34 貼圖，機翼使用 v61 淺灰漆', () => {
   for (const [mat, prefix] of [
     ['M_SLX_CarbonObsidian', 'T_SLX_Carbon_v34'],
     ['M_SLX_Winglet_Master', 'T_SLX_Winglet_v34'],
-    ['M_SLX_Wing_v02', 'T_SLX_Wing_v59'],
+    ['M_SLX_Wing_v02', 'T_SLX_Wing_v61'],
   ]) {
     const pbr = material(mat).pbrMetallicRoughness;
     assert.equal(imageName(pbr.baseColorTexture), `${prefix}_BaseColor`);
@@ -51,5 +51,24 @@ test('A350-1000 v22：碳纖貼圖可重複，垂尾與方向舵共用同一份�
     const p = json.meshes[node.mesh].primitives;
     assert.equal(p.length, 1, `${name} 為單一 primitive`);
     assert.equal(json.materials[p[0].material].name, 'M_SLX_CarbonObsidian');
+  }
+});
+
+test('A350-1000 v61：機翼與水平尾翼前緣使用獨立的金屬材質，不靠貼圖畫邊界', () => {
+  const index = json.materials.findIndex((m) => m.name === 'M_SLX_WingEdge');
+  assert.ok(index >= 0, '缺少前緣材質');
+  const pbr = json.materials[index].pbrMetallicRoughness;
+  assert.equal(pbr.baseColorTexture, undefined);
+  assert.equal(pbr.metallicRoughnessTexture, undefined);
+  for (const side of ['L', 'R']) {
+    const parts = ['Wing', 'DroopNose', 'Horizontal_Tail', ...[1, 2, 3, 4, 5, 6].map((i) => `Slat_${i}`)];
+    for (const part of parts) {
+      const name = `SLX_A350_${part}_${side}`;
+      const i = json.nodes.findIndex((n) => n.name === `${name}_Edge`);
+      assert.ok(json.nodes[i]?.mesh !== undefined, `缺少節點 ${name}_Edge`);
+      assert.ok(json.nodes.find((n) => n.name === name)?.children?.includes(i), `${name}_Edge 掛在原節點下`);
+      const prims = json.meshes[json.nodes[i].mesh as number].primitives;
+      assert.deepEqual(prims.map((q) => q.material), [index], `${name}_Edge 只用前緣材質`);
+    }
   }
 });
