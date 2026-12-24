@@ -38,6 +38,12 @@ const PRELOAD_M = 3000;
 export const isBig = (it: YardItem): boolean =>
   it.kind === FacilityKind.fab || it.h > BIG_HEIGHT_M || it.w * it.d * (it.ring ? 0.6 : 1) > BIG_AREA_M2;
 
+export interface FacilityTile {
+  pads: YardItem[];
+  items: YardItem[];
+  loose?: YardItem[];
+}
+
 /** 分塊下載的建物：大型建物與廟宇（scene/temple/）共用下載、避讓與顯示距離的處理 */
 export interface FacilitySource {
   /** 主控台訊息用的名稱 */
@@ -45,11 +51,14 @@ export interface FacilitySource {
   /** 群組名稱 */
   name: string;
   manifest: () => Promise<TileManifest>;
-  tile: (ix: number, iz: number) => Promise<{ pads: YardItem[]; items: YardItem[] }>;
+  /** loose＝不佔地的設施（圍牆、球場器材），房屋與樹木不避讓 */
+  tile: (ix: number, iz: number) => Promise<FacilityTile>;
   emit: YardSource['emit'];
   /** 顯示得較遠的大型量體 */
   isBig: (it: YardItem) => boolean;
   material?: YardSource['material'];
+  depthMaterial?: YardSource['depthMaterial'];
+  night?: YardSource['night'];
 }
 
 const FACILITIES: FacilitySource = { label: '大型建物', name: 'Facilities', manifest: loadFacilityManifest, tile: loadFacilityTile, emit: emitFacility, isBig };
@@ -59,25 +68,26 @@ export class FacilitySystem {
   private readonly big: PortYardSystem;
   private readonly small: PortYardSystem;
   private readonly index = new FacilityIndex();
-  private readonly feed: TileFeed<{ pads: YardItem[]; items: YardItem[] }>;
+  private readonly feed: TileFeed<FacilityTile>;
   private settings: FacilitySettings = { farM: 0, smallM: 0 };
   private items = 0;
 
   /** @param onItems 每下載一塊資料時通知（建物周圍的鋪面用） */
   constructor(onItems?: (items: readonly YardItem[]) => void, source: FacilitySource = FACILITIES) {
-    const { emit, material } = source;
-    this.big = new PortYardSystem({ name: `${source.name}Big`, emit, material, poolM: 1, maxM: 14000 });
-    this.small = new PortYardSystem({ name: `${source.name}Small`, emit, material, poolM: 1 });
+    const { emit, material, depthMaterial, night } = source;
+    this.big = new PortYardSystem({ name: `${source.name}Big`, emit, material, depthMaterial, night, poolM: 1, maxM: 14000 });
+    this.small = new PortYardSystem({ name: `${source.name}Small`, emit, material, depthMaterial, night, poolM: 1 });
     this.feed = new TileFeed({
       label: source.label,
       manifest: source.manifest,
       tile: source.tile,
-      onTile: ({ pads, items }) => {
+      onTile: ({ pads, items, loose = [] }) => {
         this.index.add(pads);
         this.index.add(items);
-        this.items += items.length;
-        this.big.append(items.filter(source.isBig));
-        this.small.append([...pads, ...items.filter((it) => !source.isBig(it))]);
+        this.items += items.length + loose.length;
+        const all = [...items, ...loose];
+        this.big.append(all.filter(source.isBig));
+        this.small.append([...pads, ...all.filter((it) => !source.isBig(it))]);
         onItems?.(items);
       },
     });
