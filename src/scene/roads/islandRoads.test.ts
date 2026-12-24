@@ -8,7 +8,7 @@ import { RoadKind, parseRoadTile, type RoadTile } from './roadTiles';
 
 const root = new URL('../../../public/world/roads/', import.meta.url);
 const manifest = (dir: string) => JSON.parse(readFileSync(new URL(`${dir}/manifest.json`, root), 'utf8')) as RoadManifest;
-const main = manifest('v04');
+const main = manifest('v05');
 const islands = manifest('islands_v02');
 const load = (key: string): RoadTile => {
   const [ix, iz] = key.split('_').map(Number);

@@ -58,7 +58,7 @@ test('設施都在港區的陸地上，不在機場、地標場地與高雄港�
 });
 
 test('堆場與倉庫不壓在主要道路上', () => {
-  const dir = 'public/world/roads/v04';
+  const dir = 'public/world/roads/v05';
   const m = JSON.parse(readFileSync(`${dir}/manifest.json`, 'utf8')) as RoadManifest;
   const cells = new Map<string, YardItem[]>();
   for (const it of items) {

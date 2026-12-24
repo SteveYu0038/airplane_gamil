@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# 金門縣與澎湖縣的道路、水系與聚落範圍（world/roads/islands_v02/、world_layout_v13.json 引用的離島 landcover）
+# 金門縣與澎湖縣的道路、水系與聚落範圍（world/roads/islands_v02/、world_layout_v14.json 引用的離島 landcover）
 #
 # 來源：Overture Maps Foundation（release 2026-12-16.0）transportation/segment、base/water、buildings/building，
 #       只採用來源為 OpenStreetMap 的圖徵（ODbL-1.0，© OpenStreetMap contributors）。
@@ -7,7 +7,7 @@
 #
 # 用法（在 repo 根目錄執行，需先安裝 node 套件）：
 #   python3 -I tools/world/build_islands_v02.py <roads.parquet> <water.parquet> <buildings.parquet> <public/world>
-# 須在 build_coast_v02.py 之後執行：海面段的切除、跨海橋與水面都以重建後的岸線為準，聚落直接寫回同一個地表分類檔。
+# 須在 build_coast_v02.py、build_rivers_v01.py 之後執行：海面段的切除、跨海橋與水面都以重建後的岸線為準，聚落直接寫回同一個地表分類檔。
 # v02 與 v01 的差別：輸入的地形與岸線，以及加入農塘與魚塭（類別 33）。
 #
 # 內容：
@@ -16,7 +16,7 @@
 #   3. 道路：與本島相同的類別，另加產業道路；聚落內的巷道（service）視為小路。跨海段在 SEA_BRIDGE_M 以內改為橋梁，其餘切除；
 #      離岸 NEAR_M 以內的海面段（濱海道路，地形格 50 m 造成的偏差）用低橋面、不設橋墩。
 #      金門大橋與澎湖跨海大橋由既有模型繪製，同向的來源路段切除，兩端補上引道與接到路網的路段。
-#   4. 格式與分塊方式同 build_roads_v04.py（RD02、10 km 分塊、同一原點）。
+#   4. 格式與分塊方式同 build_roads_v05.py（RD02、10 km 分塊、同一原點）。
 #   橋面高度、聚落門檻值為遊戲推估，不是實測值。
 import json, math, os, struct, subprocess, sys, tempfile
 from collections import defaultdict
@@ -31,7 +31,7 @@ ROADS, WATER, BUILDINGS, OUT = sys.argv[1:5]
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 OUT_DIR = os.path.join(OUT, 'roads', 'islands_v02')
 os.makedirs(OUT_DIR, exist_ok=True)
-L = json.load(open(os.path.join(OUT, 'world_layout_v13.json'), encoding='utf-8'))
+L = json.load(open(os.path.join(OUT, 'world_layout_v14.json'), encoding='utf-8'))
 M3 = json.load(open(os.path.join(OUT, 'roads', 'v04', 'manifest.json'), encoding='utf-8'))
 OX, OZ, TS = M3['origin_x'], M3['origin_z'], M3['tile_size_m']
 

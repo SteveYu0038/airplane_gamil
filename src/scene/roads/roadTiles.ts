@@ -1,12 +1,12 @@
 /**
  * V5 道路、鐵路與水系向量分塊：二進位解析、類別樣式與帶狀網格產生（純函式，可單元測試）。
  *
- * 分塊格式（little endian，由 tools/world/build_roads_v04.py 產生）：
+ * 分塊格式（little endian，由 tools/world/build_roads_v05.py 產生）：
  *   'RD02' | nLines u32 | nPolys u32 | nPiers u32
  *   線：kind u8 | 端點旗標 u8 | nPts u16 | nPts × (int16 x, int16 z)
  *       橋梁另有 nPts × int16 橋面海拔（0.1 m；nPts 為奇數時補 2 位元組）；端點旗標 1＝起點接地、2＝終點接地
  *   橋墩：int16 x, int16 z | int8 dx, int8 dz（橋的走向 × 127）| int16 橋面海拔（0.1 m）| kind u8 | 0 u8 | 0 u16
- *   面：kind u8 | 0 u8 | nVerts u16 | nIdx u32 | nVerts × (int16 x, int16 z) | nIdx × u16 | （nIdx 為奇數時補 2 位元組）
+ *   面：kind u8 | 有水位 u8 | nVerts u16 | nIdx u32 |（有水位時：水位 u16（0.1 m）| 0 u16）| nVerts × (int16 x, int16 z) | nIdx × u16 | （nIdx 為奇數時補 2 位元組）
  * 座標單位 unit_m（0.5 m），相對分塊中心。kind 的 0x80 位元為橋梁。
  */
 
@@ -110,6 +110,8 @@ export interface WaterArea {
   /** 世界座標 x0, z0, … */
   verts: Float32Array;
   index: Uint16Array;
+  /** 水位（海拔 m）；湖泊與水庫才有，沒有時依地面高度決定 */
+  level?: number;
 }
 export interface RoadTile {
   lines: RoadLine[];
@@ -158,9 +160,10 @@ export function parseRoadTile(buf: ArrayBuffer, cx: number, cz: number, unit: nu
   const areas: WaterArea[] = [];
   for (let i = 0; i < nPolys; i++) {
     const k = dv.getUint8(o);
+    const level = dv.getUint8(o + 1) ? dv.getUint16(o + 8, true) * 0.1 : undefined;
     const nv = dv.getUint16(o + 2, true);
     const ni = dv.getUint32(o + 4, true);
-    o += 8;
+    o += level === undefined ? 8 : 12;
     const verts = new Float32Array(nv * 2);
     for (let j = 0; j < nv; j++) {
       verts[j * 2] = cx + dv.getInt16(o, true) * unit;
@@ -170,7 +173,7 @@ export function parseRoadTile(buf: ArrayBuffer, cx: number, cz: number, unit: nu
     const index = new Uint16Array(ni);
     for (let j = 0; j < ni; j++) index[j] = dv.getUint16(o + j * 2, true);
     o += ni * 2 + (ni % 2 ? 2 : 0);
-    areas.push({ kind: k & ~BRIDGE_FLAG, verts, index });
+    areas.push({ kind: k & ~BRIDGE_FLAG, verts, index, level });
   }
   return { lines, areas, piers };
 }
@@ -658,15 +661,15 @@ function emitRun(
       tx = joint[j];
       tz = joint[j + 1];
     }
-    // 法線（左側）與斜接倍率（cos 半角的倒數，上限 2.5）
+    // 法線（行進方向右側，u＝−1）與斜接倍率（cos 半角的倒數，上限 2.5）
     const nx = -tz;
     const nz = tx;
     const cosHalf = Math.max(0.4, nx * -d1z + nz * d1x);
     const s = half(ds[i]) / cosHalf;
-    const [lx, lz, rx, rz] = [xs[i] + nx * s, zs[i] + nz * s, xs[i] - nx * s, zs[i] - nz * s];
+    const [rx, rz, lx, lz] = [xs[i] + nx * s, zs[i] + nz * s, xs[i] - nx * s, zs[i] - nz * s];
     const t = ds[i] / total;
     const y = drape ? 0 : heightAt(xs[i], zs[i], t);
-    sink.pos.push(lx, drape ? heightAt(lx, lz, t) : y, lz, rx, drape ? heightAt(rx, rz, t) : y, rz);
+    sink.pos.push(rx, drape ? heightAt(rx, rz, t) : y, rz, lx, drape ? heightAt(lx, lz, t) : y, lz);
     sink.uv.push(-1, ds[i], 1, ds[i]);
     const code = kind + (dark ? dark(xs[i], zs[i]) * DARK_PACK : 0);
     sink.kindW.push(code, white, code, white);

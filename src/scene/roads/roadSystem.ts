@@ -44,7 +44,7 @@ import {
 } from './roadTiles';
 
 /**
- * V5 道路、鐵路與河川：依相機距離載入向量分塊（world/roads/v04/），沿地形鋪帶狀網格。
+ * V5 道路、鐵路與河川：依相機距離載入向量分塊（world/roads/v05/），沿地形鋪帶狀網格。
  * - 橋梁與高架依資料內的橋面高度抬高；梁側、護欄與橋墩見 bridgeSystem.ts。
  * - 主要道路（國道～縣道）、鐵路、河川與水面在 farM 內顯示；巷道與小溪在 nearM 內顯示。
  * - 網格建置分幀執行（每幀限時），地形換細節層級時重建該分塊。
@@ -956,7 +956,7 @@ export class RoadSystem implements TreeObstacles {
         // 湖面是水平的，不必細分；河面貼地，細分到接近地形格的大小
         const flat = a.kind === RoadKind.lake || a.kind === RoadKind.pond;
         const fine = flat ? cut : subdivideArea(cut.verts, cut.index, WATER_EDGE_M);
-        this.emitArea(job.water, fine.verts, fine.index, a.kind, height);
+        this.emitArea(job.water, fine.verts, fine.index, a.kind, height, a.level);
         // 岸線取自挖除前的多邊形：挖除時只細分跨越邊界的三角形，與相鄰三角形的共用邊對不起來，
         // 會被誤判成岸、在水面中間畫出斜紋；場站內的岸邊帶由下面的 skip 略過
         if (a.kind !== RoadKind.pond) job.shore.push(a);
@@ -982,14 +982,14 @@ export class RoadSystem implements TreeObstacles {
     return true;
   }
 
-  private emitArea(sink: RibbonSink, verts: ArrayLike<number>, index: ArrayLike<number>, kind: number, height: (x: number, z: number) => number): void {
+  private emitArea(sink: RibbonSink, verts: ArrayLike<number>, index: ArrayLike<number>, kind: number, height: (x: number, z: number) => number, level?: number): void {
     const n = verts.length / 2;
     const base = sink.pos.length / 3;
     const hs = new Float64Array(n);
     for (let i = 0; i < n; i++) hs[i] = height(verts[i * 2], verts[i * 2 + 1]);
-    // 湖泊、水庫、魚塭：水面水平（取各頂點地面高度的中位數）；河道等其餘水面貼地
-    let flat = Number.NaN;
-    if (kind === RoadKind.lake || kind === RoadKind.pond) {
+    // 湖泊、水庫、魚塭：水面水平（資料附的水位，沒有時取各頂點地面高度的中位數）；河道等其餘水面貼地
+    let flat = level ?? Number.NaN;
+    if (level === undefined && (kind === RoadKind.lake || kind === RoadKind.pond)) {
       const sorted = Array.from(hs).sort((a, b) => a - b);
       flat = sorted[Math.floor(sorted.length / 2)];
     }
