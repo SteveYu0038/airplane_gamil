@@ -8,7 +8,7 @@
 #   python3 -I tools/world/build_rivers_v01.py <water.parquet> <來源 world 資料夾> public/world
 #   water.parquet：base/water（不含 ocean），欄位 subtype, class, geometry
 #   <來源 world 資料夾>：world_layout_v13.json 與它引用的 v05 分塊（目前版本已不含這些檔案，可由 git 提交 c22310e 取得）
-#   輸出後再執行 build_roads_v05.py：橋面高度依新的地形，水面多邊形附上水位。
+#   輸出後再執行 build_dams_v01.py（壩址地形與水位）與 build_roads_v06.py（橋面高度與水面）。
 #
 # 地形是 50 m 格（本島水平比例 0.5，等於實際 100 m），峽谷的河道常常不到一格寬，河面多邊形因此貼在山坡上：
 #   1. 內陸的假海面：羅東溪三處河谷與彰化平原兩處小塊低於海平面，以周圍高度補平，地表分類（海面、港區）改為鄰近陸地的。
@@ -43,6 +43,9 @@ BANK_M = 4.0                   # 河岸（緊鄰河面的頂點）最多高出�
 CALM_M, STEEP_M = 2.5, 7.0     # 150 m 內高差小於前者的河段不改，大於後者的完全依河面高度
 WALL_M, WALL_CELLS = 85.0, 12  # 谷壁每格（50 m）最多升高多少、往外影響幾格
 LAKE_MIN_M2 = 2000.0
+# 來源高程測於蓄水之前的水庫：水位改用官方滿水位標高 × 0.8（垂直比例）；座標為水庫內任一點
+#   湖山水庫 2016 年開始蓄水，滿水位標高 211.5 m（https://news.pts.org.tw/article/435575）
+FULL_LEVEL = [(-30424, 78204, 211.5 * 0.8)]
 
 
 def read_water():
@@ -172,6 +175,7 @@ for i in np.argsort([-g.area for g in lakes]):
     count = np.bincount(b - b.min())
     flat = count.max() / len(v) > 0.25
     level = float(np.median(v[np.abs(v - (count.argmax() + b.min()) / 2) < 0.5]) if flat else np.percentile(v, 20))
+    level = next((v for x, z, v in FULL_LEVEL if g.contains(shapely.Point(x, z))), level)
     if level < 1:
         kinds['潟湖'] += 1
         continue

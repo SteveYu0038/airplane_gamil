@@ -1,3 +1,4 @@
+import { damTopAt, isOnDam, loadDams } from '../dams/damData';
 import { nightUniforms } from '../night/nightLights';
 import * as THREE from 'three';
 import {
@@ -44,7 +45,7 @@ import {
 } from './roadTiles';
 
 /**
- * V5 道路、鐵路與河川：依相機距離載入向量分塊（world/roads/v05/），沿地形鋪帶狀網格。
+ * V5 道路、鐵路與河川：依相機距離載入向量分塊（world/roads/v06/），沿地形鋪帶狀網格。
  * - 橋梁與高架依資料內的橋面高度抬高；梁側、護欄與橋墩見 bridgeSystem.ts。
  * - 主要道路（國道～縣道）、鐵路、河川與水面在 farM 內顯示；巷道與小溪在 nearM 內顯示。
  * - 網格建置分幀執行（每幀限時），地形換細節層級時重建該分塊。
@@ -620,7 +621,8 @@ export class RoadSystem implements TreeObstacles {
 
   /** 畫面上的地面高度（未載入時用取樣高度） */
   private groundAt(x: number, z: number): number {
-    return this.terrain.surfaceHeight(x, z) ?? sampleTerrainHeight(x, z);
+    // 壩頂道路：路面在壩頂，不在壩體下的地形上
+    return Math.max(this.terrain.surfaceHeight(x, z) ?? sampleTerrainHeight(x, z), damTopAt(x, z));
   }
 
   /** 不鋪路的範圍：機場場站（nearAirport）與地標、港區場地（nearLandmark） */
@@ -690,7 +692,7 @@ export class RoadSystem implements TreeObstacles {
 
   covers(x: number, z: number): boolean {
     const t = this.tileAt(x, z);
-    return t?.data ? tileWaterMask(t.data)(x, z) || this.bridges.covers(t.key, x, z) : false;
+    return (t?.data ? tileWaterMask(t.data)(x, z) || this.bridges.covers(t.key, x, z) : false) || isOnDam(x, z);
   }
 
   update(cam: THREE.Vector3, dt: number): void {
@@ -720,7 +722,8 @@ export class RoadSystem implements TreeObstacles {
 
   private loadManifest(): void {
     this.manifestState = 'loading';
-    void loadRoadManifest().then((m) => {
+    // 壩頂高度要在路面建置之前就知道；水壩資料讀不到時道路照常顯示
+    void Promise.all([loadRoadManifest(), loadDams()]).then(([m]) => {
       if (this.disposed) return;
       if (!m) {
         // 沒有道路資料（舊版世界資料）不算錯誤，只是不顯示
@@ -959,7 +962,7 @@ export class RoadSystem implements TreeObstacles {
         this.emitArea(job.water, fine.verts, fine.index, a.kind, height, a.level);
         // 岸線取自挖除前的多邊形：挖除時只細分跨越邊界的三角形，與相鄰三角形的共用邊對不起來，
         // 會被誤判成岸、在水面中間畫出斜紋；場站內的岸邊帶由下面的 skip 略過
-        if (a.kind !== RoadKind.pond) job.shore.push(a);
+        if (a.kind !== RoadKind.pond && !a.open) job.shore.push(a);
         if (performance.now() - t0 > budgetMs) return false;
       }
       if (job.shore.length) {

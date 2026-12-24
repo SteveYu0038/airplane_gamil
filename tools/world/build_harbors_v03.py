@@ -27,7 +27,7 @@ from shapely.geometry import LineString, Point, Polygon, box
 
 INFRA, QUAYS, OUT = sys.argv[1:4]
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
-L = json.load(open(os.path.join(OUT, 'world_layout_v14.json'), encoding='utf-8'))
+L = json.load(open(os.path.join(OUT, 'world_layout_v15.json'), encoding='utf-8'))
 BREAKWATER, PIER, QUAY = 0, 1, 2
 KIND = {'breakwater': BREAKWATER, 'pier': PIER, 'quay': QUAY, 'apron': QUAY}
 MIN_W = {BREAKWATER: 4.0, PIER: 2.4, QUAY: 3.0}

@@ -1,12 +1,12 @@
 /**
  * V5 道路、鐵路與水系向量分塊：二進位解析、類別樣式與帶狀網格產生（純函式，可單元測試）。
  *
- * 分塊格式（little endian，由 tools/world/build_roads_v05.py 產生）：
+ * 分塊格式（little endian，由 tools/world/build_roads_v06.py 產生）：
  *   'RD02' | nLines u32 | nPolys u32 | nPiers u32
  *   線：kind u8 | 端點旗標 u8 | nPts u16 | nPts × (int16 x, int16 z)
  *       橋梁另有 nPts × int16 橋面海拔（0.1 m；nPts 為奇數時補 2 位元組）；端點旗標 1＝起點接地、2＝終點接地
  *   橋墩：int16 x, int16 z | int8 dx, int8 dz（橋的走向 × 127）| int16 橋面海拔（0.1 m）| kind u8 | 0 u8 | 0 u16
- *   面：kind u8 | 有水位 u8 | nVerts u16 | nIdx u32 |（有水位時：水位 u16（0.1 m）| 0 u16）| nVerts × (int16 x, int16 z) | nIdx × u16 | （nIdx 為奇數時補 2 位元組）
+ *   面：kind u8 | 水位旗標 u8（0 無、1 有、2 有且邊緣不是岸）| nVerts u16 | nIdx u32 |（旗標非 0 時：水位 u16（0.1 m）| 0 u16）| nVerts × (int16 x, int16 z) | nIdx × u16 | （nIdx 為奇數時補 2 位元組）
  * 座標單位 unit_m（0.5 m），相對分塊中心。kind 的 0x80 位元為橋梁。
  */
 
@@ -112,6 +112,8 @@ export interface WaterArea {
   index: Uint16Array;
   /** 水位（海拔 m）；湖泊與水庫才有，沒有時依地面高度決定 */
   level?: number;
+  /** 疊在河面上的水平水面（堰體上游）：邊緣不是岸，不畫岸邊帶 */
+  open?: boolean;
 }
 export interface RoadTile {
   lines: RoadLine[];
@@ -160,7 +162,8 @@ export function parseRoadTile(buf: ArrayBuffer, cx: number, cz: number, unit: nu
   const areas: WaterArea[] = [];
   for (let i = 0; i < nPolys; i++) {
     const k = dv.getUint8(o);
-    const level = dv.getUint8(o + 1) ? dv.getUint16(o + 8, true) * 0.1 : undefined;
+    const flag = dv.getUint8(o + 1);
+    const level = flag ? dv.getUint16(o + 8, true) * 0.1 : undefined;
     const nv = dv.getUint16(o + 2, true);
     const ni = dv.getUint32(o + 4, true);
     o += level === undefined ? 8 : 12;
@@ -173,7 +176,7 @@ export function parseRoadTile(buf: ArrayBuffer, cx: number, cz: number, unit: nu
     const index = new Uint16Array(ni);
     for (let j = 0; j < ni; j++) index[j] = dv.getUint16(o + j * 2, true);
     o += ni * 2 + (ni % 2 ? 2 : 0);
-    areas.push({ kind: k & ~BRIDGE_FLAG, verts, index, level });
+    areas.push({ kind: k & ~BRIDGE_FLAG, verts, index, level, ...(flag === 2 ? { open: true } : {}) });
   }
   return { lines, areas, piers };
 }
