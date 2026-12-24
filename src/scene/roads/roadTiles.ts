@@ -1,7 +1,7 @@
 /**
  * V5 道路、鐵路與水系向量分塊：二進位解析、類別樣式與帶狀網格產生（純函式，可單元測試）。
  *
- * 分塊格式（little endian，由 tools/world/build_roads_v06.py 產生）：
+ * 分塊格式（little endian，由 tools/world/build_roads_v06.py 產生，鐵路由 build_railway_v01.py 整理）：
  *   'RD02' | nLines u32 | nPolys u32 | nPiers u32
  *   線：kind u8 | 端點旗標 u8 | nPts u16 | nPts × (int16 x, int16 z)
  *       橋梁另有 nPts × int16 橋面海拔（0.1 m；nPts 為奇數時補 2 位元組）；端點旗標 1＝起點接地、2＝終點接地
@@ -27,6 +27,17 @@ export const RoadKind = {
   minor: 7,
   rail: 10,
   lightRail: 11,
+  /** 雙線鐵路（電氣化）：兩條軌道共用路基 */
+  railDouble: 12,
+  lightRailDouble: 13,
+  /** 高鐵雙線 */
+  highSpeed: 14,
+  /** 電氣化的單線鐵路 */
+  railWired: 15,
+  /** 高鐵車站與側線的單線 */
+  highSpeedSingle: 16,
+  /** 沒有電車線的雙線鐵路 */
+  railPlainDouble: 17,
   river: 20,
   canal: 21,
   stream: 22,
@@ -60,10 +71,40 @@ export const KIND_STYLE: Readonly<Record<number, KindStyle>> = {
   [RoadKind.residential]: { widthM: 4.5, tier: 'c', group: 'road' },
   [RoadKind.minor]: { widthM: 4, tier: 'c', group: 'road' },
   [RoadKind.rail]: { widthM: 5, tier: 'a', group: 'rail' },
-  [RoadKind.lightRail]: { widthM: 4, tier: 'a', group: 'rail' },
+  [RoadKind.lightRail]: { widthM: 4.4, tier: 'a', group: 'rail' },
+  [RoadKind.railDouble]: { widthM: 9.4, tier: 'a', group: 'rail' },
+  [RoadKind.lightRailDouble]: { widthM: 8.4, tier: 'a', group: 'rail' },
+  [RoadKind.highSpeed]: { widthM: 11, tier: 'a', group: 'rail' },
+  [RoadKind.railWired]: { widthM: 5, tier: 'a', group: 'rail' },
+  [RoadKind.highSpeedSingle]: { widthM: 5.8, tier: 'a', group: 'rail' },
+  [RoadKind.railPlainDouble]: { widthM: 9.4, tier: 'a', group: 'rail' },
   [RoadKind.river]: { widthM: 14, tier: 'a', group: 'water' },
   [RoadKind.canal]: { widthM: 6, tier: 'b', group: 'water' },
   [RoadKind.stream]: { widthM: 3, tier: 'c', group: 'water' },
+};
+
+export const isRailway = (kind: number): boolean => kind >= RoadKind.rail && kind <= RoadKind.railPlainDouble;
+
+export interface RailBed {
+  /** 雙線時軌道離中心線的距離（m）；單線為 0。與 build_railway_v01.py 的 OFFSET 一致 */
+  offset: number;
+  /** 軌距的一半（m） */
+  gauge: number;
+  /** 混凝土版式軌道；否則為道碴 */
+  slab: boolean;
+  /** 架設電車線 */
+  wired: boolean;
+}
+/** 軌距：台鐵 1,067 mm，高鐵與捷運 1,435 mm */
+export const RAIL_BED: Readonly<Record<number, RailBed>> = {
+  [RoadKind.rail]: { offset: 0, gauge: 0.5335, slab: false, wired: false },
+  [RoadKind.lightRail]: { offset: 0, gauge: 0.7175, slab: true, wired: false },
+  [RoadKind.railDouble]: { offset: 2, gauge: 0.5335, slab: false, wired: true },
+  [RoadKind.lightRailDouble]: { offset: 1.9, gauge: 0.7175, slab: true, wired: false },
+  [RoadKind.highSpeed]: { offset: 2.25, gauge: 0.7175, slab: true, wired: true },
+  [RoadKind.railWired]: { offset: 0, gauge: 0.5335, slab: false, wired: true },
+  [RoadKind.highSpeedSingle]: { offset: 0, gauge: 0.7175, slab: true, wired: true },
+  [RoadKind.railPlainDouble]: { offset: 2, gauge: 0.5335, slab: false, wired: false },
 };
 
 export interface RoadLine {

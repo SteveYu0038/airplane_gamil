@@ -25,6 +25,9 @@ import shapely.affinity
 from shapely import STRtree
 from shapely.geometry import Polygon
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from rail_lines import railways  # noqa: E402
+
 BLD, QUAYS, OUT, *ROADS = sys.argv[1:]
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 L = json.load(open(os.path.join(OUT, 'world_layout_v17.json'), encoding='utf-8'))
@@ -103,7 +106,6 @@ def in_box(b, lonlat):
 
 tree = ast.parse(open(os.path.join(REPO, 'tools/world/find_quays_v01.py'), encoding='utf-8').read())
 ROAD_W = next(ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', '') == 'ROAD_W')
-ROAD_W = {**ROAD_W, 'standard_gauge': 4.0, 'light_rail': 4.0}
 
 t = pq.read_table(BLD, columns=['class', 'geometry', 'height', 'num_floors']).to_pydict()
 raw = shapely.from_wkb(t['geometry'])
@@ -154,6 +156,9 @@ for fid, scale, proj, bounds in FRAMES:
             q = shapely.transform(rg[i], proj)
             if zone.intersects(q):
                 lanes.append(q.buffer(ROAD_W[cls[i]] / 2 + ROAD_GAP_M, cap_style='flat'))
+    if scale < 1:
+        # 本島鐵路取整理後的軌道；離島沒有鐵路
+        lanes += [q.buffer(w / 2 + ROAD_GAP_M, cap_style='flat') for w, q in railways(OUT) if zone.intersects(q)]
     lane_tree = STRtree(lanes)
     front_tree = STRtree(fronts)
     clear = lambda p: p.difference(shapely.union_all([lanes[i] for i in lane_tree.query(p, predicate='intersects')] or [Polygon()]))

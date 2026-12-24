@@ -1,5 +1,5 @@
 import { nodeLevel } from './roadBench';
-import { KIND_STYLE, RoadKind, type BridgePier, type CulvertWall, type RoadLine } from './roadTiles';
+import { KIND_STYLE, RoadKind, isRailway, type BridgePier, type CulvertWall, type RoadLine } from './roadTiles';
 
 /**
  * 橋梁與高架的立體結構（純函式，可單元測試）：橋面高度、梁側與護欄、橋墩。
@@ -9,6 +9,9 @@ import { KIND_STYLE, RoadKind, type BridgePier, type CulvertWall, type RoadLine 
 
 /** 梁深（橋面到梁底，m）；與 build_roads_v06.py 的 GIRDER_M 一致 */
 export const GIRDER_DEPTH_M = 1.7;
+/** 高鐵高架橋的箱型梁較深 */
+const HSR_GIRDER_M = 2.4;
+const girderDepth = (kind: number): number => (kind === RoadKind.residential || kind === RoadKind.minor ? 1.1 : kind === RoadKind.highSpeed ? HSR_GIRDER_M : GIRDER_DEPTH_M);
 /** 箱涵端牆：高出地面、厚度、涵洞口間距（m） */
 const CULVERT_TOP_M = 1.0;
 const CULVERT_THICK_M = 0.6;
@@ -199,7 +202,7 @@ export function emitDeck(
   const width = KIND_STYLE[line.kind]?.widthM ?? 4;
   if (n0 < 2 || total < 0.5) return;
   const half = width * 0.5;
-  const depth = line.kind === RoadKind.residential || line.kind === RoadKind.minor ? 1.1 : GIRDER_DEPTH_M;
+  const depth = girderDepth(line.kind);
   // 測站：原頂點，加上每 20 m 的檢查點（狀態沒有變化的稍後略過）
   type St = { x: number; z: number; y: number; nx: number; nz: number; l: boolean; r: boolean; cut: boolean; keep: boolean };
   const st: St[] = [];
@@ -320,9 +323,9 @@ export function emitCulvert(sink: SolidSink, wall: CulvertWall, groundAt: (x: nu
 /** 一座橋墩：矩形墩柱與帽梁；groundY 為地面海拔 */
 export function emitPier(sink: SolidSink, pier: BridgePier, groundY: number): void {
   const width = KIND_STYLE[pier.kind]?.widthM ?? 4;
-  const rail = pier.kind === RoadKind.rail || pier.kind === RoadKind.lightRail;
+  const rail = isRailway(pier.kind);
   const small = pier.kind === RoadKind.residential || pier.kind === RoadKind.minor;
-  const top = pier.y - (small ? 1.1 : GIRDER_DEPTH_M) + 0.05;
+  const top = pier.y - girderDepth(pier.kind) + 0.05;
   if (top - groundY < 1.2) return;
   const cap = rail || small ? 0 : Math.min(1.1, (top - groundY) * 0.3);
   const box = (halfA: number, halfB: number, y0: number, y1: number, halfB1 = halfB) => {

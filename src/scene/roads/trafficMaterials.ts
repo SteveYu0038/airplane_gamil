@@ -237,8 +237,9 @@ export function createDepthMaterial(u: TileUniforms): THREE.MeshDepthMaterial {
 /**
  * 車底陰影：車身底面沿太陽方向掃過的範圍，加上車底的環境遮蔽。道路是半透明貼花，畫在路面之後才看得到。
  * 太陽陰影圖涵蓋的近處只留環境遮蔽，投影改由陰影圖產生。
+ * pose 為計算車輛位置的著色器片段（列車使用 rail/trainMaterial.ts 的版本）。
  */
-export function createContactMaterial(u: TileUniforms): THREE.ShaderMaterial {
+export function createContactMaterial(u: Pick<TileUniforms, 'uFarM'>, pose = POSE_GLSL): THREE.ShaderMaterial {
   const mat = new THREE.ShaderMaterial({
     uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), fogAP: { value: fogAP }, ...u, uSunState: sunState },
     transparent: true,
@@ -254,7 +255,7 @@ export function createContactMaterial(u: TileUniforms): THREE.ShaderMaterial {
       #include <common>
       #include <logdepthbuf_pars_vertex>
       ${FOG_EXTINCTION_GLSL}
-      ${POSE_GLSL}
+      ${pose}
       void main() {
         tfPose(cameraPosition);
         float reach = min(uFarM, ${CONTACT_M.toFixed(1)});

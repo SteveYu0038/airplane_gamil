@@ -16,12 +16,15 @@ export const PART = { steel: 0, hang: 1, pull: 2, jumper: 3, concrete: 4, plate:
 /** 塔腳往地下延伸（m）：山坡上較低的一側不會懸空 */
 const BURY_M = 3;
 
-type V3 = readonly [number, number, number];
-interface Member {
+export type V3 = readonly [number, number, number];
+/** 一支桿件：兩端與寬度 */
+export interface Member {
   a: V3;
   b: V3;
   w: number;
 }
+/** 高度 → 加高量的分配（aLift） */
+type LiftOf = (y: number) => readonly [number, number];
 
 const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
 
@@ -103,19 +106,20 @@ function tubeMembers(s: TowerSpec, isPole: boolean): Member[] {
   return out;
 }
 
-class Builder {
+/** 由桿件組成實體網格；鐵路的電車線桿（rail/mastMesh.ts）也使用 */
+export class MemberBuilder {
   readonly pos: number[] = [];
   readonly core: number[] = [];
   readonly lift: number[] = [];
   readonly part: number[] = [];
   readonly normal: number[] = [];
   readonly index: number[] = [];
-  constructor(private readonly s: TowerSpec) {}
+  constructor(private readonly liftAt: LiftOf = () => [0, 0]) {}
 
   add(p: V3, c: V3, n: V3, pt: number): number {
     this.pos.push(...p);
     this.core.push(...c);
-    this.lift.push(...liftOf(this.s, c[1]));
+    this.lift.push(...this.liftAt(c[1]));
     this.normal.push(...n);
     this.part.push(pt);
     return this.pos.length / 3 - 1;
@@ -189,7 +193,7 @@ class Builder {
 /** 近景：完整的桿件與配件 */
 export function createTowerSolid(type: number): THREE.BufferGeometry {
   const s = TOWER_SPECS[type];
-  const b = new Builder(s);
+  const b = new MemberBuilder((y) => liftOf(s, y));
   const pole = type === TOWER.pole;
   if (s.body === 'lattice') {
     for (const m of members(s, 0)) b.angle(m);
@@ -259,6 +263,11 @@ export function createTowerRibbon(type: number, detail: 0 | 1 | 2): THREE.Buffer
       }
     }
   }
+  return ribbonGeometry(list.map((m, n) => (n < steel ? { ...m, w: m.w * widen } : m)), parts, (y) => liftOf(s, y));
+}
+
+/** 桿件轉成面向相機的色帶（createRibbonMaterial 使用） */
+export function ribbonGeometry(list: readonly Member[], parts: readonly number[], liftAt: LiftOf = () => [0, 0]): THREE.BufferGeometry {
   const pos: number[] = [];
   const dir: number[] = [];
   const side: number[] = [];
@@ -267,16 +276,15 @@ export function createTowerRibbon(type: number, detail: 0 | 1 | 2): THREE.Buffer
   const part: number[] = [];
   const index: number[] = [];
   list.forEach(({ a, b, w }, n) => {
-    const k0 = n < steel ? widen : 1;
     const l = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
     const d = [(b[0] - a[0]) / l, (b[1] - a[1]) / l, (b[2] - a[2]) / l];
     const i = pos.length / 3;
     for (const [p, k] of [[a, -1], [a, 1], [b, 1], [b, -1]] as const) {
       pos.push(...p);
       dir.push(...d);
-      side.push((k * w * k0) / 2);
+      side.push((k * w) / 2);
       part.push(parts[n]);
-      lift.push(...liftOf(s, p[1]));
+      lift.push(...liftAt(p[1]));
       const r = Math.hypot(p[0], p[2]) || 1;
       normal.push((p[0] / r) * 0.9, 0.43, (p[2] / r) * 0.9);
     }

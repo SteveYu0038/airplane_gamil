@@ -34,7 +34,7 @@ os.makedirs(OUT_DIR, exist_ok=True)
 # 重建時本步驟早於廠區整平（v16）與地表分類（v17），先讀水壩步驟輸出的 v15
 LAYOUT_FILE = next(p for p in (os.path.join(OUT, f'world_layout_{v}.json') for v in ('v17', 'v16', 'v15')) if os.path.exists(p))
 L = json.load(open(LAYOUT_FILE, encoding='utf-8'))
-M3 = json.load(open(os.path.join(OUT, 'roads', 'v06', 'manifest.json'), encoding='utf-8'))
+M3 = json.load(open(os.path.join(OUT, 'roads', 'v07', 'manifest.json'), encoding='utf-8'))
 OX, OZ, TS = M3['origin_x'], M3['origin_z'], M3['tile_size_m']
 
 # 處理範圍（經緯度）；金門只含金門縣各島

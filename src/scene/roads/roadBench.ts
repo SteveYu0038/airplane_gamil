@@ -89,7 +89,7 @@ export function nodeLevel(surface: Surface, x: number, z: number, half: number, 
 }
 
 /** 可以做路基的道路與鐵路；橋梁、水面與機場道路除外 */
-const benchable = (ln: RoadLine): boolean => !ln.bridge && !ln.airfield && ln.kind >= RoadKind.motorway && ln.kind <= RoadKind.lightRail;
+const benchable = (ln: RoadLine): boolean => !ln.bridge && !ln.airfield && ln.kind >= RoadKind.motorway && ln.kind < RoadKind.river;
 
 /** 一條道路的路基 */
 export class BenchProfile implements Grade {

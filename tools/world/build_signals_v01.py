@@ -7,7 +7,7 @@
 #
 # 用法（在 repo 根目錄執行）：
 #   python3 -I tools/world/build_signals_v01.py <infrastructure.parquet> <public/world>
-# 須在 build_roads_v06.py、build_islands_v02.py 之後執行：號誌要對應到道路分塊的節點，道路改版時一併重建。
+# 須在 build_railway_v01.py（roads/v07）、build_islands_v02.py 之後執行：號誌要對應到道路分塊的節點，道路改版時一併重建。
 #
 # 內容：
 #   1. 投影與道路相同：本島水平 0.5 倍，離島沿用 world_layout 的 regions[].projection。
@@ -59,7 +59,7 @@ def nodes_of(path):
 
 
 tiles, used = {}, np.zeros(len(at), int)
-for folder in ('v06', 'islands_v02'):
+for folder in ('v07', 'islands_v02'):
     M = json.load(open(os.path.join(OUT, 'roads', folder, 'manifest.json'), encoding='utf-8'))
     s = M['tile_size_m']
     for key in M['tiles']:

@@ -9,7 +9,7 @@ import { createDamSink, earthOffset, emitDam, emitWeir, type DamSink } from './d
 
 setWorldDataForTesting(loadWorldFixture());
 const set = JSON.parse(readFileSync('public/world/dams_v01.json', 'utf8')) as DamSet;
-const root = 'public/world/roads/v06/';
+const root = 'public/world/roads/v07/';
 const m = JSON.parse(readFileSync(`${root}manifest.json`, 'utf8')) as { origin_x: number; origin_z: number; tile_size_m: number; unit_m: number };
 const lakes: WaterArea[] = readdirSync(root)
   .filter((f) => f.startsWith('r_'))

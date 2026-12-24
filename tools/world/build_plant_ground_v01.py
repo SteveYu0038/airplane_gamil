@@ -44,7 +44,7 @@ h0 = h.copy()
 
 
 def decks():
-    folder = os.path.join(OUT, 'roads', 'v06')
+    folder = os.path.join(OUT, 'roads', 'v07')
     M = json.load(open(os.path.join(folder, 'manifest.json'), encoding='utf-8'))
     for key in M['tiles']:
         o0 = [M[k] + (int(i) + .5) * M['tile_size_m'] for k, i in zip(('origin_x', 'origin_z'), key.split('_'))]
