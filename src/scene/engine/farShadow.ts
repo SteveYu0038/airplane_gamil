@@ -106,9 +106,13 @@ export function farShadowLightsChunk(): string {
   return chunk.slice(0, start) + patched + chunk.slice(end);
 }
 
+const OCCLUDED = `vec3(${SKY_OCCLUSION_IN_SHADOW.toFixed(2)})`;
+/** 深色的林地與岩壁才補天空光；沙地、鋪面等淺色地面原本就看得清楚，補了反而看不出影子 */
+const NATURAL_SHADE = `mix(uFSShade, ${OCCLUDED}, smoothstep(0.14, 0.32, dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))))`;
+
 /**
  * 接到地形材質的 onBeforeCompile（須在 V3 細節之後：用到 vTDWorld／vTDNormal）。
- * natural：地面、樹林與岩石，影子裡的天空光隨時段改變；建物等維持固定比例，與沒有接遠距陰影的近景模型一致。
+ * natural：地面、樹林與岩石，影子裡的天空光隨時段與地表明度改變；建物等維持固定比例，與沒有接遠距陰影的近景模型一致。
  */
 export function applyFarShadow(shader: THREE.WebGLProgramParametersWithUniforms, natural = false): void {
   shader.uniforms.uFSMap = farShadowUniforms.uFSMap;
@@ -123,7 +127,7 @@ export function applyFarShadow(shader: THREE.WebGLProgramParametersWithUniforms,
     // 陰影區也被建築或山遮去部分天空光；只扣約 28% 間接漫射，陰影才讀得出來，又不會變成死黑
     .replace(
       '#include <lights_fragment_end>',
-      `#include <lights_fragment_end>\nreflectedLight.indirectDiffuse *= mix(${natural ? 'uFSShade' : `vec3(${SKY_OCCLUSION_IN_SHADOW.toFixed(2)})`}, vec3(1.0), tdFarShadow);`
+      `#include <lights_fragment_end>\nreflectedLight.indirectDiffuse *= mix(${natural ? NATURAL_SHADE : OCCLUDED}, vec3(1.0), tdFarShadow);`
     );
 }
 

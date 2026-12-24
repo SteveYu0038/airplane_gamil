@@ -200,7 +200,7 @@ export const ME_KIT: IsleKit = {
       b.walls(0, 0, 7, 7, -3, 6.2, MUD2, [[door(3.5, 1.2, 2.1, 0x5a3b28, { arch: 0.5, deep: 0.4 }), ...spread(3, 7, win(4.1))], ...[0, 1, 2].map(() => [...spread(2, 7, slit(0.4, 1.8, 2.4)), ...spread(3, 7, win(4.1))])]);
       block(b, 0, 0, 6.6, 6.6, 6.2, 12.2, MUD2, [0, 1, 2, 3].map(() => [...spread(3, 6.6, win(7.2)), ...spread(3, 6.6, win(10))]), 0.8);
       b.box(0, 0, 7.1, 7.1, 6.05, 6.4, white, { bottom: shaded(white, 0.6) });
-      if (b.lod < 2) { b.box(0, 0, 6.72, 6.72, 9.1, 9.35, white); b.box(0, 0, 6.76, 6.76, 12.75, 13.02, white); }
+      if (b.lod < 2) { b.box(0, 0, 6.72, 6.72, 9.1, 9.35, white); for (let k = 0; k < 4; k++) b.at(0, 0, 0, k * 90, () => b.box(0, 3.2, 6.76, 0.36, 12.75, 13.02, white)); }
     },
   },
   me_wind: {

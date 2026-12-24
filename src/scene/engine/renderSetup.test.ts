@@ -58,7 +58,7 @@ test('遠距陰影：地面與樹林的天空光倍率隨時段改變，建物�
   const [land, wall] = [make(), make()];
   applyFarShadow(land as unknown as THREE.WebGLProgramParametersWithUniforms, true);
   applyFarShadow(wall as unknown as THREE.WebGLProgramParametersWithUniforms);
-  assert.ok(land.fragmentShader.includes('mix(uFSShade, vec3(1.0), tdFarShadow)'));
+  assert.match(land.fragmentShader, /indirectDiffuse \*= mix\(mix\(uFSShade, vec3\(0\.72\), smoothstep\([^;]*diffuseColor\.rgb[^;]*\), vec3\(1\.0\), tdFarShadow\)/);
   assert.ok(!wall.fragmentShader.includes('uFSShade') && !wall.uniforms.uFSShade);
   const shade = land.uniforms.uFSShade.value as THREE.Color;
   setNaturalShade(0, 0);

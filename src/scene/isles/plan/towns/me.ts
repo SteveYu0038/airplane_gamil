@@ -4,7 +4,8 @@ import { facing, Line, type Town } from '../town';
 
 const HOMES = { me_house: 0.85, me_house2: 0.8, me_house3: 0.7, me_house4: 0.6, me_wind: 0.4, me_vault: 0.75, me_awning: 0.75, me_tower: 0.45 };
 const BOATS = [0xe8dcc0, 0x7a5a3a, 0x35607c, 0xa8563a];
-const EARTH = [0xffffff, 0xf0dcc0, 0xe6c8a4, 0xf6ead6, 0xd9b890];
+/** 每棟土牆的深淺（乘在牆面原色上，只取接近中性的色） */
+const EARTH = [0xffffff, 0xf4ead9, 0xe8dcc8, 0xfaf3e6, 0xdccfbb];
 
 /** 沙海城：城牆老城、圓頂大廳、商隊驛站、綠洲與營帳 */
 export function* planME(t: Town): Generator<void> {
