@@ -2,8 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { LEAF, MARBLE_ZONE, ROCK, classifySlopeColor, cliffFoot, marbleWeight, mountainCover, tdNoise } from './mountainRules';
-import { MOUNTAIN_ALBEDO_GLSL, MOUNTAIN_WEIGHT_GLSL } from './terrainMountain';
+import { LEAF, MARBLE_ZONE, ROCK, SCRUB, classifySlopeColor, cliffFoot, grassCover, marbleWeight, mountainCover, tdNoise } from './mountainRules';
+import { MOUNTAIN_ALBEDO_GLSL, MOUNTAIN_WEIGHT_GLSL, WASTELAND_GLSL } from './terrainMountain';
 import { patchTerrainMaterial } from './terrainSatellite';
 import { LANDCOVER } from '../sim/terrainData';
 import { treeDensity } from './vegetation/vegetationRules';
@@ -77,6 +77,8 @@ test('雜訊：輸出在 0～1 之間且連續', () => {
 test('著色器：門檻與林色取自同一組常數，並已接入地形材質', () => {
   for (const c of [ROCK.slope, ROCK.marble, ROCK.low, ROCK.bare, ROCK.alpine, ROCK.patchNoise, ROCK.streakNoise]) assert.ok(MOUNTAIN_ALBEDO_GLSL.includes(c.toFixed(3)), `缺少 ${c}`);
   for (const c of Object.values(LEAF)) assert.ok(MOUNTAIN_ALBEDO_GLSL.includes(`vec3(${c.map((v) => v.toFixed(3)).join(', ')})`));
+  for (const c of [SCRUB.cover, SCRUB.bare, SCRUB.patch]) assert.ok(WASTELAND_GLSL.includes(c.toFixed(3)), `缺少 ${c}`);
+  for (const c of [SCRUB.coast0, SCRUB.coast1]) assert.ok(MOUNTAIN_ALBEDO_GLSL.includes(c.toFixed(3)), `缺少 ${c}`);
   // 分支內不可取螢幕導數（各像素走不同分支時結果未定義），一律在分支外算好
   const inside = MOUNTAIN_ALBEDO_GLSL.slice(MOUNTAIN_ALBEDO_GLSL.indexOf('if (tdMtn'));
   assert.ok(!/dFd[xy]|fwidth/.test(inside));
@@ -84,6 +86,17 @@ test('著色器：門檻與林色取自同一組常數，並已接入地形材�
   patchTerrainMaterial(mat);
   const shader = { uniforms: {} as Record<string, THREE.IUniform>, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader };
   mat.onBeforeCompile(shader as unknown as THREE.WebGLProgramParametersWithUniforms, undefined as unknown as THREE.WebGLRenderer);
-  assert.ok(shader.fragmentShader.includes(MOUNTAIN_WEIGHT_GLSL) && shader.fragmentShader.includes(MOUNTAIN_ALBEDO_GLSL));
+  assert.ok(shader.fragmentShader.includes(MOUNTAIN_WEIGHT_GLSL) && shader.fragmentShader.includes(MOUNTAIN_ALBEDO_GLSL) && shader.fragmentShader.includes(WASTELAND_GLSL));
   assert.ok(shader.uniforms.uMtnRock && shader.uniforms.uMtnCanopy && shader.uniforms.uMtnReady);
+});
+
+test('低地荒地的草被：裸露越高草越少，海岸草地多半有草，且成片分布', () => {
+  const mean = (bare: number | null) => {
+    let sum = 0;
+    for (let i = 0; i < 900; i++) sum += grassCover((i % 30) * 53 - 40000, Math.floor(i / 30) * 59 + 60000, bare);
+    return sum / 900;
+  };
+  const [none, half, full, coast] = [mean(0), mean(0.5), mean(1), mean(null)];
+  assert.ok(none > 0.9 && half < none && full < half, `${none} ${half} ${full}`);
+  assert.ok(full > 0.05 && full < 0.55 && coast > 0.6 && coast < none, `${full} ${coast}`);
 });
