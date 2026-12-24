@@ -18,7 +18,7 @@
 
 ![士林站、新左營站、花蓮站、中運量高架站](previews/station_r6za/stations.jpg)
 
-![月台近景、夜間、輕軌站、高鐵台中站](previews/station_r6za/platform.jpg)
+![月台近景、夜間、輕軌站、支線小站](previews/station_r6za/platform.jpg)
 
 ## 2. 資料來源與推估
 
@@ -44,9 +44,9 @@
 3. 高架車站的大廳涵蓋全部月台與其面向的軌道，逐段記錄左右能否立柱、下方有沒有道路。
 4. 站房取來源輪廓，壓到軌道、月台或道路時沿垂直軌道的方向平移，仍無空間的不放。
 5. 列車停靠位置改為月台中央（改寫 `roads/v07/trains.json` 的 `stops`；672 個停靠點中 662 個對準月台）。
-6. 輸出 `world/stations_v01.json`。`build_facilities_v01.py` 讀取同一檔案避讓車站（大型建物 70,126 → 70,096 棟）。
+6. 輸出 `world/stations_v01.json`。`build_facilities_v01.py` 讀取同一檔案避讓車站（大型建物 70,126 → 70,096 棟），用地地面 `zones/v01/` 隨之重算。
 
-執行順序：`build_railway_v01.py`（第五個參數輸出軌道取樣）→ 本程式 → 電力、港區與 `build_facilities_v01.py`。
+執行順序：`build_railway_v01.py`（第五個參數輸出軌道取樣）→ 本程式 → 電力、港區 → `build_facilities_v01.py` → `build_zones_v01.py`。
 
 ### 執行期（`src/scene/rail/`）
 
