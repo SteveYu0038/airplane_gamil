@@ -1,4 +1,4 @@
-# 世界資料腳本共用：投影、地形取樣、既有設施的範圍與讀取（build_sports_v01.py 使用）
+# 世界資料腳本共用：投影、地形取樣、既有設施的範圍與讀取（build_sports_v01.py、build_towers_v01.py 使用）
 #
 # 內容與 build_facilities_v01.py、build_temples_v01.py 內的同名函式相同；新的腳本由此引用。
 import json, math, os, struct, subprocess, tempfile
@@ -82,6 +82,30 @@ def tiled_shapes(out, folder):
     for q in sorted(os.listdir(base)):
         if q.endswith('.bin'):
             yield from site_shapes(os.path.join(base, q))
+
+
+def facility_items(out):
+    """大型建物（facilities/v01）的外形與屋頂高程"""
+    base = os.path.join(out, 'facilities/v01')
+    for q in sorted(os.listdir(base)):
+        if not q.endswith('.bin'):
+            continue
+        b = open(os.path.join(base, q), 'rb').read()
+        n_pad, n_item, n_ring = struct.unpack_from('<III', b, 4)
+        o = 16
+        for _ in range(n_pad):
+            n = struct.unpack_from('<H', b, o + 16)[0]
+            o += 20 + n * 4 + n + (-n % 4)
+        for _ in range(n_item):
+            x, z, y, _, _, a, w, d, h, _ = struct.unpack_from('<fffBBHHHHH', b, o)
+            yield rect_at(x, z, w / 20, d / 20, a / 65536 * 2 * math.pi), y + h / 20
+            o += 24
+        for _ in range(n_ring):
+            x, z, y, m, h = struct.unpack_from('<fffHH', b, o)
+            n = m & 255 if h else m
+            if h:
+                yield Polygon(np.frombuffer(b, '<i2', n * 2, o + 16).reshape(-1, 2) / 10 + [x, z]).buffer(0), y + h / 20
+            o += 16 + n * 4
 
 
 def read_zones(out):

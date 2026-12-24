@@ -14,7 +14,7 @@ const P = YardPart;
 const FOOT_M = 1.5;
 
 /** 旋轉體：profile 為由下往上的 [半徑, 離地高度]；法線平滑 */
-function lathe(s: YardSink, part: number, it: YardItem, f: Frame, profile: ReadonlyArray<readonly [number, number]>, n: number, a = 0, b = 0): void {
+export function lathe(s: YardSink, part: number, it: YardItem, f: Frame, profile: ReadonlyArray<readonly [number, number]>, n: number, a = 0, b = 0): void {
   const o = f(0, 0, 0);
   const R = Math.max(...profile.map((p) => p[0]));
   const H = profile[profile.length - 1][1];
@@ -45,7 +45,7 @@ function lathe(s: YardSink, part: number, it: YardItem, f: Frame, profile: Reado
 }
 
 /** 水平圓盤，朝上 */
-function disk(s: YardSink, part: number, it: YardItem, f: Frame, r: number, y: number, n: number, a = 0, b = 0): void {
+export function disk(s: YardSink, part: number, it: YardItem, f: Frame, r: number, y: number, n: number, a = 0, b = 0): void {
   const pts = Array.from({ length: n }, (_, k): P3 => f(a + Math.cos((-k / n) * Math.PI * 2) * r, b + Math.sin((-k / n) * Math.PI * 2) * r, it.y + y));
   face(s, part, it.seed, pts, pts.flatMap(() => [0, y]), [r * 2, y]);
 }

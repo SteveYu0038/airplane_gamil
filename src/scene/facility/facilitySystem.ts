@@ -41,7 +41,10 @@ export const isBig = (it: YardItem): boolean =>
 export interface FacilityTile {
   pads: YardItem[];
   items: YardItem[];
+  /** 不佔地的設施（圍牆、球場器材）：房屋與樹木不避讓 */
   loose?: YardItem[];
+  /** 不繪製、但房屋與樹木要避讓的範圍（纜車下方） */
+  clear?: YardItem[];
 }
 
 /** 分塊下載的建物：大型建物與廟宇（scene/temple/）共用下載、避讓與顯示距離的處理 */
@@ -51,7 +54,6 @@ export interface FacilitySource {
   /** 群組名稱 */
   name: string;
   manifest: () => Promise<TileManifest>;
-  /** loose＝不佔地的設施（圍牆、球場器材），房屋與樹木不避讓 */
   tile: (ix: number, iz: number) => Promise<FacilityTile>;
   emit: YardSource['emit'];
   /** 顯示得較遠的大型量體 */
@@ -81,7 +83,8 @@ export class FacilitySystem {
       label: source.label,
       manifest: source.manifest,
       tile: source.tile,
-      onTile: ({ pads, items, loose = [] }) => {
+      onTile: ({ pads, items, loose = [], clear = [] }) => {
+        this.index.add(clear);
         this.index.add(pads);
         this.index.add(items);
         this.items += items.length + loose.length;
