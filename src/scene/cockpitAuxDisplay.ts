@@ -27,17 +27,18 @@ export function clockText(sec: number): string {
   return `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
 }
 
-/** 累計空中時間；重新開始後第一次離地時歸零，觸地後再起飛則繼續累計 */
+/** 累計空中時間（模擬時間，含時間加速）。落地後再起飛繼續累計；重新開始飛行時模擬時間倒退，據此歸零 */
 export class FlightClock {
-  airborneSec = 0;
-  private wasOnGround = true;
+  private airborneSec = 0;
+  private lastSimTime = 0;
 
-  update(dt: number, t: FlightTelemetry): number {
-    if (!t.onGround) {
-      if (this.wasOnGround && t.lastTouchdownFpm === null) this.airborneSec = 0; // 新的一趟：尚未觸地過
-      this.airborneSec += dt;
+  update(simTime: number, onGround: boolean): number {
+    if (simTime < this.lastSimTime) {
+      this.airborneSec = 0;
+      this.lastSimTime = 0;
     }
-    this.wasOnGround = t.onGround;
+    if (!onGround) this.airborneSec += simTime - this.lastSimTime;
+    this.lastSimTime = simTime;
     return this.airborneSec;
   }
 }

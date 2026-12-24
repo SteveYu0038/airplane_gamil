@@ -15,15 +15,14 @@ test('起落架狀態燈：放下鎖定、移動中、收起', () => {
 test('時鐘：時分秒格式；空中累計，連續起降不歸零，重新開始後歸零', () => {
   assert.deepEqual([0, 59.9, 61, 3725, -3].map(clockText), ['0:00:00', '0:00:59', '0:01:01', '1:02:05', '0:00:00']);
   const clock = new FlightClock();
-  const ground = flight({ onGround: true, lastTouchdownFpm: null });
-  const air = flight({ onGround: false, lastTouchdownFpm: null });
+  const [ground, air] = [true, false];
   assert.equal(clock.update(5, ground), 0);
-  clock.update(10, air);
-  assert.equal(clock.update(10, air), 20);
-  clock.update(5, flight({ onGround: true, lastTouchdownFpm: -200 }));
-  assert.equal(clock.update(10, flight({ onGround: false, lastTouchdownFpm: -200 })), 30, '觸地後再起飛繼續累計');
-  clock.update(5, ground);
-  assert.equal(clock.update(4, air), 4, '重新開始後歸零');
+  clock.update(15, air);
+  assert.equal(clock.update(25, air), 20);
+  assert.equal(clock.update(85, ground), 20, '停留地面超過一分鐘仍保留');
+  assert.equal(clock.update(95, air), 30, '再起飛繼續累計');
+  assert.equal(clock.update(0.5, ground), 0, '重新開始飛行後歸零');
+  assert.equal(clock.update(4.5, air), 4);
 });
 
 /** 記錄文字與填色的假畫布 */

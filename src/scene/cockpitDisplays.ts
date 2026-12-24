@@ -144,7 +144,7 @@ export class CockpitDisplays {
       ctx.fillRect(0, 0, screen.canvas.width, screen.canvas.height);
       if (screen.kind === 'fcu') drawFcu(ctx, autopilot ?? null);
       else if (screen.kind === 'annunciator') drawAnnunciators(ctx, this.annunciators.update(elapsed, t, autopilot ?? null));
-      else if (screen.kind === 'aux') drawAux(ctx, t, this.flightClock.update(elapsed, t), new Date());
+      else if (screen.kind === 'aux') drawAux(ctx, t, this.flightClock.update(physics.simTime, t.onGround), new Date());
       else drawScreen(ctx, screen.kind, wide, t, physics);
       ctx.restore();
       screen.texture.needsUpdate = true;
