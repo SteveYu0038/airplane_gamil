@@ -60,7 +60,7 @@ export function parkingBays(r: { minX: number; minZ: number; maxX: number; maxZ:
           const z = t.s * u + t.c * v;
           if (x < r.minX || x >= r.maxX || z < r.minZ || z >= r.maxZ) continue;
           const at = townZone(x, z);
-          if (at.ix === t.ix && at.iz === t.iz) out.push({ x, z, dx: -t.s, dz: t.c });
+          if (at.ix === t.ix && at.iz === t.iz && !skip(x, z)) out.push({ x, z, dx: -t.s, dz: t.c });
         }
       }
     }

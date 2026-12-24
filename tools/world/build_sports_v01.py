@@ -64,6 +64,16 @@ def open_outline(p):
     return shapely.orient_polygons(p.convex_hull).simplify(0.35)
 
 
+def round_outline(p):
+    """曲面屋頂的輪廓：附屬建物造成的稜角磨圓，屋面才不會皺摺"""
+    q = open_outline(p)
+    if 4 * math.pi * q.area / q.length ** 2 > 0.85:
+        return q
+    hull = q.convex_hull
+    r = 0.62 * 2 * hull.area / hull.length
+    return shapely.orient_polygons(hull.buffer(-r).buffer(r, quad_segs=12)).simplify(0.2)
+
+
 def pieces(p):
     p = linemerge(p) if p.geom_type == 'MultiLineString' else p
     return [q for q in getattr(p, 'geoms', [p]) if q.geom_type == 'LineString']
@@ -264,7 +274,7 @@ for fid, scale, proj, bounds in frames(L):
             add_item(VAULT, *c, w * 0.99, d * 0.99, h, math.atan2(e0[1], e0[0]), seed=seed)
             built.append(rect_at(*c, w, d, math.atan2(e0[1], e0[0])))
         else:
-            q = open_outline(full)
+            q = round_outline(full)
             r = np.asarray(q.exterior.coords)[:-1]
             h = (10 + min(20.0, real / 7)) * (0.62 + 0.38 * scale)
             lines_out.append((SHELL, dense(np.vstack((r, r[:1])), 6.0)[:-1], h, 0, seed))

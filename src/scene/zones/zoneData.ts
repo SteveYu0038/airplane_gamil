@@ -57,7 +57,20 @@ export function parseZones(buf: ArrayBuffer): Zone[] {
     });
     out.push({ kind, param: param / 255, seed: seed / 65536, x, z, fx, fz, angle: (angle / 65536) * Math.PI * 2, w: w / 10, d: d / 10, rings });
   }
-  return out;
+  return paintInfields(out);
+}
+
+/** 跑道中間的大片球場在圖資中常沒有標示項目，會被當成硬地球場：改為草地球場 */
+function paintInfields(zones: Zone[]): Zone[] {
+  const tracks = zones.filter((z) => z.kind === ZoneKind.track);
+  for (const z of zones) {
+    if (z.kind !== ZoneKind.court || z.w <= 30) continue;
+    if (tracks.some((t) => {
+      const [dx, dz, c, s] = [z.fx - t.fx, z.fz - t.fz, Math.cos(t.angle), Math.sin(t.angle)];
+      return Math.abs(dx * c + dz * s) < t.w * 0.3 && Math.abs(dz * c - dx * s) < t.d * 0.3;
+    })) z.kind = ZoneKind.field;
+  }
+  return zones;
 }
 
 async function get(path: string): Promise<Response> {
