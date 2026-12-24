@@ -33,6 +33,7 @@ import { buildUrbanMetropolis } from './urbanCity';
 import { RoadSystem, type RoadSettings, type RoadStats } from './roads/roadSystem';
 import { HarborSystem, type HarborSettings, type HarborStats } from './harbor/harborSystem';
 import { DamSystem, type DamSettings, type DamStats } from './dams/damSystem';
+import { EnergySystem, type EnergySettings, type EnergyStats } from './energy/energySystem';
 import { PowerSystem, type PowerSettings, type PowerStats } from './power/powerSystem';
 import { CoastField } from './water/coastField';
 import { createOceanMaterial, OCEAN_DAY_COLOR, OCEAN_DUSK_COLOR } from './water/oceanMaterial';
@@ -78,6 +79,9 @@ export interface IslandWorldBundle {
   /** 輸電鐵塔與電力線 */
   setPower: (settings: PowerSettings) => void;
   getPowerStats: () => PowerStats;
+  /** 太陽光電場與陸上風機 */
+  setEnergy: (settings: EnergySettings) => void;
+  getEnergyStats: () => EnergyStats;
   /** 機場近景細部（空橋、地勤車、標線、停放客機）的顯示距離（公尺，依畫質） */
   setAirportDetail: (distanceM: number) => void;
   /** 各地地標的分層與隱藏距離（依畫質） */
@@ -282,12 +286,17 @@ export function buildIslandWorld(
   const power = new PowerSystem((x, z) => terrain.surfaceHeight(x, z) ?? sampleTerrainHeight(x, z), sampleTerrainHeight);
   terrain.onSurfaceChanged((rect) => power.markDirty(rect));
   group.add(power.group);
+  // 太陽光電場與陸上風機
+  const energy = new EnergySystem((x, z) => terrain.surfaceHeight(x, z) ?? sampleTerrainHeight(x, z));
+  terrain.onSurfaceChanged((rect) => energy.markDirty(rect));
+  group.add(energy.group);
 
   // 市郊房屋：沿道路串流，主要城市之外的市街與農村
   const suburbs = new SuburbSystem(buildings, (minX, minZ, maxX, maxZ) => {
     const city = metropolis.occupancy ? metropolis.occupancy(minX, minZ, maxX, maxZ) : [];
-    const lines = city && power.occupancy(minX, minZ, maxX, maxZ);
-    return lines && (lines.length ? [...city, ...lines] : city);
+    const lines = power.occupancy(minX, minZ, maxX, maxZ);
+    const plants = energy.occupancy(minX, minZ, maxX, maxZ);
+    return city && lines && plants && [...city, ...lines, ...plants];
   });
 
   // ---------------------------------------------------------------------------
@@ -298,9 +307,9 @@ export function buildIslandWorld(
   const vegetation = new VegetationSystem(terrain, suburbs, {
     state: (x0, z0, x1, z1) => {
       const water = roads.state(x0, z0, x1, z1);
-      return power.waiting ? 'wait' : water === 'none' && power.enabled ? 'ok' : water;
+      return power.waiting || energy.waiting ? 'wait' : water === 'none' && (power.enabled || energy.enabled) ? 'ok' : water;
     },
-    covers: (x, z) => roads.covers(x, z) || power.covers(x, z),
+    covers: (x, z) => roads.covers(x, z) || power.covers(x, z) || energy.covers(x, z),
   });
   group.add(vegetation.group);
   // 金門農田的木麻黃林帶
@@ -353,8 +362,12 @@ export function buildIslandWorld(
     roads.update(seaCam, dt);
     harbors.update(seaCam, elapsedTime, dt);
     dams.update(seaCam, elapsedTime);
-    if (isWorldDataLoaded()) power.load();
+    if (isWorldDataLoaded()) {
+      power.load();
+      energy.load();
+    }
     power.update(seaCam, elapsedTime, dt);
+    energy.update(seaCam, elapsedTime, dt);
     cliffs.update(seaCam, dt);
     suburbs.update(seaCam, dt);
     buildings.update(seaCam);
@@ -386,6 +399,7 @@ export function buildIslandWorld(
     harbors.setTimeOfDay(mode);
     dams.setTimeOfDay(mode);
     power.setTimeOfDay(mode);
+    energy.setTimeOfDay(mode);
     themeIslands.setTimeOfDay(mode);
     airportLights.setTimeOfDay(mode);
     if (mode === 'day') {
@@ -420,6 +434,8 @@ export function buildIslandWorld(
     getDamStats: () => dams.getStats(),
     setPower: (settings) => power.apply(settings),
     getPowerStats: () => power.getStats(),
+    setEnergy: (settings) => energy.apply(settings),
+    getEnergyStats: () => energy.getStats(),
     setCliffs: (settings) => cliffs.apply(settings),
     getCliffStats: () => cliffs.getStats(),
     setStreets: (settings) => streets.apply(settings),
@@ -438,7 +454,10 @@ export function buildIslandWorld(
     getMainAirportStats: () => mainAirport.getStats(),
     getAirportSiteStats: () => secondaryAirports.getStats(),
     getRoadStats: () => roads.getStats(),
-    setSeaWind: (kt, fromDeg) => Object.assign(seaTarget, seaLookFromWind(kt, fromDeg)),
+    setSeaWind: (kt, fromDeg) => {
+      Object.assign(seaTarget, seaLookFromWind(kt, fromDeg));
+      energy.setWind(kt, fromDeg);
+    },
     getWaterStats: () => ({ coastReady: coastNear.ready, coastBuilds: coastNear.buildCount }),
     getTerrainStats: () => {
       const t = terrain.getStats();
@@ -452,6 +471,7 @@ export function buildIslandWorld(
       harbors.dispose();
       dams.dispose();
       power.dispose();
+      energy.dispose();
       cliffs.dispose();
       streets.dispose();
       metropolis.dispose();
