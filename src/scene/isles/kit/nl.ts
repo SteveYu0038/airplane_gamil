@@ -159,7 +159,8 @@ function sails(b: Build, r: number): void {
   }
 }
 
-const P = (tint: number, m: number = M.brick): Skin => skin(m, tint);
+/** 住宅牆面：磚色或灰泥色，再乘上每棟的深淺 */
+const P = (tint: number, m: number = M.brick): Skin => skin(m, tint, { paint: true });
 
 export const NL_KIT: IsleKit = {
   nl_step: { ...HOUSE, house: true, w: 7.6, d: 14, draw: (b) => canalHouse(b, 7.5, 14, 3, 'step', P(0xb25f43), GREEN) },

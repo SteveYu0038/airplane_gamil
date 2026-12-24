@@ -195,7 +195,7 @@ export const EU_KIT: IsleKit = {
   eu_cottage: {
     ...HOUSE, house: true, w: 12, d: 7.5,
     draw: (b) => {
-      const s = skin(M.rubble, 0xc0ae8c);
+      const s = skin(M.rubble, 0xc0ae8c, { paint: true });
       b.walls(0, 0, 11, 6, -2, 2.6, s, [[{ u: 2, ...window(1, 1, 2.1, 0xf2efe6, PANES.lead) }, door(5, 1, 2.05, 0x3f6b52), { u: 8.4, ...window(1, 1, 2.1, 0xf2efe6, PANES.lead) }], undefined, spread(3, 11, window(0.8, 1, 2)), undefined]);
       b.gable(0, 0, 11, 6, 2.6, 6.8, skin(M.thatch, 0xa88d62), { wall: s, eave: 0.7, side: 0.35, thick: 0.4 });
       for (const x of [-5, 5]) chimney(b, x, 0, 4.5, 8, s, 0.9, 1);
@@ -206,7 +206,7 @@ export const EU_KIT: IsleKit = {
   eu_barn: {
     ...HOUSE, house: true, w: 18, d: 10,
     draw: (b) => {
-      b.walls(0, 0, 17, 9, -2, 4, RUBBLE, [[{ u: 8.5, w: 3.6, y0: 0, y1: 3.4, fill: skin(M.plank, 0x4b3a2b), deep: 0.35 }, ...[3, 14].map((u) => ({ u, w: 0.4, y0: 1.6, y1: 2.9, fill: DARK }))]]);
+      b.walls(0, 0, 17, 9, -2, 4, { ...RUBBLE, paint: true }, [[{ u: 8.5, w: 3.6, y0: 0, y1: 3.4, fill: skin(M.plank, 0x4b3a2b), deep: 0.35 }, ...[3, 14].map((u) => ({ u, w: 0.4, y0: 1.6, y1: 2.9, fill: DARK }))]]);
       b.gable(0, 0, 17, 9, 4, 9.6, TILE, { wall: skin(M.plank, 0x5e4a38), eave: 0.5, side: 0.3 });
     },
   },

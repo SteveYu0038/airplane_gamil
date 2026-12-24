@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
 import { chooseDepthMode, installShadowRange } from './renderSetup';
-import { applyFarShadow } from './farShadow';
+import { applyFarShadow, setNaturalShade } from './farShadow';
 import { pavementPlane } from '../pavementDetail';
 
 const GPU = { software: false, clipControl: true };
@@ -34,6 +34,24 @@ test('遠距陰影：反向深度繪製的陰影圖在取樣時換算回一般�
   applyFarShadow(shader as unknown as THREE.WebGLProgramParametersWithUniforms);
   assert.ok(shader.uniforms.uFSReversed);
   assert.ok(shader.fragmentShader.includes('d = uFSReversed > 0.5 ? 1.0 - d : d;'));
+});
+
+test('遠距陰影：地面與樹林的天空光倍率隨時段改變，建物固定不變', () => {
+  const make = () => ({ uniforms: {} as Record<string, THREE.IUniform>, vertexShader: '', fragmentShader: 'varying vec3 vTDNormal;\nvoid main() {\n#include <lights_fragment_begin>\n#include <lights_fragment_end>\n}' });
+  const [land, wall] = [make(), make()];
+  applyFarShadow(land as unknown as THREE.WebGLProgramParametersWithUniforms, true);
+  applyFarShadow(wall as unknown as THREE.WebGLProgramParametersWithUniforms);
+  assert.ok(land.fragmentShader.includes('mix(uFSShade, vec3(1.0), tdFarShadow)'));
+  assert.ok(!wall.fragmentShader.includes('uFSShade') && !wall.uniforms.uFSShade);
+  const shade = land.uniforms.uFSShade.value as THREE.Color;
+  setNaturalShade(0, 0);
+  const day = shade.toArray();
+  assert.ok(day.every((v) => v === day[0] && v < 1), '白天只遮去一部分天空光');
+  setNaturalShade(1, 0);
+  assert.ok(shade.toArray().every((v) => v > day[0] * 1.5), '黃昏的影子裡以天空光為主');
+  setNaturalShade(1, 1);
+  assert.deepEqual(shade.toArray(), day, '陰天沒有明顯影子');
+  setNaturalShade(0, 0);
 });
 
 test('鋪面平面：長寬不變、朝上，沿長邊每段不超過 100 公尺', () => {

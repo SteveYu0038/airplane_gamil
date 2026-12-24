@@ -7,6 +7,8 @@ const TURF = skin(M.turf, 0x6d7a3c);
 const SLATE = skin(M.slate, 0x5c6166);
 const WHITE = skin(M.timber, 0xf0ece2);
 const clad = (c: number, lap = 1): Skin => skin(M.plank, c, { param: lap });
+/** 雨淋板：顏色由聚落配置的塗裝色決定 */
+const PAINTED = skin(M.plank, 0xffffff, { param: 1, paint: true });
 
 const win = (w: number, y0: number, y1: number, opt: Partial<Opening> = {}) => window(w, y0, y1, 0xf4f1e8, PANES.six, { sill: WHITE, trim: WHITE, ...opt });
 
@@ -122,14 +124,14 @@ export const NO_KIT: IsleKit = {
       b.stairs(0, 1.1, 2.1, 3.6, 1.6, 0, OAK);
     },
   },
-  no_wharf: { ...HOUSE, house: true, w: 7.8, d: 18, draw: (b) => wharf(b, clad(0xa8432f), 6.4) },
-  no_wharf2: { ...HOUSE, house: true, w: 7.8, d: 18, draw: (b) => wharf(b, clad(0xd0a04a), 9) },
-  no_wharf3: { ...HOUSE, house: true, w: 7.8, d: 18, draw: (b) => wharf(b, clad(0xe6e2d6), 6.4) },
+  no_wharf: { ...HOUSE, house: true, w: 7.8, d: 18, draw: (b) => wharf(b, PAINTED, 6.4) },
+  no_wharf2: { ...HOUSE, house: true, w: 7.8, d: 18, draw: (b) => wharf(b, PAINTED, 9) },
+  no_wharf3: { ...HOUSE, house: true, w: 7.8, d: 18, draw: (b) => wharf(b, PAINTED, 6.4) },
   /** 船屋：半懸在水上，前端開口 */
   no_boat: {
     ...HOUSE, house: true, w: 6, d: 12,
     draw: (b) => {
-      const m = clad(0x8e3526, 0);
+      const m = skin(M.plank, 0xffffff, { paint: true });
       for (const x of [-2.4, 2.4]) for (const z of [-4.6, 0, 4.6]) b.box(x, z, 0.3, 0.3, -4, 1, DARKWOOD);
       b.walls(0, 0, 5.2, 10.4, 0.3, 3, m, [[{ u: 2.6, w: 3.8, y0: 0.31, y1: 2.6, fill: skin(M.plank, 0x2a211a), deep: 0.8 }], spread(2, 10.4, win(0.8, 1.2, 2.1)), undefined, spread(2, 10.4, win(0.8, 1.2, 2.1))]);
       b.at(0, 0, 0, 90, () => b.gable(0, 0, 10.4, 5.2, 3, 5.6, SLATE, { wall: m, eave: 0.4, side: 0.5, edge: WHITE }));

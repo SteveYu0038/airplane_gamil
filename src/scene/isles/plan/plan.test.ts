@@ -169,6 +169,33 @@ test('細節分級：整座聚落的第 1、2 級面數不超過第 0 級的 50%
   }
 });
 
+test('房屋的塗裝色都有對應的塗裝面（tints 不會落空）', () => {
+  const painted = (name: string) => {
+    const b = new Build(0);
+    ALL_PARTS[name].draw(b);
+    return b.mesh.surf.some((v, i) => i % 4 === 3 && v > 127);
+  };
+  const used = new Map<string, Set<number>>();
+  for (const { plan } of isles) for (const i of houses(plan)) if (i.tint !== undefined) used.set(i.part, (used.get(i.part) ?? new Set()).add(i.tint));
+  assert.ok(used.size >= 15);
+  const idle = [...used].filter(([k, v]) => v.size > 1 && !painted(k)).map(([k]) => k);
+  assert.deepEqual(idle, []);
+});
+
+test('藍灣、櫻嶼、沙丘：30 公尺內最近的四棟很少同型', () => {
+  for (const { theme, plan } of isles) {
+    if (theme !== 'GR' && theme !== 'JP' && theme !== 'ME') continue;
+    const h = houses(plan);
+    let [same, all] = [0, 0];
+    for (const a of h) {
+      const near = h.map((b) => ({ b, d: Math.hypot(a.x - b.x, a.z - b.z) })).filter((q) => q.b !== a && q.d < 30).sort((p, q) => p.d - q.d).slice(0, 4);
+      all += near.length;
+      same += near.filter((q) => q.b.part === a.part).length;
+    }
+    assert.ok(same / all <= 0.09, `${theme} ${((same / all) * 100).toFixed(1)}%`);
+  }
+});
+
 test('零件：名稱都存在、旋轉件有對應零件', () => {
   for (const kit of Object.values(ISLE_KITS)) for (const p of Object.values(kit)) if (p.spin) assert.ok(kit[p.spin.part]);
   for (const { theme, plan } of isles) for (const i of plan.items) assert.ok(ISLE_KITS[theme][i.part], `${theme} ${i.part}`);
