@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { cliffFoot } from './mountainRules';
 import { AIRFIELD_GRASS, setMowDirection } from './terrainDetail';
 import {
   LANDCOVER,
@@ -190,7 +191,12 @@ function buildChunkGeometry(
       col[k * 4 + 2] = _color.b;
       col[k * 4 + 3] = proceduralWeight(x, z, y, frame !== null);
       const cover = sampleGroundCover(x, z);
-      if (cover === LANDCOVER.port) {
+      const foot = frame && y >= 0.8 ? cliffFoot(x, z, y, sampleTerrainHeight) : 0;
+      if (foot > 0) {
+        // 臨海崖腳：礫灘（顏色由 terrainCoast.ts 決定），不套用影像中的海水與浪花
+        land[k * 4 + 2] = Math.round(foot * 255);
+        col[k * 4 + 3] = Math.max(col[k * 4 + 3], foot);
+      } else if (cover === LANDCOVER.port) {
         // 港區：農地與市街同時為 1（terrainLand.ts 以兩者之和判斷）；水邊的低處由碼頭面蓋住，不畫沙灘
         land[k * 4] = land[k * 4 + 1] = 255;
       } else if (y >= 0.8) {

@@ -67,7 +67,7 @@ export function patchTerrainMaterial(mat: THREE.MeshStandardMaterial): void {
         #endif`
       );
   };
-  mat.customProgramCacheKey = () => 'terrain-sat-v6-land';
+  mat.customProgramCacheKey = () => 'terrain-sat-v7-mountain';
 }
 
 function prepTexture(tex: THREE.Texture): THREE.Texture {

@@ -12,8 +12,10 @@
  */
 export const COAST_ALBEDO_GLSL = /* glsl */ `
 {
+  // 花蓮海岸是礫灘：大理岩與片岩磨圓的灰白卵石，崖腳較陡處也是（mountainRules.ts 的 MARBLE_ZONE）
+  float tdShingle = uMtnReady * mtnMarble(vTDWorld.xz);
   float tdSandN = tdNoise(vTDWorld.xz / 17.0 + 131.0) - 0.5;
-  float tdSandW = smoothstep(0.30, 0.70, vTDLand.z + tdSandN * 0.55) * (1.0 - tdAir) * smoothstep(0.80, 0.94, vTDNormal.y);
+  float tdSandW = smoothstep(0.30, 0.70, tdLand.z + tdSandN * 0.55) * (1.0 - tdAir) * smoothstep(0.80, 0.94, vTDNormal.y + 0.30 * tdShingle);
   if (tdSandW > 0.003 && vTDWorld.y <= -3.0) {
     // 海床：與濕沙同樣深一階；否則 −3 m 等深線會透過淺水露出一條明顯的色階
     diffuseColor.rgb *= mix(vec3(1.0), vec3(0.50, 0.49, 0.50), tdSandW);
@@ -26,10 +28,16 @@ export const COAST_ALBEDO_GLSL = /* glsl */ `
     float l2 = tdLod(1.9, fw), l3 = tdLod(0.32, fw), l4 = tdLod(0.07, fw);
     float lv = y + (n1 - 0.5) * 0.55 + (n2 - 0.5) * 0.16 * l2;
     vec3 dry = diffuseColor.rgb;
+    if (tdShingle > 0.003) {
+      // 兩種比例的岩石圖磚由上往下投影：近處是巨礫，遠處是成片的色差
+      vec2 qx = mat2(0.829, 0.559, -0.559, 0.829) * tdDx, qy = mat2(0.829, 0.559, -0.559, 0.829) * tdDy;
+      vec4 g1 = textureGrad(uMtnRock, q / 11.0, qx / 11.0, qy / 11.0), g2 = textureGrad(uMtnRock, q.yx / 74.0, qx.yx / 74.0, qy.yx / 74.0);
+      dry = mix(dry, mix(vec3(0.150, 0.150, 0.142), vec3(0.236, 0.232, 0.218), g2.a) * mix(1.0, g1.b * 2.0, 0.85) * mix(1.0, g2.b * 2.0, 0.4), tdShingle);
+    }
     // 地形細節已把沙灘乘上一般裸土的明暗；這裡以大小斑塊與顆粒加強
     dry *= 1.0 + ((n1 - 0.5) * 0.22 + (n2 - 0.5) * 0.16 * l2 + (n3 - 0.5) * 0.20 * l3 + (n4 - 0.5) * 0.30 * l4) * smoothstep(-3.0, -1.5, y);
     // 風吹沙紋：波長約 0.35 m，走向隨位置彎曲
-    float rp = sin((q.x + (n1 - 0.5) * 6.0 + (n2 - 0.5) * 0.9) / 0.35 * 6.2831853) * tdLod(0.55, fw) * smoothstep(1.2, 1.9, lv);
+    float rp = (1.0 - tdShingle) * sin((q.x + (n1 - 0.5) * 6.0 + (n2 - 0.5) * 0.9) / 0.35 * 6.2831853) * tdLod(0.55, fw) * smoothstep(1.2, 1.9, lv);
     dry *= 1.0 + rp * 0.05;
     // 濕沙：反照率約為乾沙一半
     float wet = 1.0 - smoothstep(0.35, 0.95, lv);
@@ -42,7 +50,7 @@ export const COAST_ALBEDO_GLSL = /* glsl */ `
     float back = smoothstep(1.7, 3.4, lv + tdSandN * 1.6);
     float vine = 1.0 - smoothstep(0.40, 0.62, tdNoise(q / 5.3 + 55.0) * 0.6 + n2 * 0.4 + 0.42 - back * 0.55);
     vec3 plant = mix(vec3(0.070, 0.112, 0.034), vec3(0.128, 0.146, 0.060), n1) * (0.80 + 0.4 * mix(0.5, n3, l3));
-    c = mix(c, plant, vine * 0.82);
+    c = mix(c, plant, vine * 0.82 * (1.0 - 0.75 * tdShingle));
     diffuseColor.rgb = mix(diffuseColor.rgb, c, tdSandW);
     tdH = mix(tdH, ((n2 - 0.5) * 0.10 * l2 + (n3 - 0.5) * 0.045 * l3 + rp * 0.012) * (1.0 - wet * 0.85) + vine * (0.10 + (n3 - 0.5) * 0.12 * l3), tdSandW * uTDStrength);
     // 濕沙有薄水膜：低角度看會反射天空

@@ -38,6 +38,8 @@ import { coastTurbidity, seaLookFromWind } from './water/seaState';
 import { createShadeResolve } from './atmosphere/shadeUnion';
 import { BuildingField, type BuildingFieldStats } from './buildings/buildingField';
 import { SuburbSystem, type SuburbSettings, type SuburbStats } from './suburb/suburbSystem';
+import { CliffSystem, type CliffSettings, type CliffStats } from './cliffs/cliffSystem';
+import { disposeMountainTextures, loadMountainTextures, setMountainTreeDistance } from './terrainMountain';
 import { VegetationSystem, type VegetationSettings, type VegetationStats } from './vegetation/vegetationSystem';
 
 export interface IslandWorldBundle {
@@ -62,6 +64,9 @@ export interface IslandWorldBundle {
   setRoads: (settings: RoadSettings) => void;
   /** 防波堤、突堤與消波塊的顯示距離 */
   setHarbors: (settings: HarborSettings) => void;
+  /** 山區與海崖的立體岩石：畫質設定與統計 */
+  setCliffs: (settings: CliffSettings) => void;
+  getCliffStats: () => CliffStats;
   getHarborStats: () => HarborStats;
   /** 機場近景細部（空橋、地勤車、標線、停放客機）的顯示距離（公尺，依畫質） */
   setAirportDetail: (distanceM: number) => void;
@@ -287,6 +292,10 @@ export function buildIslandWorld(
   const harbors = new HarborSystem();
   group.add(harbors.group);
 
+  // 崖面突岩、崖腳落石與岸邊巨礫
+  const cliffs = new CliffSystem(terrain);
+  group.add(cliffs.group);
+
   // Update loop for ocean ripples, airport radar, windsock, and tower beacon
   const update = (elapsedTime: number, dt: number) => {
     oceanUniforms.uTime.value = elapsedTime;
@@ -307,9 +316,11 @@ export function buildIslandWorld(
     }
     seaScenery.update(seaCam, elapsedTime, dt);
     portKits.update(seaCam, elapsedTime);
+    void loadMountainTextures();
     vegetation.update(seaCam, dt);
     roads.update(seaCam, dt);
     harbors.update(seaCam, elapsedTime, dt);
+    cliffs.update(seaCam, dt);
     suburbs.update(seaCam, dt);
     buildings.update(seaCam);
     // 海岸場建置分散在多幀：近場每幀 1.5 ms、遠場 0.5 ms；幀很慢時（軟體繪製）改用幀時間的 4%／1.5%，
@@ -352,7 +363,10 @@ export function buildIslandWorld(
     setTimeOfDay,
     fantasy,
     setSatelliteRange: (range) => terrain.setSatelliteRange(range),
-    setVegetation: (settings) => vegetation.apply(settings),
+    setVegetation: (settings) => {
+      vegetation.apply(settings);
+      setMountainTreeDistance(settings.enabled ? settings.farM : 0);
+    },
     prepareVegetation: (renderer) => vegetation.prepare(renderer),
     getVegetationStats: () => vegetation.getStats(),
     setSuburbs: (settings) => suburbs.apply(settings),
@@ -364,6 +378,8 @@ export function buildIslandWorld(
     setRoads: (settings) => roads.apply(settings),
     setHarbors: (settings) => harbors.apply(settings),
     getHarborStats: () => harbors.getStats(),
+    setCliffs: (settings) => cliffs.apply(settings),
+    getCliffStats: () => cliffs.getStats(),
     setAirportDetail: (m) => {
       mainAirport.setDetailDistance(m);
       secondaryAirports.setDetailDistance(m);
@@ -386,9 +402,11 @@ export function buildIslandWorld(
     },
     dispose: () => {
       vegetation.dispose();
+      disposeMountainTextures();
       suburbs.dispose();
       roads.dispose();
       harbors.dispose();
+      cliffs.dispose();
       metropolis.dispose();
       buildings.dispose();
       secondaryAirports.dispose();

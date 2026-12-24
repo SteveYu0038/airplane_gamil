@@ -17,6 +17,7 @@ test('畫質分級由高到低單調：陰影解析度、各向異性、像素�
     assert.ok(hi.suburbs.nearM >= lo.suburbs.nearM && hi.suburbs.farM >= lo.suburbs.farM && hi.suburbs.shadowM >= lo.suburbs.shadowM, `${QUALITY_PRESETS[i - 1]} 市郊房屋距離`);
     assert.ok(hi.roads.nearM >= lo.roads.nearM && hi.roads.farM >= lo.roads.farM, `${QUALITY_PRESETS[i - 1]} 道路距離`);
     assert.ok(hi.harbors.farM >= lo.harbors.farM && hi.harbors.armorM >= lo.harbors.armorM, `${QUALITY_PRESETS[i - 1]} 防波堤與消波塊距離`);
+    assert.ok(hi.cliffs.scale >= lo.cliffs.scale, `${QUALITY_PRESETS[i - 1]} 岩石距離`);
     assert.ok(hi.clouds.radiusM >= lo.clouds.radiusM && hi.clouds.maxPuffs >= lo.clouds.maxPuffs, `${QUALITY_PRESETS[i - 1]} 雲半徑與雲團數`);
   }
 });
