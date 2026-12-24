@@ -26,7 +26,7 @@ export interface YardItem {
   ring: Float32Array | null;
   /** 整地平台才有：各邊是否有圍牆 */
   walls?: Uint8Array;
-  /** 傾斜的輸煤廊道才有：低端離地高度（m） */
+  /** 傾斜的輸煤廊道：低端離地高度；坡地上的建物：下坡側地面低於 y 的距離（m） */
   low?: number;
 }
 

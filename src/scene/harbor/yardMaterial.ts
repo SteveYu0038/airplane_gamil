@@ -500,6 +500,12 @@ vec3 yGlow = vec3(0.0);
     c = vec3(0.5);
     yGlow = vec3(1.6, 1.5, 1.2);
   }
+  if (v < -0.3 && (${[P.shedWall, P.schoolFront, P.schoolWall, P.schoolEnd, P.officeWall, P.fabWall, P.retailWall, P.hallPanel, P.greenhouse].map(is).join(' || ')})) {
+    // 坡地上露出的基座：混凝土，每 6 m 一道伸縮縫
+    c = vec3(0.250, 0.243, 0.224) * (1.0 - 0.30 * ydLine(u, 6.0, 0.10, fu)) * (1.0 - 0.25 * streak);
+    yRough = 0.9;
+    yGlow = vec3(0.0);
+  }
   diffuseColor.rgb = c * (1.0 + grime);
   // 高桿燈照在設施表面的光（逐頂點預先計算）
   yGlow += diffuseColor.rgb * vYdFlood;

@@ -57,6 +57,8 @@ export type P3 = readonly [number, number, number];
 
 /** 建物往地下延伸的深度（m） */
 const FOUNDATION_M = 1.5;
+/** 建物底部的高度：坡地上延伸到下坡側的地面以下 */
+export const footOf = (it: YardItem): number => it.y - FOUNDATION_M - (it.low ?? 0);
 /** 單跨屋架的最大跨距（m）：更寬的廠房分成並排的多跨屋頂 */
 const BAY_M = 26;
 /** 屋頂坡度（高／水平） */
@@ -115,7 +117,7 @@ export function box(s: YardSink, side: number, end: number, top: number, seed: n
 
 function emitShed(s: YardSink, it: YardItem, f: Frame): void {
   const P = YardPart;
-  const [hw, hd, y0] = [it.w / 2, it.d / 2, it.y - FOUNDATION_M];
+  const [hw, hd, y0] = [it.w / 2, it.d / 2, footOf(it)];
   const bays = Math.max(1, Math.ceil(it.d / BAY_M));
   const span = it.d / bays;
   const rise = Math.min((span / 2) * ROOF_SLOPE, it.h * 0.3);
@@ -155,7 +157,7 @@ function emitShed(s: YardSink, it: YardItem, f: Frame): void {
 export function emitBlock(s: YardSink, it: YardItem, f: Frame): void {
   const P = YardPart;
   const [hw, hd, top] = [it.w / 2, it.d / 2, it.y + it.h];
-  box(s, P.blockWall, P.blockWall, -1, it.seed, f, -hw, hw, -hd, hd, it.y - FOUNDATION_M, top + 0.8, it.y);
+  box(s, P.blockWall, P.blockWall, -1, it.seed, f, -hw, hw, -hd, hd, footOf(it), top + 0.8, it.y);
   face(s, P.flatRoof, it.seed, [f(-hw, hd, top), f(hw, hd, top), f(hw, -hd, top), f(-hw, -hd, top)], [0, it.d, it.w, it.d, it.w, 0, 0, 0], [it.w, it.d]);
   if (it.w > 5 && it.d > 4.5) {
     // 樓梯間與水塔
@@ -197,7 +199,7 @@ function emitTank(s: YardSink, it: YardItem, f: Frame): void {
   const r = it.w / 2;
   const top = it.y + it.h;
   const silo = it.kind === YardKind.silo;
-  cylinder(s, P.tankWall, P.tankRoof, it.seed, f, 0, 0, r, it.y - FOUNDATION_M, top, r > 6 ? 32 : r > 3 ? 22 : 14, silo ? r * 0.45 : r * 0.09, it.y);
+  cylinder(s, P.tankWall, P.tankRoof, it.seed, f, 0, 0, r, footOf(it), top, r > 6 ? 32 : r > 3 ? 22 : 14, silo ? r * 0.45 : r * 0.09, it.y);
   if (silo || r < 3) return;
   const d = fineOf(s);
   // 沿罐壁上升的旋梯：踏板面與外側欄杆各一條
@@ -316,7 +318,7 @@ function emitPolygon(s: YardSink, it: YardItem, f: Frame): void {
   const at = (i: number): [number, number] => [ring[(i % n) * 2], ring[(i % n) * 2 + 1]];
   for (let i = 0; i < n; i++) {
     const [p, q] = area > 0 ? [at(i), at(i + 1)] : [at(i + 1), at(i)];
-    wall(s, metal ? P.shedWall : P.blockWall, it.seed, f, p[0], p[1], q[0], q[1], it.y - FOUNDATION_M, top + 0.6, it.y);
+    wall(s, metal ? P.shedWall : P.blockWall, it.seed, f, p[0], p[1], q[0], q[1], footOf(it), top + 0.6, it.y);
   }
   const contour = Array.from({ length: n }, (_, i) => new THREE.Vector2(...at(i)));
   const base = s.pos.length / 3;
