@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CoastField, HEIGHT_MIN, HEIGHT_RANGE, SHORE_RANGE, encodeTexel, shoreDistance } from './coastField';
-import { SWELL_FLOOR, WHITECAP_START_KT, coastTurbidity, seaLookFromWind } from './seaState';
+import { SWELL_FLOOR, WHITECAP_START_KT, coastTurbidity, estuaryTint, seaLookFromWind } from './seaState';
 
 test('海況：無風時保留湧浪、沒有白浪；風越大海況與白浪越多', () => {
   const calm = seaLookFromWind(0, 0);
@@ -82,4 +82,27 @@ test('近岸混濁度：西部沿岸與淡水河口混濁，東岸、恆春與�
   assert.ok(coastTurbidity(23500, 62500) < 0.25, '花蓮');
   assert.ok(coastTurbidity(-20000, 176000) < 0.25, '恆春');
   assert.equal(coastTurbidity(-81000, 87600), 0, '澎湖');
+});
+
+test('河口水色：本島河口與港灣偏河水色，離島、主題島與恆春維持海水色', () => {
+  for (const [name, x, z] of [
+    ['淡水河口', 9500, -4000],
+    ['蘭陽溪口', 30000, 21300],
+    ['高屏溪口', -41500, 145000],
+    ['高雄港', -48500, 137500],
+    ['基隆港', 25900, -2900],
+    ['花蓮港', 20500, 62500],
+  ] as const)
+    assert.ok(estuaryTint(x, z) > 0.9, `${name} ${estuaryTint(x, z)}`);
+  for (const [name, x, z] of [
+    ['風車島', -62000, 30000],
+    ['城堡島', -42000, 18000],
+    ['櫻花島', -48000, 47000],
+    ['峽灣島', 40000, -12000],
+    ['尖塔島', -72000, 108000],
+    ['沙丘島', -45000, 165000],
+    ['澎湖', -81000, 87600],
+    ['後壁湖', -24500, 172500],
+  ] as const)
+    assert.ok(estuaryTint(x, z) < 0.05, `${name} ${estuaryTint(x, z)}`);
 });

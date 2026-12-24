@@ -29,6 +29,7 @@ import type { TerrainStreamer } from '../terrainStreamer';
 import { isNearLighthouse } from '../lighthouseSites';
 import { isInPortYard } from '../portLayout';
 import { cliffFoot, grassCover, marbleWeight, mountainCover, tdNoise } from '../mountainRules';
+import { fieldTrees } from '../fieldGrid';
 import { FarTreeChunks } from './farChunks';
 import { NEAR_STEP_M, nearTileHeights, nearTileMask, nearTileOf } from './nearTiles';
 import { SatelliteVegMask } from './satelliteVegMask';
@@ -73,11 +74,18 @@ export interface PlantedTree {
   onGround?: boolean;
   /** 行道樹：呼叫端已避開房屋與道路，只檢查地面與水面（配合 onGround） */
   street?: boolean;
+  /** 最低地面（公尺，配合 onGround）；未提供時行道樹 0.8、其他 TREE_FLOOR_M */
+  floor?: number;
 }
 
 export const VEGETATION_OFF: Readonly<VegetationSettings> = { enabled: false, nearM: 0, farM: 0, density: 0 };
 /** 軟體繪製（CI 煙霧測試）：保留功能但縮小範圍，避免拖慢 */
 export const VEGETATION_SOFTWARE_GL: Readonly<VegetationSettings> = { enabled: true, nearM: 90, farM: 1200, density: 0.5 };
+
+/** 機場、進場走廊、地標、港區與燈塔周圍不長樹 */
+function keepClear(x: number, z: number): boolean {
+  return getAirportBlendFactor(x, z) < 0.98 || isInAirfield(x, z, AIRFIELD_GAP_M) || isInAnyRunwayCorridor(x, z) || isInLandmarkSite(x, z, 5) || isInPortYard(x, z, 5) || isNearLighthouse(x, z, 5);
+}
 
 export const CELL_M = 192;
 const CAND_M = 8;
@@ -1141,7 +1149,7 @@ export class VegetationSystem {
         let dens = (town && site.cover === LANDCOVER.urban ? townTreeDensity(x, z, site.veg) : treeDensity(site)) * this.settings.density;
         // 低地荒地與海岸草地的灌草叢（花蓮礫灘除外）
         let low = mainland && (cover[k] === LANDCOVER.forest || cover[k] === LANDCOVER.coastal) ? scrubDensity(site, grassCover(x, z, cover[k] === LANDCOVER.coastal ? null : (site.bare ?? 0))) * (1 - marbleWeight(x, z)) * this.settings.density : 0;
-        if (dens + low > 0 && (getAirportBlendFactor(x, z) < 0.98 || isInAirfield(x, z, AIRFIELD_GAP_M) || isInAnyRunwayCorridor(x, z) || isInLandmarkSite(x, z, 5) || isInPortYard(x, z, 5) || isNearLighthouse(x, z, 5))) {
+        if (dens + low > 0 && keepClear(x, z)) {
           dens = low = 0;
           excludedSome = true;
         }
@@ -1155,7 +1163,13 @@ export class VegetationSystem {
     c.maskLevel = maskLevel === 3 ? -1 : maskLevel;
     c.hadTown = town;
     c.hadWater = wet === 'ok';
-    const planted = this.planted.get(`${c.cx}_${c.cz}`) ?? [];
+    const planted: PlantedTree[] = [...(this.planted.get(`${c.cx}_${c.cz}`) ?? [])];
+    // 田區交界沿農路的樹列；位置與地面著色器畫的農路、渠道相同（fieldGrid.ts）
+    if (mainland && cover.includes(LANDCOVER.farmland)) {
+      for (const t of fieldTrees(x0, z0, CELL_M, (x, z) => sampleGroundCover(x, z) === LANDCOVER.farmland && !keepClear(x, z))) {
+        planted.push({ ...t, y: 0, onGround: true, floor: treeFloor(LANDCOVER.farmland, true) });
+      }
+    }
     if (!any && !planted.length) {
       c.state = 'empty';
       c.n = 0;
@@ -1193,7 +1207,7 @@ export class VegetationSystem {
         const kn = Math.round(fj) * SUB_N + Math.round(fi);
         const herb = hash2(gx, gz, 1) >= p;
         if (herb && hash2(gx, gz, 13) >= scrub[kn]) continue;
-        if (excludedSome && (getAirportBlendFactor(x, z) < 0.98 || isInAirfield(x, z, AIRFIELD_GAP_M) || isInAnyRunwayCorridor(x, z) || isInLandmarkSite(x, z, 5) || isInPortYard(x, z, 5) || isNearLighthouse(x, z, 5))) continue;
+        if (excludedSome && keepClear(x, z)) continue;
         const y = this.terrain.surfaceHeight(x, z);
         if (y === null || y < Math.min(town ? 0.8 : TREE_FLOOR_M, treeFloor(cover[kn], mainland))) continue;
         if (town && this.obstacles!.covers(x, z)) continue;
@@ -1257,7 +1271,7 @@ export class VegetationSystem {
     for (const t of planted) {
       if (!t.onGround || hash2(Math.round(t.x * 4), Math.round(t.z * 4), 9) > this.settings.density) continue;
       const y = this.terrain.surfaceHeight(t.x, t.z);
-      if (y === null || y < (t.street ? 0.8 : 1.5) || (town && !t.street && this.obstacles!.covers(t.x, t.z)) || (wet === 'ok' && (t.street ? this.water!.coversWater?.(t.x, t.z) : this.water!.covers(t.x, t.z))) || isAtLakeLevel(t.x, t.z, y)) continue;
+      if (y === null || y < (t.floor ?? (t.street ? 0.8 : TREE_FLOOR_M)) || (town && !t.street && this.obstacles!.covers(t.x, t.z)) || (wet === 'ok' && (t.street ? this.water!.coversWater?.(t.x, t.z) : this.water!.covers(t.x, t.z))) || isAtLakeLevel(t.x, t.z, y)) continue;
       plant(t, y - 0.25);
     }
     c.wild = n;

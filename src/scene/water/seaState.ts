@@ -70,3 +70,15 @@ export function coastTurbidity(x: number, z: number): number {
   const south = step01(150000, 170000, z);
   return 0.8 * west * (1 - 0.8 * east) * (1 - 0.85 * south);
 }
+
+/** 主題島「峽灣」的位置：離本島東北角很近，海灣要維持清澈的海水色 */
+const FJORD_ISLE: readonly [number, number] = [40000, -12000];
+
+/**
+ * 河口與港灣是否呈現河水的灰綠色 0～1：本島沿岸 1，離島、主題島與恆春半島 0（海水清澈，內灣仍是海水色）。
+ * 依相機所在位置；離岸 12 公里以外已看不出河口。
+ */
+export function estuaryTint(x: number, z: number): number {
+  const offshore = Math.max(coastX(WEST_COAST, z) - x, x - coastX(EAST_COAST, z));
+  return (1 - step01(5000, 12000, offshore)) * (1 - step01(152000, 166000, z)) * step01(6000, 13000, Math.hypot(x - FJORD_ISLE[0], z - FJORD_ISLE[1]));
+}

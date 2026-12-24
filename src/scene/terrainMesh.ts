@@ -38,7 +38,7 @@ import { PowerSiteSystem, type SiteSettings, type SiteStats } from './power/site
 import { PowerSystem, type PowerSettings, type PowerStats } from './power/powerSystem';
 import { CoastField } from './water/coastField';
 import { createOceanMaterial, OCEAN_DAY_COLOR, OCEAN_DUSK_COLOR } from './water/oceanMaterial';
-import { coastTurbidity, seaLookFromWind } from './water/seaState';
+import { coastTurbidity, estuaryTint, seaLookFromWind } from './water/seaState';
 import { createShadeResolve } from './atmosphere/shadeUnion';
 import { BuildingField, type BuildingFieldStats } from './buildings/buildingField';
 import { SuburbSystem, type SuburbSettings, type SuburbStats } from './suburb/suburbSystem';
@@ -363,6 +363,7 @@ export function buildIslandWorld(
       ocean.setSeaLook(seaLook);
       // 近岸混濁度隨相機所在海域平滑變化
       oceanUniforms.uTurbid.value += (coastTurbidity(seaCam.x, seaCam.z) - oceanUniforms.uTurbid.value) * k;
+      oceanUniforms.uEstuary.value += (estuaryTint(seaCam.x, seaCam.z) - oceanUniforms.uEstuary.value) * k;
     }
     seaScenery.update(seaCam, elapsedTime, dt);
     portKits.update(seaCam, elapsedTime);
