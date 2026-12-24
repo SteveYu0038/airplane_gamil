@@ -66,4 +66,4 @@
 - `document.body.dataset.shell`：`welcome`、`menu`、`flight`，有面板時為 `flight:pause`、`menu:setup` 等；`dataset.paused` 為是否暫停。
 - `?autostart=1`：略過首次遊玩與主選單，直接進入飛行；`?bench=…` 自動略過。
 - 煙霧測試檢查首次遊玩、主選單四個入口、開始按鈕在 1280×720 視窗內可見、暫停期間空速與高度不變、回主選單後可繼續同一趟飛行。
-- 本機可分兩個程序同時執行煙霧測試：`SMOKE_PART=game`（遊戲流程）與 `SMOKE_PART=bench SMOKE_PORT=4174`（效能基準）。未指定時執行全部，CI 亦同。
+- 本機可分兩個程序同時執行煙霧測試：`SMOKE_PART=game`（遊戲流程）與 `SMOKE_PART=bench SMOKE_PORT=4174`（效能基準）。未指定時執行全部；CI 以兩個工作平行執行這兩段。
