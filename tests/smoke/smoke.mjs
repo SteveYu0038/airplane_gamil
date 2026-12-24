@@ -698,7 +698,9 @@ try {
       if (msg.type() === 'error') fxErrors.push(msg.text());
     });
     const offState = await page.evaluate(() => document.body.dataset.postfx);
-    await fxPage.goto(`${BASE_URL}?postfx=1&depth=reversed&autostart=1`, { waitUntil: 'load' });
+    // autostart 一開始就建立場景，占住主執行緒；load 事件常排在建立場景之後才觸發（單獨執行量到約 5 秒，
+    // 兩段測試並行時曾超過 30 秒）。頁面是否就緒由下一步的 90 秒等待判斷，這裡只需等到網頁本體載入。
+    await fxPage.goto(`${BASE_URL}?postfx=1&depth=reversed&autostart=1`, { waitUntil: 'domcontentloaded' });
     const fxOn = await fxPage
       .waitForFunction(() => document.body.dataset.postfx === 'on' && document.body.dataset.airspeed !== undefined, null, { timeout: 90_000, polling: 250 })
       .then(() => true)
@@ -793,7 +795,7 @@ try {
     benchPage.on('console', (msg) => {
       if (msg.type() === 'error') benchErrors.push(msg.text());
     });
-    await benchPage.goto(`${BASE_URL}?bench=fast`, { waitUntil: 'load' });
+    await benchPage.goto(`${BASE_URL}?bench=fast`, { waitUntil: 'domcontentloaded' });
     const state = await benchPage
       .waitForFunction(() => ['done', 'error', 'cancelled'].includes(document.body.dataset.bench ?? ''), null, { timeout: 300_000, polling: 1000 })
       .then(() => benchPage.evaluate(() => document.body.dataset.bench))
@@ -823,7 +825,7 @@ try {
     abPage.on('console', (msg) => {
       if (msg.type() === 'error') abErrors.push(msg.text());
     });
-    await abPage.goto(`${BASE_URL}?bench=ablate-fast&postfx=1`, { waitUntil: 'load' });
+    await abPage.goto(`${BASE_URL}?bench=ablate-fast&postfx=1`, { waitUntil: 'domcontentloaded' });
     const state = await abPage
       .waitForFunction(() => ['done', 'error', 'cancelled'].includes(document.body.dataset.bench ?? ''), null, { timeout: 300_000, polling: 1000 })
       .then(() => abPage.evaluate(() => document.body.dataset.bench))
