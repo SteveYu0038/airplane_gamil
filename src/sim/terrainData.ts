@@ -257,7 +257,7 @@ interface WorldData {
 let worldData: WorldData | null = null;
 
 const WORLD_BASE_URL = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
-const WORLD_LAYOUT_FILE = 'world_layout_v14.json';
+const WORLD_LAYOUT_FILE = 'world_layout_v15.json';
 
 /** 啟動時預先載入各機場周邊多少公尺內的分塊（出發機場可任選，降落與起飛都要精確地形） */
 const AIRPORT_PRELOAD_RADIUS_M = 8000;
@@ -703,6 +703,32 @@ function sampleWorldGrid(x: number, z: number): number {
   );
 }
 
+/** 細部起伏從多陡開始出現、多陡時完整（高度差／水平距離）：谷底、台地與水庫底維持平順 */
+const RELIEF_SLOPE = [0.04, 0.14] as const;
+/** 格點的細部起伏比例：由前後左右的高度差決定；谷底兩側對稱，中央仍為平地 */
+function vertexRelief(w: { heights: ArrayLike<number>; cols: number; rows: number; sp: number }, i: number, j: number): number {
+  const h = w.heights;
+  const [j0, j1] = [Math.max(j - 1, 0), Math.min(j + 1, w.cols - 1)];
+  const [i0, i1] = [Math.max(i - 1, 0), Math.min(i + 1, w.rows - 1)];
+  const dx = (h[i * w.cols + j1] - h[i * w.cols + j0]) / (j1 - j0);
+  const dz = (h[i1 * w.cols + j] - h[i0 * w.cols + j]) / (i1 - i0);
+  return smoothstep(RELIEF_SLOPE[0], RELIEF_SLOPE[1], Math.hypot(dx, dz) / w.sp);
+}
+
+/** (x, z) 處的細部起伏比例 0～1，由四個格點內插，跨格連續 */
+function reliefAt(x: number, z: number): number {
+  const w = gridAt(x, z);
+  if (!w) return 0;
+  const fx = (x - w.ox) / w.sp;
+  const fz = (z - w.oz) / w.sp;
+  if (fx < 0 || fz < 0 || fx > w.cols - 1 || fz > w.rows - 1) return 0;
+  const j = Math.min(Math.floor(fx), w.cols - 2);
+  const i = Math.min(Math.floor(fz), w.rows - 2);
+  const tx = fx - j;
+  const tz = fz - i;
+  return (vertexRelief(w, i, j) * (1 - tx) + vertexRelief(w, i, j + 1) * tx) * (1 - tz) + (vertexRelief(w, i + 1, j) * (1 - tx) + vertexRelief(w, i + 1, j + 1) * tx) * tz;
+}
+
 /** 跑道局部座標：along = 沿跑道（正向為航向）、across = 橫向 */
 function runwayLocal(a: WorldAirport, x: number, z: number): { along: number; across: number } {
   const t = (a.heading_deg * Math.PI) / 180;
@@ -844,10 +870,12 @@ export function getLakes(): WorldLandmark[] {
   }
   return lakeCache.lakes;
 }
+/** 比水面低超過這個高度的地方不屬於該湖泊（日月潭半徑內還有低 200～300 m 的明湖、明潭水庫） */
+const LAKE_DEPTH_M = 40;
 /** 高度 y 的地面是否在 (x, z) 所在湖泊的水面附近或以下（岸邊 0.8 m 內不種樹，樹才不會浮在湖中） */
 export function isAtLakeLevel(x: number, z: number, y: number): boolean {
   for (const l of getLakes()) {
-    if (y < l.water_level_m! + 0.8 && Math.hypot(x - l.x, z - l.z) <= (l.water_radius_m ?? 3000)) return true;
+    if (y < l.water_level_m! + 0.8 && y > l.water_level_m! - LAKE_DEPTH_M && Math.hypot(x - l.x, z - l.z) <= (l.water_radius_m ?? 3000)) return true;
   }
   return false;
 }
@@ -1022,10 +1050,11 @@ export function isInFlightCorridor(x: number, z: number): boolean {
 export function sampleTerrainHeight(x: number, z: number): number {
   if (worldData) {
     let h = sampleWorldGrid(x, z);
-    // 細部起伏：只加在森林與高山，避免影響城市、農田、機場的平坦地面；湖面（日月潭等）保持平坦
+    // 細部起伏：只加在森林與高山的坡地，避免影響城市、農田、機場與谷底的平坦地面；湖面（日月潭等）保持平坦
     if (h > 40 && !isLakeSurface(x, z, h)) {
       const c = sampleLandcover(x, z);
-      if (c === LANDCOVER.forest || c === LANDCOVER.alpine) h += detailNoise.fbm(x * 0.006, z * 0.006, 3) * 6;
+      const relief = c === LANDCOVER.forest || c === LANDCOVER.alpine ? reliefAt(x, z) : 0;
+      if (relief > 0) h += detailNoise.fbm(x * 0.006, z * 0.006, 3) * 6 * relief;
     }
     // 地標場地壓平（在機場場站之前，機場高度優先）
     h = landmarkSites().flatten(x, z, h);

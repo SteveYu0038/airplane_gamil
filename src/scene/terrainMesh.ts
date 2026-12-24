@@ -32,6 +32,7 @@ import type { SatelliteRange } from './terrainSatellite';
 import { buildUrbanMetropolis } from './urbanCity';
 import { RoadSystem, type RoadSettings, type RoadStats } from './roads/roadSystem';
 import { HarborSystem, type HarborSettings, type HarborStats } from './harbor/harborSystem';
+import { DamSystem, type DamSettings, type DamStats } from './dams/damSystem';
 import { CoastField } from './water/coastField';
 import { createOceanMaterial, OCEAN_DAY_COLOR, OCEAN_DUSK_COLOR } from './water/oceanMaterial';
 import { coastTurbidity, seaLookFromWind } from './water/seaState';
@@ -68,6 +69,8 @@ export interface IslandWorldBundle {
   setCliffs: (settings: CliffSettings) => void;
   getCliffStats: () => CliffStats;
   getHarborStats: () => HarborStats;
+  setDams: (settings: DamSettings) => void;
+  getDamStats: () => DamStats;
   /** 機場近景細部（空橋、地勤車、標線、停放客機）的顯示距離（公尺，依畫質） */
   setAirportDetail: (distanceM: number) => void;
   /** 各地地標的分層與隱藏距離（依畫質） */
@@ -292,6 +295,9 @@ export function buildIslandWorld(
   const harbors = new HarborSystem();
   group.add(harbors.group);
 
+  // 水庫大壩、攔河堰與低堰；壩址的地形保持最細格線
+  const dams = new DamSystem((sites, farM) => terrain.setDetailSites(sites, farM));
+  group.add(dams.group);
   // 崖面突岩、崖腳落石與岸邊巨礫
   const cliffs = new CliffSystem(terrain);
   group.add(cliffs.group);
@@ -320,6 +326,7 @@ export function buildIslandWorld(
     vegetation.update(seaCam, dt);
     roads.update(seaCam, dt);
     harbors.update(seaCam, elapsedTime, dt);
+    dams.update(seaCam, elapsedTime);
     cliffs.update(seaCam, dt);
     suburbs.update(seaCam, dt);
     buildings.update(seaCam);
@@ -348,6 +355,7 @@ export function buildIslandWorld(
     landmarks.setTimeOfDay(mode);
     seaScenery.setTimeOfDay(mode);
     harbors.setTimeOfDay(mode);
+    dams.setTimeOfDay(mode);
     themeIslands.setTimeOfDay(mode);
     airportLights.setTimeOfDay(mode);
     if (mode === 'day') {
@@ -378,6 +386,8 @@ export function buildIslandWorld(
     setRoads: (settings) => roads.apply(settings),
     setHarbors: (settings) => harbors.apply(settings),
     getHarborStats: () => harbors.getStats(),
+    setDams: (settings) => dams.apply(settings),
+    getDamStats: () => dams.getStats(),
     setCliffs: (settings) => cliffs.apply(settings),
     getCliffStats: () => cliffs.getStats(),
     setAirportDetail: (m) => {
@@ -406,6 +416,7 @@ export function buildIslandWorld(
       suburbs.dispose();
       roads.dispose();
       harbors.dispose();
+      dams.dispose();
       cliffs.dispose();
       metropolis.dispose();
       buildings.dispose();

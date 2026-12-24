@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isOnDam } from '../dams/damData';
 import { isInLandmarkSite, regionIdAt, sampleTerrainHeight, tilesReadyAround, isWorldDataLoaded, type WorldRect } from '../../sim/terrainData';
 import { toUniform } from '../landmarks/landmarkSystem';
 import { createGltfLoader } from '../loaders/gltf';
@@ -263,7 +264,7 @@ export class CliffSystem {
       c.retryAt = this.time + 0.6;
       return;
     }
-    const items = planCliffCell(c.cx, c.cz, { height: sampleTerrainHeight, blocked: (px, pz, r) => isInLandmarkSite(px, pz, r) });
+    const items = planCliffCell(c.cx, c.cz, { height: sampleTerrainHeight, blocked: (px, pz, r) => isInLandmarkSite(px, pz, r) || isOnDam(px, pz) });
     if (!items.length) {
       c.state = 'ready';
       return;

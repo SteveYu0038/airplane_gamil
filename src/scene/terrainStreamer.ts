@@ -67,6 +67,8 @@ interface Chunk {
   size: number;
   cells: number;
   lod: number;
+  /** 相機在這個距離內一律用最細的格線（m；有大壩的區塊，0＝依一般距離分級） */
+  detailM: number;
   mesh: THREE.Mesh | null;
   /** 衛星影像涵蓋範圍（uv1 換算）；null = 只用程序化配色 */
   frame: SatelliteFrame;
@@ -89,6 +91,8 @@ export interface TerrainStreamer {
   /** 立即把所有區塊建到目前位置應有的層級（初始化用） */
   primeAt: (pos: THREE.Vector3) => void;
   getStats: () => { chunks: number; triangles: number; pending: number; satelliteTiles: number };
+  /** 指定需要在 farM 內保持最細格線的地點（水壩嵌在峽谷裡，格線變粗會露出或埋住壩體） */
+  setDetailSites: (sites: ReadonlyArray<{ x: number; z: number; r: number }>, farM: number) => void;
   /** 衛星分塊影像的載入／釋放距離與開關（畫質分級用；未指定的欄位維持原值） */
   setSatelliteRange: (range: Partial<SatelliteRange>) => void;
   /**
@@ -278,6 +282,12 @@ export function createTerrainStreamer(material: THREE.MeshStandardMaterial): Ter
   const sat = createTerrainSatellite(material);
   const satRange: SatelliteRange = { ...DEFAULT_SATELLITE_RANGE };
 
+  let detailSites: ReadonlyArray<{ x: number; z: number; r: number }> = [];
+  let detailFarM = 0;
+  /** 區塊內（含外圍 r 公尺）有指定地點時，在這個距離內保持最細的格線 */
+  const detailOf = (c: { x0: number; z0: number; size: number }): number =>
+    detailSites.some((s) => s.x > c.x0 - s.r && s.x < c.x0 + c.size + s.r && s.z > c.z0 - s.r && s.z < c.z0 + c.size + s.r) ? detailFarM : 0;
+
   const makeChunk = (
     prefix: string,
     cx: number,
@@ -297,6 +307,7 @@ export function createTerrainStreamer(material: THREE.MeshStandardMaterial): Ter
     size,
     cells,
     lod: -1,
+    detailM: detailOf({ x0, z0, size }),
     mesh: null,
     frame,
     material: mat,
@@ -392,6 +403,7 @@ export function createTerrainStreamer(material: THREE.MeshStandardMaterial): Ter
     const dx = Math.max(0, Math.abs(cam.x - cxm) - c.size / 2);
     const dz = Math.max(0, Math.abs(cam.z - czm) - c.size / 2);
     const d = Math.hypot(dx, dz, Math.max(0, cam.y) * 0.5);
+    if (d < c.detailM * (c.lod === 0 ? HYSTERESIS : 1)) return 0;
     let lod = LOD_DIST.length;
     for (let i = 0; i < LOD_DIST.length; i++) {
       const limit = LOD_DIST[i] * (c.lod >= 0 && c.lod <= i ? HYSTERESIS : 1);
@@ -619,6 +631,11 @@ export function createTerrainStreamer(material: THREE.MeshStandardMaterial): Ter
       surfaceCbs.push(cb);
     },
     onSatelliteImage: (cb) => sat.onImage(cb),
+    setDetailSites: (sites, farM) => {
+      detailSites = sites;
+      detailFarM = farM;
+      for (const c of all()) c.detailM = detailOf(c);
+    },
     setSatelliteRange: (range) => {
       Object.assign(satRange, range);
       // 釋放距離不得小於載入距離，避免同一分塊每幀來回載入

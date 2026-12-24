@@ -6,7 +6,7 @@ import { getLakes, sampleTerrainHeight, setWorldDataForTesting } from '../../sim
 import { RoadKind, parseRoadTile, subdivideArea, type WaterArea } from './roadTiles';
 
 setWorldDataForTesting(loadWorldFixture());
-const root = new URL('../../../public/world/roads/v05/', import.meta.url);
+const root = new URL('../../../public/world/roads/v06/', import.meta.url);
 const m = JSON.parse(readFileSync(new URL('manifest.json', root), 'utf8')) as { origin_x: number; origin_z: number; tile_size_m: number; unit_m: number };
 const areas: WaterArea[] = readdirSync(root)
   .filter((f) => f.startsWith('r_'))

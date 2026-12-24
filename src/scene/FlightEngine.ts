@@ -60,6 +60,7 @@ import { SUBURBS_SOFTWARE_GL } from './suburb/suburbSystem';
 import { VEGETATION_SOFTWARE_GL, type VegetationSettings } from './vegetation/vegetationSystem';
 import { ROADS_SOFTWARE_GL } from './roads/roadSystem';
 import { HARBORS_SOFTWARE_GL } from './harbor/harborSystem';
+import { DAMS_SOFTWARE_GL } from './dams/damSystem';
 import { CLIFFS_SOFTWARE_GL } from './cliffs/cliffSystem';
 import { CLOUDS_SOFTWARE_GL } from './clouds/cloudField';
 import { GameAudio } from '../audio/GameAudio';
@@ -451,6 +452,7 @@ export class FlightEngine {
     const roads = this.isSoftwareGl && !this.postFxOnSoftwareGl ? ROADS_SOFTWARE_GL : p.roads;
     this.world.setRoads(roads);
     this.world.setHarbors(this.isSoftwareGl && !this.postFxOnSoftwareGl ? HARBORS_SOFTWARE_GL : p.harbors);
+    this.world.setDams(this.isSoftwareGl && !this.postFxOnSoftwareGl ? DAMS_SOFTWARE_GL : p.dams);
     this.world.setCliffs(this.isSoftwareGl && !this.postFxOnSoftwareGl ? CLIFFS_SOFTWARE_GL : p.cliffs);
     this.world.setSuburbs(this.isSoftwareGl && !this.postFxOnSoftwareGl ? SUBURBS_SOFTWARE_GL : p.suburbs);
     this.world.setAirportDetail(p.airportDetailM);

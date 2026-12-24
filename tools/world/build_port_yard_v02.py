@@ -27,7 +27,7 @@ from shapely.geometry import Polygon
 
 BLD, QUAYS, OUT, *ROADS = sys.argv[1:]
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
-L = json.load(open(os.path.join(OUT, 'world_layout_v14.json'), encoding='utf-8'))
+L = json.load(open(os.path.join(OUT, 'world_layout_v15.json'), encoding='utf-8'))
 PORT = 8
 SHED, BLOCK, TANK, SILO, BOXES, PILE, MAST, BUND = range(8)
 NAMES = ['倉庫廠房', '樓房', '油槽', '筒倉', '貨櫃堆', '散裝貨堆', '高桿燈', '防溢堤']
