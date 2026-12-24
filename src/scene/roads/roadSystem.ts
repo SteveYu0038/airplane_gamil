@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import {
   RUNWAY_CONFIG,
   getAirports,
-  getLakes,
+  isAtLakeLevel,
   isAirfieldGround,
   isInAirfield,
   hasLandmarkSiteNear,
@@ -619,10 +619,14 @@ export class RoadSystem implements TreeObstacles {
     });
   }
 
-  /** 畫面上的地面高度（未載入時用取樣高度） */
+  /** 畫面上的地形高度（未載入時用取樣高度） */
+  private surfaceAt(x: number, z: number): number {
+    return this.terrain.surfaceHeight(x, z) ?? sampleTerrainHeight(x, z);
+  }
+
+  /** 路面貼合的高度：壩頂道路在壩頂，不在壩體下的地形上 */
   private groundAt(x: number, z: number): number {
-    // 壩頂道路：路面在壩頂，不在壩體下的地形上
-    return Math.max(this.terrain.surfaceHeight(x, z) ?? sampleTerrainHeight(x, z), damTopAt(x, z));
+    return Math.max(this.surfaceAt(x, z), damTopAt(x, z));
   }
 
   /** 不鋪路的範圍：機場場站（nearAirport）與地標、港區場地（nearLandmark） */
@@ -897,7 +901,9 @@ export class RoadSystem implements TreeObstacles {
   private stepJob(job: BuildJob, t0: number, budgetMs: number): boolean {
     const data = job.tile.data!;
     const { order, trims } = job.tile.junctions!.plan!;
-    const height = (x: number, z: number) => this.groundAt(x, z);
+    const road = (x: number, z: number) => this.groundAt(x, z);
+    // 河面從壩體底下通過，只貼地形
+    const bed = (x: number, z: number) => this.surfaceAt(x, z);
     const { water: skip, road: skipRoad } = this.skipOf(job.tile);
     while (job.line < data.lines.length) {
       const id = order[job.line++];
@@ -905,6 +911,7 @@ export class RoadSystem implements TreeObstacles {
       const style = KIND_STYLE[ln.kind];
       if (!style || style.tier !== job.tier) continue;
       const sink = style.group === 'water' ? job.water : job.road;
+      const height = style.group === 'water' ? bed : road;
       const skipAt = ln.airfield ? undefined : style.group === 'water' ? skip : skipRoad;
       const grid = job.tile.dark!;
       const light = hasLamps(ln.kind)
@@ -947,19 +954,19 @@ export class RoadSystem implements TreeObstacles {
       if ((job.line & 15) === 0 && performance.now() - t0 > budgetMs) return false;
     }
     if (job.tier === 'a') {
-      const lakes = getLakes();
       while (job.area < data.areas.length) {
         const a = data.areas[job.area++];
         const x0 = a.verts[0];
         const z0 = a.verts[1];
-        // W2 已鋪日月潭等湖面的範圍不重複
-        if (lakes.some((l) => Math.hypot(x0 - l.x, z0 - l.z) < (l.water_radius_m ?? 0))) continue;
+        // W2 已鋪日月潭等湖面的範圍不重複；同半徑內高度差很多的水庫（明湖、明潭）照常鋪
+        if (isAtLakeLevel(x0, z0, a.level ?? bed(x0, z0))) continue;
         // 機場場站內不鋪水面（與河道線一致；例如高雄場站東側的水道多邊形會蓋在停車場與道路上）
         const cut = skip ? cutArea(a.verts, a.index, skip) : a;
         // 湖面是水平的，不必細分；河面貼地，細分到接近地形格的大小
         const flat = a.kind === RoadKind.lake || a.kind === RoadKind.pond;
         const fine = flat ? cut : subdivideArea(cut.verts, cut.index, WATER_EDGE_M);
-        this.emitArea(job.water, fine.verts, fine.index, a.kind, height, a.level);
+        // 攔河堰上游的水平水面是河道的一段，顏色與河面相同
+        this.emitArea(job.water, fine.verts, fine.index, a.open ? RoadKind.waterArea : a.kind, bed, a.level);
         // 岸線取自挖除前的多邊形：挖除時只細分跨越邊界的三角形，與相鄰三角形的共用邊對不起來，
         // 會被誤判成岸、在水面中間畫出斜紋；場站內的岸邊帶由下面的 skip 略過
         if (a.kind !== RoadKind.pond && !a.open) job.shore.push(a);
@@ -971,7 +978,7 @@ export class RoadSystem implements TreeObstacles {
         if (performance.now() - t0 > budgetMs) return false;
       }
       while (job.banks.length) {
-        buildRibbon(job.water, job.banks.pop()!, BANK_WIDTH_M, RoadKind.bank, WATER_EDGE_M * 0.5, height, { skip, drape: true });
+        buildRibbon(job.water, job.banks.pop()!, BANK_WIDTH_M, RoadKind.bank, WATER_EDGE_M * 0.5, bed, { skip, drape: true });
         if (performance.now() - t0 > budgetMs) return false;
       }
     }
@@ -979,7 +986,7 @@ export class RoadSystem implements TreeObstacles {
     while (job.tier === 'b' && job.area < data.areas.length) {
       const a = data.areas[job.area++];
       if (a.kind !== RoadKind.pond) continue;
-      for (const line of shoreLines([a], (x, z) => onRectEdge(job.tile.rect, x, z))) buildRibbon(job.water, line, POND_BANK_M, RoadKind.pondBank, Infinity, height, { skip, drape: true });
+      for (const line of shoreLines([a], (x, z) => onRectEdge(job.tile.rect, x, z))) buildRibbon(job.water, line, POND_BANK_M, RoadKind.pondBank, Infinity, bed, { skip, drape: true });
       if ((job.area & 7) === 0 && performance.now() - t0 > budgetMs) return false;
     }
     return true;

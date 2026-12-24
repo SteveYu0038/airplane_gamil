@@ -844,10 +844,12 @@ export function getLakes(): WorldLandmark[] {
   }
   return lakeCache.lakes;
 }
+/** 比水面低超過這個高度的地方不屬於該湖泊（日月潭半徑內還有低 200～300 m 的明湖、明潭水庫） */
+const LAKE_DEPTH_M = 40;
 /** 高度 y 的地面是否在 (x, z) 所在湖泊的水面附近或以下（岸邊 0.8 m 內不種樹，樹才不會浮在湖中） */
 export function isAtLakeLevel(x: number, z: number, y: number): boolean {
   for (const l of getLakes()) {
-    if (y < l.water_level_m! + 0.8 && Math.hypot(x - l.x, z - l.z) <= (l.water_radius_m ?? 3000)) return true;
+    if (y < l.water_level_m! + 0.8 && y > l.water_level_m! - LAKE_DEPTH_M && Math.hypot(x - l.x, z - l.z) <= (l.water_radius_m ?? 3000)) return true;
   }
   return false;
 }

@@ -43,6 +43,9 @@ COVER_M = 1.2                                   # 地形至少低於壩面多少
 FOUND = 0.93                                    # 官方壩高含基礎開挖，露出的部分約占多少
 BED_M = 26.0                                    # 挖出的河床半寬：至少涵蓋一個 50 m 格點
 REAR_M = 72.0                                   # 壩軸上游這個範圍內的格點也要降低：一格的對角線，否則地形三角形會穿出壩面
+NEAR_BED_M = 52.0                               # 壩腳附近的河床半寬：整格都要降到河床，往下游 90 m 內縮回 BED_M
+MIN_LEN_M = 110.0                               # 混凝土壩的最短長度：50 m 的地形格做不出更窄的峽谷，較短的壩依中點放大（仍不超過實際長度）
+MIN_FACE_M = 14.0                               # 沒有官方壩高時，壩頂至少高出下游河床多少
 WALL = 1.5                                      # 挖出的河谷兩側坡度（垂直：水平）
 REACH_M = 700.0                                 # 往下游尋找較低地面的距離
 WEIR_MIN_M = 20.0
@@ -204,11 +207,11 @@ def lower(s, cap):
     return int(m.sum())
 
 
-def pool(a, m, width, level):
+def pool(a, m, width, level, joint=30.0):
     """堰體上游的水平水面：壩軸往上游 width 公尺、落在河面多邊形內的部分"""
     b = Polygon([*a, *(a + m * width)[::-1]]).buffer(0)
     wet = shapely.union_all([polys[i] for i in ptree.query(b, predicate='intersects') if not poly_lake[i]]).buffer(0)
-    near = Polygon([*a, *(a + m * 30)[::-1]]).buffer(0)     # 緊鄰堰體的部分填滿兩岸之間
+    near = Polygon([*a, *(a + m * joint)[::-1]]).buffer(0)     # 緊鄰堰體的部分填滿兩岸之間
     for q in shapely.get_parts(b.intersection(wet).union(near if wet.intersects(near) else Polygon()).simplify(1.0)):
         if isinstance(q, Polygon) and q.area > 150:
             pools.append([r1(level), [[r1(x), r1(z)] for x, z in q.exterior.coords[:-1]]])
@@ -220,6 +223,9 @@ for site in SITES:
     kind, H = site['kind'], (site['height_m'] or 0) * YSCALE
     a = np.array(site['axis'], float)
     a = arc(a) if kind == 'arch' else resample(a, STEP_M)
+    if kind in ('arch', 'gravity'):
+        size = float(np.hypot(*np.diff(a, axis=0).T).sum())
+        a = a.mean(0) + (a - a.mean(0)) * min(2.0, max(1.0, MIN_LEN_M / size))
     line = LineString(a)
     done.append(line)
     # 1. 上游側：有水位的水庫在哪一邊；沒有水庫的看哪邊地形高
@@ -322,6 +328,7 @@ for site in SITES:
         nat = np.minimum.accumulate([v[2] for v in path])
         # 河床：壩腳取自然地面與官方壩高兩者較高的，往下游以 1.2% 的坡度降到自然地面以下為止
         floor0 = max(crest - (H * FOUND if H else crest - low), low + 0.012 * d[-1])
+        floor0 = min(floor0, crest - (H * FOUND if H else MIN_FACE_M) * 0.8)
         floor = np.maximum(floor0 - 0.012 * d, low)
         end = next((k for k in range(len(path)) if path[k][2] <= floor[k] + 0.5 and k > 1), len(path) - 1)
         px, pz, pf = np.array([start[0], *(v[0] for v in path[:end + 1])]), np.array([start[1], *(v[1] for v in path[:end + 1])]), np.r_[floor0, floor[:end + 1]]
@@ -334,16 +341,28 @@ for site in SITES:
         rear = (D <= 0) & (D > -REAR_M) & (inside == 0)
         qx, qz = (np.where(rear, np.interp(S, f_, a[:, k]) - np.interp(S, f_, nm[:, k]) * 10, g) for k, g in ((0, gx), (1, gz)))
         cap = np.full(gx.shape, np.inf)
-        for (x, z), f in zip(dense, np.interp(td, t_, pf)):
-            cap = np.minimum(cap, f + np.maximum(np.hypot(qx - x, qz - z) - BED_M, 0) * WALL)
+        for (x, z), f, b in zip(dense, np.interp(td, t_, pf), np.interp(td, [0, 90], [NEAR_BED_M, BED_M])):
+            cap = np.minimum(cap, f + np.maximum(np.hypot(qx - x, qz - z) - b, 0) * WALL)
         cap = np.where((D > 0) | rear, cap, np.inf)
         # 壩軸前後一格內：V 形河谷，兩端升到壩頂
         valley = floor0 + (crest - floor0) * np.clip((np.abs(S - length / 2) - half * 0.4) / (length / 2 - half * 0.4), 0, 1) ** 1.15
-        band = (D > -REAR_M) & (D < toe_m + 45) & (inside == 0)
+        band = (D > -REAR_M) & (D < toe_m + 72) & (inside == 0)
         cap = np.where(band, np.minimum(cap, valley), cap)
         changed = lower(s, np.maximum(cap, floor0 - 12))
-        rise = (inside > 0) & (inside < 75) & (np.abs(D) < 40) & ~keep[s] & (h[s] < crest + 2)
+        # 兩端的山坡：一格以內略高於壩頂，再往外才逐漸升高，避免高出許多的格點把地形拉過壩頂
+        side = (inside > 0) & (inside < 110) & (np.abs(D) < REAR_M)
+        changed += lower(s, np.where(side, crest + 2 + np.maximum(inside - 36, 0) * 1.2, np.inf))
+        rise = side & (inside < 75) & (np.abs(D) < 40) & ~keep[s] & (h[s] < crest + 2)
         h[s] = np.where(rise, crest + 2, h[s])
+        # 河面比挖出的河谷寬時，貼在谷壁上的部分切除
+        line_ = LineString(dense)
+        for i in ptree.query(line_.buffer(40), predicate='intersects'):
+            if poly_lake[i]:
+                continue
+            q = polys[i].representative_point()
+            for v in shapely.get_parts(polys[i].intersection(line_.buffer(170, cap_style='flat')).difference(line_.buffer(40))):
+                if isinstance(v, Polygon) and v.area > 100:
+                    cuts.append([r1(q.x), r1(q.y), round(polys[i].area), [[r1(x), r1(z)] for x, z in v.simplify(0.5).exterior.coords[:-1]]])
         # 兩端埋進山坡
         ends = []
         for i in (0, -1):
@@ -404,6 +423,10 @@ for site in SITES:
                 hit = [lake] if lake in hit or polys[lake].distance(b) < 1 else hit
             for i in hit[:1] if hit else []:
                 q = polys[i].representative_point()
+                # 水面邊緣與補上的範圍之間的窄縫一併填滿，否則壩前會露出一條湖底
+                zone = band(0, 170 * sg)
+                part = [v for v in shapely.get_parts(polys[i].union(b).buffer(20).buffer(-20).intersection(zone).union(b)) if v.intersects(b)]
+                b = max(part, key=lambda v: v.area).simplify(1.0) if kind in ('arch', 'gravity') and part else b
                 fills.append([r1(q.x), r1(q.y), round(polys[i].area), [[r1(x), r1(z)] for x, z in b.exterior.coords[:-1]]])
         if lake is not None:
             b = strip(0, -60 if kind != 'earth' else -30)
@@ -445,6 +468,12 @@ for k, g in zip(t.column('class').to_pylist(), t.column('geometry').to_pylist())
         river = wet.mean() > 0.4 or any(streams[i].crosses(g) for i in stree.query(g, predicate='intersects'))
         if not river or (ground(p[:, 0], p[:, 1]) < 0.5).any():
             continue
+        if wet.mean() > 0.4:          # 兩端伸進岸上的部分裁掉，只留一個取樣間距接岸
+            k = np.flatnonzero(wet)
+            i, j = max(k[0] - 1, 0), min(k[-1] + 2, len(p))
+            p, wet = p[i:j], wet[i:j]
+            if len(p) < 3:
+                continue
         m = normals(p)
         up = np.median(ground(*(p + m * 70).T)) - np.median(ground(*(p - m * 70).T))
         if up < 0:
@@ -455,7 +484,7 @@ for k, g in zip(t.column('class').to_pylist(), t.column('geometry').to_pylist())
         below = ground(*(p - m * 8).T)
         tail = min(float(np.median(below[wet] if wet.mean() > 0.4 else below)), base) + 0.35      # 下游水面的大約高度
         weirs.append([r1(base + WEIR_H), r1(min(y.min(), float(ground(*(p - m * 14).T).min())) - 0.8), r1(tail), *(r1(v) for v in q.reshape(-1))])
-        pool(p, m, 45.0, base + WEIR_H - 0.25)
+        pool(p, m, 45.0, base + WEIR_H - 0.25, 5.0)
 print('其餘堰體', len(weirs), '合計長度', round(sum(LineString(np.reshape(w[3:], (-1, 2))).length for w in weirs)), 'm', flush=True)
 
 # ---- 水位：補上原本沒有的；地形降低後，壩下游的水池跟著降低 ----
