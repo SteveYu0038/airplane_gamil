@@ -112,10 +112,25 @@ test('踏板與轉向手輪：右舵時右踏板往前、左踏板往後，手�
   assert.ok(Math.abs(tipWorld(wheel).x) < 1e-6 && Math.abs(tipWorld(left).z - 0.16) < 1e-6, '離地且無輸入時回中');
 });
 
-test('A320 座艙沒有踏板與手輪節點時不列為缺件', () => {
+test('反推展開時推力桿由慢車往後移；停留煞車手柄順時針轉到 ON、解除後轉回', () => {
+  const root = new THREE.Group();
+  const P = 'T_Cockpit_';
+  const thrust = lever(root, `${P}ThrustLever_L`, new THREE.Vector3(0, 0.17, 0), -50, 25);
+  const park = lever(root, `${P}ParkBrake`, new THREE.Vector3(0, 0, -0.02), -90, 0);
+  const ctl = createCockpitControls(root, P, []);
+  ctl.update(physicsState({ reverserPosition: 1, parkingBrake: true }), null, 10);
+  const z = tipWorld(thrust).z;
+  assert.ok(Math.abs(z - 0.17 * Math.sin((20 * Math.PI) / 180)) < 1e-6, `推力桿 z=${z}`);
+  assert.ok(tipWorld(park).x > 0.0199, `手柄前端應轉到右側 x=${tipWorld(park).x}`);
+  ctl.update(physicsState({ throttle: 1, reverserPosition: 0, parkingBrake: false }), null, 10);
+  assert.ok(tipWorld(thrust).z < -0.11, '全推力時推力桿往前');
+  assert.ok(Math.abs(tipWorld(park).x) < 1e-6, '解除後回到 OFF');
+});
+
+test('A320 座艙沒有踏板、手輪與停留煞車手柄節點時不列為缺件', () => {
   const missing: string[] = [];
   createCockpitControls(new THREE.Group(), 'T_Cockpit_', missing);
-  assert.ok(missing.length > 0 && !missing.some((n) => /RudderPedal|Tiller/.test(n)), missing.join('、'));
+  assert.ok(missing.length > 0 && !missing.some((n) => /RudderPedal|Tiller|ParkBrake/.test(n)), missing.join('、'));
 });
 
 test('A350-1000 v41：踏板與轉向手輪各自成件，鉸鏈有行程', () => {
