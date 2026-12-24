@@ -1,3 +1,4 @@
+import { nodeLevel } from './roadBench';
 import { KIND_STYLE, RoadKind, type BridgePier, type CulvertWall, type RoadLine } from './roadTiles';
 
 /**
@@ -19,6 +20,8 @@ const FASCIA_M = 0.9;
 const CHECK_STEP_M = 20;
 /** 端點高度修正的影響長度（m） */
 const END_BLEND_M = 60;
+/** 橋頭高度的最大修正量（m）：坡地上節點取靠山側的地面，與離線資料的差距較大 */
+const MAX_FIX_M = 12;
 
 export interface SolidSink {
   pos: number[];
@@ -38,28 +41,30 @@ export function lineDistances(pts: ArrayLike<number>): Float64Array {
 }
 
 /**
- * 橋面高度：回傳「沿線距離 → 海拔」。接地的一端修正為畫面上的地面高度
- * （遠處地形較粗時與離線取樣略有差異），修正量在 60 m 內漸減為 0。
+ * 橋面高度：回傳「沿線距離 → 海拔」。接地的一端修正為節點的路面高度（畫面上的地面；坡地上與引道的路基同高）
+ * （遠處地形較粗時與離線取樣略有差異），修正量在 60 m（短橋為橋長）內漸減為 0。
  */
 export function deckProfile(line: RoadLine, surface: (x: number, z: number) => number, d = lineDistances(line.pts)): (s: number) => number {
   const n = d.length;
   const total = d[n - 1];
   const y = line.y;
   const p = line.pts;
-  const g0 = surface(p[0], p[1]);
-  const g1 = surface(p[n * 2 - 2], p[n * 2 - 1]);
+  const g0 = nodeLevel(surface, p[0], p[1], line.nodeHalf?.[0] ?? 0, true).y;
+  const g1 = nodeLevel(surface, p[n * 2 - 2], p[n * 2 - 1], line.nodeHalf?.[1] ?? 0, true).y;
   if (!y) return (s) => g0 + ((g1 - g0) * s) / (total || 1);
   const ends = line.ends ?? 0;
-  const fix = (g: number, h: number) => Math.max(-6, Math.min(6, g - h));
+  const fix = (g: number, h: number) => Math.max(-MAX_FIX_M, Math.min(MAX_FIX_M, g - h));
   const c0 = ends & 1 ? fix(g0, y[0]) : 0;
   const c1 = ends & 2 ? fix(g1, y[n - 1]) : 0;
+  // 短橋的修正範圍不超過橋長，另一端的修正量才不會疊加到這一端
+  const blend = Math.min(END_BLEND_M, total || 1);
   let k = 1;
   return (s) => {
     if (s < d[k - 1]) k = 1;
     while (k < n - 1 && s > d[k]) k++;
     const len = d[k] - d[k - 1];
     const f = len > 0 ? Math.max(0, Math.min(1, (s - d[k - 1]) / len)) : 0;
-    return y[k - 1] + (y[k] - y[k - 1]) * f + c0 * Math.max(0, 1 - s / END_BLEND_M) + c1 * Math.max(0, 1 - (total - s) / END_BLEND_M);
+    return y[k - 1] + (y[k] - y[k - 1]) * f + c0 * Math.max(0, 1 - s / blend) + c1 * Math.max(0, 1 - (total - s) / blend);
   };
 }
 
@@ -75,9 +80,10 @@ export function splitLine(line: RoadLine, maxM: number): RoadLine[] {
   let from = 0;
   let ends = (line.ends ?? 0) & 1;
   const j = line.joint;
+  const nh = line.nodeHalf;
   const flush = (last: number, end = false) => {
     const joint = j && new Float32Array([out.length ? 0 : j[0], out.length ? 0 : j[1], end ? j[2] : 0, end ? j[3] : 0]);
-    out.push({ kind: line.kind, bridge: true, pts: new Float32Array(pts), y: new Float32Array(ys), ends: ends | last, joint, airfield: line.airfield });
+    out.push({ kind: line.kind, bridge: true, pts: new Float32Array(pts), y: new Float32Array(ys), ends: ends | last, joint, nodeHalf: nh && [out.length ? 0 : nh[0], end ? nh[1] : 0], airfield: line.airfield });
     ends = 0;
   };
   for (let i = 1; i < n; i++) {

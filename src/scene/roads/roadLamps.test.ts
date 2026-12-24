@@ -8,7 +8,7 @@ import { KIND_STYLE, RoadKind, buildRibbon, type RibbonSink, type RoadLine } fro
 const RECT = { minX: -500, maxX: 500, minZ: -500, maxZ: 500 };
 const road = (kind: number, pts: number[], extra: Partial<RoadLine> = {}): RoadLine => ({ kind, bridge: false, pts: new Float32Array(pts), ...extra }) as RoadLine;
 
-function place(lines: RoadLine[], id = 0, opt: { cover?: number; trims?: [number, number]; ctx?: Partial<LampContext>; deck?: (s: number) => number } = {}) {
+function place(lines: RoadLine[], id = 0, opt: { cover?: number; trims?: [number, number]; ctx?: Partial<LampContext>; deck?: (s: number) => number | null } = {}) {
   const mask = new RoadMask().reset(RECT);
   lines.forEach((l, i) => mask.paint(l, i));
   const sink = createLampSink();
@@ -81,4 +81,10 @@ test('跑道淨空與場地範圍內不設燈；鄰格的燈不重複', () => {
   const left = place([line], 0, { ctx: { rect: { ...RECT, maxX: 0 } } }).rows.length;
   const right = place([line], 0, { ctx: { rect: { ...RECT, minX: 0 } } }).rows.length;
   assert.equal(left + right, 10);
+});
+
+test('坡地道路的燈桿立在路面高度；隧道內不設燈', () => {
+  const ln = road(RoadKind.primary, [-150, 0, 150, 0]);
+  const { rows } = place([ln], 0, { deck: (s) => (s > 100 && s < 200 ? null : 9) });
+  assert.ok(rows.length > 0 && rows.every((r) => r[1] === 9 && Math.abs(r[0]) >= 50));
 });

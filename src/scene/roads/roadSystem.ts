@@ -19,6 +19,7 @@ import { useWaterSkyLight } from '../atmosphere/skyLight';
 import type { TreeObstacles } from '../vegetation/vegetationSystem';
 import { BridgeSystem } from './bridgeSystem';
 import { LAMP_WARM_GLSL, LAMP_WHITE_GLSL, LANE_LAMPS_M, RoadLampSystem } from './roadLampSystem';
+import { BenchPlanner, STREAM_MAX, steepWater } from './roadBench';
 import { LAMP_AT_GLSL } from './roadLamps';
 import { DARK_LIT, DARK_SPARSE, DarkGrid, JUNCTION_LAMP_M, SPARSE_EVERY, SPARSE_PHASE, hasLamps, lampWhite, roadDark } from './roadLight';
 import { deckProfile, lineDistances } from './bridgeMesh';
@@ -101,6 +102,8 @@ interface TileState {
   junctions: JunctionPlanner | null;
   /** 夜間道路的明暗分區 */
   dark: DarkGrid | null;
+  /** 坡地道路的路基 */
+  bench: BenchPlanner | null;
   meshes: Record<Tier, TileMeshes | null>;
   dirty: Record<Tier, boolean>;
   builtAt: Record<Tier, number>;
@@ -588,6 +591,7 @@ export class RoadSystem implements TreeObstacles {
       this.lamps.markDirty(r);
       for (const t of this.tiles.values()) {
         if (r.maxX < t.rect.minX || r.minX > t.rect.maxX || r.maxZ < t.rect.minZ || r.minZ > t.rect.maxZ) continue;
+        t.bench?.reset(r);
         for (const tier of TIERS) if (t.meshes[tier]) t.dirty[tier] = true;
       }
     });
@@ -716,6 +720,7 @@ export class RoadSystem implements TreeObstacles {
           data: null,
           junctions: null,
           dark: null,
+          bench: null,
           meshes: { a: null, b: null, c: null },
           dirty: { a: false, b: false, c: false },
           builtAt: { a: -1e9, b: -1e9, c: -1e9 },
@@ -743,6 +748,7 @@ export class RoadSystem implements TreeObstacles {
         }
         t.data = data;
         t.dark = new DarkGrid(t.rect);
+        t.bench = new BenchPlanner(t.rect, (x, z) => this.groundAt(x, z));
         t.junctions = new JunctionPlanner(data.lines);
         t.status = 'planning';
         // 機場場站與主機場平台不鋪路：分塊 6 km 內有機場才逐點檢查（省下大部分呼叫）
@@ -766,6 +772,7 @@ export class RoadSystem implements TreeObstacles {
           t.data = null;
           t.junctions = null;
           t.dark = null;
+          t.bench = null;
           t.status = 'idle';
           this.bridges.removeTile(t.key);
           this.lamps.removeTile(t.key);
@@ -825,8 +832,8 @@ export class RoadSystem implements TreeObstacles {
       this.scanTimer = 0;
       const { approaches, trims } = t.junctions!.plan!;
       const skip = this.skipOf(t).road;
-      this.bridges.addTile(t.key, t.rect, t.data!, approaches.map((i) => lines[i]), skip);
-      this.lamps.addTile(t.key, t.rect, lines, trims, t.dark!, skip);
+      this.bridges.addTile(t.key, t.rect, t.data!, approaches.map((i) => lines[i]), t.bench!, skip);
+      this.lamps.addTile(t.key, t.rect, lines, trims, t.dark!, skip, t.bench!);
     }
     return true;
   }
@@ -878,8 +885,17 @@ export class RoadSystem implements TreeObstacles {
         const water = style.group === 'water';
         // 河道中心線在水面多邊形內時不重複鋪
         const inArea = water && data.areas.length ? tileWaterMask(data) : null;
-        const skipLine = inArea ? (x: number, z: number) => inArea(x, z) || (skipAt?.(x, z) ?? false) : skipAt;
-        buildRibbon(sink, ln.pts, style.widthM, ln.kind, WATER_STEP_M, (x, z) => height(x, z), { skip: skipLine, drape: true, joint: ln.joint, gridM: water ? 0 : TERRAIN_GRID_M, gridAt: this.terrain.gridOrigin(ln.pts[0], ln.pts[1]), ...light });
+        const bench = job.tile.bench!;
+        const falls = water && bench.steeper(ln.pts, STREAM_MAX) ? steepWater(ln.pts, height) : [];
+        const level = water ? null : bench.of(ln);
+        const gone = falls.length || level?.tunnels.length;
+        const skipLine =
+          inArea || gone
+            ? (x: number, z: number, s: number) => (inArea?.(x, z) ?? false) || (skipAt?.(x, z) ?? false) || (level?.inTunnel(s) ?? false) || falls.some(([a, b]) => s > a && s < b)
+            : skipAt;
+        // 坡地上的道路取水平的路基高度，其餘貼地
+        const at = level ? (x: number, z: number, t: number) => level.edge(t * level.total, height(x, z)) : height;
+        buildRibbon(sink, ln.pts, level ? (s) => level.width(s) : style.widthM, ln.kind, WATER_STEP_M, at, { skip: skipLine, drape: true, joint: ln.joint, gridM: water ? 0 : TERRAIN_GRID_M, gridAt: this.terrain.gridOrigin(ln.pts[0], ln.pts[1]), ...light });
       }
       if (style.group !== 'water' && job.tier !== 'c') {
         const d = lineDistances(ln.pts);

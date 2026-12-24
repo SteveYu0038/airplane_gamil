@@ -130,7 +130,7 @@ export interface LampContext {
  * 沿一條道路放置路燈。trimA、trimB 為起點與終點側不畫車道線的長度（m；大於 0 表示該端是路口或匯入處），
  * deck 為橋面高度（沿線距離 → 海拔；平面道路不給）。
  */
-export function placeLamps(sink: LampSink, ln: RoadLine, id: number, ctx: LampContext, trimA = 0, trimB = 0, deck?: (s: number) => number): void {
+export function placeLamps(sink: LampSink, ln: RoadLine, id: number, ctx: LampContext, trimA = 0, trimB = 0, deck?: (s: number) => number | null): void {
   const { kind } = ln;
   if (!hasLamps(kind) || (ln.airfield && kind === RoadKind.minor)) return;
   const p = ln.pts;
@@ -151,7 +151,10 @@ export function placeLamps(sink: LampSink, ln: RoadLine, id: number, ctx: LampCo
       const bx = x - dz * off * s;
       const bz = z + dx * off * s;
       const ground = ctx.surface(bx, bz);
-      const y = deck ? Math.max(deck(v), ground) : ground;
+      const road = deck ? deck(v) : ground;
+      // 隧道內
+      if (road === null) return;
+      const y = Math.max(road, ground);
       if (ctx.mask.blocked(bx, bz, id, y - ground > ELEVATED_M)) continue;
       if (ctx.skip(bx, bz, height)) return;
       out.push(bx, y, bz, dz * s, -dx * s, kind, white);

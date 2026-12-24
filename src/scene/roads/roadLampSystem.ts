@@ -3,6 +3,7 @@ import { isInAnyRunwayCorridor, type WorldRect } from '../../sim/terrainData';
 import { FOG_EXTINCTION_GLSL, fogAP } from '../atmosphere/aerialFog';
 import { nightUniforms } from '../night/nightLights';
 import { deckProfile, lineDistances } from './bridgeMesh';
+import type { BenchPlanner } from './roadBench';
 import { TRIMS } from './roadJunctions';
 import { hasLamps, isLaneKind, lampHeight, type DarkGrid } from './roadLight';
 import { LAMP_STRIDE, RoadMask, createLampSink, lampArm, placeLamps, type LampSink } from './roadLamps';
@@ -45,6 +46,7 @@ interface Tile {
   trims: Uint8Array;
   dark: DarkGrid;
   skip?: (x: number, z: number) => boolean;
+  bench?: BenchPlanner;
   cells: Cell[];
 }
 interface Job {
@@ -237,7 +239,7 @@ export class RoadLampSystem {
     this.scanTimer = 0;
   }
 
-  addTile(key: string, rect: WorldRect, lines: readonly RoadLine[], trims: Uint8Array, dark: DarkGrid, skip?: (x: number, z: number) => boolean): void {
+  addTile(key: string, rect: WorldRect, lines: readonly RoadLine[], trims: Uint8Array, dark: DarkGrid, skip?: (x: number, z: number) => boolean, bench?: BenchPlanner): void {
     const sx = (rect.maxX - rect.minX) / CELLS;
     const sz = (rect.maxZ - rect.minZ) / CELLS;
     const cells: Cell[] = Array.from({ length: CELLS * CELLS }, (_, n) => {
@@ -245,7 +247,7 @@ export class RoadLampSystem {
       const minZ = rect.minZ + Math.floor(n / CELLS) * sz;
       return { rect: { minX, maxX: minX + sx, minZ, maxZ: minZ + sz }, lamps: null, main: 0, points: null, dirty: false, builtAt: -1e9 };
     });
-    this.tiles.set(key, { key, rect, lines, trims, dark, skip, cells });
+    this.tiles.set(key, { key, rect, lines, trims, dark, skip, bench, cells });
     this.scanTimer = 0;
   }
 
@@ -355,7 +357,8 @@ export class RoadLampSystem {
       const id = near[job.next++];
       const ln = tile.lines[id];
       const o = id * TRIMS;
-      const deck = ln.bridge ? deckProfile(ln, this.surface, lineDistances(ln.pts)) : undefined;
+      const bench = tile.bench?.of(ln);
+      const deck = ln.bridge ? deckProfile(ln, this.surface, lineDistances(ln.pts)) : bench ? (s: number) => (bench.inTunnel(s) ? null : bench.level(s)) : undefined;
       placeLamps(job.sink, ln, id, ln.airfield ? onField : ctx, tile.trims[o + 1], tile.trims[o + 4], deck);
       if (performance.now() - t0 > budgetMs) return false;
     }

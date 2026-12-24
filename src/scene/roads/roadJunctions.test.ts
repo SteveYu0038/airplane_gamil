@@ -103,3 +103,17 @@ test('可分幀執行，結果相同', () => {
   assert.ok(calls > 3);
   assert.deepEqual([...p.plan!.order], plan(lines).order);
 });
+
+test('節點資料：兩側共用最寬道路的半寬，沒有相接的一端與接橋梁的一端另外標記', () => {
+  const lines = [
+    line(RoadKind.primary, -100, 0, 0, 0),
+    line(RoadKind.residential, 0, 0, 0, 80),
+    { ...line(RoadKind.primary, 0, 0, 100, 0), bridge: true, y: new Float32Array([10, 10]) },
+  ];
+  plan(lines);
+  assert.deepEqual(lines[0].nodeHalf, [5, 5]);
+  assert.deepEqual(lines[1].nodeHalf, [5, 2.25]);
+  assert.deepEqual(lines.map((l) => l.open), [1, 2, 2]);
+  // 橋梁不收窄，相接的一端也不收窄；巷道自己的一端沒有可收窄的道路
+  assert.deepEqual(lines.map((l) => l.nodeWide), [2, 3, 3]);
+});
