@@ -1,7 +1,7 @@
 import { getAirports, getWorldBaseUrl, loadTilesAround, sampleTerrainHeight, type WorldRect } from '../../sim/terrainData';
 import { airfieldPlan } from '../../sim/airfield';
 import { airfieldLines, clearPonds } from './airfieldRoads';
-import { areaMask, parseRoadTile, type RoadTile } from './roadTiles';
+import { areaMask, parseRoadTile, parseSignals, type RoadTile } from './roadTiles';
 
 /**
  * V5 道路分塊的共用載入與快取（道路網格與城市沿街配置共用，同一分塊只下載一次）。
@@ -22,11 +22,26 @@ export interface RoadManifest {
 const MAIN_DIR = 'roads/v06';
 /** 金門縣與澎湖縣的道路資料；分塊方式與原點同本島，鍵值不重複 */
 const ISLANDS_DIR = 'roads/islands_v02';
+/** 設有號誌的節點（全島與離島一個檔案），需要時才下載 */
+const SIGNALS_FILE = 'signals_v01.bin';
 
 const MAX_CACHED = 24;
 let manifestPromise: Promise<RoadManifest | null> | null = null;
 let manifestBase: string | null = null;
 const cache = new Map<string, Promise<RoadTile | null>>();
+let signalsPromise: Promise<Map<string, Int16Array> | null> | null = null;
+
+/** 讀不到時道路照常顯示，只是沒有號誌；下一個分塊再試一次 */
+function loadSignals(base: string): Promise<Map<string, Int16Array> | null> {
+  signalsPromise ??= fetch(`${base}${SIGNALS_FILE}`)
+    .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`HTTP ${r.status}`))))
+    .then(parseSignals)
+    .catch(() => {
+      signalsPromise = null;
+      return null;
+    });
+  return signalsPromise;
+}
 
 /** 道路分塊清單；沒有道路資料（舊版世界資料、測試）時為 null */
 export function loadRoadManifest(): Promise<RoadManifest | null> {
@@ -35,6 +50,7 @@ export function loadRoadManifest(): Promise<RoadManifest | null> {
   if (!manifestPromise || manifestBase !== base) {
     manifestBase = base;
     cache.clear();
+    signalsPromise = null;
     const read = (dir: string) =>
       fetch(`${base}${dir}/manifest.json`)
         .then((r) => (r.ok ? (r.json() as Promise<RoadManifest>) : null))
@@ -99,11 +115,14 @@ export function loadRoadTile(m: RoadManifest, key: string): Promise<RoadTile | n
   const base = getWorldBaseUrl();
   if (base === null || !m.tiles.includes(key)) return Promise.resolve(null);
   const { cx, cz } = tileCenter(m, key);
-  const p = fetch(`${base}${m.folders?.[key] ?? MAIN_DIR}/r_${key}.bin`)
-    .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`HTTP ${r.status}`))))
-    .then((buf) => {
+  const roads = fetch(`${base}${m.folders?.[key] ?? MAIN_DIR}/r_${key}.bin`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`HTTP ${r.status}`))));
+  const p = Promise.all([roads, loadSignals(base)])
+    .then(([buf, signals]) => {
       const h = m.tile_size_m / 2;
-      return withAirfield(parseRoadTile(buf, cx, cz, m.unit_m), { minX: cx - h, maxX: cx + h, minZ: cz - h, maxZ: cz + h }, true);
+      const tile = parseRoadTile(buf, cx, cz, m.unit_m);
+      const at = signals?.get(key);
+      if (at) tile.signals = Float32Array.from(at, (v, i) => (i % 2 ? cz : cx) + v * m.unit_m);
+      return withAirfield(tile, { minX: cx - h, maxX: cx + h, minZ: cz - h, maxZ: cz + h }, true);
     })
     .catch(() => {
       cache.delete(key);

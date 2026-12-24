@@ -10,6 +10,8 @@
  * 座標單位 unit_m（0.5 m），相對分塊中心。kind 的 0x80 位元為橋梁。
  */
 
+import type { SignalArm } from './signalPlan';
+
 export const BRIDGE_FLAG = 0x80;
 
 /** 夜間明暗程度寫入頂點屬性「道路類別」的小數部分：kind + dark × DARK_PACK，仍可用四捨五入取回類別 */
@@ -90,6 +92,8 @@ export interface RoadLine {
   lanes?: number;
   /** 機場外環、巡場與聯外道路（airfieldRoads.ts）：可以鋪在機場範圍內 */
   airfield?: boolean;
+  /** 起點側與終點側的號誌路口（停止線、行人穿越道與時相），由 signalPlan.ts 填入 */
+  signals?: [SignalArm | undefined, SignalArm | undefined];
 }
 export interface BridgePier {
   x: number;
@@ -120,6 +124,8 @@ export interface RoadTile {
   areas: WaterArea[];
   piers: BridgePier[];
   walls?: CulvertWall[];
+  /** 設有號誌的節點（世界座標 x, z, …，與線的端點相同） */
+  signals?: Float32Array;
 }
 
 /** 解析一個分塊；cx, cz 為分塊中心，unit 為座標單位（m） */
@@ -179,6 +185,22 @@ export function parseRoadTile(buf: ArrayBuffer, cx: number, cz: number, unit: nu
     areas.push({ kind: k & ~BRIDGE_FLAG, verts, index, level, ...(flag === 2 ? { open: true } : {}) });
   }
   return { lines, areas, piers };
+}
+
+/** 解析號誌節點（world/signals_v01.bin，由 tools/world/build_signals_v01.py 產生）：分塊鍵值 → 相對分塊中心的座標（0.5 m） */
+export function parseSignals(buf: ArrayBuffer): Map<string, Int16Array> {
+  const dv = new DataView(buf);
+  const magic = String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3));
+  if (magic !== 'SG01') throw new Error(`號誌資料格式不符：${magic}`);
+  const n = dv.getUint32(4, true);
+  const out = new Map<string, Int16Array>();
+  let o = 8 + n * 8;
+  for (let i = 0; i < n; i++) {
+    const count = dv.getUint32(12 + i * 8, true);
+    out.set(`${dv.getInt16(8 + i * 8, true)}_${dv.getInt16(10 + i * 8, true)}`, new Int16Array(buf, o, count * 2));
+    o += count * 4;
+  }
+  return out;
 }
 
 /** 帶狀網格輸出（追加寫入，呼叫端預先估計容量或用動態陣列） */

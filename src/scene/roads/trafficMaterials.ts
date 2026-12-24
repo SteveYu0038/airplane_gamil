@@ -3,7 +3,8 @@ import { applyFarShadow } from '../engine/farShadow';
 import { FOG_EXTINCTION_GLSL, fogAP } from '../atmosphere/aerialFog';
 import { nightUniforms } from '../night/nightLights';
 import { sunState } from '../atmosphere/sunState';
-import { END_FADE_M } from './trafficPlan';
+import { BRAKE_ON_M, FLOW_DT_S, FLOW_PER_CYCLE } from './signalFlow';
+import { END_FADE_M, FLOW_CODE } from './trafficPlan';
 
 /**
  * 道路車流的材質與著色器。遠處車輛、車燈、地面光斑與車底陰影的位置由顯示卡計算，
@@ -12,6 +13,8 @@ import { END_FADE_M } from './trafficPlan';
 
 /** 路線資料貼圖的寬度（點） */
 export const PATH_TEX_W = 1024;
+/** 號誌車道表格每列的數值個數；貼圖每個像素存 4 個（three.js 的局部更新只支援 RGBA） */
+export const TABLE_ROW = 1024;
 /** 路面網格依距離抬高的量（roadSystem.ts 的路面著色器），車輛一起抬高才不會陷進路面 */
 export const ROAD_LIFT_M = 0.18;
 export const ROAD_LIFT_PER_M = 0.0007;
@@ -23,6 +26,8 @@ const CONTACT_M = 1600;
 export interface TrafficUniforms {
   /** 循環時間（秒） */
   uTime: { value: number };
+  /** 號誌時鐘：週期計數、週期內的秒數 */
+  uClock: { value: THREE.Vector2 };
   /** 時段的車流量（timeFactor） */
   uFlow: { value: number };
   /** 近處車輛（實體模型）、遠處車輛與車燈的顯示距離（m） */
@@ -41,12 +46,14 @@ attribute vec4 aCar;   // 車速、橫向位置、出現門檻、半軸距
 attribute vec4 aBody;  // 長、寬、高、車種
 attribute vec4 aTint;  // 車色、沿線是否全線設路燈
 uniform highp sampler2D uPath;
+uniform highp sampler2D uTable; // 號誌車道的時間 → 位置表格（signalFlow.ts）
 uniform float uTime;
+uniform vec2 uClock;
 uniform float uFlow;
 uniform float uNearM;
 uniform float uFarM;
 vec3 tfC, tfD, tfR, tfU;
-float tfScale, tfDist;
+float tfScale, tfDist, tfBrake;
 vec4 tfPoint(float i) {
   int k = int(aRoute.x + i + 0.5);
   return texelFetch(uPath, ivec2(k % ${PATH_TEX_W}, k / ${PATH_TEX_W}), 0);
@@ -56,11 +63,37 @@ vec3 tfAt(float d, float st) {
   float i = min(floor(f), aRoute.y - 1.0);
   return mix(tfPoint(i).xyz, tfPoint(i + 1.0).xyz, f - i);
 }
+float tfCell(float k, float last) {
+  int i = int(aRoute.w + clamp(k, 0.0, last) + 0.5);
+  return texelFetch(uTable, ivec2((i % ${TABLE_ROW}) / 4, i / ${TABLE_ROW}), 0)[i % 4];
+}
+/** 查表得到沿行車方向的位置，與 signalFlow.ts 的 flowAt 相同 */
+float tfFlow(float code) {
+  float lap = floor(code / 16.0);
+  float span = code - lap * 16.0;
+  float last = span * ${FLOW_PER_CYCLE.toFixed(1)} - 1.0;
+  float f = mod(uClock.x + lap, span) * ${FLOW_PER_CYCLE.toFixed(1)} + uClock.y / ${FLOW_DT_S.toFixed(2)};
+  float i = min(last, floor(f));
+  float a = tfCell(i - 1.0, last), b = tfCell(i, last), c = tfCell(i + 1.0, last), d = tfCell(i + 2.0, last);
+  float p = b - a, q = c - b, r = d - c;
+  float m0 = p * q > 0.0 ? 2.0 * p * q / (p + q) : 0.0;
+  float m1 = q * r > 0.0 ? 2.0 * q * r / (q + r) : 0.0;
+  float g = f - i, h = g * g;
+  tfBrake = r - p < -${BRAKE_ON_M.toFixed(2)} || (q < 3.0 && r < q + 0.6) ? 1.0 : 0.0;
+  return b + q * (3.0 - 2.0 * g) * h + m0 * (g - 2.0 * h + h * g) + m1 * (h * g - h);
+}
 /** 車輛中心（相對分塊中心）、車頭方向、右側、上方與縮放；eye 為相機的世界座標 */
 void tfPose(vec3 eye) {
   float total = aRoute.z;
   float st = total / aRoute.y;
-  float s = mod(aRoute.w + aCar.x * uTime, total);
+  float s;
+  tfBrake = 0.0;
+  if (abs(aCar.x) >= ${FLOW_CODE.toFixed(1)}) {
+    s = tfFlow(abs(aCar.x) - ${FLOW_CODE.toFixed(1)});
+    if (aCar.x < 0.0) s = total - s;
+  } else s = mod(aRoute.w + aCar.x * uTime, total);
+  float inner = min(s, total - s);
+  s = clamp(s, 0.0, total);
   vec3 a = tfAt(max(0.0, s - aCar.w), st);
   vec3 b = tfAt(min(total, s + aCar.w), st);
   tfD = normalize((b - a) * sign(aCar.x));
@@ -72,7 +105,7 @@ void tfPose(vec3 eye) {
   tfR = normalize(vec3(-tfD.z, 0.0, tfD.x));
   tfU = cross(tfR, tfD);
   tfC = (a + b) * 0.5 + tfR * (aCar.y * wide);
-  tfScale = clamp(min(s, total - s) / ${END_FADE_M.toFixed(1)}, 0.0, 1.0) * mix(shown.x, shown.y, f);
+  tfScale = clamp(inner / ${END_FADE_M.toFixed(1)}, 0.0, 1.0) * mix(shown.x, shown.y, f);
   tfDist = length((modelMatrix * vec4(tfC, 1.0)).xyz - eye);
   tfC.y += ${ROAD_LIFT_M.toFixed(2)} + tfDist * ${ROAD_LIFT_PER_M};
 }`;
@@ -98,7 +131,7 @@ vec3 tfStreetLight(vec3 color, vec3 n) {
   return min(color, vec3(0.16)) * vec3(1.0, 0.82, 0.60) * (0.25 + 0.75 * max(up, 0.0));
 }`;
 
-export type TileUniforms = TrafficUniforms & { uPath: { value: THREE.Texture | null } };
+export type TileUniforms = TrafficUniforms & { uPath: { value: THREE.Texture | null }; uTable: { value: THREE.Texture | null } };
 
 /** 近處車輛：aPart 決定車漆、玻璃、燈；車漆乘上每輛車的顏色 */
 export function createVehicleMaterial(): THREE.MeshStandardMaterial {
@@ -107,18 +140,19 @@ export function createVehicleMaterial(): THREE.MeshStandardMaterial {
   mat.onBeforeCompile = (s) => {
     s.uniforms.uNight = nightUniforms.uNight;
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aPart;\nattribute vec4 aTint;\nvarying float vPart;\nvarying float vLit;\nvarying vec3 vTDWorld;\nvarying vec3 vTDNormal;')
+      .replace('#include <common>', '#include <common>\nattribute float aPart;\nattribute vec4 aTint;\nvarying float vPart;\nvarying float vLit;\nvarying float vBrake;\nvarying vec3 vTDWorld;\nvarying vec3 vTDNormal;')
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
         vPart = aPart;
-        vLit = aTint.w;
+        vBrake = floor(aTint.w * 0.5);
+        vLit = aTint.w - vBrake * 2.0;
         vColor.rgb *= aPart < 0.5 ? aTint.rgb : vec3(1.0);
         vTDWorld = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz;
         vTDNormal = mat3(modelMatrix) * mat3(instanceMatrix) * normal;`
       );
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying float vPart;\nvarying float vLit;\nvarying vec3 vTDWorld;\nvarying vec3 vTDNormal;\nuniform float uNight;\n${STREET_LIGHT_GLSL}`)
+      .replace('#include <common>', `#include <common>\nvarying float vPart;\nvarying float vLit;\nvarying float vBrake;\nvarying vec3 vTDWorld;\nvarying vec3 vTDNormal;\nuniform float uNight;\n${STREET_LIGHT_GLSL}`)
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
@@ -129,11 +163,13 @@ export function createVehicleMaterial(): THREE.MeshStandardMaterial {
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
         totalEmissiveRadiance += tfStreetLight(diffuseColor.rgb, normal) * vLit * uNight;
-        totalEmissiveRadiance += uNight * (part > 3.5 ? vec3(1.7, 0.07, 0.04) : part > 2.5 ? vec3(5.0, 4.7, 4.1) : vec3(0.0));`
+        totalEmissiveRadiance += uNight * (part > 3.5 ? vec3(1.7, 0.07, 0.04) : part > 2.5 ? vec3(5.0, 4.7, 4.1) : vec3(0.0));
+        // 煞車燈：白天也看得到
+        totalEmissiveRadiance += step(3.5, part) * vBrake * vec3(1.6, 0.05, 0.03);`
       );
     applyFarShadow(s);
   };
-  mat.customProgramCacheKey = () => 'traffic-vehicle-r6m';
+  mat.customProgramCacheKey = () => 'traffic-vehicle-r6p';
   return mat;
 }
 
@@ -181,7 +217,7 @@ export function createFarMaterial(u: TileUniforms): THREE.MeshStandardMaterial {
       );
     applyFarShadow(s);
   };
-  mat.customProgramCacheKey = () => 'traffic-far-r6m';
+  mat.customProgramCacheKey = () => 'traffic-far-r6p';
   return mat;
 }
 
@@ -194,7 +230,7 @@ export function createDepthMaterial(u: TileUniforms): THREE.MeshDepthMaterial {
       .replace('#include <common>', `#include <common>\nuniform vec3 uCam;\n${POSE_GLSL}\n${BODY_GLSL}`)
       .replace('#include <begin_vertex>', `tfPose(uCam);\ntfScale *= step(tfDist, ${CAST_M.toFixed(1)});\nvec3 transformed = tfBody(position, 0.95);`);
   };
-  mat.customProgramCacheKey = () => 'traffic-depth-r6m';
+  mat.customProgramCacheKey = () => 'traffic-depth-r6p';
   return mat;
 }
 
@@ -344,8 +380,8 @@ export function createLightMaterial(u: TileUniforms): THREE.ShaderMaterial {
         float dist = max(length(ray), 1.0);
         float f = dot(-ray / dist, tfD * (head > 0.5 ? 1.0 : -1.0));
         // 頭燈光束集中在正前方；由上方只看到燈殼的散射光
-        float beam = head > 0.5 ? 0.65 * smoothstep(-0.1, 0.35, f) + 2.2 * pow(max(f, 0.0), 14.0) : 0.9 * smoothstep(-0.1, 0.4, f);
-        float ideal = (head > 0.5 ? 1.5 : 1.1) / (dist * uPx);
+        float beam = head > 0.5 ? 0.65 * smoothstep(-0.1, 0.35, f) + 2.2 * pow(max(f, 0.0), 14.0) : (0.9 + 1.5 * tfBrake) * smoothstep(-0.1, 0.4, f);
+        float ideal = (head > 0.5 ? 1.5 : 1.1 + 0.3 * tfBrake) / (dist * uPx);
         float px = clamp(ideal, 2.4, 36.0);
         float power = pow(min(1.0, ideal / px), 0.8) * beam * tfScale * (bike ? 0.55 : 1.0) * (1.0 - smoothstep(uLightM * 0.7, uLightM, dist));
         vGlow = (head > 0.5 ? vec3(1.0, 0.94, 0.82) : vec3(1.0, 0.05, 0.025)) * power * uNight * fogExtinction(world, -mvPosition.z);

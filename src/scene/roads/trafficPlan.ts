@@ -1,12 +1,15 @@
 import { drivable, isOneWay, laneCount } from './carriageway';
 import { RoadKind, type RoadLine } from './roadTiles';
+import { CAR_GAP_M, SCOOTER_GAP_M, laneCapacity, simulateLane, travelTime, type FlowStop } from './signalFlow';
+import { SIGNAL_CYCLE_S, stopOffset } from './signalPlan';
 
 /**
  * 道路車流的規劃（純函式，可單元測試）。
  *
  * 1. 把同一條路在節點切開的線接成「路線」（最長約 4 km），車輛沿路線行駛，經過節點時不會消失。
  * 2. 路線每 PATH_STEP_M 取一點，存成 x、y、z 與「車流密度＋行車範圍半寬」；x、z 為兩側路面邊線的中央，同一份資料給 CPU（近處車輛）與著色器（遠處車輛與車燈）使用。
- * 3. 每一輛車的位置只由時間決定：s = (起始相位 + 車速 × 時間) mod 路線長。CPU 與著色器各自計算，結果相同。
+ * 3. 每一輛車的位置只由時間決定：s = (起始相位 + 車速 × 時間) mod 路線長；沿線有號誌的車道改查「時間 → 位置」的表格
+ *    （signalFlow.ts）。CPU 與著色器各自計算，結果相同。
  *
  * 車流密度為遊戲設定（需驗證）；依據與推算見 docs/road-traffic-r6m.md。
  */
@@ -212,7 +215,43 @@ export function random(seed: number): () => number {
   };
 }
 
-/** 每輛車的欄位：起始相位（m）、車速（m/s，負值為反向）、橫向位置（行車範圍半寬的倍率，右側為正）、出現門檻、車種、車色 */
+/** 路線上的停止線，兩個行車方向分開；位置沿各自的行車方向計算 */
+export interface RouteStops {
+  cars: FlowStop[];
+  scooters: FlowStop[];
+}
+/** 離路線起點太近的停止線不停車（m）：車輛還沒完全出現 */
+const STOP_MIN_M = 20;
+
+export function routeStops(legs: readonly RouteLeg[], lines: readonly RoadLine[]): [RouteStops, RouteStops] {
+  const total = routeTotal(legs, lines);
+  const out: [RouteStops, RouteStops] = [{ cars: [], scooters: [] }, { cars: [], scooters: [] }];
+  let from = 0;
+  for (const { line, back } of legs) {
+    const ln = lines[line];
+    const len = lengthOf(ln);
+    for (const atEnd of [false, true]) {
+      const a = ln.signals?.[atEnd ? 1 : 0];
+      if (!a?.inbound) continue;
+      // 車輛朝這一端行駛：線的終點為順向，起點為反向
+      const ahead = atEnd !== back;
+      const node = from + (atEnd !== back ? len : 0);
+      for (const [list, scooter] of [[out[ahead ? 0 : 1].cars, false], [out[ahead ? 0 : 1].scooters, true]] as const) {
+        const off = Math.min(len * 0.6, a.base + stopOffset(a.marks, scooter));
+        const s = ahead ? node - off : total - node - off;
+        if (s > STOP_MIN_M) list.push({ s, greenAt: a.greenAt, greenS: a.greenS });
+      }
+    }
+    from += len;
+  }
+  for (const d of out) for (const l of [d.cars, d.scooters]) l.sort((a, b) => a.s - b.s);
+  return out;
+}
+
+/** 車速欄位的絕對值不小於此數時為查表：FLOW_CODE + 表格的週期數 + 16 × 第幾個週期進入 */
+export const FLOW_CODE = 1000;
+
+/** 每輛車的欄位：起始相位（m；查表時為表格中的起點）、車速（m/s，負值為反向）、橫向位置（行車範圍半寬的倍率，右側為正）、出現門檻、車種、車色 */
 export const CAR_STRIDE = 6;
 
 interface Lane {
@@ -262,14 +301,49 @@ function pickVehicle(r: number, kind: number, heavy: number, dark: number): Vehi
   return r < t + (1 - t) * 0.52 ? VEHICLE.sedan : VEHICLE.suv;
 }
 
-/** 在一條路線上安排車輛；density 為沿線最大的相對密度、dark 為沿線平均 */
-export function placeCars(out: number[], route: Route, density: number, dark: number, seed: number): void {
+/** 在一條路線上安排車輛；density 為沿線最大的相對密度、dark 為沿線平均。有號誌的車道把時間表格加到 tables */
+export function placeCars(out: number[], route: Route, density: number, dark: number, seed: number, stops?: readonly [RouteStops, RouteStops], tables: Float32Array[] = []): void {
   const { total, kind } = route;
   if (total < ROUTE_MIN_M || density <= 0) return;
   const rnd = random(seed);
   const [city, open, hill] = SPEED[kind];
   const kmh = dark < 0.5 ? city + (open - city) * dark * 2 : open + (hill - open) * (dark - 0.5) * 2;
+  let used = 0;
+  /** 沿線有號誌：模擬一個週期的車流，其他週期進入的車輛走同一份表格 */
+  const signals = (perKm: number, l: Lane, scooter: boolean, lights: readonly FlowStop[]) => {
+    const speed = ((kmh * l.pace) / 3.6) * (0.97 + rnd() * 0.06);
+    const want = ((total / 1000) * perKm * l.share * density * SIGNAL_CYCLE_S) / travelTime(lights, total, speed);
+    const gap = scooter ? SCOOTER_GAP_M : CAR_GAP_M;
+    const n = Math.min(Math.floor(want + rnd()), laneCapacity(lights, scooter ? 0.3 : 6, speed, gap));
+    if (!n) return;
+    const types = Array.from({ length: n }, () => (scooter ? VEHICLE.scooter : pickVehicle(rnd(), kind, l.heavy, dark)));
+    const shift = rnd();
+    const flow = simulateLane(
+      types.map((t, j) => ({ length: scooter ? 0.3 : VEHICLE_SIZE[t][0], enter: ((j + 0.15 + 0.7 * ((shift + j * 0.618) % 1)) * SIGNAL_CYCLE_S) / n })),
+      lights,
+      total,
+      speed,
+      gap
+    );
+    const samples = flow.table.length / n;
+    // 車流量較低的路段與時段，由綠燈末段才到的車開始減少，車隊中間才不會有空缺
+    const end = (((lights[0].greenAt + lights[0].greenS - lights[0].s / speed) / SIGNAL_CYCLE_S) % 1 + 1) % 1;
+    const first = Math.ceil(end * n);
+    types.forEach((type, j) => {
+      const gate = Math.max(0.002, ((((j - first + n * 2) % n) + 0.5) / n) * density);
+      for (let lap = 0; lap < flow.span; lap++) {
+        const taxi = type === VEHICLE.sedan && dark < 0.3 && rnd() < (isExpress(kind) ? 0.04 : 0.12);
+        // 停等時機車分兩列交錯
+        const at = scooter ? l.at - (j % 2) * 0.15 : l.at + (rnd() - 0.5) * 0.06;
+        out.push(used + j * samples, (FLOW_CODE + flow.span + lap * 16) * l.dir, at, gate, type, taxi ? TAXI : rnd());
+      }
+    });
+    tables.push(flow.table);
+    used += flow.table.length;
+  };
   const lane = (perKm: number, l: Lane, scooter: boolean) => {
+    const lights = stops?.[l.dir > 0 ? 0 : 1][scooter ? 'scooters' : 'cars'];
+    if (lights?.length) return signals(perKm, l, scooter, lights);
     const n = Math.floor((total / 1000) * perKm * l.share * density + rnd());
     if (!n) return;
     // 同一車道的車速相同，前後車不會重疊；取整數圈

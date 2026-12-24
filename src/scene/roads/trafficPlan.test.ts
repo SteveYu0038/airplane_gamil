@@ -2,9 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JunctionPlanner } from './roadJunctions';
 import { RoadKind, type RoadLine } from './roadTiles';
+import { FLOW_PER_CYCLE, FLOW_WRAP, flowAt } from './signalFlow';
+import { SignalPlanner, stopOffset } from './signalPlan';
 import {
   CAR_STRIDE,
   CYCLE_S,
+  FLOW_CODE,
   PATH_STRIDE,
   RouteChainer,
   VEHICLE,
@@ -14,6 +17,7 @@ import {
   packPath,
   placeCars,
   routeLanes,
+  routeStops,
   routeTotal,
   sampleRoute,
   timeFactor,
@@ -153,4 +157,70 @@ test('單向路面：車道落在中央切齊後的行車範圍內', () => {
   const at = (lateral: number) => carPose(path, route, 200, 1, lateral, 2.5, 0.5, 1, newPose()).z;
   // 右側（+z）邊線 4.4 m、左側邊線 1.7 m
   assert.ok(Math.abs(at(1) - 4.4) < 0.02 && Math.abs(at(-1) + 1.7) < 0.02, `${at(1)} ${at(-1)}`);
+});
+
+/** 省道上有兩個號誌路口，支線為鄉道 */
+const signalized = () => {
+  const lines = [
+    road(RoadKind.primary, [0, 0, 400, 0]),
+    road(RoadKind.primary, [900, 0, 400, 0]), // 資料方向相反
+    road(RoadKind.primary, [900, 0, 1500, 0]),
+    road(RoadKind.tertiary, [400, -300, 400, 0]),
+    road(RoadKind.tertiary, [400, 0, 400, 300]),
+    road(RoadKind.tertiary, [900, -300, 900, 0]),
+    road(RoadKind.tertiary, [900, 0, 900, 300]),
+  ];
+  new SignalPlanner(lines, [400, 0, 900, 0]).step(() => false);
+  const legs = chain(lines).find((r) => r.some((l) => l.line === 0))!;
+  return { lines, legs, total: routeTotal(legs, lines) };
+};
+
+test('停止線：兩個行車方向各自排列，位置在路口之前；汽車停在機慢車停等區之後', () => {
+  const { lines, legs, total } = signalized();
+  assert.equal(total, 1500);
+  const stops = routeStops(legs, lines);
+  // 路線可能由任一端開始
+  const flip = legs[0].line !== 0;
+  for (const [d, side] of stops.entries()) {
+    assert.equal(side.cars.length, 2);
+    const nodes = (d === 0) !== flip ? [400, 900] : [600, 1100];
+    side.cars.forEach((g, i) => {
+      const arm = lines.flatMap((l) => l.signals ?? []).find((a) => a && a.greenAt === g.greenAt && a.marks)!;
+      const back = nodes[i] - g.s;
+      assert.ok(back > stopOffset(arm.marks, false) && back < 25, `距路口中心 ${back} m`);
+      assert.ok(side.scooters[i].s > g.s + 2, '機車停在前面');
+    });
+  }
+});
+
+test('有號誌的車道改用時間表格：每輛車的位置連續、在路線範圍內，兩個方向都有', () => {
+  const { lines, legs, total } = signalized();
+  const route: Route = { offset: 0, n: Math.ceil(total / 8), total, kind: RoadKind.primary, lanes: 0 };
+  const out: number[] = [];
+  const tables: Float32Array[] = [];
+  placeCars(out, route, 1, 0, 5, routeStops(legs, lines), tables);
+  const all = new Float32Array(tables.reduce((n, t) => n + t.length, 0));
+  tables.reduce((o, t) => (all.set(t, o), o + t.length), 0);
+  const cars = Array.from({ length: out.length / CAR_STRIDE }, (_, i) => out.slice(i * CAR_STRIDE, (i + 1) * CAR_STRIDE));
+  assert.ok(cars.length > 20 && cars.every((c) => Math.abs(c[1]) >= FLOW_CODE));
+  assert.ok(cars.some((c) => c[1] > 0) && cars.some((c) => c[1] < 0));
+  let moving = 0;
+  for (const [from, v] of cars) {
+    const code = Math.abs(v) - FLOW_CODE;
+    const [span, lap] = [code % 16, Math.floor(code / 16)];
+    assert.ok(FLOW_WRAP % span === 0 && lap < span && from + span * FLOW_PER_CYCLE <= all.length);
+    const at = (t: number) => flowAt(all, from, span, lap, Math.floor(t / 90) % FLOW_WRAP, t % 90, { s: 0, brake: false }).s;
+    for (let t = 0; t < 90; t += 3) {
+      const [a, b] = [at(t), at(t + 0.1)];
+      if (a <= 0 || b >= total) continue;
+      assert.ok(b - a >= -1e-3 && b - a < 3, `0.1 秒移動 ${b - a} m`);
+      moving++;
+    }
+  }
+  assert.ok(moving > 200);
+  // 沒有號誌時不使用表格
+  const plain: number[] = [];
+  const none: Float32Array[] = [];
+  placeCars(plain, route, 1, 0, 5, routeStops(legs, lines.map((l) => ({ ...l, signals: undefined }))), none);
+  assert.ok(none.length === 0 && plain.length > 0 && Math.abs(plain[1]) < 100);
 });

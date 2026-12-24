@@ -8,6 +8,7 @@ import { KIND_STYLE, type RoadLine } from './roadTiles';
 import {
   CAST_M,
   PATH_TEX_W,
+  TABLE_ROW,
   ROAD_LIFT_M,
   ROAD_LIFT_PER_M,
   createBeamMaterial,
@@ -19,9 +20,12 @@ import {
   type TileUniforms,
   type TrafficUniforms,
 } from './trafficMaterials';
+import { FLOW_WRAP, flowAt, type FlowPoint } from './signalFlow';
+import { SIGNAL_CYCLE_S } from './signalPlan';
 import {
   CAR_STRIDE,
   CYCLE_S,
+  FLOW_CODE,
   PATH_STEP_M,
   PATH_STRIDE,
   ROUTE_MIN_M,
@@ -32,6 +36,7 @@ import {
   halfBase,
   placeCars,
   routeLanes,
+  routeStops,
   routeTotal,
   sampleRoute,
   timeFactor,
@@ -73,6 +78,9 @@ interface RouteState {
   cars: Float32Array | null;
   /** 同樣的車輛，給著色器的格式（GPU_STRIDE 欄） */
   gpu: Float32Array;
+  /** 號誌車道的表格在分塊表格中的位置（列）；rows 為 0 表示沒有 */
+  tableRow: number;
+  tableRows: number;
   /** 需要畫到哪個程度：0＝投影、1＝車身、2＝只有車燈 */
   rank: number;
   dirty: boolean;
@@ -90,6 +98,10 @@ interface Tile {
   chainer: RouteChainer;
   routes: RouteState[] | null;
   path: Float32Array;
+  /** 號誌車道的時間表格（每列 TABLE_ROW 個數），依路線分配整列 */
+  table: Float32Array;
+  tableUsed: number;
+  tableFree: Array<{ row: number; rows: number }>;
   view: TileView | null;
   /** 目前送到顯示卡的路線 */
   shown: Set<RouteState>;
@@ -99,6 +111,7 @@ interface Tile {
 /** 一個分塊在顯示卡上的物件 */
 interface TileView {
   tex: THREE.DataTexture;
+  table: { value: THREE.DataTexture };
   far: THREE.Mesh;
   contact: THREE.Mesh;
   beams: THREE.Mesh;
@@ -149,11 +162,14 @@ const _size = new THREE.Vector2();
 const _m = new THREE.Matrix4();
 const _c = new THREE.Color();
 const _pose: CarPose = { x: 0, y: 0, z: 0, dx: 1, dy: 0, dz: 0, scale: 0 };
+const _flow: FlowPoint = { s: 0, brake: false };
 
 export class TrafficSystem {
   readonly group = new THREE.Group();
   private readonly tiles = new Map<string, Tile>();
-  private readonly uniforms: TrafficUniforms = { uTime: { value: 0 }, uFlow: { value: 1 }, uNearM: { value: 0 }, uFarM: { value: 0 }, uLightM: { value: 0 }, uPx: { value: 0.001 }, uCam: { value: new THREE.Vector3() } };
+  /** 號誌時鐘：週期計數、週期內的秒數（號誌燈面共用） */
+  readonly clock = { value: new THREE.Vector2() };
+  private readonly uniforms: TrafficUniforms = { uClock: this.clock, uTime: { value: 0 }, uFlow: { value: 1 }, uNearM: { value: 0 }, uFarM: { value: 0 }, uLightM: { value: 0 }, uPx: { value: 0.001 }, uCam: { value: new THREE.Vector3() } };
   private readonly bodyGeo = createBodyGeometry();
   private readonly quadGeo = createQuadGeometry();
   private readonly lampGeo = createLampGeometry();
@@ -211,6 +227,9 @@ export class TrafficSystem {
       chainer: new RouteChainer(lines, onward),
       routes: null,
       path: new Float32Array(0),
+      table: new Float32Array(TABLE_ROW),
+      tableUsed: 0,
+      tableFree: [],
       view: null,
       shown: new Set(),
       stale: false,
@@ -248,6 +267,8 @@ export class TrafficSystem {
 
   update(cam: THREE.Vector3, dt: number, budgetMs: number): void {
     this.time += dt;
+    const cycles = Math.floor(this.time / SIGNAL_CYCLE_S);
+    this.clock.value.set(cycles % FLOW_WRAP, this.time - cycles * SIGNAL_CYCLE_S);
     if (this.bodyM <= 0) return;
     const { uTime, uFlow, uCam } = this.uniforms;
     uTime.value = this.time % CYCLE_S;
@@ -280,6 +301,7 @@ export class TrafficSystem {
       for (const state of tile.routes) {
         const d = active ? Math.hypot(rectDistance(state.box, cam.x, cam.z), above) : Infinity;
         if (d > reach + RELEASE_MARGIN_M) {
+          this.freeTable(tile, state);
           state.cars = null;
           state.dirty = false;
           continue;
@@ -345,7 +367,7 @@ export class TrafficSystem {
         }
       }
       const n = Math.ceil(total / PATH_STEP_M);
-      t.routes.push({ route: { offset, n, total, kind: t.lines[legs[0].line].kind, lanes: routeLanes(legs, t.lines) }, legs, box, lit: 0, cars: null, gpu: new Float32Array(0), rank: 2, dirty: false, builtAt: -1e9 });
+      t.routes.push({ route: { offset, n, total, kind: t.lines[legs[0].line].kind, lanes: routeLanes(legs, t.lines) }, legs, box, lit: 0, cars: null, gpu: new Float32Array(0), tableRow: 0, tableRows: 0, rank: 2, dirty: false, builtAt: -1e9 });
       offset += n + 1;
     }
     t.path = new Float32Array(Math.max(1, Math.ceil(offset / PATH_TEX_W)) * PATH_TEX_W * PATH_STRIDE);
@@ -391,10 +413,76 @@ export class TrafficSystem {
     }
     state.lit = Math.max(0, Math.min(1, (DARK_LIT + 0.15 - dark / (route.n + 1)) / 0.3));
     const out: number[] = [];
-    placeCars(out, route, most, dark / (route.n + 1), Math.round(state.box.minX * 7 + state.box.minZ * 13) + route.offset);
+    const tables: Float32Array[] = [];
+    placeCars(out, route, most, dark / (route.n + 1), Math.round(state.box.minX * 7 + state.box.minZ * 13) + route.offset, routeStops(legs, t.lines), tables);
     state.cars = new Float32Array(out);
+    this.storeTable(t, state, tables);
     state.gpu = this.pack(state);
     t.stale = true;
+  }
+
+  /** 把路線的時間表格放進分塊的表格；車輛的「起始相位」改為在分塊表格中的位置 */
+  private storeTable(t: Tile, state: RouteState, tables: readonly Float32Array[]): void {
+    const size = tables.reduce((a, b) => a + b.length, 0);
+    if (!size) return;
+    const rows = Math.ceil(size / TABLE_ROW);
+    const k = t.tableFree.findIndex((f) => f.rows >= rows);
+    if (k >= 0) {
+      const f = t.tableFree[k];
+      state.tableRow = f.row;
+      f.row += rows;
+      f.rows -= rows;
+      if (!f.rows) t.tableFree.splice(k, 1);
+    } else {
+      state.tableRow = t.tableUsed;
+      t.tableUsed += rows;
+    }
+    state.tableRows = rows;
+    if (t.tableUsed * TABLE_ROW > t.table.length) {
+      const bigger = new Float32Array(Math.ceil(t.tableUsed * 1.5 + 16) * TABLE_ROW);
+      bigger.set(t.table);
+      t.table = bigger;
+      if (t.view) {
+        t.view.table.value.dispose();
+        t.view.table.value = this.tableTexture(t);
+      }
+    }
+    let at = state.tableRow * TABLE_ROW;
+    for (const b of tables) {
+      t.table.set(b, at);
+      at += b.length;
+    }
+    if (t.view) {
+      const tex = t.view.table.value;
+      for (let r = 0; r < rows; r++) tex.addUpdateRange((state.tableRow + r) * TABLE_ROW, TABLE_ROW);
+      tex.needsUpdate = true;
+    }
+    const cars = state.cars!;
+    for (let i = 0; i < cars.length; i += CAR_STRIDE) if (Math.abs(cars[i + 1]) >= FLOW_CODE) cars[i] += state.tableRow * TABLE_ROW;
+  }
+
+  private freeTable(t: Tile, state: RouteState): void {
+    if (!state.tableRows) return;
+    const free = [...t.tableFree, { row: state.tableRow, rows: state.tableRows }].sort((a, b) => a.row - b.row);
+    state.tableRows = 0;
+    // 相鄰的空列合併
+    t.tableFree = [];
+    for (const f of free) {
+      const last = t.tableFree[t.tableFree.length - 1];
+      if (last && last.row + last.rows === f.row) last.rows += f.rows;
+      else t.tableFree.push(f);
+    }
+    const end = t.tableFree[t.tableFree.length - 1];
+    if (end.row + end.rows === t.tableUsed) {
+      t.tableUsed = end.row;
+      t.tableFree.pop();
+    }
+  }
+
+  private tableTexture(t: Tile): THREE.DataTexture {
+    const tex = new THREE.DataTexture(t.table, TABLE_ROW / 4, t.table.length / TABLE_ROW, THREE.RGBAFormat, THREE.FloatType);
+    tex.needsUpdate = true;
+    return tex;
   }
 
   /** 換成著色器的格式；重新送出時只需複製 */
@@ -415,7 +503,8 @@ export class TrafficSystem {
     if (t.view) return t.view;
     const tex = new THREE.DataTexture(t.path, PATH_TEX_W, t.path.length / PATH_STRIDE / PATH_TEX_W, THREE.RGBAFormat, THREE.FloatType);
     tex.needsUpdate = true;
-    const u: TileUniforms = { ...this.uniforms, uPath: { value: tex } };
+    const table = { value: this.tableTexture(t) };
+    const u: TileUniforms = { ...this.uniforms, uPath: { value: tex }, uTable: table };
     const place = <T extends THREE.Object3D>(o: T, name: string, order: number): T => {
       o.name = name;
       o.position.set(t.ox, 0, t.oz);
@@ -458,7 +547,7 @@ export class TrafficSystem {
       const h = target ? target.height : renderer.getDrawingBufferSize(_size).y;
       this.uniforms.uPx.value = 2 / ((camera as THREE.PerspectiveCamera).projectionMatrix.elements[5] * Math.max(1, h));
     };
-    t.view = { tex, far, contact, beams, lights, buffer: null, casters: 0, materials: Object.values(mats) };
+    t.view = { tex, table, far, contact, beams, lights, buffer: null, casters: 0, materials: Object.values(mats) };
     return t.view;
   }
 
@@ -504,6 +593,7 @@ export class TrafficSystem {
     const range = this.uniforms.uNearM.value;
     const flow = this.uniforms.uFlow.value;
     const time = this.uniforms.uTime.value;
+    const { x: cycle, y: second } = this.clock.value;
     const counts = this.models.map(() => [0, 0]);
     // 以相機附近為原點，實例矩陣的數值小，單精度下不會抖動
     const [px, pz] = [Math.round(cam.x), Math.round(cam.z)];
@@ -516,7 +606,15 @@ export class TrafficSystem {
         if (!cars || rectDistance(box, cam.x, cam.z) > range) continue;
         const step = route.total / route.n;
         for (let i = 0; i < cars.length; i += CAR_STRIDE) {
-          const s = carAt(cars[i], cars[i + 1], route.total, time);
+          const code = Math.abs(cars[i + 1]) - FLOW_CODE;
+          let s: number;
+          let brake = false;
+          if (code >= 0) {
+            flowAt(t.table, cars[i], code % 16, Math.floor(code / 16), cycle, second, _flow);
+            if (_flow.s <= 0 || _flow.s >= route.total) continue;
+            s = cars[i + 1] < 0 ? route.total - _flow.s : _flow.s;
+            brake = _flow.brake;
+          } else s = carAt(cars[i], cars[i + 1], route.total, time);
           // 先以最近的取樣點粗篩
           const k = (route.offset + Math.round(s / step)) * PATH_STRIDE;
           const [ex, ey, ez] = [t.path[k] - cx, t.path[k + 1] - cam.y, t.path[k + 2] - cz];
@@ -540,7 +638,7 @@ export class TrafficSystem {
           mesh.setMatrixAt(n, _m);
           const tint = mesh.geometry.getAttribute('aTint').array as Float32Array;
           vehicleColor(type, cars[i + 5], _c).toArray(tint, n * 4);
-          tint[n * 4 + 3] = lit;
+          tint[n * 4 + 3] = lit + (brake ? 2 : 0);
           this.near++;
         }
       }
@@ -567,13 +665,14 @@ export class TrafficSystem {
     t.shown = new Set();
     t.stale = false;
     if (!t.view) return;
-    const { tex, far, contact, beams, lights, materials } = t.view;
+    const { tex, table, far, contact, beams, lights, materials } = t.view;
     for (const m of [far, contact, beams, lights]) {
       this.group.remove(m);
       m.geometry.dispose();
     }
     materials.forEach((m) => m.dispose());
     tex.dispose();
+    table.value.dispose();
     t.view = null;
   }
 

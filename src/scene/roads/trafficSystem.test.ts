@@ -6,6 +6,8 @@ import { nightUniforms } from '../night/nightLights';
 import { JunctionPlanner } from './roadJunctions';
 import { DarkGrid } from './roadLight';
 import { RoadKind, type RoadLine } from './roadTiles';
+import { SignalPlanner } from './signalPlan';
+import { TABLE_ROW } from './trafficMaterials';
 import { TrafficSystem, createBodyGeometry } from './trafficSystem';
 
 const RECT = { minX: 0, maxX: 10000, minZ: 0, maxZ: 10000 };
@@ -116,4 +118,46 @@ test('關閉車流時不計算；遠景車身的面朝外', () => {
     const mid = a.add(b).add(c).divideScalar(3).sub(new THREE.Vector3(0, 0.5, 0));
     assert.ok(n.dot(mid) > 0, `第 ${i / 3} 個三角形朝內`);
   }
+});
+
+test('號誌車道的時間表格：整列分配、離開後回收，局部更新的範圍在同一列之內', () => {
+  const lines: RoadLine[] = [];
+  const signals: number[] = [];
+  for (let k = 0; k < 12; k++) {
+    const z = 600 + k * 800;
+    signals.push(2000, z);
+    lines.push({ kind: RoadKind.primary, bridge: false, pts: new Float32Array([1000, z, 2000, z]) }, { kind: RoadKind.primary, bridge: false, pts: new Float32Array([2000, z, 3000, z]) });
+    lines.push({ kind: RoadKind.tertiary, bridge: false, pts: new Float32Array([2000, z - 200, 2000, z]) }, { kind: RoadKind.tertiary, bridge: false, pts: new Float32Array([2000, z, 2000, z + 200]) });
+  }
+  new SignalPlanner(lines, signals).step(() => false);
+  const j = new JunctionPlanner(lines);
+  j.step(() => false);
+  const sys = new TrafficSystem(() => 20);
+  sys.setDistance(1500, 1500);
+  sys.addTile('t', RECT, lines, (l, e) => j.onward(l, e), new DarkGrid(RECT, () => LANDCOVER.urban));
+  type Tile = { table: Float32Array; tableUsed: number; tableFree: Array<{ row: number; rows: number }>; view: { table: { value: THREE.DataTexture } } | null; routes: Array<{ tableRow: number; tableRows: number }> };
+  const tile = () => (sys as unknown as { tiles: Map<string, Tile> }).tiles.get('t')!;
+  const go = (z: number) => {
+    for (let i = 0; i < 8; i++) sys.update(new THREE.Vector3(2000, 60, z), 0.6, 50);
+    const { table, tableUsed, view, routes } = tile();
+    assert.ok(tableUsed * TABLE_ROW <= table.length);
+    const own = new Uint8Array(tableUsed);
+    for (const r of routes) for (let i = 0; i < r.tableRows; i++) assert.equal(own[r.tableRow + i]++, 0, '兩條路線佔用同一列');
+    // three.js 的局部更新只支援 RGBA：每段範圍都要是完整的一列
+    const tex = view!.table.value;
+    assert.equal(tex.format, THREE.RGBAFormat);
+    assert.equal(tex.image.width * tex.image.height * 4, table.length);
+    for (const u of tex.updateRanges) assert.ok(u.start % TABLE_ROW === 0 && u.count === TABLE_ROW);
+    return tableUsed;
+  };
+  const first = go(600);
+  assert.ok(first > 0);
+  go(4600);
+  go(9000);
+  const again = go(600);
+  assert.ok(again <= first * 3, `回收後重複使用：${first} → ${again} 列`);
+  // 停等中的車輛亮煞車燈
+  const lit = sys.group.children.filter((c): c is THREE.InstancedMesh => (c as THREE.InstancedMesh).isInstancedMesh && c.visible).flatMap((m) => Array.from({ length: m.count }, (_, i) => m.geometry.getAttribute('aTint').array[i * 4 + 3]));
+  assert.ok(lit.some((v) => v >= 2) && lit.some((v) => v < 2));
+  sys.dispose();
 });
