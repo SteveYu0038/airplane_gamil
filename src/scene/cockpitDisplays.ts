@@ -5,6 +5,7 @@
  * - A320neo：Airbus_Cockpit_PFD_L/R、ND_L/R、ECAM_Upper、ECAM_Lower（0.2 × 0.2 m），畫布 256²。
  * - A350-1000 v03：SLX_A350_Cockpit_PFD_L/R、ND_L/R、EWD、SD，v19 加 OIS_L/R（15 吋 4:3），畫布 512 × 384（見 cockpitDisplaysWide.ts）。
  *   v34 加 FCU_Display：遮光罩四個顯示窗共用一張長條畫布，由左而右各占四分之一。
+ *   v42 加 Annunciators：主警示、主警戒與自動駕駛按鍵指示條（見 cockpitAnnunciators.ts）。
  *
  * 模型註記：UV 0–1，U 向右、V 向上（駕駛視角）。glTF 匯出時 V 已翻轉為「上方 = 0」，
  * 因此 CanvasTexture 設 flipY = false，Canvas 第一列即為螢幕上緣。
@@ -15,10 +16,11 @@
 import * as THREE from 'three';
 import type { AutopilotStatus } from '../sim/autopilot';
 import { getFlapLabel, type AircraftPhysicsState, type FlightTelemetry } from '../sim/flightPhysics';
+import { ANNUNCIATOR_H, ANNUNCIATOR_W, AnnunciatorLogic, drawAnnunciators } from './cockpitAnnunciators';
 import { AMBER, CYAN, GREEN, RED, SCREEN_BG, WHITE, text } from './displayDraw';
 import { FCU_H, FCU_W, WIDE_H, WIDE_W, drawEwd, drawFcu, drawNdWide, drawOis, drawPfdWide, drawSd } from './cockpitDisplaysWide';
 
-export type ScreenKind = 'pfd' | 'nd' | 'ecamUpper' | 'ecamLower' | 'ewd' | 'sd' | 'ois' | 'fcu';
+export type ScreenKind = 'pfd' | 'nd' | 'ecamUpper' | 'ecamLower' | 'ewd' | 'sd' | 'ois' | 'fcu' | 'annunciator';
 
 export interface DisplayLayout {
   width: number;
@@ -53,6 +55,7 @@ export const A350_DISPLAY_LAYOUT: DisplayLayout = {
     ['SLX_A350_Cockpit_OIS_L', 'ois'],
     ['SLX_A350_Cockpit_OIS_R', 'ois'],
     ['SLX_A350_Cockpit_FCU_Display', 'fcu'],
+    ['SLX_A350_Cockpit_Annunciators', 'annunciator'],
   ],
 };
 
@@ -66,10 +69,14 @@ export const REFRESH_SEC: Record<ScreenKind, number> = {
   sd: 1 / 4,
   ois: 1 / 2,
   fcu: 1 / 6,
+  annunciator: 1 / 12,
 };
 
 /** 與版面預設不同的畫布尺寸 */
-const KIND_SIZE: Partial<Record<ScreenKind, readonly [number, number]>> = { fcu: [FCU_W, FCU_H] };
+const KIND_SIZE: Partial<Record<ScreenKind, readonly [number, number]>> = {
+  fcu: [FCU_W, FCU_H],
+  annunciator: [ANNUNCIATOR_W, ANNUNCIATOR_H],
+};
 
 interface Screen {
   kind: ScreenKind;
@@ -82,6 +89,7 @@ interface Screen {
 
 export class CockpitDisplays {
   private readonly screens = new Map<ScreenKind, Screen>();
+  private readonly annunciators = new AnnunciatorLogic();
   /** 找到並接上畫面的螢幕網格名稱 */
   readonly boundScreens: string[] = [];
 
@@ -123,12 +131,14 @@ export class CockpitDisplays {
     for (const screen of this.screens.values()) {
       screen.sinceRefresh += dt;
       if (screen.sinceRefresh < REFRESH_SEC[screen.kind]) continue;
+      const elapsed = Number.isFinite(screen.sinceRefresh) ? screen.sinceRefresh : 0;
       screen.sinceRefresh = 0;
       const { ctx } = screen;
       ctx.save();
       ctx.fillStyle = SCREEN_BG;
       ctx.fillRect(0, 0, screen.canvas.width, screen.canvas.height);
       if (screen.kind === 'fcu') drawFcu(ctx, autopilot ?? null);
+      else if (screen.kind === 'annunciator') drawAnnunciators(ctx, this.annunciators.update(elapsed, t, autopilot ?? null));
       else drawScreen(ctx, screen.kind, wide, t, physics);
       ctx.restore();
       screen.texture.needsUpdate = true;
@@ -149,7 +159,7 @@ export class CockpitDisplays {
   }
 }
 
-function drawScreen(ctx: CanvasRenderingContext2D, kind: Exclude<ScreenKind, 'fcu'>, wide: boolean, t: FlightTelemetry, physics: AircraftPhysicsState) {
+function drawScreen(ctx: CanvasRenderingContext2D, kind: Exclude<ScreenKind, 'fcu' | 'annunciator'>, wide: boolean, t: FlightTelemetry, physics: AircraftPhysicsState) {
   switch (kind) {
     case 'pfd':
       if (wide) drawPfdWide(ctx, t, physics);

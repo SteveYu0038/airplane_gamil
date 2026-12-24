@@ -21,6 +21,7 @@ import {
   relAngle,
   text,
 } from './displayDraw';
+import { ecamAlerts } from './cockpitAnnunciators';
 
 export const WIDE_W = 512;
 export const WIDE_H = 384;
@@ -360,20 +361,15 @@ export function drawEwd(ctx: CanvasRenderingContext2D, t: FlightTelemetry, physi
   ctx.lineTo(508, 236);
   ctx.stroke();
   // 警示與備忘區
-  const warnings: Array<[string, string]> = [];
-  if (t.crashed) warnings.push(['CRASH', RED]);
-  if (t.isStalling || t.stallWarning) warnings.push(['STALL', RED]);
-  if (t.overspeed) warnings.push(['OVERSPEED', RED]);
-  if (t.tailStrike) warnings.push(['TAIL STRIKE', AMBER]);
-  if (t.hardLanding) warnings.push(['HARD LANDING', AMBER]);
-  if (!t.onGround && t.gearProgress < 0.98 && t.aglFeet < 750 && t.throttlePct < 30) warnings.push(['GEAR NOT DOWN', RED]);
   const memos: Array<[string, string]> = [];
   if (physics.parkingBrake) memos.push(['PARK BRK', GREEN]);
   if (t.autobrake !== 'off') memos.push([`AUTO BRK ${t.autobrake.toUpperCase()}`, GREEN]);
   if (physics.controls.spoiler > 0.05) memos.push(['SPEED BRK', t.onGround ? GREEN : AMBER]);
   if (t.reverserDeployed) memos.push(['REV', GREEN]);
   if (t.inGroundEffect) memos.push(['GND EFF', CYAN]);
-  warnings.slice(0, 4).forEach(([s, c], i) => text(ctx, s, 16, 262 + i * 30, c, 20, 'left'));
+  ecamAlerts(t)
+    .slice(0, 4)
+    .forEach((a, i) => text(ctx, a.text, 16, 262 + i * 30, a.level === 'warning' ? RED : AMBER, 20, 'left'));
   memos.slice(0, 4).forEach(([s, c], i) => text(ctx, s, 300, 262 + i * 30, c, 18, 'left'));
   text(ctx, `THR ${Math.round(t.throttlePct)}%`, 256, 204, CYAN, 18);
 }
