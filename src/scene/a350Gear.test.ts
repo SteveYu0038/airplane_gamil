@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { GEAR_DOOR_PHASE, gearSequence } from './gearRig';
+import { GEAR_DOOR_PHASE, gearSequence, strutDoorOpen } from './gearRig';
 
 test('收放順序：艙門先開、起落架動作、艙門關閉；收起與放下後艙門都關閉', () => {
   assert.deepEqual(gearSequence(0), { gear: 0, door: 0 });
@@ -21,6 +21,14 @@ test('收放順序：艙門先開、起落架動作、艙門關閉；收起與�
     const g = gearSequence(p).gear;
     assert.ok(g >= prev - 1e-12);
     prev = g;
+  }
+});
+
+test('支柱旁的艙門：起落架動作期間與放下後都打開，只有收起時關閉', () => {
+  assert.equal(strutDoorOpen(0), 0);
+  for (const p of [GEAR_DOOR_PHASE, 0.5, 1 - GEAR_DOOR_PHASE / 2, 1]) assert.equal(strutDoorOpen(p), 1);
+  for (let p = 0; p <= 1; p += 0.01) {
+    if (gearSequence(p).gear > 0) assert.equal(strutDoorOpen(p), 1, `progress ${p.toFixed(2)}`);
   }
 });
 
@@ -62,6 +70,13 @@ test('A350-1000 v04 起落架：前輪轉向座、14 個機輪（含半徑）、
     const deg = h.n.extras?.open_deg;
     assert.ok(typeof deg === 'number' && Math.abs(deg) >= 60 && Math.abs(deg) <= 95, `${d} open_deg ${deg}`);
     assert.ok(!json.nodes[parentOf(h.i)].name?.startsWith('SLX_Gear_'), '艙門掛在機身，不隨起落架轉動');
+  }
+  // v64：前輪艙後段艙門掛在機身，收輪時不再跟著支柱劃過蒙皮
+  assert.ok(!byName.has('SLX_A350_NoseGear_Doors'));
+  for (const s of ['L', 'R']) {
+    const deg = (d: string) => get(`SLX_A350_${d}_${s}_Hinge`).n.extras?.open_deg;
+    assert.equal(json.nodes[parentOf(get(`SLX_A350_NoseAftDoor_${s}_Hinge`).i)].name, 'STARLUX_A350_1000_Root');
+    assert.equal(deg('NoseAftDoor'), deg('NoseDoor'), '前後段艙門開度相同');
   }
   for (const w of ['SLX_A350_NoseWell', 'SLX_A350_MainWell_L', 'SLX_A350_MainWell_R']) get(w);
   // 保留 v01 綁定：著陸燈材質與支柱艙門

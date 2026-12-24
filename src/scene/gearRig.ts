@@ -93,3 +93,8 @@ export function gearSequence(progress: number): GearSequence {
   else door = 1;
   return { gear, door };
 }
+
+/** 支柱旁的艙門：放輪時與其他艙門一起打開，放下後維持打開；收輪時最後才關上。 */
+export function strutDoorOpen(progress: number): number {
+  return smooth(THREE.MathUtils.clamp(progress / GEAR_DOOR_PHASE, 0, 1));
+}
