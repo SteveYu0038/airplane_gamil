@@ -306,16 +306,7 @@ for site in SITES:
         a = np.vstack([ends[0], a, ends[1]])
         nm = normals(a)
         base = np.r_[crest - 1, base, crest - 1]
-        foot, toes = [], []
-        for p, m, b in zip(a, nm, base):
-            d = hw + np.arange(0, DOWN_M * (crest - b) + 60, 2.0)
-            y = crest - (d - hw) / DOWN_M
-            under = y < ground(p[0] - m[0] * d, p[1] - m[1] * d)
-            i = len(d) - 1 - int(np.argmax(~under[::-1])) if (~under).any() else 0
-            i = min(i + 2, len(d) - 1)
-            foot.append(y[i] - 1.5)
-            toes.append(d[i])
-        rec.update(crest=r1(crest), up=UP_M, down=DOWN_M, foot=[r1(v) for v in foot], toe=[round(float(v)) for v in toes])
+        rec.update(crest=r1(crest), up=UP_M, down=DOWN_M)
     elif kind in ('arch', 'gravity'):
         crest = U + FREEBOARD[kind]
         toe_m = 8 + FACE_M[kind] * max(H, 25)
@@ -348,6 +339,10 @@ for site in SITES:
         valley = floor0 + (crest - floor0) * np.clip((np.abs(S - length / 2) - half * 0.4) / (length / 2 - half * 0.4), 0, 1) ** 1.15
         band = (D > -REAR_M) & (D < toe_m + 72) & (inside == 0)
         cap = np.where(band, np.minimum(cap, valley), cap)
+        # 壩前屬於水庫的格點一律低於水面，兩端才不會冒出一條湖底
+        if lake is not None:
+            wet = shapely.contains_xy(polys[lake].buffer(15), gx, gz) & (D < -8) & (D > -170) & (inside < 40)
+            cap = np.where(wet, np.minimum(cap, U - 3), cap)
         changed = lower(s, np.maximum(cap, floor0 - 12))
         # 兩端的山坡：一格以內略高於壩頂，再往外才逐漸升高，避免高出許多的格點把地形拉過壩頂
         side = (inside > 0) & (inside < 110) & (np.abs(D) < REAR_M)
@@ -392,6 +387,12 @@ for site in SITES:
         rec.update(crest=r1(deck), tail=r1(DL))
         if lake is None:
             pool(a, nm, POOL_M, U)
+        # 來源沒有下游河面的，補一段到河床高過水面為止的水平水面
+        q = Point(a[len(a) // 2] - nm[len(a) // 2] * 40)
+        if not any(not poly_lake[i] or i != lake for i in ptree.query(q, predicate='within')):
+            v = Polygon([*(a - nm * 1), *(a - nm * 115)[::-1]]).buffer(0)
+            pools.append([r1(DL), [[r1(x), r1(z)] for x, z in max(shapely.get_parts(v), key=lambda k: k.area).exterior.coords[:-1]]])
+            print(f'   補上下游水面 {DL:.1f}')
     if 'chute' in site:
         w = site['chute']['width']
         p = resample(np.array(site['chute']['path'], float), 8.0)
@@ -409,6 +410,18 @@ for site in SITES:
         rec['chute'] = dict(path=[[r1(q[0]), r1(q[1]), r1(v)] for q, v in zip(p, y)], width=w, gates=site['chute']['gates'], sill=r1(sill))
         if site['chute'].get('labyrinth'):
             rec['chute']['labyrinth'] = True
+    if kind == 'earth':
+        # 坡腳：坡面與地面相接的位置；溢洪道挖過之後才計算，槽邊的坡腳才接得到地面
+        foot, toes = [], []
+        for p, m, b in zip(a, nm, base):
+            d = hw + np.arange(0, DOWN_M * (crest - b) + 90, 2.0)
+            y = crest - (d - hw) / DOWN_M
+            under = y < ground(p[0] - m[0] * d, p[1] - m[1] * d)
+            i = len(d) - 1 - int(np.argmax(~under[::-1])) if (~under).any() else 0
+            i = min(i + 2, len(d) - 1)
+            foot.append(y[i] - 1.5)
+            toes.append(d[i])
+        rec.update(foot=[r1(v) for v in foot], toe=[round(float(v)) for v in toes])
     if kind != 'chute':
         rec['axis'] = [[r1(x), r1(z)] for x, z in a]
         # 2. 水面補到壩面、切除越過壩軸的部分
