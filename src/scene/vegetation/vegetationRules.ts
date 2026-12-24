@@ -51,6 +51,10 @@ export interface SiteSample {
   slope: number;
   /** 世界 z（判斷緯度） */
   z: number;
+  /** 岩壁覆蓋 0～1（mountainRules.ts）；未提供時只看坡度 */
+  rock?: number;
+  /** 影像的裸露程度 0～1（崩塌地、河床）；有值時森林的密度以此為準，影像殘留的雲不算裸地 */
+  bare?: number;
   /** 離島的旱作程度（sampleDryland）：澎湖 1、金門 0.5、其他 0；季風強、樹木矮而稀 */
   dryland?: number;
 }
@@ -84,10 +88,13 @@ export function treeDensity(s: SiteSample): number {
   switch (s.cover) {
     case LANDCOVER.forest:
       // 影像不是綠色（崩塌地、伐木、道路、溪床）時大幅降低
-      d = mix(0.04, 1, veg) * mix(0.55, 1, canopy);
+      d = s.bare === undefined ? mix(0.04, 1, veg) * mix(0.55, 1, canopy) : mix(1, 0.03, smoothstep(0.15, 0.6, s.bare)) * mix(0.78, 1, canopy);
+      // 高山：影像較亮處是箭竹草坡，只有深色處是冷杉、鐵杉林
+      if (s.bare !== undefined) d *= mix(1, 0.22 + 0.78 * canopy, smoothstep(2800, 3250, e));
       break;
     case LANDCOVER.alpine:
-      d = 0.35 * mix(0.1, 1, veg);
+      // 本島高山：3,300 m 以下仍有冷杉林與箭竹草坡交錯，深色處較密
+      d = s.bare === undefined ? 0.35 * mix(0.1, 1, veg) : mix(0.55, 0.35, smoothstep(3000, 3400, e)) * mix(0.1, 1, veg) * (0.4 + 0.6 * canopy);
       break;
     case LANDCOVER.farmland:
       // 農田本身不長樹：只有影像看得到深色樹冠（果園、檳榔園、防風林、聚落竹叢）時才放
@@ -103,8 +110,9 @@ export function treeDensity(s: SiteSample): number {
   }
   // 澎湖東北季風強，喬木少，多為草地與矮灌叢；金門造林多，只略減
   d *= 1 - 0.75 * smoothstep(0.5, 1, s.dryland ?? 0);
-  // 懸崖（約 55° 以上）只零星長樹
-  d *= 1 - 0.7 * smoothstep(1.1, 1.6, s.slope);
+  // 懸崖只零星長樹：有岩壁分布時依岩壁覆蓋（遊戲坡度為實際的 1.6 倍，坡度 1.6 相當於實際 45°，仍是森林）
+  if (s.rock !== undefined) d *= (1 - 0.95 * smoothstep(0.28, 0.92, s.rock)) * (1 - 0.5 * smoothstep(2.2, 3.4, s.slope));
+  else d *= 1 - 0.7 * smoothstep(1.1, 1.6, s.slope);
   return clamp01(d * treeline);
 }
 

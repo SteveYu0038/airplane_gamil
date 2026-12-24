@@ -1,6 +1,6 @@
 # 遊戲資產清單
 
-> 最後更新：2026-12-23
+> 最後更新：2026-12-24
 > 數據來源：GLB 以 `npm run assets:stats` 實測；自 P3（2026-12-13）起遊戲內 GLB 皆經 `tools/assets/optimize` 壓縮（Meshopt 幾何＋KTX2 貼圖），三角面數不變；原始檔欄只記檔名與版本；原始檔庫為本機不公開，存放位置與整理紀錄不記於本清單。
 > 規範：見 [遊戲資產管理規範](asset-pipeline.md)。每個資產 PR 必須同步更新本清單。
 
@@ -36,6 +36,8 @@
 | `port_props` | 港口小件：門式起重機、拖車、照明桿、繫船柱、防舷材、消波塊、40 呎高櫃 4 款（虛構品牌） | 地標 | v01 | 已整合 | 門式機 4,506、拖車 1,792、其餘 ≤ 306（LOD0） | 1.06 MiB（同上） | 3 張 2048² KTX2 | `PortProps_v01` | `public/models/port_props.glb`；`src/scene/port/` | 2026-12-23（第七輪第一批） |
 | `container_ship` | 貨櫃輪（長 220 m，虛構船名與船公司）；船上貨櫃由程式堆疊，船身 5 色由著色器換色 | 載具 | v02 | 已整合 | 18,736／8,999／2,772 | 2.59 MiB（同上） | 底色 4096²、法線與 ORM 2048² KTX2 | `ContainerShip_v02` | `public/models/container_ship.glb`；`src/scene/port/`、`src/scene/seaScenery.ts` | 2026-12-23（第七輪第一批） |
 | `sea_props` | 海上套件：渡輪、漁船、燈塔、離岸風機塔架與轉子、三腳基座、單樁基座，各三級 | 載具 | v03 | 已整合 | 渡輪 6,564、漁船 7,646、其餘 ≤ 1,972（LOD0） | 2.49 MiB（同上） | 底色 4096²、法線與 ORM 2048² KTX2 | `SeaProps_v03` | `public/models/sea_props.glb`；`src/scene/seaScenery.ts` | 2026-12-23（第七輪第一批） |
+| `cliff_kit` | 山區與海崖岩石：崖面突岩 3 款、巨礫 3 款、落石堆，各三級；岩面由 `terrainMountain.ts` 的岩壁著色即時產生 | 世界 | v01 | 已整合 | 突岩 2,985／1,194／348、巨礫 894／298／98、落石堆 2,388／894／278 | 0.46 MiB（壓縮後，接近岩壁時才下載） | 無（共用 `mtn_rock_v01.ktx2`） | `CliffKit_v01` | `public/models/cliff_kit.glb`；`src/scene/cliffs/` | 2026-12-24（第七輪第二批） |
+| `mtn_canopy`、`mtn_rock` | 山區地表圖磚：林冠（涵蓋 128 m）與岩壁（48 m），法線、明暗與色相／高低合成一張 | 世界 | v01 | 已整合 | — | 1.26＋1.16 MiB（進入遊戲後背景下載） | 各 1024² KTX2（UASTC） | 無（`tools/terrain/bake_mountain_tiles.py` 產生） | `public/textures/`；`src/scene/terrainMountain.ts` | 2026-12-24（第七輪第二批） |
 | `world_region_kinmen` | 金門區域地形（大金門、烈嶼與周邊海域，1:1 比例）與金門大橋、防風林、閩南聚落 | 世界 | region_kinmen 高度 v03、分類 v04（依實際岸線重建；v02 為平移至台灣正西方並裁切東側海域） | 已整合 | 串流（區域 448 塊，遠離時被視距裁切） | 1.6 MB（未壓縮：高度 1.09 MiB＋分類 0.54 MiB） | — | `tools/world/build_region_kinmen_v01.py`（來源：Copernicus DEM GLO-30 N24 E118 圖塊；跑道：OurAirports） | `public/world/region_kinmen_*_v01.bin`；`world_layout_v02.json` 的 `regions`／`bridges`；`src/scene/kinmenScenery.ts` | 2026-12-13（PR #22） |
 | `world_region_penghu` | 澎湖區域地形（澎湖本島、白沙、西嶼與周邊海域，1:1 比例）與澎湖跨海大橋、馬公等 4 個鄉鎮聚落 | 世界 | region_penghu 高度 v02、分類 v03（依實際岸線重建） | 已整合 | 串流（遠離時被視距裁切） | 1.2 MB（高度 0.81 MB＋分類 0.41 MB） | — | `tools/world/build_world_v04.py`（來源：Copernicus DEM GLO-30 N23 E119 圖塊；跑道：OurAirports） | `public/world/region_penghu_*_v01.bin`；`world_layout_v04.json` 的 `regions`／`bridges` | 2026-12-18（P5 PR） |
 | `world_region_isl` | 虛構主題島地形區域 8 座：風車島、藍灣島（v05，有跑道）與古堡島、櫻嶼、峽灣島、椰影環礁、金塔島、沙丘島（v06，無跑道），程序化產生，非真實地理；建物配置在世界版面的 `islands` | 世界 | region_isl_*_v01 | 已整合 | 串流（遠離時被視距裁切） | 0.53 MB（16 檔合計） | — | `tools/world/build_world_v05.py`、`build_world_v06.py`（程序化，無外部資料） | `public/world/region_isl_*_v01.bin`；`world_layout_v06.json` 的 `regions`／`islands` | 2026-12-19（P6-W4 續 PR） |
