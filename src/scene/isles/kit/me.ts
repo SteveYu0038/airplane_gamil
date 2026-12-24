@@ -3,9 +3,12 @@ import { DARK, DARKWOOD, door, HOUSE, LARGE, OAK, SMALL, type IsleKit } from './
 import { M, PANES, shaded, skin, type Skin } from './skins';
 
 /** 沙丘島：穹頂大廳與拱廊、土屋、捕風塔、市集、商隊旅店 */
-const MUD = skin(M.adobe, 0xd0a878);
-const MUD2 = skin(M.adobe, 0xc29468);
-const MUD3 = skin(M.adobe, 0xdcbf94);
+/** 土牆：乘上各棟的塗裝色（聚落配置的 tints） */
+const MUD = skin(M.adobe, 0xd0a878, { paint: true });
+const MUD2 = skin(M.adobe, 0xc29468, { paint: true });
+const MUD3 = skin(M.adobe, 0xdcbf94, { paint: true });
+/** 屋頂平台：每棟的灰土深淺不同（isleMaterial.ts 依棟的亂數選） */
+const ROOF = skin(M.adobe, 0xcdae82, { param: 1 });
 const TURQ = skin(M.tile, 0x2f8f9a, { param: 1 });
 const TURQ_PLAIN = skin(M.tile, 0x2c8794);
 const SAND = skin(M.ashlar, 0xd8bd8e);
@@ -19,8 +22,8 @@ function block(b: Build, x: number, z: number, w: number, d: number, y0: number,
   b.walls(x, z, w, d, y0, y1 + par, m, open);
   const [a, c, t] = [w / 2, d / 2, 0.35];
   const top = y1 + par;
-  if (b.lod === 2) { b.quad([x - a, top, z + c], [x + a, top, z + c], [x + a, top, z - c], [x - a, top, z - c], shaded(m, 0.95)); return; }
-  b.quad([x - a + t, y1, z + c - t], [x + a - t, y1, z + c - t], [x + a - t, y1, z - c + t], [x - a + t, y1, z - c + t], shaded(m, 0.92));
+  if (b.lod === 2) { b.quad([x - a, top, z + c], [x + a, top, z + c], [x + a, top, z - c], [x - a, top, z - c], ROOF); return; }
+  b.quad([x - a + t, y1, z + c - t], [x + a - t, y1, z + c - t], [x + a - t, y1, z - c + t], [x - a + t, y1, z - c + t], ROOF);
   const o: V2[] = [[-a, c], [a, c], [a, -c], [-a, -c]];
   const i: V2[] = [[-a + t, c - t], [a - t, c - t], [a - t, -c + t], [-a + t, -c + t]];
   for (let k = 0; k < 4; k++) {
@@ -156,6 +159,48 @@ export const ME_KIT: IsleKit = {
     draw: (b) => {
       block(b, 0, 0, 7, 7, -3, 3.3, MUD3, [[door(3.5, 1.2, 2, 0x5a3b28, { arch: 0.5, deep: 0.4 })], spread(2, 7, slit(0.5, 1.9, 2.5)), undefined, spread(2, 7, slit(0.5, 1.9, 2.5))], 0.4);
       b.lathe(0, 0, [[3, 3.3], [2.9, 4.2], [2.3, 5.3], [1.2, 6.1], [0, 6.4]], b.seg(18), MUD3);
+    },
+  },
+  /** 三道並排的筒形拱頂 */
+  me_vault: {
+    ...HOUSE, house: true, w: 11, d: 9.6,
+    draw: (b) => {
+      const [w, d] = [10.2, 8.8];
+      const n = [8, 5, 3][b.lod];
+      b.walls(0, 0, w, d, -3, 3.1, MUD2, [[...spread(2, 6.8, slit(0.7, 1.4, 2.3)), door(8.5, 1.3, 2.1, 0x4f7a86, { arch: 0.5, deep: 0.4 })], spread(2, d, slit(0.5, 1.9, 2.5)), spread(3, w, slit(0.5, 1.9, 2.5)), spread(2, d, slit(0.5, 1.9, 2.5))]);
+      for (let k = 0; k < 3; k++) {
+        const [r, x] = [w / 6, -w / 3 + (k * w) / 3];
+        const arc = (i: number): V2 => [-Math.cos((i / n) * Math.PI) * r, 3.1 + Math.sin((i / n) * Math.PI) * 1.75];
+        b.grid(n, 1, (i, j) => { const [u, y] = arc(i); return [[x + u, y, j ? -d / 2 : d / 2], i * 0.7, j * d]; }, MUD3);
+        const line = Array.from({ length: n + 1 }, (_, i): V2 => [r - arc(i)[0], arc(i)[1]]);
+        const eye: Opening = { u: r, w: 0.7, y0: 3.5, y1: 3.9, arch: 0.4, pointed: true, fill: SCREEN, deep: 0.15, upTo: 1 };
+        for (const s of [1, -1]) b.facade([x - r * s, (s * d) / 2], [x + r * s, (s * d) / 2], 3.1, 4.9, MUD3, { outline: line, open: [eye] });
+      }
+    },
+  },
+  /** 屋頂有涼棚的退縮兩層屋，外梯通到屋頂 */
+  me_awning: {
+    ...HOUSE, house: true, w: 10.6, d: 9.6,
+    draw: (b) => {
+      block(b, 0, 0, 9.8, 8.6, -3, 3.3, MUD3, [[door(7.4, 1.2, 2.1, 0x5a3b28, { arch: 0.5, deep: 0.4 }), ...[1.8, 4.4].map((u) => ({ u, ...slit(0.8, 1.4, 2.4) }))], spread(3, 8.6, slit(0.5, 1.9, 2.5)), spread(3, 9.8, slit(0.5, 1.9, 2.5)), spread(3, 8.6, slit(0.5, 1.9, 2.5))], 0.9);
+      block(b, -2.7, -1.9, 4.2, 4.6, 3.3, 6.2, MUD, [spread(2, 4.2, slit(0.7, 4.4, 5.2)), [door(2.3, 1, 5.3, 0x4f7a86, { y0: 3.35 })], undefined, spread(1, 4.6, slit(0.6, 4.4, 5.2))], 0.5);
+      for (const [x, z] of [[0.2, 3.2], [4.3, 3.2], [0.2, -0.6], [4.3, -0.6]] as V2[]) b.box(x, z, 0.13, 0.13, 3.3, 5.7, POLE);
+      const c = skin(M.cloth, 0xb5673f, { param: 4 });
+      b.quad([0, 5.55, 3.5], [4.6, 5.55, 3.5], [4.6, 5.85, -0.9], [0, 5.85, -0.9], c);
+      b.quad([4.6, 5.5, 3.5], [0, 5.5, 3.5], [0, 5.8, -0.9], [4.6, 5.8, -0.9], shaded(c, 0.55));
+      if (b.lod < 2) b.box(2.2, 1.3, 3.2, 2.4, 3.3, 3.36, skin(M.cloth, 0x8a3428, { param: 3 }));
+    },
+  },
+  /** 四層塔屋：牆身內收，窗框與女兒牆刷白 */
+  me_tower: {
+    ...HOUSE, house: true, farM: 12000, w: 7.6, d: 7.6,
+    draw: (b) => {
+      const white = skin(M.plaster, 0xefe6d2);
+      const win = (y: number): Omit<Opening, 'u'> => ({ ...slit(0.75, y, y + 1.05), trim: white });
+      b.walls(0, 0, 7, 7, -3, 6.2, MUD2, [[door(3.5, 1.2, 2.1, 0x5a3b28, { arch: 0.5, deep: 0.4 }), ...spread(3, 7, win(4.1))], ...[0, 1, 2].map(() => [...spread(2, 7, slit(0.4, 1.8, 2.4)), ...spread(3, 7, win(4.1))])]);
+      block(b, 0, 0, 6.6, 6.6, 6.2, 12.2, MUD2, [0, 1, 2, 3].map(() => [...spread(3, 6.6, win(7.2)), ...spread(3, 6.6, win(10))]), 0.8);
+      b.box(0, 0, 7.1, 7.1, 6.05, 6.4, white, { bottom: shaded(white, 0.6) });
+      if (b.lod < 2) { b.box(0, 0, 6.72, 6.72, 9.1, 9.35, white); b.box(0, 0, 6.76, 6.76, 12.75, 13.02, white); }
     },
   },
   me_wind: {

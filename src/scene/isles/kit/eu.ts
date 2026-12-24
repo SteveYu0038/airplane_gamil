@@ -181,9 +181,10 @@ function castle(b: Build): void {
   }
 }
 
-const COB = skin(M.plaster, 0xefe6d0);
-const OCH = skin(M.plaster, 0xe0c48e);
-const PINK = skin(M.plaster, 0xdcae94);
+/** 灰泥牆：乘上各棟的塗裝色（聚落配置的 tints） */
+const COB = skin(M.plaster, 0xefe6d0, { paint: true });
+const OCH = skin(M.plaster, 0xe0c48e, { paint: true });
+const PINK = skin(M.plaster, 0xdcae94, { paint: true });
 
 export const EU_KIT: IsleKit = {
   eu_house: { ...HOUSE, house: true, w: 7.2, d: 10.5, draw: (b) => timberHouse(b, 7, 9.5, 3, COB, TILE, 0x3f5b46, true, false) },
@@ -276,5 +277,15 @@ export const EU_KIT: IsleKit = {
     },
   },
   /** 乾草堆 */
+  /** 菜圃的木造工具屋 */
+  eu_shed: {
+    ...SMALL, farM: 2200, w: 3, d: 2.6,
+    draw: (b) => {
+      const wall = skin(M.plank, 0x6d563f);
+      b.walls(0, 0, 2.7, 2.2, -0.8, 2, wall, [[door(0.9, 0.85, 1.75, 0x4d5b46)], undefined, undefined, spread(1, 2.2, { w: 0.6, y0: 1, y1: 1.6, fill: glass(0xe6dfcc, PANES.four) })]);
+      b.gable(0, 0, 2.7, 2.2, 2, 2.95, TILE, { wall, eave: 0.25, side: 0.2 });
+      if (!b.lod) b.lathe(1.75, 0.6, [[0.32, -0.2], [0.38, 0.4], [0.33, 0.85], [0, 0.85]], 9, skin(M.plank, 0x5a4634));
+    },
+  },
   eu_hay: { ...SMALL, farM: 2200, w: 4, d: 4, draw: (b) => b.lathe(0, 0, [[1.7, -0.4], [1.95, 1], [1.5, 2.4], [0, 3.5]], b.seg(10), skin(M.thatch, 0xc7a75f)) },
 };

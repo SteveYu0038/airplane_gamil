@@ -190,11 +190,30 @@ export function createOceanMaterial(near: CoastField, far: CoastField): OceanMat
           vec3 siltCol = mix(vec3(0.050, 0.110, 0.094), vec3(0.118, 0.132, 0.096), exp(-depth / 9.0)) * (0.35 + 0.65 * smoothstep(0.02, 0.12, deepCol.b));
           vec3 water = mix(shallowCol, mix(shelfCol, deepCol, tShelf), tShallow);
           // 環礁潟湖：白色珊瑚沙把光反射回來，淺處碧綠、深處轉為藍綠
+          float px = length(fwidth(p)); // 導數須在分支外計算
           float coral = uReef.z > 0.0 ? 1.0 - smoothstep(1.10, 1.42, length((p - uReef.xy) * uReef.zw)) : 0.0;
           if (coral > 0.0) {
             vec3 lagoon = mix(vec3(0.150, 0.420, 0.370), vec3(0.018, 0.200, 0.250), 1.0 - exp(-depth / 6.5)) * (0.30 + 0.70 * smoothstep(0.02, 0.12, deepCol.b));
-            // 塊礁：較暗的斑塊
-            lagoon *= 1.0 - 0.30 * smoothstep(0.62, 0.74, oceanNoise(p / 47.0 + 3.0) * 0.65 + oceanNoise(p / 13.0) * 0.35) * detail;
+            // 塊礁：每 46 m 一格、位置與大小不一，邊緣參差而清楚；周圍一圈是魚群啃光海草的白沙
+            vec2 rc = p / 46.0, ri = floor(rc);
+            float rd = 1e3, rs = 0.0;
+            for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+              vec2 cell = ri + vec2(float(i), float(j));
+              float r0 = oceanHash(cell + 7.0);
+              if (r0 > 0.16 + 0.62 * smoothstep(0.42, 0.66, oceanNoise(cell / 5.0 + 3.0))) continue;
+              vec2 at = (cell + 0.5 + (vec2(oceanHash(cell + 19.0), oceanHash(cell + 41.0)) - 0.5) * 0.8 - rc) * 46.0;
+              float r1 = oceanHash(cell + 63.0);
+              float e = length(at) - (4.0 + 17.0 * r1 * r1);
+              if (e < rd) { rd = e; rs = r1; }
+            }
+            rd += (oceanNoise(p / 8.3 + 5.0) - 0.5) * 11.0 + (oceanNoise(p / 2.7) - 0.5) * 4.5;
+            float rw = max(0.7, px * 0.7);
+            float head = 1.0 - smoothstep(-rw, rw, rd);
+            float halo = (1.0 - smoothstep(1.5, 7.0 + rw, rd)) * (1.0 - head);
+            float seen = detail * exp(-depth / 11.0);
+            float rough = mix(0.5, oceanNoise(p / 1.9 + 13.0) * 0.6 + oceanNoise(p / 5.2) * 0.4, 1.0 - smoothstep(0.6, 2.4, px));
+            lagoon *= 1.0 + 0.10 * halo * seen;
+            lagoon = mix(lagoon, lagoon * mix(vec3(0.30, 0.34, 0.36), vec3(0.62, 0.56, 0.46), rough), head * seen);
             water = mix(water, lagoon, coral * (1.0 - smoothstep(9.0, 22.0, depth)));
           }
           water = mix(water, siltCol, silt * 0.88);
@@ -221,7 +240,6 @@ export function createOceanMaterial(near: CoastField, far: CoastField): OceanMat
 
           // --- 岸邊：沖刷帶隨拍岸節奏進退，外側碎浪線向岸推進 ---
           float shoreFoam = 0.0;
-          float px = length(fwidth(p)); // 導數須在分支外計算
           if (wN > 0.0 && shore < 420.0) {
             // 白沫的鏤空紋理：兩層雜訊的山脊（泡沫網），解析不到時改用平均覆蓋
             float r1 = 1.0 - abs(oceanNoise(p * 0.42 + vec2(uTime * 0.10, -uTime * 0.07)) * 2.0 - 1.0);

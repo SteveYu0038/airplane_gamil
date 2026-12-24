@@ -88,6 +88,12 @@ const COLOR = /* glsl */ `#include <color_fragment>
   float streak = wallness * smoothstep(0.55, 0.9, tdNoise(vec2(uv.x / 0.45, uv.y / 3.5) + vIsSeed * 40.0)) * tdLod(0.5, fw.x);
   if ${is(M.plaster)} {
     c *= (0.90 + 0.16 * broad) * (0.95 + 0.10 * fine);
+    if (param > 0.5) {
+      // 屋頂平台：每棟不同，刷白、水泥灰、陶磚紅、淡灰藍
+      float pick = fract(vIsSeed * 37.0);
+      c *= pick < 0.40 ? vec3(0.92) : pick < 0.66 ? vec3(0.54, 0.51, 0.46) : pick < 0.88 ? vec3(0.60, 0.33, 0.22) : vec3(0.50, 0.57, 0.63);
+      c *= 0.86 + 0.28 * smoothstep(0.3, 0.7, tdNoise(vIsPos.xz / 1.4 + vIsSeed * 60.0));
+    }
     // 補過的灰泥與剝落
     float patchy = smoothstep(0.62, 0.72, tdNoise(uv / vec2(1.7, 1.1) + vIsSeed * 70.0));
     c *= 1.0 - 0.07 * patchy * tdLod(1.4, f);
@@ -146,6 +152,7 @@ const COLOR = /* glsl */ `#include <color_fragment>
     c *= mix(1.0, 0.70 + 0.60 * tdHash(vec2(col, row) + 11.0), sx * sy) * (0.82 + 0.34 * broad);
     c *= 1.0 - 0.34 * smoothstep(0.62, 1.0, wave) * sx;
     c *= 1.0 - 0.42 * smoothstep(0.80, 1.0, 1.0 - fract(uv.y / l)) * sy;
+    if (param > 0.5) c *= mix(vec3(0.72, 0.70, 0.74), vec3(1.16, 1.10, 1.02), fract(vIsSeed * 37.0));
     isTilt = vec2(cos(wave * 6.2831853) * 0.55 * sx, 0.12 * sy);
     // 青苔、地衣：多在背陰的一側與屋簷
     float moss = smoothstep(0.52, 0.80, tdNoise(uv / vec2(0.5, 1.3) + vIsSeed * 50.0) * 0.5 + tdNoise(uv / 0.3) * 0.5) * tdLod(0.5, f);
@@ -196,6 +203,7 @@ const COLOR = /* glsl */ `#include <color_fragment>
   } else if ${is(M.adobe)} {
     float lift = tdNoise(vec2(uv.x / 2.3, uv.y / 0.35) + vIsSeed * 30.0);
     c *= (0.86 + 0.20 * broad) * (0.90 + 0.16 * lift) * (0.92 + 0.16 * fine);
+    if (param > 0.5) c *= mix(vec3(0.66, 0.64, 0.62), vec3(1.14, 1.12, 1.08), fract(vIsSeed * 37.0)) * (0.88 + 0.24 * tdNoise(vIsPos.xz / 1.7 + vIsSeed * 60.0));
     float straw = step(0.90, tdNoise(vec2(uv.x / 0.05, uv.y / 0.014))) * tdLod(0.05, f);
     c *= 1.0 + 0.14 * straw;
     c = mix(c, c * vec3(0.74, 0.68, 0.60), max(foot * 0.8, streak * 0.4));
@@ -206,6 +214,11 @@ const COLOR = /* glsl */ `#include <color_fragment>
     float sx = tdLod(w * 0.8, fw.x), sy = tdLod(l * 0.8, fw.y);
     float x = fract(uv.x / w + 0.5) - 0.5;
     float ribbed = 1.0 - smoothstep(0.16, 0.25, abs(x));
+    if (param > 0.5) {
+      // 民家：燻銀、深灰、青灰、赤褐釉瓦
+      float pick = fract(vIsSeed * 37.0);
+      c *= pick < 0.34 ? vec3(1.0) : pick < 0.56 ? vec3(0.58, 0.57, 0.58) : pick < 0.78 ? vec3(1.12, 1.30, 1.42) : vec3(1.42, 0.62, 0.40);
+    }
     c *= mix(1.0, mix(0.60, 1.22, ribbed), sx) * (0.82 + 0.34 * broad);
     c *= mix(1.0, 0.82 + 0.36 * tdHash(vec2(floor(uv.x / w), floor(uv.y / l)) + 11.0), sx * sy);
     c *= 1.0 - 0.36 * smoothstep(0.78, 1.0, 1.0 - fract(uv.y / l)) * sy;

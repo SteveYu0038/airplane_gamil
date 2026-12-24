@@ -103,10 +103,15 @@ vec2 mtnCanopy(vec2 p, vec2 dx, vec2 dy, out vec2 t) {
   const float K = 1.0 / ${CANOPY_TILE_M.toFixed(1)};
   const mat2 R1 = mat2(0.5446, 0.8387, -0.8387, 0.5446) * 0.73;
   const mat2 R2 = mat2(0.9397, -0.3420, 0.3420, 0.9397) * 0.113;
-  float k = smoothstep(0.35, 0.65, tdNoise(p / 97.0 + 3.0));
+  // 一塊貼圖 128 m，整片山坡直接重複會看出固定間距：依大尺度雜訊分成 8 種位移，單數的一份再旋轉，
+  // 相鄰兩種混合。取樣次數不變，固定間距的自相關由 0.43 降到 0.13（模擬值，docs/finishing-r7.md）
+  float lv = tdNoise(p / 97.0 + 3.0) * 8.0, li = floor(lv), lo = mod(li, 2.0);
+  float k = smoothstep(0.30, 0.70, lv - li);
+  k = lo > 0.5 ? 1.0 - k : k;
+  vec2 oa = 0.5 + 0.5 * sin(vec2(3.0, 7.0) * (li + lo)), ob = 0.5 + 0.5 * sin(vec2(3.0, 7.0) * (li + 1.0 - lo));
   vec2 u = p * K, ux = dx * K, uy = dy * K;
-  vec4 a = textureGrad(uMtnCanopy, u, ux, uy);
-  vec4 b = textureGrad(uMtnCanopy, R1 * u + 0.37, R1 * ux, R1 * uy);
+  vec4 a = textureGrad(uMtnCanopy, u + oa, ux, uy);
+  vec4 b = textureGrad(uMtnCanopy, R1 * u + ob, R1 * ux, R1 * uy);
   // 大尺度（一格約 1.1 km）：樹叢與小稜線的起伏
   vec4 m = textureGrad(uMtnCanopy, R2 * u + 0.71, R2 * ux, R2 * uy);
   // 第二份取樣旋轉過，法線轉回世界方向（貼圖 y 朝上，與 v 相反）

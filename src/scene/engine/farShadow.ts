@@ -49,7 +49,7 @@ export const farShadowUniforms = {
  * 黃昏時太陽直射減弱、天空仍亮，整片山坡落在影子裡時以藍色的天空光為主。環境貼圖以夕陽的暖色為主，
  * 照不出這一層，背光山坡會變成死黑，因此另給倍率（視覺調校值，需驗證）。
  */
-const DUSK_SHADE = new THREE.Color(1.75, 2.1, 3.1);
+const DUSK_SHADE = new THREE.Color(1.45, 1.3, 1.55);
 
 /** dusk：0 白天與夜間、1 黃昏；overcast：0～1，陰天沒有明顯影子 */
 export function setNaturalShade(dusk: number, overcast: number): void {

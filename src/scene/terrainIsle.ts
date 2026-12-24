@@ -241,7 +241,7 @@ if (vTDLand.w > 0.015 && vTDLand.w < 0.21) {
   else if (T == 2) { dry = 0.30; bushy = 0.22; rockAt = 0.70; marble = 0.75; rockT = vec3(1.08, 1.0, 0.86); }
   else if (T == 3) { lush = vec3(0.050, 0.104, 0.026); dry = 0.18; bushy = 0.42; rockAt = 0.98; sand = vec3(0.262, 0.240, 0.200); pave = vec3(0.176, 0.150, 0.118); }
   else if (T == 4) { lush = vec3(0.064, 0.106, 0.030); dryC = vec3(0.134, 0.106, 0.058); bushC = vec3(0.076, 0.044, 0.046); dry = 0.52; bushy = 0.40; rockAt = 0.78; marble = 0.8; sand = vec3(0.236, 0.226, 0.204); pave = vec3(0.140, 0.136, 0.126); }
-  else if (T == 5) { lush = vec3(0.070, 0.124, 0.030); dryC = vec3(0.330, 0.290, 0.200); dry = 0.24; bushy = 0.55; rockAt = 9.0; sand = vec3(0.560, 0.505, 0.410); pave = vec3(0.420, 0.372, 0.290); }
+  else if (T == 5) { lush = vec3(0.070, 0.124, 0.030); dryC = vec3(0.330, 0.290, 0.200); dry = 0.24; bushy = 0.55; rockAt = 9.0; sand = vec3(0.640, 0.566, 0.436); pave = vec3(0.420, 0.372, 0.290); }
   else if (T == 6) { lush = vec3(0.050, 0.112, 0.024); dry = 0.20; bushy = 0.40; rockAt = 0.80; marble = 1.0; rockT = vec3(1.06, 1.02, 0.92); sand = vec3(0.420, 0.366, 0.270); pave = vec3(0.196, 0.142, 0.096); }
   else if (T == 7) { lush = vec3(0.110, 0.116, 0.052); sand = vec3(0.420, 0.286, 0.160); rockAt = 0.72; marble = 0.4; rockT = vec3(1.60, 1.12, 0.74); pave = vec3(0.330, 0.246, 0.158); }
 
@@ -364,7 +364,7 @@ if (vTDLand.w > 0.015 && vTDLand.w < 0.21) {
     rc *= rockT;
     if (T == 5) {
       // 珊瑚礫石堤：灰白的碎塊，縫隙較深
-      rc = mix(vec3(0.200, 0.188, 0.166), vec3(0.420, 0.398, 0.350), n2) * (0.66 + 0.68 * n3);
+      rc = mix(vec3(0.240, 0.218, 0.182), vec3(0.500, 0.456, 0.380), n2) * (0.66 + 0.68 * n3);
     } else if (T == 1) {
       // 火山口崖面：灰、赭紅、米白的堆積層，層面略有起伏
       float s = y + (tdNoise(p.xz / 130.0 + 5.0) - 0.5) * 16.0 + (n1 - 0.5) * 2.0;

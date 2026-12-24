@@ -3,13 +3,14 @@ import { BLOSSOM } from '../../isleFlora';
 import { Species } from '../../../vegetation/vegetationRules';
 import { facing, Line, type Town } from '../town';
 
-const TOWN = { jp_machiya: 1, jp_machiya2: 1, jp_machiya3: 0.9, jp_kura: 0.45 };
+const TOWN = { jp_machiya: 0.8, jp_machiya2: 0.8, jp_machiya3: 0.7, jp_kura: 0.45, jp_tsuma: 0.9, jp_nagaya: 0.8, jp_yagura: 0.6 };
 const BOATS = [0xe8e2d4, 0x35607c, 0x5f7a52, 0x9c4a34];
 
 /** 溫泉港町：格子狀町屋、櫻花溪岸、五重塔與臺地上的溫泉旅館 */
 export function* planJP(t: Town): Generator<void> {
   const sakura = () => ({ species: Species.Broadleaf, h: t.between(5, 8), tint: t.any(BLOSSOM) });
   const pine = () => ({ species: Species.Pine, h: t.between(5, 8) });
+  t.varied = true;
   t.yardTree = () => (t.rnd() < 0.4 ? sakura() : pine());
   yield;
 
@@ -58,9 +59,9 @@ export function* planJP(t: Town): Generator<void> {
   t.row(bay, 6, { mix: { ...TOWN, jp_ryokan2: 0.25 }, side: -1, setback: 0.8, gap: [0.1, 0.5], run: [4, 8], breakM: 5 });
   t.row(avenue, 7, { mix: { ...TOWN, jp_ryokan: 0.14, jp_ryokan2: 0.2 }, setback: 0.9, gap: [0.1, 0.6], run: [4, 7], breakM: 5, yard: 8 });
   for (const l of [...ew, ...ns]) t.row(l, 4, { mix: TOWN, setback: 0.7, gap: [0.1, 1.2], run: [3, 6], breakM: 5, yard: 9, fence: 'fence' });
-  t.row(bankW, 4, { mix: { jp_machiya2: 1, jp_tea: 0.6, jp_ryokan2: 0.4, jp_machiya3: 0.8 }, side: -1, setback: 1, gap: [0.6, 3] });
-  t.row(bankW, 4, { mix: { jp_machiya: 1, jp_kura: 0.6, jp_machiya3: 0.8 }, side: 1, setback: 1, gap: [0.6, 3] });
-  t.row(bankE, 4, { mix: { jp_machiya: 1, jp_machiya2: 1, jp_kura: 0.6 }, side: -1, setback: 1, gap: [0.6, 5], yard: 10, fence: 'fence' });
+  t.row(bankW, 4, { mix: { jp_machiya2: 1, jp_tea: 0.6, jp_ryokan2: 0.4, jp_machiya3: 0.6, jp_tsuma: 0.8, jp_yagura: 0.5 }, side: -1, setback: 1, gap: [0.6, 3] });
+  t.row(bankW, 4, { mix: { jp_machiya: 0.8, jp_kura: 0.6, jp_machiya3: 0.7, jp_nagaya: 0.7 }, side: 1, setback: 1, gap: [0.6, 3] });
+  t.row(bankE, 4, { mix: { jp_machiya: 0.8, jp_machiya2: 0.8, jp_kura: 0.6, jp_tsuma: 0.8 }, side: -1, setback: 1, gap: [0.6, 5], yard: 10, fence: 'fence' });
   for (const l of [bankW, bankE]) t.avenue(l, 9, 3.4, sakura);
   t.avenue(avenue, 15, 4.3, sakura);
   t.avenue(bay, 16, 4, sakura, { side: 1 });
@@ -79,7 +80,7 @@ export function* planJP(t: Town): Generator<void> {
   }
   const quay = new Line([[-738, 940], [-482, 940]]);
   // 岸邊土藏與魚市
-  t.row(new Line([[-738, 953], [-482, 953]]), 8, { mix: { jp_kura: 1, jp_machiya3: 0.5, jp_machiya: 0.4 }, side: -1, setback: 0, gap: [0.6, 2], run: [2, 5], breakM: 22, back: true });
+  t.row(new Line([[-738, 953], [-482, 953]]), 8, { mix: { jp_kura: 1, jp_machiya3: 0.5, jp_machiya: 0.4, jp_nagaya: 0.5 }, side: -1, setback: 0, gap: [0.6, 2], run: [2, 5], breakM: 22, back: true });
   t.along(new Line([[-738, 955], [-482, 955]]), 'crane', 86, 0, { from: 42 });
   t.along(quay, 'crates', 17, 11.5, { alternate: true });
   t.along(quay, 'nets', 29, 13, { from: 12 });

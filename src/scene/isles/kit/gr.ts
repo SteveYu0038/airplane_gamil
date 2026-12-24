@@ -3,7 +3,11 @@ import { DARK, DARKWOOD, door, HOUSE, IRON, LARGE, OAK, RUBBLE, SMALL, STONE, wi
 import { M, PANES, shaded, skin, type Skin } from './skins';
 
 /** 藍灣島：白色方屋、圓頂廳、鐘牆、帆布風車、柱廊與港邊酒館 */
-const LIME = skin(M.plaster, 0xf4f1ea);
+/** 石灰牆：乘上各棟的塗裝色（聚落配置的 tints），多為白色，少數赭黃、粉紅、淡藍 */
+const LIME = skin(M.plaster, 0xf4f1ea, { paint: true });
+/** 屋頂平台：每棟不同，刷白、水泥灰、陶磚紅或淡灰藍（isleMaterial.ts 依棟的亂數選） */
+const ROOF = skin(M.plaster, 0xf4f1ea, { param: 1 });
+const REDTILE = skin(M.pantile, 0xb8623e, { param: 1 });
 const BLUE = 0x2a5f97;
 const FLOOR = skin(M.cobble, 0xcfc6b4);
 
@@ -15,11 +19,11 @@ function cube(b: Build, x: number, z: number, w: number, d: number, y0: number, 
   const [a, c] = [w / 2, d / 2];
   const top = y1 + par;
   if (b.lod === 2) {
-    b.quad([x - a, top, z + c], [x + a, top, z + c], [x + a, top, z - c], [x - a, top, z - c], shaded(m, 0.96));
+    b.quad([x - a, top, z + c], [x + a, top, z + c], [x + a, top, z - c], [x - a, top, z - c], ROOF);
     return;
   }
   const t = 0.26;
-  b.quad([x - a + t, y1, z + c - t], [x + a - t, y1, z + c - t], [x + a - t, y1, z - c + t], [x - a + t, y1, z - c + t], shaded(m, 0.93));
+  b.quad([x - a + t, y1, z + c - t], [x + a - t, y1, z + c - t], [x + a - t, y1, z - c + t], [x - a + t, y1, z - c + t], ROOF);
   const o: V2[] = [[-a, c], [a, c], [a, -c], [-a, -c]];
   const i: V2[] = [[-a + t, c - t], [a - t, c - t], [a - t, -c + t], [-a + t, -c + t]];
   for (let k = 0; k < 4; k++) {
@@ -32,6 +36,16 @@ function cube(b: Build, x: number, z: number, w: number, d: number, y0: number, 
 function dome(b: Build, x: number, z: number, r: number, y: number, m: Skin, k = 0.92): void {
   const n = [8, 5, 3][b.lod];
   b.lathe(x, z, Array.from({ length: n + 1 }, (_, i): V2 => [r * Math.cos((i / n) * Math.PI * 0.5), y + r * k * Math.sin((i / n) * Math.PI * 0.5)]), b.seg(20), m);
+}
+
+/** 桶形拱頂：拱軸沿深度方向，前後為半圓山牆 */
+function barrel(b: Build, x: number, z: number, w: number, d: number, y0: number, y1: number, rise: number, front: readonly Opening[], back: readonly Opening[] = []): void {
+  const n = [10, 6, 4][b.lod];
+  const arch: V2[] = Array.from({ length: n + 1 }, (_, i): V2 => [w / 2 + Math.cos((i / n) * Math.PI) * (w / 2), y1 + Math.sin((i / n) * Math.PI) * rise]);
+  const line: V2[] = [[0, y0], [w, y0], ...arch];
+  b.facade([x - w / 2, z + d / 2], [x + w / 2, z + d / 2], y0, y1 + rise, LIME, { outline: line, open: front });
+  b.facade([x + w / 2, z - d / 2], [x - w / 2, z - d / 2], y0, y1 + rise, LIME, { outline: line, open: back });
+  b.grid(n, 1, (i, j) => { const a = (i / n) * Math.PI; return [[x - Math.cos(a) * (w / 2), y1 + Math.sin(a) * rise, z + (j ? -d / 2 : d / 2)], i * 0.8, j * d]; }, LIME);
 }
 
 /** 棚架：木柱、橫木與藤蔓 */
@@ -90,6 +104,57 @@ export const GR_KIT: IsleKit = {
     draw: (b) => {
       cube(b, 0, 0, 5, 4.8, -4, 3, LIME, [[door(1.3, 1, 2.2, BLUE), { u: 3.4, ...blueWin(0.85, 1.1, 2.2) }], spread(1, 4.8, blueWin(0.8, 1.2, 2.2)), undefined, spread(1, 4.8, blueWin(0.8, 1.2, 2.2))]);
       b.box(1.7, -1.6, 0.6, 0.6, 3, 4.3, LIME);
+    },
+  },
+  /** 並排的兩座拱頂：一長一短，前方小院 */
+  gr_twin: {
+    ...HOUSE, house: true, w: 10.4, d: 10,
+    draw: (b) => {
+      const w = 4.9;
+      const eye: Opening = { u: w / 2, w: 0.7, y0: 3.8, y1: 4.1, arch: 0.32, fill: glass(BLUE, PANES.two) };
+      const win = blueWin(0.8, 1.2, 2.3, { shutter: undefined });
+      barrel(b, -2.5, 0, w, 9.6, -3.5, 3.1, 1.75, [door(1.6, 1.05, 2.25, BLUE, { arch: 0.4 }), { u: 3.5, ...win }, eye], [{ u: w / 2, ...win }]);
+      barrel(b, 2.5, -1.3, w, 7, -3.5, 2.8, 1.75, [{ u: 1.4, ...win }, { u: 3.4, ...win }], [{ u: w / 2, ...win }]);
+      b.facade([4.95, 2.2], [4.95, -4.8], -3.5, 2.8, LIME, { open: spread(2, 7, win) });
+      b.facade([-4.95, -4.8], [-4.95, 4.8], -3.5, 3.1, LIME, { open: spread(2, 9.6, win) });
+      b.facade([-0.05, 4.8], [-0.05, 2.2], -3.5, 3.1, LIME);
+      b.box(2.5, 4.6, 4.9, 0.3, -3.5, 1, LIME);
+      b.box(4.8, 3.4, 0.3, 2.4, -3.5, 1, LIME);
+      bougainvillea(b, 4.1, 3.9, 2.6);
+    },
+  },
+  /** 新古典式兩層宅：粉彩牆、白色轉角與簷線、紅瓦四坡頂 */
+  gr_neo: {
+    ...HOUSE, house: true, w: 9.6, d: 8.6,
+    draw: (b) => {
+      const trim = skin(M.ashlar, 0xf1ebdc);
+      const wall = skin(M.plaster, 0xf2e6cb, { paint: true });
+      const w = blueWin(0.95, 1.1, 2.6, { trim });
+      const up = blueWin(0.95, 4.5, 6.1, { trim });
+      b.walls(0, 0, 8.8, 7.8, -4, 7, wall, [[{ u: 1.6, ...w }, door(4.4, 1.2, 2.5, BLUE, { trim }), { u: 7.2, ...w }, { u: 1.6, ...up }, { u: 4.4, w: 1.1, y0: 3.75, y1: 6.1, fill: glass(BLUE, PANES.six), trim }, { u: 7.2, ...up }], spread(2, 7.8, up), spread(3, 8.8, up), spread(2, 7.8, up)]);
+      b.box(0, 0, 9.2, 8.2, 6.85, 7.15, trim, { bottom: shaded(trim, 0.6) });
+      b.hip(0, 0, 8.8, 7.8, 7.15, 9.1, 1.4, REDTILE, { eave: 0.35, under: shaded(trim, 0.6) });
+      if (b.lod < 2) {
+        b.box(0, 0, 9, 8, 3.45, 3.65, trim);
+        for (const s of [-1, 1]) b.box(s * 4.3, 3.82, 0.45, 0.24, -3.5, 6.85, trim);
+        // 二樓陽台
+        b.box(0, 4.4, 2.4, 1, 3.6, 3.75, trim, { bottom: shaded(trim, 0.6) });
+        b.rail([[-1.15, 3.75, 3.95], [-1.15, 3.75, 4.85], [1.15, 3.75, 4.85], [1.15, 3.75, 3.95]], 0.9, IRON, 0.4, 0.04);
+      }
+    },
+  },
+  /** L 形小院：矮屋、院牆拱門與屋頂平台 */
+  gr_court: {
+    ...HOUSE, house: true, w: 11.6, d: 11,
+    draw: (b) => {
+      const win = blueWin(0.9, 1.1, 2.3);
+      cube(b, -3.4, 0, 4.4, 10.4, -4, 3.3, LIME, [spread(1, 4.4, win), spread(1, 10.4, win), spread(1, 4.4, blueWin(0.7, 1.6, 2.3)), spread(3, 10.4, win)]);
+      cube(b, 2.2, -2.9, 6.8, 4.6, -4, 4.3, LIME, [[door(1.6, 1, 2.2, BLUE), { u: 4.4, ...win }], spread(1, 4.6, win), spread(2, 6.8, blueWin(0.7, 1.6, 2.3)), undefined]);
+      b.walls(2.2, 4.9, 6.8, 0.4, -4, 2.2, LIME, [[{ u: 3.4, w: 1.2, y0: 0.02, y1: 1.4, arch: 0.55, fill: skin(M.plank, BLUE), deep: 0.2 }]]);
+      b.box(5.4, 2.1, 0.4, 5.4, -4, 2.2, LIME);
+      pergola(b, 0.8, 0.9, 3.6, 2.8, 0, 2.4);
+      b.at(-0.7, 0, 1.4, 0, () => b.stairs(-0.1, 0.9, -2, 2.6, 3.3, 0.1, LIME));
+      b.lathe(-3.6, -3.4, [[0.3, 3.3], [0.3, 4.7], [0.45, 4.9], [0, 5.3]], b.seg(8), LIME);
     },
   },
   /** 三層疊落的方屋：每層退縮成露臺，外梯相連 */
