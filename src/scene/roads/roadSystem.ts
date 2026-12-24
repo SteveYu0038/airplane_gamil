@@ -29,6 +29,8 @@ import { JunctionPlanner, TRIMS } from './roadJunctions';
 import { BOX_M, STOP_FROM_M, STOP_LINE_M, SignalPlanner, ZEBRA_FROM_M, ZEBRA_M } from './signalPlan';
 import { SignalSystem } from './signalSystem';
 import { OverheadSystem } from '../rail/overheadSystem';
+import type { StationSites } from '../rail/stationData';
+import { StationSystem } from '../rail/stationSystem';
 import { RAIL_PARS_GLSL } from '../rail/railSurface';
 import { TrainSystem } from '../rail/trainSystem';
 import { TrafficSystem } from './trafficSystem';
@@ -99,6 +101,9 @@ export interface RoadStats {
   trainCars: number;
   masts: number;
   railWires: number;
+  /** 目前顯示的車站與三角面 */
+  stations: number;
+  stationTriangles: number;
   /** 累計建置耗時（ms） */
   buildMs: number;
 }
@@ -183,8 +188,9 @@ const LAMP_BUDGET_MS = 1;
 const TRAFFIC_BUDGET_MS = 1;
 const REBUILD_MIN_INTERVAL_S = 4;
 const RAIL_BUDGET_MS = 1;
-/** 列車的顯示距離為車流的兩倍（車身長得多），不超過主要道路的顯示距離；電車線桿的比例與上限（m） */
+/** 列車的顯示距離為車流的兩倍（車身長得多），不超過主要道路的顯示距離；車站的比例；電車線桿的比例與上限（m） */
 const TRAIN_SHARE = 2;
+const STATION_SHARE = 1.6;
 const MAST_SHARE = 0.75;
 const MAST_MAX_M = 2600;
 
@@ -678,9 +684,13 @@ export class RoadSystem implements TreeObstacles {
   private readonly signals: SignalSystem;
   private readonly trains: TrainSystem;
   private readonly overhead: OverheadSystem;
+  private readonly stations: StationSystem | null;
   private disposed = false;
 
-  constructor(private readonly terrain: TerrainStreamer) {
+  constructor(
+    private readonly terrain: TerrainStreamer,
+    private readonly sites?: StationSites
+  ) {
     this.group.name = 'Roads';
     this.roadMat = createRoadMaterial(this.uniforms);
     this.waterMat = createWaterMaterial(this.uniforms);
@@ -689,8 +699,10 @@ export class RoadSystem implements TreeObstacles {
     this.traffic = new TrafficSystem((x, z) => this.groundAt(x, z));
     this.signals = new SignalSystem((x, z) => this.groundAt(x, z), this.traffic.clock);
     this.trains = new TrainSystem((x, z) => this.groundAt(x, z));
-    this.overhead = new OverheadSystem((x, z) => this.groundAt(x, z));
+    this.overhead = new OverheadSystem((x, z) => this.groundAt(x, z), sites && ((x, z) => sites.onPlatform(x, z)));
+    this.stations = sites ? new StationSystem(sites, (x, z) => this.groundAt(x, z)) : null;
     this.group.add(this.bridges.group, this.lamps.group, this.traffic.group, this.signals.group, this.trains.group, this.overhead.group);
+    if (this.stations) this.group.add(this.stations.group);
     terrain.onSurfaceChanged((r) => {
       this.bridges.markDirty(r);
       this.lamps.markDirty(r);
@@ -698,6 +710,7 @@ export class RoadSystem implements TreeObstacles {
       this.signals.markDirty(r);
       this.trains.markDirty(r);
       this.overhead.markDirty(r);
+      this.stations?.markDirty(r);
       for (const t of this.tiles.values()) {
         if (r.maxX < t.rect.minX || r.minX > t.rect.maxX || r.maxZ < t.rect.minZ || r.minZ > t.rect.maxZ) continue;
         t.bench?.reset(r);
@@ -746,6 +759,8 @@ export class RoadSystem implements TreeObstacles {
     const { trafficM, farM } = settings;
     this.trains.setDistance(settings.enabled ? Math.min(farM, trafficM * TRAIN_SHARE) : 0, settings.lampsM);
     this.overhead.setDistance(settings.enabled ? Math.min(MAST_MAX_M, trafficM * MAST_SHARE) : 0);
+    // 車站是固定的建築：沒有車流的低畫質也在橋梁的距離內顯示
+    this.stations?.setDistance(settings.enabled ? Math.min(farM, Math.max(settings.bridgesM, trafficM * STATION_SHARE)) : 0);
     this.scanTimer = 0;
   }
 
@@ -768,7 +783,8 @@ export class RoadSystem implements TreeObstacles {
     const g = this.signals.getStats();
     const r = this.trains.getStats();
     const o = this.overhead.getStats();
-    return { tilesLoaded: loaded, meshes, pendingBuilds: planning + this.jobs.length + b.pending + l.pending + c.pending + g.pending + r.pending + o.pending, bridgeCells: b.cells, bridgeTriangles: b.triangles, lamps: l.lamps, lampPoles: l.poles, cars: c.cars, carModels: c.near, signals: g.signals, signalPosts: g.posts, trainCars: r.cars, masts: o.masts, railWires: o.wires, buildMs: Math.round(this.buildMs) };
+    const h = this.stations?.getStats() ?? { stations: 0, triangles: 0, pending: 0 };
+    return { tilesLoaded: loaded, meshes, pendingBuilds: planning + this.jobs.length + b.pending + l.pending + c.pending + g.pending + r.pending + o.pending + h.pending, bridgeCells: b.cells, bridgeTriangles: b.triangles, lamps: l.lamps, lampPoles: l.poles, cars: c.cars, carModels: c.near, signals: g.signals, signalPosts: g.posts, trainCars: r.cars, masts: o.masts, railWires: o.wires, stations: h.stations, stationTriangles: h.triangles, buildMs: Math.round(this.buildMs) };
   }
 
   private tileAt(x: number, z: number): TileState | undefined {
@@ -825,7 +841,9 @@ export class RoadSystem implements TreeObstacles {
     this.signals.update(cam, dt, this.jobs.length ? 0 : LAMP_BUDGET_MS);
     const rail = this.jobs.length ? 0 : Math.max(RAIL_BUDGET_MS, frameMs * 0.03);
     this.trains.update(cam, dt, rail);
-    this.overhead.update(cam, dt, rail);
+    // 桿位要避開月台：車站資料到了才開始配置
+    this.overhead.update(cam, dt, this.sites?.waiting ? 0 : rail);
+    this.stations?.update(cam, dt, rail);
   }
 
   private loadManifest(): void {
@@ -922,6 +940,7 @@ export class RoadSystem implements TreeObstacles {
           this.signals.removeTile(t.key);
           this.trains.removeTile(t.key);
           this.overhead.removeTile(t.key);
+          this.stations?.removeTile(t.key);
         }
         continue;
       }
@@ -986,6 +1005,7 @@ export class RoadSystem implements TreeObstacles {
       this.signals.addTile(t.key, t.rect, lines, t.signals!.junctions, skip, t.bench!);
       this.trains.addTile(t.key, lines, skip, t.bench!);
       this.overhead.addTile(t.key, t.rect, lines, skip, t.bench!);
+      this.stations?.addTile(t.key, t.rect, lines, t.bench!);
     }
     return true;
   }
@@ -1178,6 +1198,7 @@ export class RoadSystem implements TreeObstacles {
     this.signals.dispose();
     this.trains.dispose();
     this.overhead.dispose();
+    this.stations?.dispose();
     this.roadMat.dispose();
     this.waterMat.dispose();
   }

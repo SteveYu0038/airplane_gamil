@@ -30,7 +30,11 @@ export class RailObstacles {
   private next = 0;
   private phase = 0;
 
-  constructor(private readonly lines: readonly RoadLine[]) {}
+  /** @param avoid 其他不可立桿的地方（車站月台：電車線由雨棚或屋頂懸吊） */
+  constructor(
+    private readonly lines: readonly RoadLine[],
+    private readonly avoid?: (x: number, z: number) => boolean
+  ) {}
 
   /** 分批建立；完成回傳 true */
   step(late: () => boolean): boolean {
@@ -77,6 +81,7 @@ export class RailObstacles {
 
   /** (x, z) 是否被 own 以外的線擋住；onBridge 為 true 時不管平面道路 */
   blocked(x: number, z: number, own: number, onBridge: boolean): boolean {
+    if (this.avoid?.(x, z)) return true;
     for (let i = -1; i <= 1; i++) {
       for (let j = -1; j <= 1; j++) {
         const c = this.cells.get(cellKey(x + i * CELL_M, z + j * CELL_M));
