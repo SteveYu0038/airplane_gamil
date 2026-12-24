@@ -34,6 +34,7 @@ import { RoadSystem, type RoadSettings, type RoadStats } from './roads/roadSyste
 import { HarborSystem, type HarborSettings, type HarborStats } from './harbor/harborSystem';
 import { DamSystem, type DamSettings, type DamStats } from './dams/damSystem';
 import { EnergySystem, type EnergySettings, type EnergyStats } from './energy/energySystem';
+import { PowerSiteSystem, type SiteSettings, type SiteStats } from './power/siteSystem';
 import { PowerSystem, type PowerSettings, type PowerStats } from './power/powerSystem';
 import { CoastField } from './water/coastField';
 import { createOceanMaterial, OCEAN_DAY_COLOR, OCEAN_DUSK_COLOR } from './water/oceanMaterial';
@@ -79,6 +80,9 @@ export interface IslandWorldBundle {
   /** 太陽光電場與陸上風機 */
   setEnergy: (settings: EnergySettings) => void;
   getEnergyStats: () => EnergyStats;
+  /** 變電所：顯示距離依畫質 */
+  setPowerSites: (settings: SiteSettings) => void;
+  getPowerSiteStats: () => SiteStats;
   /** 機場近景細部（空橋、地勤車、標線、停放客機）的顯示距離（公尺，依畫質） */
   setAirportDetail: (distanceM: number) => void;
   /** 各地地標的分層與隱藏距離（依畫質） */
@@ -287,13 +291,17 @@ export function buildIslandWorld(
   const energy = new EnergySystem((x, z) => terrain.surfaceHeight(x, z) ?? sampleTerrainHeight(x, z));
   terrain.onSurfaceChanged((rect) => energy.markDirty(rect));
   group.add(energy.group);
+  // 變電所：整地平台、開關場、變壓器與設備大樓
+  const powerSites = new PowerSiteSystem();
+  group.add(powerSites.group);
 
   // 市郊房屋：沿道路串流，主要城市之外的市街與農村
   const suburbs = new SuburbSystem(buildings, (minX, minZ, maxX, maxZ) => {
     const city = metropolis.occupancy ? metropolis.occupancy(minX, minZ, maxX, maxZ) : [];
     const lines = power.occupancy(minX, minZ, maxX, maxZ);
     const plants = energy.occupancy(minX, minZ, maxX, maxZ);
-    return city && lines && plants && [...city, ...lines, ...plants];
+    const sites = powerSites.occupancy(minX, minZ, maxX, maxZ);
+    return city && lines && plants && sites && [...city, ...lines, ...plants, ...sites];
   });
 
   // ---------------------------------------------------------------------------
@@ -304,9 +312,10 @@ export function buildIslandWorld(
   const vegetation = new VegetationSystem(terrain, suburbs, {
     state: (x0, z0, x1, z1) => {
       const water = roads.state(x0, z0, x1, z1);
-      return power.waiting || energy.waiting ? 'wait' : water === 'none' && (power.enabled || energy.enabled) ? 'ok' : water;
+      if (power.waiting || energy.waiting || powerSites.waiting) return 'wait';
+      return water === 'none' && (power.enabled || energy.enabled || powerSites.enabled) ? 'ok' : water;
     },
-    covers: (x, z) => roads.covers(x, z) || power.covers(x, z) || energy.covers(x, z),
+    covers: (x, z) => roads.covers(x, z) || power.covers(x, z) || energy.covers(x, z) || powerSites.covers(x, z),
   });
   group.add(vegetation.group);
   // 金門農田的木麻黃林帶
@@ -361,6 +370,7 @@ export function buildIslandWorld(
     }
     power.update(seaCam, elapsedTime, dt);
     energy.update(seaCam, elapsedTime, dt);
+    powerSites.update(seaCam);
     cliffs.update(seaCam, dt);
     suburbs.update(seaCam, dt);
     buildings.update(seaCam);
@@ -392,6 +402,7 @@ export function buildIslandWorld(
     dams.setTimeOfDay(mode);
     power.setTimeOfDay(mode);
     energy.setTimeOfDay(mode);
+    powerSites.setTimeOfDay(mode);
     themeIslands.setTimeOfDay(mode);
     airportLights.setTimeOfDay(mode);
     if (mode === 'day') {
@@ -428,6 +439,8 @@ export function buildIslandWorld(
     getPowerStats: () => power.getStats(),
     setEnergy: (settings) => energy.apply(settings),
     getEnergyStats: () => energy.getStats(),
+    setPowerSites: (settings) => powerSites.apply(settings),
+    getPowerSiteStats: () => powerSites.getStats(),
     setCliffs: (settings) => cliffs.apply(settings),
     getCliffStats: () => cliffs.getStats(),
     setAirportDetail: (m) => {
@@ -462,6 +475,7 @@ export function buildIslandWorld(
       dams.dispose();
       power.dispose();
       energy.dispose();
+      powerSites.dispose();
       cliffs.dispose();
       metropolis.dispose();
       buildings.dispose();

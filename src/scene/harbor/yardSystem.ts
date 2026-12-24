@@ -18,11 +18,38 @@ const CELL_M = 2000;
 const BUILD_MS = 2.5;
 /** 開始建置的距離為顯示距離的倍數；建到一半離開這個範圍就放棄 */
 const BUILD_REACH = 1.1;
-/** 顯示距離上限（m）；另依畫質的港口顯示距離縮短 */
+/** 顯示距離上限（m）；另依畫質的顯示距離縮短 */
 const FAR_M = 9000;
 /** 這個距離內才畫旋梯、欄杆、通風器等細件（m）；更遠時寬度不到一個像素 */
 const FINE_M = 2500;
 const POOL_R_M = 44;
+
+/** 資料來源與造型：港區設施以外，變電所等固定設施也用同一套分格與夜間照明 */
+export interface YardSource {
+  /** 群組名稱 */
+  name: string;
+  /** 讀不到時擲出例外 */
+  load: (base: string) => Promise<YardItem[]>;
+  emit: (sink: YardSink, item: YardItem, ox: number, oz: number) => void;
+  /** 高桿燈地面光斑的半徑（m） */
+  poolM: number;
+  /** 光斑的地面；未提供時為燈下的一片平面 */
+  emitPool?: (sink: HarborSink, mast: YardItem, ox: number, oz: number, poolM: number) => void;
+}
+
+const PORT_YARD: YardSource = {
+  name: 'PortYards',
+  load: (base) => fetchBytes(`${base}${YARD_FILE}`).then(parseYard),
+  emit: emitYard,
+  poolM: POOL_R_M,
+};
+
+export function fetchBytes(url: string): Promise<ArrayBuffer> {
+  return fetch(url).then((r) => {
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return r.arrayBuffer();
+  });
+}
 /** 地面緩升，光斑平面抬高一點才不會被地面蓋住 */
 const POOL_LIFT_M = 0.35;
 
@@ -37,12 +64,12 @@ interface Cell {
   pools: THREE.Mesh | null;
 }
 
-function emitPool(sink: HarborSink, it: YardItem, ox: number, oz: number): void {
+function emitPool(sink: HarborSink, it: YardItem, ox: number, oz: number, poolM: number): void {
   const base = sink.pos.length / 3;
   for (const [a, b] of [[-1, 1], [1, 1], [1, -1], [-1, -1]]) {
-    sink.pos.push(it.x - ox + a * POOL_R_M, it.y + POOL_LIFT_M, it.z - oz + b * POOL_R_M);
+    sink.pos.push(it.x - ox + a * poolM, it.y + POOL_LIFT_M, it.z - oz + b * poolM);
     sink.normal.push(0, 1, 0);
-    sink.info.push(it.seed < WARM_MAST ? Part.poolWarm : Part.poolWhite, a * POOL_R_M, b * POOL_R_M);
+    sink.info.push(it.seed < WARM_MAST ? Part.poolWarm : Part.poolWhite, a * poolM, b * poolM);
   }
   sink.index.push(base, base + 1, base + 2, base, base + 2, base + 3);
 }
@@ -60,7 +87,7 @@ function place(geo: THREE.BufferGeometry, mat: THREE.Material, name: string, c: 
 export class PortYardSystem {
   readonly group = new THREE.Group();
   private readonly mat = createYardMaterial();
-  private readonly poolMat = createLampPool(POOL_R_M, MAST_H_M, 0.85);
+  private readonly poolMat: THREE.MeshBasicMaterial;
   private cells: Cell[] = [];
   private masts: YardItem[] = [];
   private job: { cell: Cell; next: number; sink: YardSink; flood: number[] } | null = null;
@@ -69,8 +96,9 @@ export class PortYardSystem {
   private night = 0;
   private disposed = false;
 
-  constructor() {
-    this.group.name = 'PortYards';
+  constructor(private readonly source: YardSource = PORT_YARD) {
+    this.group.name = source.name;
+    this.poolMat = createLampPool(source.poolM, MAST_H_M, 0.85);
   }
 
   apply(farM: number): void {
@@ -90,17 +118,14 @@ export class PortYardSystem {
     const base = getWorldBaseUrl();
     if (base === null) return;
     this.state = 'loading';
-    fetch(`${base}${YARD_FILE}`)
-      .then((r) => {
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        return r.arrayBuffer();
-      })
-      .then((buf) => {
-        if (!this.disposed) this.setData(parseYard(buf));
+    this.source
+      .load(base)
+      .then((items) => {
+        if (!this.disposed) this.setData(items);
       })
       .catch((e) => {
         this.state = 'error';
-        console.warn('港區設施資料下載失敗，港區不顯示倉庫與油槽', e);
+        console.warn(`設施資料下載失敗（${this.source.name}），該類設施不顯示`, e);
       });
   }
 
@@ -126,7 +151,7 @@ export class PortYardSystem {
       if (performance.now() > end) return;
       const it = c.items[this.job.next++];
       const from = sink.pos.length / 3;
-      emitYard(sink, it, c.x, c.z);
+      this.source.emit(sink, it, c.x, c.z);
       const reach = FLOOD_R_M + Math.max(it.w, it.d);
       floodLight(flood, sink, from, this.masts.filter((m) => Math.abs(m.x - it.x) < reach && Math.abs(m.z - it.z) < reach), c.x, c.z);
     }
@@ -146,7 +171,8 @@ export class PortYardSystem {
     const masts = c.items.filter((it) => it.kind === YardKind.mast);
     if (!masts.length) return;
     const pools = createHarborSink();
-    for (const it of masts) emitPool(pools, it, c.x, c.z);
+    for (const it of masts) (this.source.emitPool ?? emitPool)(pools, it, c.x, c.z, this.source.poolM);
+    if (!pools.index.length) return;
     const pg = new THREE.BufferGeometry();
     pg.setAttribute('position', new THREE.Float32BufferAttribute(pools.pos, 3));
     pg.setAttribute('normal', new THREE.Float32BufferAttribute(pools.normal, 3));

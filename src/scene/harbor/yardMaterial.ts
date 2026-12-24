@@ -168,6 +168,67 @@ vec3 yGlow = vec3(0.0);
   } else if (${is(P.steel)}) {
     c = vec3(0.290, 0.300, 0.305);
     yRough = 0.6;
+  } else if (${is(P.gravel)}) {
+    // 碎石鋪面：u、v 為沿場地長邊與短邊的距離；每 13 m 一條混凝土電纜溝蓋板，閒置處長草
+    float g1 = mix(0.5, tdNoise(p.xz / 3.7), tdLod(3.7, fw)), g2 = tdNoise(p.xz / 21.0 + seed * 17.0);
+    c = vec3(0.168, 0.162, 0.150) * (0.72 + 0.34 * mix(0.5, tdNoise(p.xz / 0.35), tdLod(0.35, fw)) + 0.30 * g1 + 0.24 * g2);
+    float weed = smoothstep(0.60, 0.86, g2 * 0.62 + g1 * 0.38);
+    c = mix(c, mix(vec3(0.105, 0.128, 0.050), vec3(0.165, 0.152, 0.078), g1), weed * 0.75);
+    float trench = ydLine(v, 13.0, 0.75, fv);
+    vec3 slab = vec3(0.205, 0.199, 0.184) * (1.0 - 0.35 * ydLine(u, 0.5, 0.05, fu));
+    c = mix(c, slab, trench);
+  } else if (${is(P.siteRoad)}) {
+    // 場內道路：瀝青，每 6 m 一道接縫
+    c = vec3(0.062, 0.062, 0.064) * (0.80 + 0.30 * mix(0.5, tdNoise(p.xz / 0.5), tdLod(0.5, fw)) + 0.30 * tdNoise(p.xz / 9.0));
+    yRough = 0.9;
+  } else if (${is(P.siteWall)}) {
+    // 平台外緣：v < 0 為擋土牆，v > 0 為圍牆（每 3 m 一根壁柱、頂部壓條）
+    float up = smoothstep(-0.05 - fv, 0.05 + fv, v);
+    float bay = ydLine(u + 0.2, 3.0, 0.40, fu), cap = up * ydBox(v, H - 0.18, H + 0.2, fv);
+    vec3 fence = (seed < 0.5 ? vec3(0.420, 0.410, 0.375) : vec3(0.350, 0.352, 0.340)) * (1.0 - 0.34 * streak) * (1.0 - 0.10 * bay);
+    vec3 keep = vec3(0.235, 0.230, 0.212) * (1.0 + grime * 1.6) * (1.0 - 0.32 * ydLine(u, 9.0, 0.10, fu)) * (1.0 - 0.18 * ydLine(v, 1.8, 0.06, fv));
+    // 洩水孔與下方水痕：每 3 m 一孔
+    float hole = abs(fract(u / 3.0) - 0.5) * 3.0, below = fract(-v / 1.8);
+    keep *= 1.0 - tdLod(3.0, fu) * tdLod(1.8, fv) * (0.75 * (1.0 - smoothstep(0.05, 0.05 + max(0.05, fu), length(vec2(hole, (below - 0.45) * 1.8)))) + 0.22 * step(0.45, below) * (1.0 - smoothstep(0.05, 0.22, hole)) * (1.0 - below));
+    c = mix(keep, mix(fence, vec3(0.300, 0.295, 0.275), cap), up);
+  } else if (${is(P.hallWall)}) {
+    // 設備大樓：分層分間，樓上為百葉通風口與少量窗，一樓有大型捲門
+    float ws = ydHash(seed, 1.0);
+    vec3 body = ws < 0.4 ? vec3(0.445, 0.425, 0.375) : ws < 0.7 ? vec3(0.400, 0.405, 0.400) : ws < 0.88 ? vec3(0.330, 0.300, 0.255) : vec3(0.470, 0.470, 0.455);
+    c = body * (1.0 - 0.10 * ydLine(u, 0.6, 0.03, fu) - 0.10 * ydLine(v, 0.3, 0.02, fv));
+    float floors = max(1.0, floor(H / 4.6 + 0.3)), fh = H / floors, fl = floor(v / fh), y = fract(v / fh) * fh;
+    float cw = L / max(1.0, floor(L / 5.2 + 0.4)), col = floor(u / cw), x = (fract(u / cw) - 0.5) * cw;
+    float lod = tdLod(cw, fu) * tdLod(fh, fv), up = step(0.5, fl) * step(fl + 0.5, floors);
+    float kind = ydHash(seed + col * 0.23 + fl * 0.091, 2.0);
+    float vent = up * step(kind, 0.72) * ydBox(x, -cw * 0.34, cw * 0.34, fu) * ydBox(y, fh * 0.30, fh * 0.78, fv);
+    float win = up * step(0.80, kind) * ydBox(x, -cw * 0.24, cw * 0.24, fu) * ydBox(y, fh * 0.34, fh * 0.70, fv);
+    float gate = step(fl, 0.5) * step(6.0, L) * step(0.62, ydHash(seed + col * 0.41, 3.0)) * ydBox(x, -1.9, 1.9, fu) * ydBox(v, -9.0, min(3.9, H * 0.6), fv);
+    // 看不清分間時改為平均濃度
+    vent = mix(up * 0.72 * 0.33, vent, lod);
+    win = mix(up * 0.2 * 0.17, win, lod);
+    c *= 1.0 - 0.16 * ydLine(u + cw * 0.5, cw, 0.35, fu) * lod - 0.12 * ydBox(y, -0.1, 0.22, fv) * step(0.5, fl) * lod;
+    c = mix(c, vec3(0.170, 0.175, 0.170) * (1.0 - 0.45 * ydLine(v, 0.16, 0.06, fv)), vent);
+    c = mix(c, vec3(0.040, 0.050, 0.058), win);
+    c = mix(c, vec3(0.260, 0.275, 0.285) * (1.0 - 0.28 * ydLine(v, 0.3, 0.06, fv)), gate);
+    c *= (1.0 - 0.30 * streak) * foot;
+    yRough = mix(0.88, 0.25, win);
+    vec2 q = vec2(x, v - min(3.9, H * 0.6) - 0.6);
+    float lamp = step(fl, 1.5) * step(6.0, L) * step(0.62, ydHash(seed + col * 0.41, 3.0));
+    yGlow = vec3(0.95, 0.93, 0.82) * lamp * (c * 1.7 * exp(-(q.x * q.x * 0.16 + q.y * q.y * (q.y > 0.0 ? 1.6 : 0.10))) + 1.8 * (1.0 - smoothstep(0.10, 0.10 + max(0.12, fv), length(q))));
+    yGlow += vec3(0.85, 0.92, 1.0) * win * step(0.6, ydHash(seed + col * 0.37 + fl * 0.113, 5.0)) * 0.5;
+  } else if (${is(P.insulator)}) {
+    // 礙子：褐色釉瓷或灰色複合材質，沿長度有一圈圈傘裙
+    c = mix(vec3(0.108, 0.060, 0.044), vec3(0.300, 0.310, 0.318), step(0.5, seed)) * (1.0 - 0.45 * ydLine(v, 0.22, 0.09, fv));
+    yRough = 0.32;
+  } else if (${is(P.oilTank)}) {
+    c = mix(vec3(0.235, 0.265, 0.250), vec3(0.330, 0.335, 0.325), step(0.5, seed)) * (1.0 - 0.18 * ydLine(u, 0.95, 0.08, fu)) * (1.0 - 0.22 * streak) * foot;
+    yRough = 0.55;
+  } else if (${is(P.radiator)}) {
+    c = mix(vec3(0.205, 0.232, 0.220), vec3(0.290, 0.296, 0.288), step(0.5, seed)) * (1.0 - 0.62 * ydLine(u, 0.16, 0.07, fu));
+    yRough = 0.6;
+  } else if (${is(P.busbar)}) {
+    c = vec3(0.420, 0.425, 0.430);
+    yRough = 0.45;
   } else {
     c = vec3(0.5);
     yGlow = vec3(1.6, 1.5, 1.2);
@@ -186,7 +247,7 @@ export function createYardMaterial(): THREE.MeshStandardMaterial {
     shader.uniforms.uYdNight = nightUniforms.uNight;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 aInfo;\nattribute vec2 aDim;\nattribute vec2 aFlood;\nvarying vec4 vYd;\nvarying vec3 vYdFlood;\nvarying vec2 vYdDim;\nvarying vec3 vYdWorld;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvYd = aInfo;\nvYdDim = aDim;\nvYdFlood = vec3(1.0, 0.66, 0.36) * aFlood.x + vec3(0.95, 0.93, 0.82) * aFlood.y;\nvYdWorld = (modelMatrix * vec4(position, 1.0)).xyz;');
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvYd = aInfo;\nvYdDim = aDim;\nvYdFlood = vec3(1.0, 0.66, 0.36) * aFlood.x + vec3(0.95, 0.93, 0.82) * aFlood.y;\nvec4 ydAt = vec4(position, 1.0);\n#ifdef USE_INSTANCING\nydAt = instanceMatrix * ydAt;\n#endif\nvYdWorld = (modelMatrix * ydAt).xyz;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${YARD_PARS}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${YARD_ALBEDO}`)

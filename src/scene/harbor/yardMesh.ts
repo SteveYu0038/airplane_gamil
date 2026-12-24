@@ -7,7 +7,7 @@ import { YardKind, type YardItem } from './yardData';
  */
 
 /** 部位代碼，與 yardMaterial.ts 一致 */
-export const YardPart = { shedWall: 0, metalRoof: 1, blockWall: 2, flatRoof: 3, tankWall: 4, tankRoof: 5, boxSide: 6, boxEnd: 7, boxTop: 8, pile: 9, concrete: 10, steel: 11, lantern: 12 } as const;
+export const YardPart = { shedWall: 0, metalRoof: 1, blockWall: 2, flatRoof: 3, tankWall: 4, tankRoof: 5, boxSide: 6, boxEnd: 7, boxTop: 8, pile: 9, concrete: 10, steel: 11, lantern: 12, gravel: 13, hallWall: 14, insulator: 15, oilTank: 16, radiator: 17, busbar: 18, siteRoad: 19, siteWall: 20 } as const;
 
 export interface YardSink {
   pos: number[];
@@ -51,9 +51,9 @@ export function floodLight(out: number[], s: YardSink, from: number, masts: read
 export const createYardSink = (): YardSink => ({ pos: [], normal: [], info: [], dim: [], index: [], fine: [] });
 
 /** 同一組頂點，但三角形寫入細件索引 */
-const fineOf = (s: YardSink): YardSink => ({ ...s, index: s.fine });
+export const fineOf = (s: YardSink): YardSink => ({ ...s, index: s.fine });
 
-type P3 = readonly [number, number, number];
+export type P3 = readonly [number, number, number];
 
 /** 建物往地下延伸的深度（m） */
 const FOUNDATION_M = 1.5;
@@ -71,7 +71,7 @@ const frac = (v: number) => v - Math.floor(v);
 export const yardRand = (seed: number, k: number) => frac(Math.sin(seed * 917.13 + k * 78.233 + 1.7) * 43758.5453);
 
 /** 局部座標：a 沿長邊、b 沿寬邊、y 為海拔 */
-type Frame = (a: number, b: number, y: number) => P3;
+export type Frame = (a: number, b: number, y: number) => P3;
 
 export function frameOf(it: YardItem, ox: number, oz: number): Frame {
   const [c, s] = [Math.cos(it.angle), Math.sin(it.angle)];
@@ -79,7 +79,7 @@ export function frameOf(it: YardItem, ox: number, oz: number): Frame {
 }
 
 /** 多邊形面：頂點由外側看為逆時針；uv 為各頂點的沿牆距離與高度 */
-function face(s: YardSink, part: number, seed: number, pts: readonly P3[], uv: readonly number[], dim: readonly [number, number], normal?: readonly P3[]): void {
+export function face(s: YardSink, part: number, seed: number, pts: readonly P3[], uv: readonly number[], dim: readonly [number, number], normal?: readonly P3[]): void {
   const [a, b] = pts;
   const c = pts[pts.length - 1];
   const [ux, uy, uz] = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
@@ -99,13 +99,13 @@ function face(s: YardSink, part: number, seed: number, pts: readonly P3[], uv: r
 }
 
 /** 直立的牆：由 (a0,b0) 到 (a1,b1)，外側在前進方向的右手邊 */
-function wall(s: YardSink, part: number, seed: number, f: Frame, a0: number, b0: number, a1: number, b1: number, y0: number, y1: number, ground: number): void {
+export function wall(s: YardSink, part: number, seed: number, f: Frame, a0: number, b0: number, a1: number, b1: number, y0: number, y1: number, ground: number): void {
   const l = Math.hypot(a1 - a0, b1 - b0);
   face(s, part, seed, [f(a1, b1, y0), f(a0, b0, y0), f(a0, b0, y1), f(a1, b1, y1)], [l, y0 - ground, 0, y0 - ground, 0, y1 - ground, l, y1 - ground], [l, y1 - ground]);
 }
 
 /** 四面牆的方盒，可選頂面 */
-function box(s: YardSink, side: number, end: number, top: number, seed: number, f: Frame, a0: number, a1: number, b0: number, b1: number, y0: number, y1: number, ground = y0): void {
+export function box(s: YardSink, side: number, end: number, top: number, seed: number, f: Frame, a0: number, a1: number, b0: number, b1: number, y0: number, y1: number, ground = y0): void {
   wall(s, side, seed, f, a0, b0, a1, b0, y0, y1, ground);
   wall(s, end, seed, f, a1, b0, a1, b1, y0, y1, ground);
   wall(s, side, seed, f, a1, b1, a0, b1, y0, y1, ground);
@@ -152,7 +152,7 @@ function emitShed(s: YardSink, it: YardItem, f: Frame): void {
   }
 }
 
-function emitBlock(s: YardSink, it: YardItem, f: Frame): void {
+export function emitBlock(s: YardSink, it: YardItem, f: Frame): void {
   const P = YardPart;
   const [hw, hd, top] = [it.w / 2, it.d / 2, it.y + it.h];
   box(s, P.blockWall, P.blockWall, -1, it.seed, f, -hw, hw, -hd, hd, it.y - FOUNDATION_M, top + 0.8, it.y);
@@ -285,7 +285,7 @@ function emitPile(s: YardSink, it: YardItem, f: Frame): void {
   }
 }
 
-function emitMast(s: YardSink, it: YardItem, f: Frame): void {
+export function emitMast(s: YardSink, it: YardItem, f: Frame): void {
   const P = YardPart;
   const top = it.y + MAST_H_M;
   for (let k = 0; k < 4; k++) {

@@ -47,6 +47,7 @@
 | `world_signals` | 設有號誌的道路節點（台灣本島、金門、澎湖），執行期併成路口並決定時相、標線與號誌桿；號誌桿、燈面與燈光由程式產生 | 世界 | signals_v01 | 已整合 | 號誌桿每支 442（200 m 內）／92（900 m 內） | 168 KiB（延後載入） | 無（程式產生） | `tools/world/build_signals_v01.py`（來源：Overture Maps release 2026-12-16.0 的 OpenStreetMap 衍生資料，ODbL-1.0） | `public/world/signals_v01.bin`；`src/scene/roads/signal*.ts` | 2026-12-24（第六輪補修十五） |
 | `world_power` | 輸電鐵塔、電桿與電力線（台灣本島、金門、澎湖）：28,083 座、線路 2,166 條；七種塔型、礙子連、電線、標示球與障礙燈由程式產生 | 世界 | power_v01 | 已整合 | 每座 1,568～3,606（240 m 內）／52～492（900 m 內）／16～228（更遠）；電桿 108／8 | 287 KiB（延後載入） | 無（程式產生） | `tools/world/build_power_v01.py`（來源：Overture Maps release 2026-12-16.0 的 OpenStreetMap 衍生資料，ODbL-1.0） | `public/world/power_v01.bin`；`src/scene/power/` | 2026-12-24（第六輪補修十六） |
 | `world_energy` | 太陽光電場（808 個區塊，其中水上 298）與陸上風機（392 座）：光電板陣列、變流器、風機與障礙燈由程式產生 | 世界 | energy_v01 | 已整合 | 風機每座 1,506（900 m 內）／116（更遠）；光電場全部合計約 10 萬 | 48 KiB（延後載入） | 無（程式產生） | `tools/world/build_energy_v01.py`（來源：Overture Maps release 2026-12-16.0 的 OpenStreetMap 衍生資料，ODbL-1.0） | `public/world/energy_v01.bin`；`src/scene/energy/` | 2026-12-24（第六輪補修十七） |
+| `world_power_sites` | 變電所 337 處（台灣本島、金門、澎湖）：整地平台、圍牆、場內道路、開關場間隔 506 組、變壓器 457 台、設備大樓與高桿燈由程式產生 | 世界 | power_sites_v01 | 已整合 | 345 kV 間隔 2,792（320 m 內）／188、161 kV 間隔 1,812／112、變壓器 418／94；平台與建物全部合計約 5.3 萬 | 92 KiB（延後載入） | 無（程式產生） | `tools/world/build_power_sites_v01.py`（來源：Overture Maps release 2026-12-16.0 的 OpenStreetMap 衍生資料，ODbL-1.0；建物輪廓另有 Shi 等人〔2023〕，CC BY 4.0） | `public/world/power_sites_v01.bin`；`src/scene/power/site*.ts` | 2026-12-24（第六輪補修十八） |
 | `cloud_textures` | 雲貼圖：積雲雲體 6 種 × 4 個仰角，六方向受光（`cloud_heaps_a`、`cloud_heaps_b`）；卷雲與高積雲（`cirrus`） | 環境 | v01 | 已整合 | — | 5.54 MiB（貼圖檔，進入遊戲後背景下載） | 2 張 2304×1536 KTX2 ＋ 1 張 1024² WebP | 無 `.blend`（腳本 `tools/clouds/bake_cloud_heaps.py`、`bake_cirrus.py`） | `public/textures/`（`src/scene/clouds/`） | 2026-12-23（第五輪第三批） |
 | `foliage_textures` | 枝葉貼圖：闊葉、針葉、松針、羽狀葉、竹葉、灌木、樹皮、木麻黃、相思樹、林投、椰子共 12 格（`foliage` 顏色與透明度、`foliage_n` 法線與厚度）；樹木模型 12 種由程式產生 | 環境 | v02 | 已整合 | 每棵 156～504 | 0.66 MiB（貼圖檔，進入遊戲後背景下載） | 2048×1536、1024×768 WebP 各 1 張 | 無 `.blend`（腳本 `tools/vegetation/bake_foliage_atlas.py`） | `public/textures/`（`src/scene/vegetation/`） | 2026-12-23（第五輪第四批） |
 
@@ -102,6 +103,7 @@
 | `world_signals` | OpenStreetMap（經 Overture Maps 取得：base/infrastructure 的 traffic_signals） | https://www.openstreetmap.org/copyright 、https://docs.overturemaps.org | ODbL 1.0（衍生資料庫依相同授權提供；署名「© OpenStreetMap contributors」） | 2026-12-24 |
 | `world_power` | OpenStreetMap（經 Overture Maps 取得：base/infrastructure 的 power_line、minor_line、power_tower、power_pole） | https://www.openstreetmap.org/copyright 、https://docs.overturemaps.org | ODbL 1.0（衍生資料庫依相同授權提供；署名「© OpenStreetMap contributors」） | 2026-12-24 |
 | `world_energy` | OpenStreetMap（經 Overture Maps 取得：base/infrastructure 的 plant、generator，能源別為 solar、wind） | https://www.openstreetmap.org/copyright 、https://docs.overturemaps.org | ODbL 1.0（衍生資料庫依相同授權提供；署名「© OpenStreetMap contributors」） | 2026-12-24 |
+| `world_power_sites` | OpenStreetMap（經 Overture Maps 取得：base/infrastructure 的 substation、buildings/building）；Shi 等人（2023）東亞建物輪廓 | https://www.openstreetmap.org/copyright 、https://docs.overturemaps.org 、https://doi.org/10.5281/zenodo.8174931 | ODbL 1.0（衍生資料庫依相同授權提供；署名「© OpenStreetMap contributors」）；CC BY 4.0 | 2026-12-24 |
 
 ---
 
@@ -266,4 +268,5 @@
 | 2026-12-24 | 水庫大壩與攔河堰（第六輪補修十四）：新增 `world/dams_v01.json`（39 座主要水壩與 212 處低堰，延後載入）；壩址地形升為 `world/v07/tiles/`、`overview_v07.bin` 與 `world_layout_v15.json`，道路與水系升為 `world/roads/v06/`；湖山水庫改用官方滿水位；造型、材質與白水由程式產生，沒有新增模型或貼圖，首次載入不變；新增資料來源經濟部水利署（政府資料開放授權，已列入致謝頁）；說明見 `docs/dams-r6o.md` | PR #156 |
 | 2026-12-24 | 路口號誌、停止線與車輛停等（第六輪補修十五）：新增 `world/signals_v01.bin`（57,463 處號誌對應到 42,868 個道路節點，168 KiB，延後載入）；號誌桿、燈光、停止線、行人穿越道、機慢車停等區與車輛停等由程式產生，沒有新增模型或貼圖，首次載入不變；說明見 `docs/traffic-signals-r6p.md` | PR #158 |
 | 2026-12-24 | 輸電鐵塔與電力線（第六輪補修十六）：新增 `world/power_v01.bin`（鐵塔與電桿 28,083 座、線路 2,166 條，287 KiB，延後載入）；塔型、電線、標示球與障礙燈由程式產生，房屋與樹木讓出塔腳與線下空間；沒有新增模型或貼圖，首次載入不變；說明見 `docs/power-lines-r6q.md` | PR #160 |
-| 2026-12-24 | 太陽光電場與陸上風機（第六輪補修十七）：新增 `world/energy_v01.bin`（光電場 808 個區塊、陸上風機 392 座，48 KiB，延後載入）；光電板陣列、變流器、風機與障礙燈由程式產生，房屋與樹木讓出場地；沒有新增模型或貼圖，首次載入不變；說明見 `docs/energy-r6r.md` | 本次 PR |
+| 2026-12-24 | 太陽光電場與陸上風機（第六輪補修十七）：新增 `world/energy_v01.bin`（光電場 808 個區塊、陸上風機 392 座，48 KiB，延後載入）；光電板陣列、變流器、風機與障礙燈由程式產生，房屋與樹木讓出場地；沒有新增模型或貼圖，首次載入不變；說明見 `docs/energy-r6r.md` | PR #162 |
+| 2026-12-24 | 變電所（第六輪補修十八）：新增 `world/power_sites_v01.bin`（337 處，92 KiB，延後載入）；整地平台、圍牆、場內道路、開關場、變壓器與設備大樓由程式產生，房屋與樹木讓出場地；沒有新增模型或貼圖，首次載入不變；說明見 `docs/substations-r6s.md` | 本次 PR |
