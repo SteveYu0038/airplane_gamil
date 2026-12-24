@@ -772,8 +772,13 @@ export class RoadSystem implements TreeObstacles {
 
   covers(x: number, z: number): boolean {
     const t = this.tileAt(x, z);
-    const flat = t?.data ? tileWaterMask(t.data)(x, z) || this.bridges.covers(t.key, x, z) || tileClearance(t.data)(x, z) : false;
-    return flat || isOnDam(x, z);
+    return this.coversWater(x, z) || (t?.data ? tileClearance(t.data)(x, z) : false);
+  }
+
+  /** 水面、橋面與壩體（行道樹由街道系統自行避開平面道路） */
+  coversWater(x: number, z: number): boolean {
+    const t = this.tileAt(x, z);
+    return (t?.data ? tileWaterMask(t.data)(x, z) || this.bridges.covers(t.key, x, z) : false) || isOnDam(x, z);
   }
 
   update(cam: THREE.Vector3, dt: number): void {

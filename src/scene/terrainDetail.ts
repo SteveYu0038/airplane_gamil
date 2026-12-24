@@ -36,6 +36,9 @@ export interface TerrainDetailSettings {
 
 export const DEFAULT_TERRAIN_DETAIL: Readonly<TerrainDetailSettings> = { strength: 1, farM: 2500 };
 
+/** 著色器同時考慮的市中心數 */
+export const CORE_COUNT = 3;
+
 /** 所有地形材質共用的 uniform（同一個物件，改一次全部生效） */
 export const terrainDetailUniforms = {
   uTDStrength: { value: DEFAULT_TERRAIN_DETAIL.strength },
@@ -44,6 +47,10 @@ export const terrainDetailUniforms = {
   uTDMow: { value: new THREE.Vector2(1, 0) },
   /** 市郊房屋（suburb/）的繪製距離：更遠處的市街改由地面畫出屋頂；0 = 沒有房屋 */
   uTDTown: { value: 0 },
+  /** 離相機最近的幾座市中心（x、z、半徑）：空地多為鋪面與停車場，少有荒草 */
+  uTDCore: { value: Array.from({ length: CORE_COUNT }, () => new THREE.Vector3(0, 0, 0)) },
+  /** 大樓商業區（x、z、半徑）：石板鋪面的廣場與人行道；半徑 0＝沒有 */
+  uTDPlaza: { value: new THREE.Vector3(0, 0, 0) },
 };
 
 /** 頂點 alpha 的機場草皮標記值：0～1 為程序化配色的權重，負的部分為草皮權重 */
@@ -53,6 +60,26 @@ export const AIRFIELD_GRASS = -1;
 export function setMowDirection(headingDeg: number): void {
   const t = (headingDeg * Math.PI) / 180;
   terrainDetailUniforms.uTDMow.value.set(Math.cos(t), Math.sin(t));
+}
+
+/** 更新離相機最近的市中心；centers 為全部城市的中心與半徑 */
+export function setTownCores(centers: ReadonlyArray<{ x: number; z: number; r: number }>, camX: number, camZ: number): void {
+  const d = (c: { x: number; z: number; r: number }) => Math.hypot(c.x - camX, c.z - camZ) - c.r;
+  const near = [...centers].sort((a, b) => d(a) - d(b));
+  terrainDetailUniforms.uTDCore.value.forEach((v, i) => (near[i] ? v.set(near[i].x, near[i].z, near[i].r) : v.set(0, 0, 0)));
+}
+
+/** 市中心的程度（與 terrainLand.ts 的 tdTownCore 相同）；只含離相機最近的幾座城市 */
+export function townCoreAt(x: number, z: number): number {
+  let k = 0;
+  for (const c of terrainDetailUniforms.uTDCore.value) if (c.z > 0) k = Math.max(k, 1 - THREE.MathUtils.smoothstep(Math.hypot(x - c.x, z - c.y), c.z * 0.6, c.z));
+  return k;
+}
+
+/** 大樓商業區的石板鋪面範圍 */
+export function isPlazaStone(x: number, z: number): boolean {
+  const p = terrainDetailUniforms.uTDPlaza.value;
+  return p.z > 0 && Math.hypot(x - p.x, z - p.y) < p.z;
 }
 
 /** 市郊房屋的繪製距離（公尺）；沒有房屋時傳 0 */
@@ -105,6 +132,8 @@ uniform float uTDStrength;
 uniform float uTDFar;
 uniform vec2 uTDMow;
 uniform float uTDTown;
+uniform vec3 uTDCore[${CORE_COUNT}];
+uniform vec3 uTDPlaza;
 uniform vec4 uSunState; // 指向太陽的方向、直射強度
 varying vec4 vTDLand;
 varying vec3 vTDWorld;
@@ -353,6 +382,8 @@ export function applyTerrainDetail(shader: THREE.WebGLProgramParametersWithUnifo
   shader.uniforms.uTDFar = terrainDetailUniforms.uTDFar;
   shader.uniforms.uTDMow = terrainDetailUniforms.uTDMow;
   shader.uniforms.uTDTown = terrainDetailUniforms.uTDTown;
+  shader.uniforms.uTDCore = terrainDetailUniforms.uTDCore;
+  shader.uniforms.uTDPlaza = terrainDetailUniforms.uTDPlaza;
   shader.uniforms.uSunState = sunState;
   Object.assign(shader.uniforms, mountainUniforms);
   shader.vertexShader = shader.vertexShader

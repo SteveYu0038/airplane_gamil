@@ -3,7 +3,7 @@ import type { CityKit, KitGeo } from './kitStore';
 
 /**
  * 遠景建築的立面圖集：把城市套件的每種建築由前、右、後、左、上五個方向以正交相機畫下來，
- * 遠景只用兩個盒子（主體＋屋頂加蓋）貼上這些畫面，每棟 10～20 個三角面，外觀與近景細模一致。
+ * 遠景只用兩個盒子（主體＋屋頂加蓋）貼上這些畫面，每棟 6～12 個三角面，外觀與近景細模一致。
  * 執行期產生，不新增下載；WebGL 環境遺失後須重新呼叫。
  */
 
@@ -31,6 +31,16 @@ export const FACADE_TYPES = [
   'TW_Minnan_House',
   'TW_Coral_House',
   'TW_Yanglou',
+  'TW_Shop_Narrow_4F',
+  'TW_Shop_Narrow_5F',
+  'TW_Shop_Duo_3F',
+  'TW_Walkup_5F_E',
+  'TW_Corner_7F',
+  'TW_Office_Small_10F',
+  'TW_Elevator_9F',
+  'TW_Hotel_14F',
+  'TW_Residential_26F_B',
+  'TW_Office_Slab_18F',
 ] as const;
 export type FacadeType = (typeof FACADE_TYPES)[number];
 

@@ -3,7 +3,7 @@ import { getWorldLayout, type WorldLandmark } from '../../sim/terrainData';
 import { createGltfLoader } from '../loaders/gltf';
 import { applyFloodLight, applyWindowLights } from '../night/windowLights';
 import type { PlantedTree } from '../vegetation/vegetationSystem';
-import { applyLandmarkDetail, LANDMARK_SURFACES, landmarkTime } from './landmarkDetail';
+import { applyLandmarkDetail, LANDMARK_FINISH, LANDMARK_SURFACES, landmarkTime } from './landmarkDetail';
 
 /**
  * 各地特色建築（第四輪）：依世界資料 landmarks[].model 放置 landmarks_<套件>.glb 的精細模型。
@@ -205,6 +205,7 @@ export function buildLandmarkSystem(plant: (trees: PlantedTree[]) => void = () =
     src.vertexColors = true;
     for (const t of [src.map, src.normalMap]) if (t) t.anisotropy = 8;
     const surface = LANDMARK_SURFACES[src.name];
+    Object.assign(src, LANDMARK_FINISH[src.name]);
     if (surface) applyLandmarkDetail(src, surface);
     if (src.emissiveMap) applyWindowLights(src, { frame: false, litRatio: 0.62 });
     const flood = FLOOD[src.name];

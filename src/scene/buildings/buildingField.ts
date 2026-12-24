@@ -46,7 +46,7 @@ export interface BuildingFieldStats {
   nearBuildings: number;
 }
 
-/** 超過此距離不畫屋頂加蓋（只剩主體 10 個三角面） */
+/** 超過此距離不畫屋頂加蓋（只剩主體 6 個三角面） */
 const CAP_M = 1600;
 /** 相機移動超過此距離才重排近景清單；清單多收這段距離內的建築 */
 const NEAR_STEP_M = 30;
@@ -162,28 +162,30 @@ function instanceAttributes(data: Float32Array): Record<string, THREE.Interleave
   };
 }
 
-/** 遠景盒子：position＝單位盒座標（0–1），bldFace＝面編號（同圖集視角）與部位（0 主體、1 加蓋） */
+/**
+ * 遠景盒子：position＝單位盒座標（0–1），bldFace＝面編號（同圖集視角）與部位（0 主體、1 加蓋）。
+ * 每個部位只有前、右、上三面：從任何位置最多只看得到一個盒子的三面，
+ * 相機在背後或左側時由頂點著色器把前、右兩面轉 180° 成為後、左兩面，三角面比完整的五面少四成。
+ */
 export function boxGeometry(withCap: boolean): THREE.BufferGeometry {
   const pos: number[] = [];
   const face: number[] = [];
   const index: number[] = [];
-  // 每面四角依「面向外看」逆時針：前、右、後、左、上
-  const quads = [
-    [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]],
-    [[1, 0, 1], [1, 0, 0], [1, 1, 0], [1, 1, 1]],
-    [[1, 0, 0], [0, 0, 0], [0, 1, 0], [1, 1, 0]],
-    [[0, 0, 0], [0, 0, 1], [0, 1, 1], [0, 1, 0]],
-    [[0, 1, 1], [1, 1, 1], [1, 1, 0], [0, 1, 0]],
+  // 每面四角依「面向外看」逆時針：前、右、上
+  const quads: Array<[number, number[][]]> = [
+    [0, [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]]],
+    [1, [[1, 0, 1], [1, 0, 0], [1, 1, 0], [1, 1, 1]]],
+    [4, [[0, 1, 1], [1, 1, 1], [1, 1, 0], [0, 1, 0]]],
   ];
   for (let part = 0; part < (withCap ? 2 : 1); part++) {
-    quads.forEach((q, f) => {
+    for (const [f, q] of quads) {
       const o = pos.length / 3;
       for (const c of q) {
         pos.push(...c);
         face.push(f, part);
       }
       index.push(o, o + 1, o + 2, o, o + 2, o + 3);
-    });
+    }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -259,28 +261,38 @@ function farMaterial(shared: Uniforms, extra: Uniforms): THREE.MeshStandardMater
       )
       .replace(
         '#include <beginnormal_vertex>',
-        `vec3 bldN = bldFace.x < 0.5 ? vec3(0.0, 0.0, 1.0) : bldFace.x < 1.5 ? vec3(1.0, 0.0, 0.0) : bldFace.x < 2.5 ? vec3(0.0, 0.0, -1.0) : bldFace.x < 3.5 ? vec3(-1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
+        `int bldT = int(iDim.w + 0.5);
+        vec4 bldR = bldFace.y < 0.5 ? uBldBody[bldT] : uBldCap[bldT];
+        // 相機在這個盒子的背後或左側時，把前、右兩面轉到後、左
+        vec3 bldQ = position;
+        float bldA = bldFace.x;
+        if (bldA < 1.5) {
+          vec3 bldE = uBldCam - (modelMatrix * vec4(iPos.xyz, 1.0)).xyz;
+          float bldCs = cos(iPos.w), bldSn = sin(iPos.w);
+          vec2 bldL2 = vec2(bldCs * bldE.x - bldSn * bldE.z, bldSn * bldE.x + bldCs * bldE.z) / iDim.xz;
+          bool bldFlip = bldA < 0.5 ? bldL2.y < 0.5 * (bldR.z + bldR.w) : bldL2.x < 0.5 * (bldR.x + bldR.y);
+          if (bldFlip) { bldQ.xz = 1.0 - bldQ.xz; bldA += 2.0; }
+        }
+        vec3 bldN = bldA < 0.5 ? vec3(0.0, 0.0, 1.0) : bldA < 1.5 ? vec3(1.0, 0.0, 0.0) : bldA < 2.5 ? vec3(0.0, 0.0, -1.0) : bldA < 3.5 ? vec3(-1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
         vec3 objectNormal = bldTurn(bldN);`
       )
       .replace(
         '#include <begin_vertex>',
-        `int bldT = int(iDim.w + 0.5);
-        vec4 bldR = bldFace.y < 0.5 ? uBldBody[bldT] : uBldCap[bldT];
-        vec4 bldF = uBldFrame[bldT];
+        `vec4 bldF = uBldFrame[bldT];
         vec4 bldH = uBldTop[bldT];
-        vec3 bldP = vec3(mix(bldR.x, bldR.y, position.x), bldFace.y < 0.5 ? position.y * bldH.x : mix(bldH.x, bldH.y, position.y), mix(bldR.z, bldR.w, position.z));
+        vec3 bldP = vec3(mix(bldR.x, bldR.y, bldQ.x), bldFace.y < 0.5 ? bldQ.y * bldH.x : mix(bldH.x, bldH.y, bldQ.y), mix(bldR.z, bldR.w, bldQ.z));
         vec2 bldS = vec2((bldP.x - bldF.x) / (bldF.y - bldF.x), (bldP.z - bldF.z) / (bldF.w - bldF.z));
         float bldV = bldP.y / bldH.z;
-        vBldUv = bldFace.x < 0.5 ? vec2(bldS.x, bldV) : bldFace.x < 1.5 ? vec2(1.0 - bldS.y, bldV) : bldFace.x < 2.5 ? vec2(1.0 - bldS.x, bldV) : bldFace.x < 3.5 ? vec2(bldS.y, bldV) : vec2(bldS.x, 1.0 - bldS.y);
-        vBldCell = vec2(mod(float(bldT), 2.0) * ${VIEWS.toFixed(1)} + bldFace.x, floor(float(bldT) * 0.5));
-        vBldPart = vec3(bldFace.y, step(3.5, bldFace.x), bldH.w);
+        vBldUv = bldA < 0.5 ? vec2(bldS.x, bldV) : bldA < 1.5 ? vec2(1.0 - bldS.y, bldV) : bldA < 2.5 ? vec2(1.0 - bldS.x, bldV) : bldA < 3.5 ? vec2(bldS.y, bldV) : vec2(bldS.x, 1.0 - bldS.y);
+        vBldCell = vec2(mod(float(bldT), 2.0) * ${VIEWS.toFixed(1)} + bldA, floor(float(bldT) * 0.5));
+        vBldPart = vec3(bldFace.y, step(3.5, bldA), bldH.w);
         float bldD = bldDist();
         float bldShow = step(bldNear(), bldD) * step(0.001, iDim.y);
         // 最遠一圈由地面升起，不會整棟突然出現
         vec3 bldK = iDim.xyz * vec3(1.0, 1.0 - smoothstep(uBldRange.y * 0.86, uBldRange.y * 0.98, bldD), 1.0);
         if (bldK.y < 0.01 * iDim.y) bldShow = 0.0;
         vec3 bldL = bldP * bldK;
-        if (bldFace.y < 0.5 && position.y < 0.5) bldL.y -= ${FOUNDATION_M.toFixed(1)};
+        if (bldFace.y < 0.5 && bldQ.y < 0.5) bldL.y -= ${FOUNDATION_M.toFixed(1)};
         vec3 transformed = iPos.xyz + bldTurn(bldL) * bldShow;
         vBldTint = iTint;
         vBldY = bldL.y;`
@@ -337,7 +349,7 @@ function farMaterial(shared: Uniforms, extra: Uniforms): THREE.MeshStandardMater
       );
     applyFarShadow(shader);
   };
-  mat.customProgramCacheKey = () => 'bld-far-3';
+  mat.customProgramCacheKey = () => 'bld-far-4';
   applyWindowLights(mat, { frame: false, litRatio: 0.45 });
   return mat;
 }
@@ -623,6 +635,18 @@ export class BuildingField {
     this.chunks.add(chunk);
     this.nearDirty = true;
     return chunk;
+  }
+
+  /** 逐棟走訪位置在矩形內的建築；data 為 STRIDE 欄、座標相對 ox、oz */
+  visit(x0: number, z0: number, x1: number, z1: number, each: (data: Float32Array, o: number, ox: number, oz: number) => void): void {
+    for (const { batch: b } of this.chunks) {
+      if (b.x > x1 || b.z > z1 || b.x + b.size < x0 || b.z + b.size < z0) continue;
+      for (let o = 0; o < b.count * STRIDE; o += STRIDE) {
+        const x = b.data[o] + b.x;
+        const z = b.data[o + 2] + b.z;
+        if (x >= x0 && x < x1 && z >= z0 && z < z1) each(b.data, o, b.x, b.z);
+      }
+    }
   }
 
   remove(chunk: Chunk): void {

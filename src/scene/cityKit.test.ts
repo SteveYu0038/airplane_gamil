@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { FACADE_TYPES, VIEWS, bakeFacadeAtlas } from './buildings/facadeAtlas';
 import type { CityKit } from './buildings/kitStore';
 import { pickKitName, type CityStyle } from './cityDetail';
-import { FOOTPRINT } from './suburb/suburbLayout';
+import { FOOTPRINT } from './buildings/catalog';
 
 // city_kit v03：套件節點名稱與選型
 const glb = readFileSync(new URL('../../public/models/city_kit.glb', import.meta.url));
@@ -26,7 +26,7 @@ test('套件含 v01、v02 全部元件（名稱不變）與 v03 新元件', () =
 test('立面圖集與底面尺寸表涵蓋相同的種類，且都在套件內', () => {
   for (const n of FACADE_TYPES) {
     assert.ok(has(n), `套件缺少 ${n}`);
-    assert.ok(FOOTPRINT[n].w > 5 && FOOTPRINT[n].d > 5, `${n} 沒有底面尺寸`);
+    assert.ok(FOOTPRINT[n].w > 4.5 && FOOTPRINT[n].d > 10, `${n} 沒有底面尺寸`);
   }
   assert.equal(Object.keys(FOOTPRINT).length, FACADE_TYPES.length);
 });
