@@ -1,5 +1,5 @@
 import { canNarrow } from './roadBench';
-import { KIND_STYLE, RoadKind, type RoadLine } from './roadTiles';
+import { KIND_STYLE, RoadKind, isRailway, type RoadLine } from './roadTiles';
 
 /**
  * 道路節點的銜接：路口與匝道匯入處的標線、轉折處的端面、繪製順序（純函式，可單元測試）。
@@ -69,7 +69,6 @@ interface Seg {
 /** 有標線的道路（國道～鄉道）；巷道與鐵路不參與 */
 export const hasMarks = (kind: number): boolean => kind >= RoadKind.motorway && kind <= RoadKind.tertiary;
 
-const isRail = (kind: number): boolean => kind === RoadKind.rail || kind === RoadKind.lightRail;
 const isLane = (kind: number): boolean => kind === RoadKind.residential || kind === RoadKind.minor;
 
 const halfOf = (l: RoadLine): number => (KIND_STYLE[l.kind]?.widthM ?? 4) * 0.5;
@@ -180,7 +179,7 @@ export class JunctionPlanner {
 
   private addEnds(i: number): void {
     const l = this.lines[i];
-    const group = hasMarks(l.kind) ? 'arms' : isLane(l.kind) ? 'lanes' : isRail(l.kind) ? 'rails' : null;
+    const group = hasMarks(l.kind) ? 'arms' : isLane(l.kind) ? 'lanes' : isRailway(l.kind) ? 'rails' : null;
     if (!group || l.pts.length < 4) return;
     for (const atEnd of [false, true]) {
       const o = atEnd ? l.pts.length - 2 : 0;

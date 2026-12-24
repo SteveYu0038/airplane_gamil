@@ -7,7 +7,7 @@
 #
 # 用法（在 repo 根目錄執行）：
 #   python3 -I tools/world/build_power_v01.py <infrastructure.parquet> <public/world>
-# 須在 build_roads_v06.py、build_islands_v02.py 之後執行：塔位要避開路面與水路，塔高依地形決定，道路或地形改版時一併重建。
+# 須在 build_railway_v01.py（roads/v07）、build_islands_v02.py 之後執行：塔位要避開路面與水路，塔高依地形決定，道路或地形改版時一併重建。
 #
 # 內容：
 #   1. 線路的每個頂點為一座塔（頂點有八成以上與標註的電塔、電桿重合）。投影與道路相同：本島水平 0.5 倍，離島依 world_layout。
@@ -46,7 +46,7 @@ SAG_PER_M2 = 6.7e-5                             # 弧垂＝係數 × 實際檔�
 SAG_MAX = 0.06                                  # 弧垂不超過遊戲檔距的比例
 TENSION_DEG = 6.0
 MARK_M = 45.0                                   # 高度達實際 60 m（遊戲約 45 m）的塔塗紅白標示（航空障礙物標誌與障礙燈設置標準第 2、13 條）
-ROAD_W = {1: 11, 2: 10, 3: 10, 4: 8, 5: 6.5, 6: 4.5, 7: 4, 10: 5, 11: 4, 20: 16, 21: 8, 22: 5}  # 道路、軌道與水路（含岸邊）的寬度
+ROAD_W = {1: 11, 2: 10, 3: 10, 4: 8, 5: 6.5, 6: 4.5, 7: 4, 10: 5, 11: 4.4, 12: 9.4, 13: 8.4, 14: 11, 15: 5, 16: 5.8, 17: 9.4, 20: 16, 21: 8, 22: 5}  # 道路、軌道與水路（含岸邊）的寬度
 
 # ---- 線路 ----
 t = pq.read_table(SRC, columns=['class', 'geometry', 'sources', 'source_tags'])
@@ -220,7 +220,7 @@ for i in range(N):
 
 
 def road_lines():
-    for folder in ('v06', 'islands_v02'):
+    for folder in ('v07', 'islands_v02'):
         M = json.load(open(os.path.join(OUT, 'roads', folder, 'manifest.json'), encoding='utf-8'))
         s = M['tile_size_m']
         for key in M['tiles']:

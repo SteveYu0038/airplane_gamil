@@ -6,7 +6,7 @@
 #
 # 用法（在 repo 根目錄執行）：
 #   python3 -I tools/world/build_energy_v01.py <infrastructure.parquet> <public/world>
-# 須在 build_roads_v06.py、build_islands_v02.py、build_power_v01.py 之後執行：光電板要讓出道路、水路與電塔，風機要避開路面。
+# 須在 build_railway_v01.py（roads/v07）、build_islands_v02.py、build_power_v01.py 之後執行：光電板要讓出道路、水路與電塔，風機要避開路面。
 #
 # 內容：
 #   1. 光電場範圍：案場內另有光電板輪廓時採用較精確的光電板輪廓；屋頂型與面積過小的不做。
@@ -34,7 +34,7 @@ SEA, PORT = 0, 8
 Q = 4                               # 0.25 m
 MIN_AREA_M2 = 500.0                 # 遊戲面積；更小的不做
 GAP_M = 2.5                         # 光電板離路面、水路邊緣
-WIDTH = {1: 11, 2: 10, 3: 10, 4: 8, 5: 6.5, 6: 4.5, 7: 4, 10: 5, 11: 4, 20: 16, 21: 8, 22: 5}
+WIDTH = {1: 11, 2: 10, 3: 10, 4: 8, 5: 6.5, 6: 4.5, 7: 4, 10: 5, 11: 4.4, 12: 9.4, 13: 8.4, 14: 11, 15: 5, 16: 5.8, 17: 9.4, 20: 16, 21: 8, 22: 5}
 POND, LAKE, WATER = 33, 31, 30
 # 風機分級：實際輪轂高、轉子直徑（公尺）→ 執行期再換算遊戲比例。與 src/scene/energy/turbineMesh.ts 相同順序
 CLASSES = [('900 kW 以下', 50, 44), ('2～2.5 MW', 72, 78), ('3 MW 以上', 95, 110)]
@@ -114,7 +114,7 @@ print('光電場', len(plants), '光電板輪廓', len(panels), '合併後', len
 
 
 def tiles():
-    for folder in ('v06', 'islands_v02'):
+    for folder in ('v07', 'islands_v02'):
         M = json.load(open(os.path.join(OUT, 'roads', folder, 'manifest.json'), encoding='utf-8'))
         s = M['tile_size_m']
         for key in M['tiles']:

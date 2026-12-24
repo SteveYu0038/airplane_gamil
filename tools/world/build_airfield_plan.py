@@ -8,7 +8,7 @@
   public/world/world_layout_v17.json                 機場位置、航向、跑道長寬
   tools/blender/data/airport_layout_*_osm.json       場站配置（OpenStreetMap，ODbL-1.0）
   tools/blender/data/airport_landside.json           整理過的場內道路與停車場（先執行 build_airport_landside.py）
-  public/world/roads/v06/、roads/islands_v02/        水面多邊形（圍籬避開河道、外環道路過河改為橋）
+  public/world/roads/v07/、roads/islands_v02/        水面多邊形（圍籬避開河道、外環道路過河改為橋）
 
 做法：
 1. 圍界＝跑道地帶、滑行道、停機坪、建物、停車場與場內道路各自外擴後的閉合範圍，簡化成多邊形並把轉角修圓。
@@ -27,7 +27,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 LAYOUT = json.load(open(os.path.join(ROOT, 'public/world/world_layout_v17.json'), encoding='utf-8'))
 sys.path.insert(0, os.path.join(ROOT, 'tools/blender'))
 import airport_layout
-ROADS = [os.path.join(ROOT, 'public/world/roads', d) for d in ('v06', 'islands_v02')]
+ROADS = [os.path.join(ROOT, 'public/world/roads', d) for d in ('v07', 'islands_v02')]
 
 # strip＝圍界離跑道中心線的最小距離（m）；around＝圍界外、資料標為機場的土地改成什麼
 AIRPORTS = {

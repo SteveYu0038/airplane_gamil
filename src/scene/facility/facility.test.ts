@@ -83,7 +83,7 @@ test('大型建物不在機場、地標場地、高雄港貨櫃碼頭與海上',
 });
 
 test('大型建物不壓在主要道路上', () => {
-  const dir = 'public/world/roads/v06';
+  const dir = 'public/world/roads/v07';
   const m = JSON.parse(readFileSync(`${dir}/manifest.json`, 'utf8')) as RoadManifest;
   const index = new FacilityIndex();
   // 取建物最密的一塊，其餘由同一程式產生
