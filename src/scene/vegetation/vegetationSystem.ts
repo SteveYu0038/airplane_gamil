@@ -71,6 +71,8 @@ export interface PlantedTree {
   species: Species;
   /** 樹根改為隨地形（忽略 y），並避開房屋、道路與水面 */
   onGround?: boolean;
+  /** 行道樹：呼叫端已避開房屋與道路，只檢查地面與水面（配合 onGround） */
+  street?: boolean;
 }
 
 export const VEGETATION_OFF: Readonly<VegetationSettings> = { enabled: false, nearM: 0, farM: 0, density: 0 };
@@ -635,6 +637,8 @@ export interface TreeObstacles {
   /** none＝沒有資料；wait＝正在配置，稍後再問；ok＝可以查詢 */
   state: (x0: number, z0: number, x1: number, z1: number) => 'none' | 'wait' | 'ok';
   covers: (x: number, z: number) => boolean;
+  /** 只查水面與橋面（行道樹緊鄰路緣，不套用道路的避讓距離） */
+  coversWater?: (x: number, z: number) => boolean;
 }
 /** 等待房屋配置與水面資料的上限（秒），逾時先照常種樹，資料到了再重新產生 */
 const OBSTACLE_WAIT_S = 12;
@@ -1246,7 +1250,7 @@ export class VegetationSystem {
     for (const t of planted) {
       if (!t.onGround || hash2(Math.round(t.x * 4), Math.round(t.z * 4), 9) > this.settings.density) continue;
       const y = this.terrain.surfaceHeight(t.x, t.z);
-      if (y === null || y < 1.5 || (town && this.obstacles!.covers(t.x, t.z)) || (wet === 'ok' && this.water!.covers(t.x, t.z)) || isAtLakeLevel(t.x, t.z, y)) continue;
+      if (y === null || y < (t.street ? 0.8 : 1.5) || (town && !t.street && this.obstacles!.covers(t.x, t.z)) || (wet === 'ok' && (t.street ? this.water!.coversWater?.(t.x, t.z) : this.water!.covers(t.x, t.z))) || isAtLakeLevel(t.x, t.z, y)) continue;
       plant(t, y - 0.25);
     }
     c.wild = n;

@@ -2,7 +2,7 @@ import { KIND_STYLE, type RoadLine } from '../roads/roadTiles';
 
 /**
  * 以有向矩形配置建築：不壓到道路、不與已放置的建築重疊（純函式類別，可單元測試）。
- * 與 roads/frontage.ts 的圓形近似相比，連棟長條建築可以緊貼排列而不誤判。
+ * 以旋轉矩形判定，連棟長條建築可以緊貼排列而不誤判。
  */
 export interface Rect {
   x: number;
@@ -83,10 +83,15 @@ export class RectPlacer {
     return this.some(this.segs, r, 0, (s) => segHitsRect(s, r, s.halfW + margin));
   }
 
+  /** 點是否在建築（外擴 wall）範圍內 */
+  coversWall(x: number, z: number, wall: number): boolean {
+    const p: Rect = { x, z, ux: 1, uz: 0, hw: wall, hd: wall };
+    return this.some(this.rects, p, 0, (o) => Math.abs((x - o.x) * o.ux + (z - o.z) * o.uz) < o.hw + wall && Math.abs((z - o.z) * o.ux - (x - o.x) * o.uz) < o.hd + wall);
+  }
+
   /** 點是否在建築（外擴 wall）或道路（外擴 road）範圍內 */
   covers(x: number, z: number, wall: number, road: number): boolean {
-    const p: Rect = { x, z, ux: 1, uz: 0, hw: wall, hd: wall };
-    if (this.some(this.rects, p, 0, (o) => Math.abs((x - o.x) * o.ux + (z - o.z) * o.uz) < o.hw + wall && Math.abs((z - o.z) * o.ux - (x - o.x) * o.uz) < o.hd + wall)) return true;
+    if (this.coversWall(x, z, wall)) return true;
     const q: Rect = { x, z, ux: 1, uz: 0, hw: road, hd: road };
     return this.some(this.segs, q, 0, (s) => segHitsRect(s, { ...q, hw: 0, hd: 0 }, s.halfW + road));
   }
@@ -115,37 +120,39 @@ export function segHitsRect(s: { ax: number; az: number; bx: number; bz: number 
   const az = -(s.ax - r.x) * r.uz + (s.az - r.z) * r.ux;
   const dx = (s.bx - r.x) * r.ux + (s.bz - r.z) * r.uz - ax;
   const dz = -(s.bx - r.x) * r.uz + (s.bz - r.z) * r.ux - az;
+  // 兩軸分別裁切（不用陣列迴圈：配置房屋時每秒呼叫數十萬次，避免產生暫存物件）
   let t0 = 0;
   let t1 = 1;
-  for (const [a, d, h] of [
-    [ax, dx, r.hw + pad],
-    [az, dz, r.hd + pad],
-  ]) {
-    if (Math.abs(d) < 1e-9) {
-      if (Math.abs(a) >= h) return false;
-      continue;
-    }
-    const u = (-h - a) / d;
-    const v = (h - a) / d;
+  const hw = r.hw + pad;
+  if (Math.abs(dx) < 1e-9) {
+    if (Math.abs(ax) >= hw) return false;
+  } else {
+    const u = (-hw - ax) / dx;
+    const v = (hw - ax) / dx;
     t0 = Math.max(t0, Math.min(u, v));
     t1 = Math.min(t1, Math.max(u, v));
     if (t0 >= t1) return false;
   }
-  return true;
+  const hd = r.hd + pad;
+  if (Math.abs(dz) < 1e-9) return Math.abs(az) < hd;
+  const u = (-hd - az) / dz;
+  const v = (hd - az) / dz;
+  return Math.max(t0, Math.min(u, v)) < Math.min(t1, Math.max(u, v));
 }
 
 /** 兩個有向矩形是否重疊（分離軸；容許 5 cm 接觸） */
 export function rectsOverlap(a: Rect, b: Rect): boolean {
   const dx = b.x - a.x;
   const dz = b.z - a.z;
-  for (const [p, q] of [
-    [a, b],
-    [b, a],
-  ]) {
-    const c = Math.abs(p.ux * q.ux + p.uz * q.uz);
-    const s = Math.abs(p.ux * q.uz - p.uz * q.ux);
-    if (Math.abs(dx * p.ux + dz * p.uz) > p.hw + q.hw * c + q.hd * s - 0.05) return false;
-    if (Math.abs(-dx * p.uz + dz * p.ux) > p.hd + q.hw * s + q.hd * c - 0.05) return false;
-  }
-  return true;
+  // 外接圓先排除
+  const rr = a.hw + a.hd + b.hw + b.hd;
+  if (dx * dx + dz * dz > rr * rr) return false;
+  const c = Math.abs(a.ux * b.ux + a.uz * b.uz);
+  const s = Math.abs(a.ux * b.uz - a.uz * b.ux);
+  return (
+    Math.abs(dx * a.ux + dz * a.uz) <= a.hw + b.hw * c + b.hd * s - 0.05 &&
+    Math.abs(-dx * a.uz + dz * a.ux) <= a.hd + b.hw * s + b.hd * c - 0.05 &&
+    Math.abs(dx * b.ux + dz * b.uz) <= b.hw + a.hw * c + a.hd * s - 0.05 &&
+    Math.abs(-dx * b.uz + dz * b.ux) <= b.hd + a.hw * s + a.hd * c - 0.05
+  );
 }

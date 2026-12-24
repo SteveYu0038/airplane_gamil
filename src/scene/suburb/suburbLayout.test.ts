@@ -4,7 +4,8 @@ import { STRIDE } from '../buildings/buildingField';
 import { FACADE_TYPES } from '../buildings/facadeAtlas';
 import { RoadKind, type RoadLine } from '../roads/roadTiles';
 import { RectPlacer, rectsOverlap, segHitsRect, type Rect } from './rectPlacer';
-import { FOOTPRINT, layoutSuburb, type SiteKind, type SuburbSite } from './suburbLayout';
+import { FOOTPRINT } from '../buildings/catalog';
+import { layoutSuburb, type SiteKind, type SuburbSite } from './suburbLayout';
 
 const line = (kind: number, pts: number[], bridge = false): RoadLine => ({ kind, bridge, pts: new Float32Array(pts) });
 const rect = (x: number, z: number, deg: number, hw: number, hd: number): Rect => ({ x, z, ux: Math.cos((deg * Math.PI) / 180), uz: Math.sin((deg * Math.PI) / 180), hw, hd });
@@ -100,7 +101,7 @@ test('樹木避讓：房屋與道路範圍內為已佔用，空地不是', () =>
 test('進場面下的市街只有低矮房屋，密度仍為市街', () => {
   const low = run(STREETS, flat('low'));
   const types = new Set(Array.from({ length: low.count }, (_, i) => FACADE_TYPES[low.data[i * STRIDE + 7]]));
-  for (const t of types) assert.ok(/Row|Sanheyuan|Apartment_4F|Factory/.test(t), `不應出現 ${t}`);
+  for (const t of types) assert.ok(/Row|Sanheyuan|Apartment_4F|Factory|Shop_Duo_3F|Shop_Narrow_4F/.test(t), `不應出現 ${t}`);
   assert.ok(low.count > run(STREETS, flat('farm')).count * 2, `棟數 ${low.count}`);
 });
 

@@ -39,6 +39,7 @@ import { coastTurbidity, seaLookFromWind } from './water/seaState';
 import { createShadeResolve } from './atmosphere/shadeUnion';
 import { BuildingField, type BuildingFieldStats } from './buildings/buildingField';
 import { SuburbSystem, type SuburbSettings, type SuburbStats } from './suburb/suburbSystem';
+import { StreetSystem, type StreetSettings, type StreetStats } from './street/streetSystem';
 import { CliffSystem, type CliffSettings, type CliffStats } from './cliffs/cliffSystem';
 import { disposeMountainTextures, loadMountainTextures, setMountainTreeDistance } from './terrainMountain';
 import { VegetationSystem, type VegetationSettings, type VegetationStats } from './vegetation/vegetationSystem';
@@ -68,6 +69,8 @@ export interface IslandWorldBundle {
   /** 山區與海崖的立體岩石：畫質設定與統計 */
   setCliffs: (settings: CliffSettings) => void;
   getCliffStats: () => CliffStats;
+  setStreets: (settings: StreetSettings) => void;
+  getStreetStats: () => StreetStats;
   getHarborStats: () => HarborStats;
   setDams: (settings: DamSettings) => void;
   getDamStats: () => DamStats;
@@ -302,6 +305,10 @@ export function buildIslandWorld(
   const cliffs = new CliffSystem(terrain);
   group.add(cliffs.group);
 
+  // 市街的行道樹、停放汽機車與招牌
+  const streets = new StreetSystem(terrain, suburbs, buildings, metropolis.plazas ?? (() => []), (trees) => vegetation.plant(trees));
+  group.add(streets.group);
+
   // Update loop for ocean ripples, airport radar, windsock, and tower beacon
   const update = (elapsedTime: number, dt: number) => {
     oceanUniforms.uTime.value = elapsedTime;
@@ -330,6 +337,7 @@ export function buildIslandWorld(
     cliffs.update(seaCam, dt);
     suburbs.update(seaCam, dt);
     buildings.update(seaCam);
+    streets.update(seaCam, dt);
     // 海岸場建置分散在多幀：近場每幀 1.5 ms、遠場 0.5 ms；幀很慢時（軟體繪製）改用幀時間的 4%／1.5%，
     // 否則每秒只有幾幀時要數分鐘才建好。尚未就緒時沒有東西可顯示，近場預算加倍。
     const frameMs = dt * 1000;
@@ -390,6 +398,8 @@ export function buildIslandWorld(
     getDamStats: () => dams.getStats(),
     setCliffs: (settings) => cliffs.apply(settings),
     getCliffStats: () => cliffs.getStats(),
+    setStreets: (settings) => streets.apply(settings),
+    getStreetStats: () => streets.getStats(),
     setAirportDetail: (m) => {
       mainAirport.setDetailDistance(m);
       secondaryAirports.setDetailDistance(m);
@@ -418,6 +428,7 @@ export function buildIslandWorld(
       harbors.dispose();
       dams.dispose();
       cliffs.dispose();
+      streets.dispose();
       metropolis.dispose();
       buildings.dispose();
       secondaryAirports.dispose();

@@ -276,8 +276,8 @@ function bus(fine: boolean): THREE.BufferGeometry {
   return b.build();
 }
 
-/** 機車與騎士 */
-function scooter(fine: boolean): THREE.BufferGeometry {
+/** 機車；rider＝騎士（停放的機車沒有） */
+function scooter(fine: boolean, rider = true): THREE.BufferGeometry {
   const b = new Builder();
   const paint = [1, 1, 1] as const;
   const shirt = [0.1, 0.12, 0.17] as const;
@@ -295,6 +295,11 @@ function scooter(fine: boolean): THREE.BufferGeometry {
   b.box(0, 0.98, 0.42, 0.62, 0.05, 0.06, DARK);
   b.box(0, 0.8, 0.57, 0.16, 0.12, 0.08, HEAD, PART.head);
   b.box(0, 0.62, -0.9, 0.16, 0.1, 0.07, TAIL, PART.tail);
+  if (!rider) {
+    // 後照鏡
+    pair((k) => b.box(k * 0.27, 1.02, 0.4, 0.1, 0.12, 0.03, DARK));
+    return b.build();
+  }
   // 騎士：大腿、小腿、軀幹、手臂、安全帽
   pair((k) => {
     b.box(k * 0.13, 0.78, -0.02, 0.15, 0.16, 0.5, jeans);
@@ -313,6 +318,9 @@ export function createVehicleGeometries(): Array<[THREE.BufferGeometry, THREE.Bu
   const both = (f: (fine: boolean) => THREE.BufferGeometry): [THREE.BufferGeometry, THREE.BufferGeometry] => [f(true), f(false)];
   return [both((f) => car(false, f)), both((f) => car(true, f)), both(van), both(truck), both(trailer), both(bus), both(scooter)];
 }
+
+/** 停放的機車（沒有騎士）：近景與中景 */
+export const createParkedScooter = (): [THREE.BufferGeometry, THREE.BufferGeometry] => [scooter(true, false), scooter(false, false)];
 
 /** 小客車車色：白、銀灰、黑為主（遊戲設定，需驗證） */
 const PAINTS: ReadonlyArray<readonly [number, number]> = [
