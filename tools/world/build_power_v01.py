@@ -30,7 +30,7 @@ from shapely import STRtree
 
 SRC, OUT = sys.argv[1:3]
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-L = json.load(open(os.path.join(OUT, 'world_layout_v17.json'), encoding='utf-8'))
+L = json.load(open(os.path.join(OUT, 'world_layout_v18.json'), encoding='utf-8'))
 TILE_M, UNIT_M = 10000.0, 0.5
 URBAN = 3
 

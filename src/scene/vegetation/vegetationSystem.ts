@@ -15,6 +15,7 @@ import {
   LANDCOVER,
   getAirportBlendFactor,
   getTerrainTilesInfo,
+  isleThemeAt,
   isInAirfield,
   isInLandmarkSite,
   isAtLakeLevel,
@@ -50,6 +51,7 @@ import {
   type ImpostorAtlas,
   type TreeModel,
 } from './treeModels';
+import { isleDensity, islePick, isleScrub } from '../isles/isleFlora';
 import { hash2, heightFactor, packRgb, pickScrub, pickSpecies, scrubDensity, townTreeDensity, treeDensity, treeFloor, Species, TREE_FLOOR_M, WIND_LEAN_ROT, type SiteSample } from './vegetationRules';
 
 export interface VegetationSettings {
@@ -76,6 +78,8 @@ export interface PlantedTree {
   street?: boolean;
   /** 最低地面（公尺，配合 onGround）；未提供時行道樹 0.8、其他 TREE_FLOOR_M */
   floor?: number;
+  /** 指定樹冠顏色（isleFlora.ts 的 vivid） */
+  tint?: number;
 }
 
 export const VEGETATION_OFF: Readonly<VegetationSettings> = { enabled: false, nearM: 0, farM: 0, density: 0 };
@@ -320,6 +324,7 @@ vec3 vegUnpack(float p) {
   return pow(vec3(r, g, b) / 255.0, vec3(2.2));
 }
 vec3 vegTint(vec4 aux) {
+  if (aux.y < -1.5) return vegUnpack(-aux.y - 2.0) / uVegLeaf[int(floor(aux.w))]; // 指定的樹冠顏色（主題島的花樹、橄欖等）
   if (aux.y < 0.0) return vec3(1.0);
   return mix(vec3(1.0), clamp(vegUnpack(aux.y) * uVegSatGain / uVegLeaf[int(floor(aux.w))], vec3(0.45), vec3(SAT_RATIO_MAX)), SAT_MIX);
 }
@@ -433,7 +438,7 @@ function nearMaterial(shared: ReturnType<typeof vegUniforms>, extra: Record<stri
       .replace('#include <lights_fragment_end>', transmit('normal', 'vVegAo'));
     applyFarShadow(shader);
   };
-  mat.customProgramCacheKey = () => 'veg-near-r6f';
+  mat.customProgramCacheKey = () => 'veg-near-r7f';
   return mat;
 }
 
@@ -1113,6 +1118,9 @@ export class VegetationSystem {
     const dryland = sampleDryland(x0 + CELL_M / 2, z0 + CELL_M / 2);
     // 台灣本島的森林與高山：岩壁分布與林色和地面著色一致（mountainRules.ts）
     const mainland = regionIdAt(x0 + CELL_M / 2, z0 + CELL_M / 2) === null;
+    // 虛構主題島另有樹種與疏密（isleFlora.ts）
+    const isle = isleThemeAt(x0 + CELL_M / 2, z0 + CELL_M / 2);
+    const clump = (x: number, z: number): number => tdNoise(x / 92 + 13, z / 92 + 57);
     for (let j = 0; j < SUB_N; j++) {
       for (let i = 0; i < SUB_N; i++) {
         const k = j * SUB_N + i;
@@ -1151,6 +1159,10 @@ export class VegetationSystem {
         let dens = (town && site.cover === LANDCOVER.urban ? townTreeDensity(x, z, site.veg) : treeDensity(site)) * this.settings.density;
         // 低地荒地與海岸草地的灌草叢（花蓮礫灘除外）
         let low = mainland && (cover[k] === LANDCOVER.forest || cover[k] === LANDCOVER.coastal) ? scrubDensity(site, grassCover(x, z, cover[k] === LANDCOVER.coastal ? null : (site.bare ?? 0))) * (1 - marbleWeight(x, z)) * this.settings.density : 0;
+        if (isle >= 0) {
+          dens = isleDensity(isle, site, clump(x, z)) * this.settings.density;
+          low = isleScrub(isle, site, clump(x, z)) * this.settings.density;
+        }
         const lot = wet === 'ok' ? this.water!.density?.(x, z) ?? null : null;
         if (lot !== null) {
           dens = lot * this.settings.density;
@@ -1221,17 +1233,18 @@ export class VegetationSystem {
         if (wet === 'ok' && this.water!.covers(x, z)) continue;
         if (isAtLakeLevel(x, z, y)) continue;
         const inTown = town && cover[kn] === LANDCOVER.urban;
-        if (!inTown && cover[kn] !== LANDCOVER.forest && cover[kn] !== LANDCOVER.alpine && cover[kn] !== LANDCOVER.farmland && cover[kn] !== LANDCOVER.coastal) continue;
+        if (isle < 0 && !inTown && cover[kn] !== LANDCOVER.forest && cover[kn] !== LANDCOVER.alpine && cover[kn] !== LANDCOVER.farmland && cover[kn] !== LANDCOVER.coastal) continue;
         site.cover = cover[kn];
         site.veg = veg[kn];
         site.canopy = canopy[kn];
         site.elevation = y;
         site.z = z;
-        const sp = herb ? pickScrub(site, hash2(gx, gz, 2)) : pickSpecies(site, hash2(gx, gz, 2));
+        const own = isle >= 0 && !herb ? islePick(isle, site, hash2(gx, gz, 2), hash2(gx, gz, 14), clump(x, z)) : null;
+        const sp = own ? own.species : herb ? pickScrub(site, hash2(gx, gz, 2)) : pickSpecies(site, hash2(gx, gz, 2));
         px[n] = x - this.anchor.x;
         py[n] = y - 0.25;
         pz[n] = z - this.anchor.z;
-        scale[n] = heightFactor(site, hash2(gx, gz, 3), sp) * (inTown ? TOWN_TREE_SCALE : 1) * (1 - 0.55 * rock[kn]);
+        scale[n] = own ? own.scale : heightFactor(site, hash2(gx, gz, 3), sp) * (inTown ? TOWN_TREE_SCALE : 1) * (1 - 0.55 * rock[kn]);
         const variants = SPECIES_MODELS[sp];
         const mi = variants[Math.min(variants.length - 1, Math.floor(hash2(gx, gz, 8) * variants.length))];
         model[n] = mi;
@@ -1250,7 +1263,7 @@ export class VegetationSystem {
           // 每棵樹的色調略有不同（紅、藍約 ±8%），避免整片同色
           const hj = hash2(gx, gz, 5) * 2 - 1;
           aux[n * 4 + 1] = packRgb(bil(sr) * (1 + hj * 0.07), bil(sg) * (1 + hj * 0.025), bil(sb) * (1 - hj * 0.08));
-        } else aux[n * 4 + 1] = -1;
+        } else aux[n * 4 + 1] = own?.tint ?? -1;
         aux[n * 4 + 2] = 0.8 + hash2(gx, gz, 6) * 0.35;
         aux[n * 4 + 3] = mi + rank[n] * 0.99;
         n++;
@@ -1269,7 +1282,7 @@ export class VegetationSystem {
       open[n] = 1;
       rank[n] = hash2(gx, gz, 7);
       aux[n * 4] = hash2(gx, gz, 4) * Math.PI * 2;
-      aux[n * 4 + 1] = -1;
+      aux[n * 4 + 1] = t.tint ?? -1;
       aux[n * 4 + 2] = 0.85 + hash2(gx, gz, 6) * 0.3;
       aux[n * 4 + 3] = mi + rank[n] * 0.99;
       n++;

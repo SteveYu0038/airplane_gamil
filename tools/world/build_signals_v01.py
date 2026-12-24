@@ -29,7 +29,7 @@ FIRST_KIND, LAST_KIND = 2, 7      # 快速道路～巷道；國道沒有路口
 REF_X, REF_Z, REF_LON, REF_LAT, H_SCALE = 0.0, 1380.0, 121.2328, 25.0777, 0.5
 MX, MZ = 111.320 * math.cos(math.radians(24.6)) * 1000 * H_SCALE, 110.574 * 1000 * H_SCALE
 
-L = json.load(open(os.path.join(OUT, 'world_layout_v17.json'), encoding='utf-8'))
+L = json.load(open(os.path.join(OUT, 'world_layout_v18.json'), encoding='utf-8'))
 t = pq.read_table(SRC, columns=['class', 'geometry', 'sources']).to_pylist()
 sig = [r for r in t if r['class'] == 'traffic_signals' and r['sources'][0]['dataset'] == 'OpenStreetMap']
 lon, lat = shapely.get_coordinates(shapely.from_wkb([r['geometry'] for r in sig])).T

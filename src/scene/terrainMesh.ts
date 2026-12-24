@@ -20,7 +20,7 @@ import { kinmenWindbreaks } from './vegetation/windbreaks';
 import { PortKits, type PortKitStats } from './port/portKits';
 import { defineShipLoads } from './port/portTerminal';
 import { buildSeaScenery } from './seaScenery';
-import { buildThemeIslands } from './themeIslands';
+import { IsleSystem } from './isles/isleSystem';
 import { buildFantasyRealm, type FantasyRealmBundle } from './fantasy/fantasyRealm';
 import { buildSouthLandmarks } from './southLandmarks';
 import { buildLandmarkSystem, type LandmarkRange, type LandmarkStats } from './landmarks/landmarkSystem';
@@ -210,9 +210,9 @@ export function buildIslandWorld(
   group.add(portKits.group);
   const seaScenery = buildSeaScenery(portKits);
   group.add(seaScenery.group);
-  // W4 虛構主題島（風車島、藍灣島）：靠近時才載入 island_kit.glb
-  const themeIslands = buildThemeIslands();
-  group.add(themeIslands.group);
+  // 虛構主題島（8 座）的聚落、地標與水岸景物：靠近時才下載程式並產生
+  const isles = new IsleSystem();
+  group.add(isles.group);
   const fantasy = buildFantasyRealm();
   group.add(fantasy.group);
 
@@ -429,7 +429,7 @@ export function buildIslandWorld(
     const frameMs = dt * 1000;
     coastNear.update(seaCam.x, seaCam.z, dt, Math.max(1.5, frameMs * 0.04) * (coastNear.ready ? 1 : 2));
     coastFar.update(seaCam.x, seaCam.z, dt, Math.max(0.5, frameMs * 0.015));
-    themeIslands.update(seaCam, elapsedTime);
+    isles.update(seaCam, elapsedTime);
     fantasy.update(seaCam, elapsedTime, dt);
     landmarks.update(seaCam, elapsedTime);
     secondaryAirports.update(seaCam, elapsedTime, dt);
@@ -454,7 +454,6 @@ export function buildIslandWorld(
     energy.setTimeOfDay(mode);
     powerSites.setTimeOfDay(mode);
     facilities.setTimeOfDay(mode);
-    themeIslands.setTimeOfDay(mode);
     airportLights.setTimeOfDay(mode);
     if (mode === 'day') {
       oceanMat.color.setHex(OCEAN_DAY_COLOR);
@@ -549,7 +548,7 @@ export function buildIslandWorld(
       landmarks.dispose();
       seaScenery.dispose();
       portKits.dispose();
-      themeIslands.dispose();
+      isles.dispose();
       fantasy.dispose();
       airfieldDetails.dispose();
       fences.dispose();

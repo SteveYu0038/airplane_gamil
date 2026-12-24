@@ -77,18 +77,7 @@ export interface WorldRegionInfo {
   fictional?: boolean;
   theme?: string;
 }
-/** 主題島建物配置（W4）：引用 island_kit.glb 的元件 */
-export interface WorldIslandPlacement {
-  /** 元件名稱，例如 ISL_NL_Windmill */
-  part: string;
-  x: number;
-  z: number;
-  /** 繞 Y 軸旋轉（度）；0 時元件正面朝 +Z */
-  rot_deg: number;
-  /** ground＝依地形高度；sea＝海平面；canal＝地面下沉 0.55 m（運河水面與岸頂齊平） */
-  on: 'ground' | 'sea' | 'canal';
-}
-/** 虛構主題島（W4） */
+/** 虛構主題島（W4）；聚落配置由 src/sim/isles/ 產生 */
 export interface WorldIsland {
   id: string;
   name: string;
@@ -100,9 +89,7 @@ export interface WorldIsland {
   z: number;
   /** 島嶼概略半徑（地圖標示與載入距離用） */
   radius_m: number;
-  kit: string;
   description?: string;
-  placements: WorldIslandPlacement[];
 }
 /** 跨海大橋（端點為地面座標；需驗證的數據見 note） */
 export interface WorldBridge {
@@ -234,7 +221,11 @@ interface GridData {
 interface RegionData extends GridData {
   id: string;
   name: string;
+  /** 主題島的主題序號（ISLE_THEMES）；其他區域為 undefined */
+  isle?: number;
 }
+/** 主題島的主題，順序即地形著色器使用的代號 */
+export const ISLE_THEMES: readonly string[] = ['NL', 'GR', 'EU', 'JP', 'NO', 'SP', 'SEA', 'ME'];
 interface TileSet {
   info: WorldTilesInfo;
   available: Set<string>;
@@ -257,7 +248,7 @@ interface WorldData {
 let worldData: WorldData | null = null;
 
 const WORLD_BASE_URL = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
-const WORLD_LAYOUT_FILE = 'world_layout_v17.json';
+const WORLD_LAYOUT_FILE = 'world_layout_v18.json';
 
 /** 啟動時預先載入各機場周邊多少公尺內的分塊（出發機場可任選，降落與起飛都要精確地形） */
 const AIRPORT_PRELOAD_RADIUS_M = 8000;
@@ -330,7 +321,8 @@ export function decodeRegion(info: WorldRegionInfo, raw: Uint16Array, cover: Uin
   if (raw.length !== cols * rows || cover.length !== cols * rows) throw new Error(`region ${info.id} size mismatch`);
   const heights = new Float32Array(raw.length);
   for (let i = 0; i < raw.length; i++) heights[i] = raw[i] / 10 - 100;
-  return { id: info.id, name: info.name, ox: origin_x, oz: origin_z, sp: spacing_m, cols, rows, heights, cover };
+  const isle = info.id.startsWith('isl_') ? ISLE_THEMES.indexOf(info.theme ?? '') : -1;
+  return { id: info.id, name: info.name, ox: origin_x, oz: origin_z, sp: spacing_m, cols, rows, heights, cover, ...(isle >= 0 && { isle }) };
 }
 
 /** 解碼單一分塊（測試與工具用） */
@@ -681,7 +673,7 @@ export function sampleGroundCover(x: number, z: number): number {
   if (c === LANDCOVER.sea && worldData && isLandmarkFill(x, z)) return LANDCOVER.port;
   if (c !== LANDCOVER.beach || !worldData) return c;
   const grid = gridAt(x, z);
-  if (grid && 'id' in grid && String((grid as RegionData).id).startsWith('isl_')) return c;
+  if ((grid as RegionData | null)?.isle !== undefined) return c;
   for (let i = 0; i < 8; i++) {
     const a = (i * Math.PI) / 4;
     const dx = Math.cos(a);
@@ -707,12 +699,79 @@ export function sampleDryland(x: number, z: number): number {
   return 0;
 }
 
+function isleRegionAt(x: number, z: number): RegionData | null {
+  if (!worldData) return null;
+  for (const r of worldData.regions) if (r.isle !== undefined && contains(r, x, z)) return r;
+  return null;
+}
+
+/** (x, z) 所在主題島的主題序號（ISLE_THEMES）；不在主題島區域時為 −1 */
+export function isleThemeAt(x: number, z: number): number {
+  return isleRegionAt(x, z)?.isle ?? -1;
+}
+
+/** 主題島各分類的比例（四個格點雙線性內插）：地表著色用，邊界才不會是 50 m 的階梯 */
+export interface IsleCover {
+  farm: number;
+  town: number;
+  /** 沙灘占陸地格點的比例 */
+  sand: number;
+  forest: number;
+}
+export function sampleIsleCover(x: number, z: number): IsleCover {
+  const out: IsleCover = { farm: 0, town: 0, sand: 0, forest: 0 };
+  const r = isleRegionAt(x, z);
+  if (!r) return out;
+  const fx = (x - r.ox) / r.sp;
+  const fz = (z - r.oz) / r.sp;
+  const j = Math.min(Math.floor(fx), r.cols - 2);
+  const i = Math.min(Math.floor(fz), r.rows - 2);
+  let land = 0;
+  for (const [di, dj] of [[0, 0], [0, 1], [1, 0], [1, 1]]) {
+    const w = (di ? fz - i : 1 - fz + i) * (dj ? fx - j : 1 - fx + j);
+    const c = r.cover[(i + di) * r.cols + j + dj] & ~RELIEF_FLIP;
+    if (c !== LANDCOVER.sea) land += w;
+    if (c === LANDCOVER.farmland) out.farm += w;
+    else if (c === LANDCOVER.urban) out.town += w;
+    else if (c === LANDCOVER.beach) out.sand += w;
+    else if (c === LANDCOVER.forest) out.forest += w;
+  }
+  if (land > 0.001) for (const k of ['farm', 'town', 'sand', 'forest'] as const) out[k] /= land;
+  return out;
+}
+
+/**
+ * 主題島的高度：三次內插（Catmull-Rom）。格點存的是由岸線距離算出的連續坡降，三次內插後水線是平滑曲線，
+ * 不會出現 50 m 格的折線。陡壁旁的過衝限制在該格四個角的高度範圍附近。
+ */
+function sampleSmoothGrid(w: GridData, fx: number, fz: number): number {
+  const j = Math.min(Math.floor(fx), w.cols - 2);
+  const i = Math.min(Math.floor(fz), w.rows - 2);
+  const tx = fx - j;
+  const tz = fz - i;
+  const h = w.heights;
+  const cubic = (a: number, b: number, c: number, d: number, t: number): number => b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
+  const j0 = Math.max(j - 1, 0);
+  const j3 = Math.min(j + 2, w.cols - 1);
+  const row = (r: number): number => {
+    const k = Math.max(0, Math.min(w.rows - 1, r)) * w.cols;
+    return cubic(h[k + j0], h[k + j], h[k + j + 1], h[k + j3], tx);
+  };
+  const v = cubic(row(i - 1), row(i), row(i + 1), row(i + 2), tz);
+  const k = i * w.cols + j;
+  const lo = Math.min(h[k], h[k + 1], h[k + w.cols], h[k + w.cols + 1]);
+  const hi = Math.max(h[k], h[k + 1], h[k + w.cols], h[k + w.cols + 1]);
+  const over = 1 + 0.05 * (hi - lo);
+  return Math.max(lo - over, Math.min(hi + over, v));
+}
+
 function sampleWorldGrid(x: number, z: number): number {
   const w = gridAt(x, z);
   if (!w) return -45;
   const fx = (x - w.ox) / w.sp;
   const fz = (z - w.oz) / w.sp;
   if (fx < 0 || fz < 0 || fx > w.cols - 1 || fz > w.rows - 1) return -45;
+  if ((w as RegionData).isle !== undefined) return sampleSmoothGrid(w, fx, fz);
   const j = Math.min(Math.floor(fx), w.cols - 2);
   const i = Math.min(Math.floor(fz), w.rows - 2);
   const tx = fx - j;

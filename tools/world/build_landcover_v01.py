@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# 台灣本島的地表分類：輸出分塊 v09、總覽網格 v09、world_layout_v17.json
+# 台灣本島的地表分類：輸出分塊 v09、總覽網格 v09、world_layout_v18.json
 #
 # 先前的分類是推估的：低而平的地方一律是農地，市街是以市中心畫的圓，埔里盆地等較高的平地則成了森林。
 # 改用衛星判釋的地表覆蓋，城市與村落的外形、平原上的農地與樹林、河床與內陸盆地都依實際位置。
@@ -132,9 +132,9 @@ ovh = np.frombuffer(raw, '<u2', m).reshape(O['rows'], O['cols']) / 10 - 100
 ov |= ((woody(ov) != woody(was)) & (ndi.maximum_filter(ovh, 3) > RELIEF_H)).astype(np.uint8) << 7
 with open(os.path.join(OUT, 'overview_v09.bin'), 'wb') as f:
     f.write(raw[:m * 2] + ov.tobytes())
-L['version'] = 'world_layout_v17'
+L['version'] = 'world_layout_v18'
 T['path'] = 'v09/tiles/'
 O['file'] = 'overview_v09.bin'
 L['source']['landcover'] = '台灣本島地表分類：Overture Maps release 2026-12-16.0 base/land_cover，衍生自 ESA WorldCover 10 m 2021（CC BY 4.0，© ESA WorldCover project 2021，含 Copernicus Sentinel 資料）；取樣為 50 m 格點，海面、海岸、機場、港區與高山沿用原分類（tools/world/build_landcover_v01.py）'
-with open(os.path.join(OUT, 'world_layout_v17.json'), 'w', encoding='utf-8') as f:
+with open(os.path.join(OUT, 'world_layout_v18.json'), 'w', encoding='utf-8') as f:
     json.dump(L, f, ensure_ascii=False, indent=1)
