@@ -65,15 +65,25 @@ export function parseSites(buf: ArrayBuffer): SiteSet {
     });
   }
   const roads: YardItem[] = [];
+  const blocks: YardItem[] = [];
   for (let i = 0; i < nRoad; i++) {
     const [x, z, y] = [0, 4, 8].map((k) => dv.getFloat32(o + k, true));
     const [m, h] = [dv.getUint16(o + 12, true), dv.getUint16(o + 14, true) / 20];
     // 高度不為 0 者為多邊形建物（發電廠）：點數的高 8 位元是種類
     const n = h > 0 ? m & 255 : m;
     const it = { x, z, y, h, angle: 0, seed: (i * 0.618034) % 1, ...ringAt(o + 16, n) };
-    if (h > 0) items.push({ kind: m >> 8 || -1, ...it });
+    if (h > 0) blocks.push({ kind: m >> 8 || -1, ...it });
     else roads.push({ kind: SiteKind.road, ...it });
     o += 16 + n * 4;
   }
+  // 檔尾附加的資料（大型建物）：每個多邊形的亂數，以及坡地上下坡側的地面高差（1/8 m）
+  if (blocks.length === nRoad && buf.byteLength - o >= nRoad * 2) {
+    for (const it of blocks) {
+      it.seed = dv.getUint8(o) / 256;
+      it.low = dv.getUint8(o + 1) / 8;
+      o += 2;
+    }
+  }
+  items.push(...blocks);
   return { pads, roads, items };
 }

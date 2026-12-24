@@ -64,6 +64,35 @@ test('大型建物資料：各類齊全、尺寸合理，每筆都在所屬分�
   assert.ok(pads.length > 8000 && pads.every((p) => p.kind === PlantKind.pad && p.ring && p.walls));
 });
 
+test('坡地上的大型建物：分階設在平台上，底部延伸到下坡側的地面以下', () => {
+  const hill = items.filter((i) => (i.low ?? 0) > 0.3);
+  assert.ok(hill.length > 9000, `坡地 ${hill.length}`);
+  const cell = (x: number, z: number) => `${Math.floor(x / 200)}_${Math.floor(z / 200)}`;
+  const near = new Map<string, YardItem[]>();
+  for (const p of pads) {
+    for (const k of new Set([-1, 0, 1].flatMap((i) => [-1, 0, 1].map((j) => cell(p.x + (i * p.w) / 2, p.z + (j * p.d) / 2))))) near.set(k, [...(near.get(k) ?? []), p]);
+  }
+  let bare = 0;
+  for (const it of hill) {
+    assert.ok(it.low! <= 10.2 && it.h > it.low! * 0.4 + 1.5, `高 ${it.h} 擋土牆 ${it.low}`);
+    // 平台與樓地板同高，並往下延伸到下坡側的地面
+    const pad = near.get(cell(it.x, it.z))?.find((p) => Math.abs(p.y - it.y - 0.12) < 0.02 && p.h > it.low! * 0.6 && Math.abs(p.x - it.x) < p.w / 2 && Math.abs(p.z - it.z) < p.d / 2);
+    if (!pad) bare++;
+  }
+  assert.ok(bare / hill.length < 0.01, `沒有平台 ${bare}／${hill.length}`);
+  // 義大世界的商場：依坡度分為數階
+  const mall = hill.filter((i) => i.kind === FacilityKind.retail && Math.hypot(i.x + 41936, i.z - 131181) < 130);
+  assert.ok(mall.length >= 5 && new Set(mall.map((i) => Math.round(i.y))).size >= 4, `義大世界 ${mall.length}`);
+  for (const kind of Object.values(FacilityKind)) {
+    const s = createYardSink();
+    emitFacility(s, { ...base, kind, low: 6 }, 0, 0);
+    assert.ok(Math.min(...s.pos.filter((_, i) => i % 3 === 1)) < base.y - 7, `種類 ${kind} 的基座`);
+    const r = createYardSink();
+    emitFacility(r, { ...base, kind, low: 6, w: 40, d: 30, ring: ell }, 0, 0);
+    assert.ok(Math.min(...r.pos.filter((_, i) => i % 3 === 1)) < base.y - 7, `種類 ${kind} 多邊形的基座`);
+  }
+});
+
 test('大型建物不在機場、地標場地、高雄港貨櫃碼頭與海上', () => {
   setWorldDataForTesting(loadWorldFixture());
   try {

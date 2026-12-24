@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { YardItem } from '../harbor/yardData';
-import { YardPart, box, emitYard, face, fineOf, frameOf, wall, yardRand, type Frame, type P3, type YardSink } from '../harbor/yardMesh';
+import { YardPart, box, emitYard, face, fineOf, footOf, frameOf, wall, yardRand, type Frame, type P3, type YardSink } from '../harbor/yardMesh';
 import { PlantKind } from '../power/plantData';
 import { emitSite } from '../power/siteMesh';
 import { FacilityKind } from './facilityData';
@@ -12,8 +12,6 @@ import { insideRing } from './facilityIndex';
  */
 
 const P = YardPart;
-/** 建物往地下延伸的深度（m） */
-const FOUNDATION_M = 1.5;
 const PARAPET_M = 0.9;
 
 /** 平屋頂：u、v 為沿長短邊的距離 */
@@ -50,7 +48,7 @@ const WING_M = 9.5;
 /** 校舍：一側為開放走廊、一側為教室窗戶；兩端或中段有凸出屋頂的樓梯間 */
 function emitSchool(s: YardSink, it: YardItem, f: Frame): void {
   const [hw, hd, top] = [it.w / 2, it.d / 2, it.y + it.h];
-  const [y0, y1] = [it.y - FOUNDATION_M, top + PARAPET_M];
+  const [y0, y1] = [footOf(it), top + PARAPET_M];
   if (it.d > COURTYARD_M) {
     emitCourtyard(s, it, f);
     return;
@@ -73,7 +71,7 @@ function emitSchool(s: YardSink, it: YardItem, f: Frame): void {
 /** 口字形校舍：外側為教室窗戶，朝中庭的一側為開放走廊，對角兩處樓梯間 */
 function emitCourtyard(s: YardSink, it: YardItem, f: Frame): void {
   const [hw, hd, top] = [it.w / 2, it.d / 2, it.y + it.h];
-  const [y0, y1] = [it.y - FOUNDATION_M, top + PARAPET_M];
+  const [y0, y1] = [footOf(it), top + PARAPET_M];
   const [iw, id] = [hw - WING_M, hd - WING_M];
   const outer: ReadonlyArray<readonly [number, number]> = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]];
   const inner: ReadonlyArray<readonly [number, number]> = [[-iw, -id], [iw, -id], [iw, id], [-iw, id]];
@@ -96,7 +94,7 @@ function emitCourtyard(s: YardSink, it: YardItem, f: Frame): void {
 
 /** 醫院、辦公樓與公家機關：大型者為裙樓加主樓，屋頂有機房與冷卻水塔 */
 function emitOffice(s: YardSink, it: YardItem, f: Frame): void {
-  const [hw, hd, top, y0] = [it.w / 2, it.d / 2, it.y + it.h, it.y - FOUNDATION_M];
+  const [hw, hd, top, y0] = [it.w / 2, it.d / 2, it.y + it.h, footOf(it)];
   let [tw, td, ta] = [hw, hd, 0];
   if (it.h > 22 && it.w * it.d > 700) {
     const base = it.y + Math.min(12.5, it.h * 0.42);
@@ -124,27 +122,27 @@ function emitOffice(s: YardSink, it: YardItem, f: Frame): void {
 /** 科技廠：整面金屬板的大型量體，屋頂成排的空調箱、洗滌塔與管架 */
 function emitFab(s: YardSink, it: YardItem, f: Frame): void {
   const [hw, hd, top] = [it.w / 2, it.d / 2, it.y + it.h];
-  block(s, P.fabWall, P.fabWall, P.deckRoof, it, f, -hw, hw, -hd, hd, it.y - FOUNDATION_M, top);
+  block(s, P.fabWall, P.fabWall, P.deckRoof, it, f, -hw, hw, -hd, hd, footOf(it), top);
   rooftop(s, it, f, top, hw, hd * 0.8, 13, [8, 4.5, 3.6], 0.62);
   if (it.w > 40) box(fineOf(s), P.frame, P.frame, P.steel, it.seed, f, -hw + 3, hw - 3, hd - 4.4, hd - 2, top - 0.05, top + 2.6);
   // 廠房一端的辦公棟
   if (it.w > 34 && it.d > 22) {
     const [side, w] = [yardRand(it.seed, 8) < 0.5 ? 1 : -1, 8];
     const [a0, a1] = side > 0 ? [hw - 0.2, hw + w] : [-hw - w, -hw + 0.2];
-    block(s, P.officeWall, P.officeWall, P.flatRoof, it, f, a0, a1, -hd * 0.6, hd * 0.6, it.y - FOUNDATION_M, it.y + it.h * 0.72);
+    block(s, P.officeWall, P.officeWall, P.flatRoof, it, f, a0, a1, -hd * 0.6, hd * 0.6, footOf(it), it.y + it.h * 0.72);
   }
 }
 
 /** 量販店與賣場：少窗的大量體、色帶招牌與屋頂空調 */
 function emitRetail(s: YardSink, it: YardItem, f: Frame): void {
   const [hw, hd, top] = [it.w / 2, it.d / 2, it.y + it.h];
-  block(s, P.retailWall, P.retailWall, P.deckRoof, it, f, -hw, hw, -hd, hd, it.y - FOUNDATION_M, top);
+  block(s, P.retailWall, P.retailWall, P.deckRoof, it, f, -hw, hw, -hd, hd, footOf(it), top);
   rooftop(fineOf(s), it, f, top, hw, hd, 8.5, [3.4, 2.4, 2], 0.4);
 }
 
 /** 體育館、禮堂：拱形金屬屋頂 */
 function emitHall(s: YardSink, it: YardItem, f: Frame): void {
-  const [hw, hd, y0] = [it.w / 2, it.d / 2, it.y - FOUNDATION_M];
+  const [hw, hd, y0] = [it.w / 2, it.d / 2, footOf(it)];
   const rise = Math.min(it.h * 0.34, it.d * 0.17);
   const eave = it.y + it.h - rise;
   wall(s, P.hallPanel, it.seed, f, -hw, -hd, hw, -hd, y0, eave, it.y);
@@ -182,7 +180,7 @@ function arch(s: YardSink, roof: number, end: number, it: YardItem, f: Frame, a0
 
 /** 溫室：連棟的拱形塑膠膜屋頂 */
 function emitGreenhouse(s: YardSink, it: YardItem, f: Frame): void {
-  const [hw, hd, y0] = [it.w / 2, it.d / 2, it.y - FOUNDATION_M];
+  const [hw, hd, y0] = [it.w / 2, it.d / 2, footOf(it)];
   const bays = Math.max(1, Math.round(it.d / 6.5));
   const span = it.d / bays;
   const eave = it.y + it.h * 0.64;
@@ -206,7 +204,7 @@ function emitGreenhouseRing(s: YardSink, it: YardItem, f: Frame): void {
   const [b0, b1] = [Math.min(...pts.map((p) => p[1])), Math.max(...pts.map((p) => p[1]))];
   const bays = Math.max(1, Math.round((b1 - b0) / 6.5));
   const span = (b1 - b0) / bays;
-  const [y0, eave] = [it.y - FOUNDATION_M, it.y + it.h * 0.64];
+  const [y0, eave] = [footOf(it), it.y + it.h * 0.64];
   for (let i = 0; i < bays; i++) {
     const b = b0 + (i + 0.5) * span;
     const cut: number[] = [];
@@ -248,7 +246,7 @@ function emitRing(s: YardSink, it: YardItem, f: Frame): void {
       const out = [(q[1] - p[1]) / l, -(q[0] - p[0]) / l];
       part = l < 11 ? P.schoolEnd : m[0] * out[0] + m[1] * out[1] < 0 ? P.schoolFront : P.schoolWall;
     }
-    wall(s, part, it.seed, f, p[0], p[1], q[0], q[1], it.y - FOUNDATION_M, top + PARAPET_M, it.y);
+    wall(s, part, it.seed, f, p[0], p[1], q[0], q[1], footOf(it), top + PARAPET_M, it.y);
   }
   const contour = Array.from({ length: n }, (_, i) => new THREE.Vector2(...at(i)));
   const base = s.pos.length / 3;

@@ -14,6 +14,7 @@
 #   1. 位置與平面輪廓取自來源，依遊戲比例縮放（本島 0.5、離島 1:1），扣除道路。接近矩形的以外接矩形表示，其餘保留多邊形。
 #   2. 類別依來源標示、名稱與所在的土地使用判斷；高度取來源標示，沒有標示的依類別與面積推估（需驗證）。
 #   3. 不在市街上的廠區另有整地平台與圍牆（範圍為建物外擴，非實際地界）。
+#   4. 坡地上的建物依坡度分階，以擋土牆撐起平台（見 hillside.py）；機場進場面內的建物降低高度。
 #   住宅、廟宇、車站、體育場、軍事與機場用地不在此處理；港區、發電廠、變電所、車站、地標場地內不放。
 import ast, json, math, os, re, struct, subprocess, sys, tempfile
 import numpy as np
@@ -24,6 +25,7 @@ from shapely import STRtree
 from shapely.geometry import Polygon
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from hillside import Lot, settle  # noqa: E402
 from rail_lines import railways  # noqa: E402
 
 BLD, LAND, OUT, *ROADS = sys.argv[1:]
@@ -53,7 +55,8 @@ LAND_KIND = {'industrial': SHED, 'works': SHED, 'farmyard': SHED, 'school': SCHO
 LAND_SKIP = {'military', 'base', 'airfield', 'barracks', 'range', 'naval_base', 'railway', 'religious', 'cemetery', 'grave_yard', 'stadium', 'track', 'pitch', 'water_hazard'}
 MIN_REAL = {SHED: 700, FAB: 700, SCHOOL: 500, OFFICE: 700, RETAIL: 1200, HALL: 500, GREEN: 700}
 RE_HALL = re.compile('體育館|活動中心|運動中心|巨蛋|禮堂|球館|球場館|游泳|集會堂')
-RE_SKIP = re.compile('地下街|地下|停車|田徑場|棒球場|足球場|體育場|宮$|廟$|寺$|殿$|堂$|車站|火車站|高鐵|捷運|塔$|營區|軍')
+RE_HOTEL = re.compile('飯店|酒店|旅館|會館|度假村')
+RE_SKIP = re.compile('地下街|地下|停車|田徑場|棒球場|足球場|體育場|宮$|廟$|寺$|殿$|堂$|車站|火車站|高鐵|捷運|塔$|摩天輪|營區|軍')
 RE_FAB = re.compile('台積|臺積|TSMC|聯電|聯華電子|友達|群創|力晶|力積|美光|華邦|旺宏|世界先進|日月光|矽品|南亞科|瀚宇|彩晶|^P[0-9]|[Ff]ab|晶圓|光電|半導體|電子')
 # 科學園區（實際中心與半徑，公里；依一般地理位置設定，需驗證）：大型廠房多為科技廠
 PARKS = [(121.005, 24.775, 2.6), (120.615, 24.212, 2.6), (120.275, 23.105, 3.6), (120.272, 22.885, 2.2), (121.19, 24.885, 1.6), (120.905, 24.70, 1.6), (120.62, 24.285, 1.6), (120.465, 23.72, 1.4), (121.62, 25.06, 1.4)]
@@ -159,6 +162,9 @@ def classify(i):
         k = SHED if short[i] >= 30 and a >= 1800 or a >= 5000 else None
     if k is None or a < MIN_REAL[k]:
         return None
+    # 只有名稱、沒有類別的飯店
+    if k == SHED and not c and RE_HOTEL.search(n):
+        return OFFICE
     if k == SHED and (a > 5000 and RE_FAB.search(n) or a > 6000 and any(math.hypot((lonlat[i][0] - lo) * KX, (lonlat[i][1] - la_) * KY) < r * 1000 for lo, la_, r in PARKS)):
         return FAB
     # 工業區內的高樓是廠辦大樓；高度遠大於寬度的是煙囪或塔架
@@ -193,7 +199,7 @@ def height_of(i, k, real):
     if k == SCHOOL:
         return 3.7 * (1 + (real > 400) + (real > 800) + (r > 0.45) + (r > 0.85)) + 1.2
     if k == OFFICE:
-        big = cls[i] in ('hospital', 'office', 'hotel') or use[i] in ('hospital', 'commercial')
+        big = cls[i] in ('hospital', 'office', 'hotel') or RE_HOTEL.search(name[i]) or use[i] in ('hospital', 'commercial')
         return 3.7 * round((5 + min(7, real / 900) + r * 4) if big else (2.6 + min(2.5, real / 1200) + r * 2.4)) + 1.5
     if k == RETAIL:
         return 7.5 + min(16.0, real / 1500) + r * 4
@@ -213,8 +219,49 @@ for f in ROADS:
     roads_raw.append((np.array([ROAD_W[v] for v in c[ok]]), g, shapely.bounds(g)))
 
 
+def terraces(steps, lines, widths, line_tree, solid):
+    """坡地各階的平台：比建物外擴數公尺，讓開道路、鄰棟與較高的平台；下坡側即為擋土牆"""
+    shape = [q['shape'] for q in steps]
+    own, near, flat = STRtree(shape), STRtree(solid), STRtree([Polygon(p[0]) for p in pads])
+    done, todo = {}, []
+    for i in sorted((i for i in range(len(steps)) if steps[i]['low'] > 0.3), key=lambda i: -steps[i]['y']):
+        q = steps[i]
+        margin = 1.3 if q['cover'] == URBAN else 6.0 if q['k'] == FAB else 1.6 if q['k'] == GREEN else 4.0
+        # 擋土牆很高時平台收窄，避免懸在陡坡上
+        margin = max(1.0, margin * min(1.0, 6.0 / max(q['low'], 0.1)))
+        p = shapely.make_valid(shape[i].buffer(margin, join_style='mitre', mitre_limit=2.0))
+        js = line_tree.query(p, predicate='dwithin', distance=7.0)
+        lane = shapely.union_all(shapely.buffer(lines[js], widths[js] / 2 + 0.6, cap_style='flat')) if len(js) else Polygon()
+        cut = [shape[j].buffer(0.15) for j in own.query(p, predicate='intersects') if j != i] + [solid[j].buffer(0.6) for j in near.query(p, predicate='intersects')]
+        cut += [flat.geometries[j].buffer(0.1) for j in flat.query(p, predicate='intersects')]
+        cut += [done[j] for j in own.query(p, predicate='dwithin', distance=8.0) if j in done]
+        v = shapely.make_valid(p.difference(shapely.union_all(shapely.make_valid([lane, *cut])))).buffer(-0.4).buffer(0.4, join_style='mitre')
+        v = max((g for g in getattr(v, 'geoms', [v]) if g.geom_type == 'Polygon'), key=lambda g: g.intersection(shape[i]).area, default=None)
+        v = Polygon(v.exterior).simplify(0.3) if v is not None else None
+        if v is None or not v.is_valid or v.intersection(shape[i]).area < 0.6 * shape[i].area or not 4 <= len(v.exterior.coords) <= 120:
+            v = shape[i].buffer(0.3, join_style='mitre')
+        done[i] = v
+        todo.append((i, np.asarray(shapely.orient_polygons(Polygon(v.exterior)).exterior.coords)[:-1], lane))
+    if not todo:
+        return
+    dense = [np.vstack([c + (np.roll(c, -1, 0) - c) * f for f in (0, 0.33, 0.66)]) for _, c, _ in todo]
+    ends = np.cumsum([len(c) for c in dense])
+    hh, _, _, _ = sample(np.vstack(dense))
+    for (i, c, lane), b, dn in zip(todo, ends, dense):
+        q, y = steps[i], hh[b - len(dn):b].reshape(3, -1)
+        top = q['y'] + PAD_RISE_M
+        # 廠區與校園在擋土牆上緣設圍牆，臨路處留出入口
+        side = np.minimum(y[0], np.roll(y[0], -1))
+        fence = (top - side > 1.0) & (q['k'] in (SHED, FAB, SCHOOL)) & (q['cover'] != URBAN)
+        if not lane.is_empty:
+            fence &= shapely.distance(shapely.points((c + np.roll(c, -1, 0)) / 2), lane) > 3.0
+        pads.append((c, top, float(min(top - y.min(), q['low'] + 7)) + 0.7, fence))
+
+
 rails = list(railways(OUT))
-rects, polys, pads = [], [], []         # rects：(x, z, 種類, 寬, 深, 高, 角度, 是否在市街)；polys：(環, 種類, 高)；pads：(環, 開口)
+# rects：(x, z, 種類, 寬, 深, 高, 角度, 地面高度, 擋土牆高, 亂數)；polys：(環, 種類, 高, 地面高度, 擋土牆高, 亂數)；pads：(環, 頂面高度, 深度, 圍牆)
+# 擋土牆高為 None 者立在平地上，地面高度可再由廠區平台墊高
+rects, polys, pads = [], [], []
 for fid, scale, proj, bounds in FRAMES:
     inside = (lonlat[:, 0] > bounds[0]) & (lonlat[:, 0] < bounds[2]) & (lonlat[:, 1] > bounds[1]) & (lonlat[:, 1] < bounds[3])
     sel = np.nonzero(inside & (kind >= 0))[0]
@@ -298,20 +345,34 @@ for fid, scale, proj, bounds in FRAMES:
             grid.setdefault(key, []).append(len(placed))
         placed.append(shape)
         kept.append((item, k, h, int(cover[n]), n))
-    # 地面高度：四角與中心；水面上、場地內或坡度太大的不放
+    # 地面高度：四角與中心；水面上或場地內的不放，坡度太大或高過進場面的另外處理
     corners = [np.asarray(p.exterior.coords)[:-1] for p in placed]
     ends = np.cumsum([len(c) for c in corners])
     hh, bad, cv, ceil = sample(np.vstack(corners))
-    good = []
-    for (item, k, h, cover0, n), c, b in zip(kept, corners, ends):
+    good, lots = [], []
+    for m, ((item, k, h, cover0, n), c, b) in enumerate(zip(kept, corners, ends)):
         s = slice(b - len(c), b)
         lo, rise = hh[s].min(), np.ptp(hh[s])
-        good.append(not bad[s].any() and lo > 0.5 and rise < max(2.5, h * 0.4) and (cv[s] != PORT).all() and lo + h + rise < ceil[s].min())
+        site_ok = not bad[s].any() and lo > 0.5 and (cv[s] != PORT).all()
+        good.append(site_ok and rise < max(2.5, h * 0.4) and lo + h + rise < ceil[s].min())
+        mid = item[:2] if item else (c.min(0) + c.max(0)) / 2
+        seed = rng_of(*mid, 9)
         if good[-1]:
             if item:
-                rects.append((item, lo, rise, n))
+                rects.append((*item[:5], h + rise * 0.5, item[6], lo, None, seed))
             else:
-                polys.append((c, k, h, lo, rise))
+                polys.append((c, k, h + rise * 0.5, lo, None, seed))
+        elif site_ok:
+            lots.append(Lot(placed[m], k, h, seed, cover0, item))
+    steps = settle(lots, sample)
+    for q in steps:
+        if q['rect']:
+            x, z, w, d, a = q['rect']
+            rects.append((x, z, q['k'], w, d, q['h'], a, q['y'], q['low'], q['seed']))
+        else:
+            polys.append((np.asarray(q['shape'].exterior.coords)[:-1], q['k'], q['h'], q['y'], q['low'], q['seed']))
+    step_shape = [q['shape'] for q in steps]
+    step_tree = STRtree(step_shape)
     # 不在市街上的廠區：外擴後合併成平台，扣除道路
     off = [m for m, (it, k, h, c, n) in enumerate(kept) if good[m] and c != URBAN and k != GREEN]
     grown = [placed[m].buffer(PAD_M, join_style='mitre', mitre_limit=2.0) for m in off]
@@ -325,7 +386,11 @@ for fid, scale, proj, bounds in FRAMES:
     pieces = []
     for a, q in enumerate(parts):
         lane = lanes_of(by.get(a, []), 0.6)
-        q = Polygon(q.exterior).difference(lane).buffer(-1.2).buffer(1.2, join_style='mitre')
+        q = Polygon(q.exterior).difference(lane)
+        near_step = step_tree.query(q, predicate='dwithin', distance=1.0)
+        if len(near_step):
+            q = q.difference(shapely.union_all([step_shape[m].buffer(1.5, join_style='mitre') for m in near_step]))
+        q = q.buffer(-1.2).buffer(1.2, join_style='mitre')
         for v in getattr(q, 'geoms', [q]):
             v = Polygon(v.exterior).simplify(0.8) if v.geom_type == 'Polygon' and v.area > 120 else None
             if v is None or not v.is_valid or not 4 <= len(v.exterior.coords) <= 180 or not len(solid.query(v, predicate='intersects')):
@@ -344,6 +409,8 @@ for fid, scale, proj, bounds in FRAMES:
             if wall.all():
                 wall[int(np.argmax(np.hypot(*(np.roll(c, -1, 0) - c).T)))] = False
             pads.append((c, hh[s].max() + PAD_RISE_M, np.ptp(hh[s]) + 0.7, wall))
+    terraces(steps, lines, widths, line_tree, [p for p, ok in zip(placed, good) if ok])
+    print(fid, '坡地或限高', len(lots), '棟分為', len(steps), '階', end='　')
     print(fid, '候選', len(sel), '放置', len(placed), '矩形累計', len(rects), '多邊形累計', len(polys), '平台累計', len(pads), flush=True)
 
 # 平台上的建物：地面改為平台頂面
@@ -359,25 +426,31 @@ def ground(x, z, lo):
 
 # ---- 分塊寫檔（PS01 格式，見 src/scene/power/siteData.ts） ----
 tiles = {}
-at = lambda x, z: tiles.setdefault((math.floor(x / TILE_M), math.floor(z / TILE_M)), ([], [], []))
+at = lambda x, z: tiles.setdefault((math.floor(x / TILE_M), math.floor(z / TILE_M)), ([], [], [], []))
 count = dict.fromkeys(NAMES, 0)
 for c, y, depth, wall in pads:
     m = (c.min(0) + c.max(0)) / 2
     n = len(c)
     b = struct.pack('<ffffHH', m[0], m[1], y, depth, n, int(rng_of(*m, 3) * 1000)) + np.round((c - m) * 10).astype('<i2').tobytes() + bytes(wall.astype(np.uint8)) + b'\0' * (-n % 4)
     at(*m)[0].append(b)
-for (x, z, k, w, d, h, a), lo, rise, _ in rects:
+byte = lambda v: int(min(255, max(0, v)))
+for x, z, k, w, d, h, a, y, low, seed in rects:
     count[k] += 1
-    at(x, z)[1].append(struct.pack('<fffBBHHHHH', x, z, ground(x, z, lo), k, int(rng_of(x, z, 9) * 256), round((a % (2 * math.pi)) / (2 * math.pi) * 65536) % 65536, round(w * 20), round(d * 20), round((h + rise * 0.5) * 20), 0))
-for c, k, h, lo, rise in polys:
+    y = ground(x, z, y) if low is None else y
+    at(x, z)[1].append(struct.pack('<fffBBHHHHH', x, z, y, k, byte(seed * 256), round((a % (2 * math.pi)) / (2 * math.pi) * 65536) % 65536, round(w * 20), round(d * 20), round(h * 20), round((low or 0) * 20)))
+for c, k, h, y, low, seed in polys:
     count[k] += 1
     m = (c.min(0) + c.max(0)) / 2
-    at(*m)[2].append(struct.pack('<fffHH', m[0], m[1], ground(*Polygon(c).representative_point().coords[0], lo), len(c) | (k or 63) << 8, round((h + rise * 0.5) * 20)) + np.round((c - m) * 10).astype('<i2').tobytes())
+    y = ground(*Polygon(c).representative_point().coords[0], y) if low is None else y
+    q = at(*m)
+    q[2].append(struct.pack('<fffHH', m[0], m[1], y, len(c) | (k or 63) << 8, round(h * 20)) + np.round((c - m) * 10).astype('<i2').tobytes())
+    # 檔尾另存每個多邊形的亂數與擋土牆高（1/8 公尺）
+    q[3].append(bytes((byte(seed * 256), byte(math.ceil((low or 0) * 8)))))
 os.makedirs(DEST, exist_ok=True)
 total = 0
-for (ix, iz), (p, i, r) in sorted(tiles.items()):
-    b = struct.pack('<4sIII', b'PS01', len(p), len(i), len(r)) + b''.join(p) + b''.join(i) + b''.join(r)
+for (ix, iz), (p, i, r, e) in sorted(tiles.items()):
+    b = struct.pack('<4sIII', b'PS01', len(p), len(i), len(r)) + b''.join(p) + b''.join(i) + b''.join(r) + b''.join(e)
     total += len(b)
     open(os.path.join(DEST, f'f_{ix}_{iz}.bin'), 'wb').write(b)
 json.dump({'version': 'v01', 'tileM': TILE_M, 'tiles': [list(k) for k in sorted(tiles)]}, open(os.path.join(DEST, 'manifest.json'), 'w', encoding='utf-8'), separators=(',', ':'))
-print('、'.join(f'{NAMES[k]} {n}' for k, n in count.items()), '平台', len(pads), '分塊', len(tiles), f'{total / 1024:.0f} KiB，最大 {max(sum(map(len, a + b + c)) for a, b, c in tiles.values()) / 1024:.0f} KiB')
+print('、'.join(f'{NAMES[k]} {n}' for k, n in count.items()), '平台', len(pads), '分塊', len(tiles), f'{total / 1024:.0f} KiB，最大 {max(sum(map(len, a + b + c + d)) for a, b, c, d in tiles.values()) / 1024:.0f} KiB')

@@ -7,6 +7,8 @@ import { SportPart as P } from './sportsParts';
  * 圍牆樣式依亂數：磚或洗石子矮牆加欄杆、實牆、綠籬；鏤空的部分由著色器計算覆蓋率。
  */
 const SINK_M = 0.5;
+/** 短於此長度的線段併入相鄰線段：否則綠籬等有厚度的牆在急轉處會翻面 */
+const MIN_SEG_M = 1;
 
 /** 校園圍牆的樣式 */
 export type WallType = 'rail' | 'solid' | 'hedge' | 'bars';
@@ -14,9 +16,13 @@ export const wallType = (seed: number): WallType => (seed < 0.34 ? 'rail' : seed
 
 export function emitLine(s: YardSink, it: SportItem, ox: number, oz: number): void {
   const a = it.path!;
-  const n = a.length / 3;
   const fine = fineOf(s);
-  const p = Array.from({ length: n }, (_, i): P3 => [it.x - ox + a[i * 3], it.y + a[i * 3 + 2], it.z - oz + a[i * 3 + 1]]);
+  const raw = Array.from({ length: a.length / 3 }, (_, i): P3 => [it.x - ox + a[i * 3], it.y + a[i * 3 + 2], it.z - oz + a[i * 3 + 1]]);
+  const end = raw[raw.length - 1];
+  const p = [raw[0]];
+  for (const q of raw.slice(1, -1)) if ([p[p.length - 1], end].every((o) => Math.hypot(q[0] - o[0], q[2] - o[2]) >= MIN_SEG_M)) p.push(q);
+  p.push(end);
+  const n = p.length;
   // 各點的橫向：相鄰兩段單位方向的平均
   const dirs = p.slice(1).map((q, i): [number, number] => {
     const [dx, dz] = [q[0] - p[i][0], q[2] - p[i][2]];
