@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { pixelAngle } from '../engine/pixelAngle';
 import { isInAnyRunwayCorridor, type WorldRect } from '../../sim/terrainData';
 import { FOG_EXTINCTION_GLSL, fogAP } from '../atmosphere/aerialFog';
 import { nightUniforms } from '../night/nightLights';
@@ -161,14 +162,6 @@ export function createPostGeometry(fine: boolean): THREE.BufferGeometry {
   g.setIndex(index);
   g.computeVertexNormals();
   return g;
-}
-
-const _size = new THREE.Vector2();
-/** 一個像素對應的張角（弧度） */
-function pixelAngle(renderer: THREE.WebGLRenderer, camera: THREE.Camera): number {
-  const target = renderer.getRenderTarget();
-  const h = target ? target.height : renderer.getDrawingBufferSize(_size).y;
-  return 2 / ((camera as THREE.PerspectiveCamera).projectionMatrix.elements[5] * Math.max(1, h));
 }
 
 /** 燈號：0 綠、1 黃、2 紅；與 signalPlan.ts 的 signalState 相同。phase 為綠燈起點與長度 */

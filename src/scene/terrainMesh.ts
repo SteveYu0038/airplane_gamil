@@ -33,6 +33,7 @@ import { buildUrbanMetropolis } from './urbanCity';
 import { RoadSystem, type RoadSettings, type RoadStats } from './roads/roadSystem';
 import { HarborSystem, type HarborSettings, type HarborStats } from './harbor/harborSystem';
 import { DamSystem, type DamSettings, type DamStats } from './dams/damSystem';
+import { PowerSystem, type PowerSettings, type PowerStats } from './power/powerSystem';
 import { CoastField } from './water/coastField';
 import { createOceanMaterial, OCEAN_DAY_COLOR, OCEAN_DUSK_COLOR } from './water/oceanMaterial';
 import { coastTurbidity, seaLookFromWind } from './water/seaState';
@@ -71,6 +72,9 @@ export interface IslandWorldBundle {
   getHarborStats: () => HarborStats;
   setDams: (settings: DamSettings) => void;
   getDamStats: () => DamStats;
+  /** 輸電鐵塔與電力線 */
+  setPower: (settings: PowerSettings) => void;
+  getPowerStats: () => PowerStats;
   /** 機場近景細部（空橋、地勤車、標線、停放客機）的顯示距離（公尺，依畫質） */
   setAirportDetail: (distanceM: number) => void;
   /** 各地地標的分層與隱藏距離（依畫質） */
@@ -271,15 +275,30 @@ export function buildIslandWorld(
   const fences = new AirfieldFences(terrain);
   group.add(fences.group);
 
+  // 輸電鐵塔與電力線；房屋與樹木要讓出塔腳與線下空間
+  const power = new PowerSystem((x, z) => terrain.surfaceHeight(x, z) ?? sampleTerrainHeight(x, z), sampleTerrainHeight);
+  terrain.onSurfaceChanged((rect) => power.markDirty(rect));
+  group.add(power.group);
+
   // 市郊房屋：沿道路串流，主要城市之外的市街與農村
-  const suburbs = new SuburbSystem(buildings, metropolis.occupancy ?? (() => []));
+  const suburbs = new SuburbSystem(buildings, (minX, minZ, maxX, maxZ) => {
+    const city = metropolis.occupancy ? metropolis.occupancy(minX, minZ, maxX, maxZ) : [];
+    const lines = city && power.occupancy(minX, minZ, maxX, maxZ);
+    return lines && (lines.length ? [...city, ...lines] : city);
+  });
 
   // ---------------------------------------------------------------------------
   // 7. V4 全島植被：依相機位置串流的樹木（取代原本主機場周邊兩區的圓錐樹）
   // ---------------------------------------------------------------------------
   // V5 道路、鐵路、河川（OpenStreetMap 向量分塊，靠近才載入）；樹木要避開其中的水面
   const roads = new RoadSystem(terrain);
-  const vegetation = new VegetationSystem(terrain, suburbs, roads);
+  const vegetation = new VegetationSystem(terrain, suburbs, {
+    state: (x0, z0, x1, z1) => {
+      const water = roads.state(x0, z0, x1, z1);
+      return power.waiting ? 'wait' : water === 'none' && power.enabled ? 'ok' : water;
+    },
+    covers: (x, z) => roads.covers(x, z) || power.covers(x, z),
+  });
   group.add(vegetation.group);
   // 金門農田的木麻黃林帶
   vegetation.plant(kinmenWindbreaks());
@@ -327,6 +346,8 @@ export function buildIslandWorld(
     roads.update(seaCam, dt);
     harbors.update(seaCam, elapsedTime, dt);
     dams.update(seaCam, elapsedTime);
+    if (isWorldDataLoaded()) power.load();
+    power.update(seaCam, elapsedTime, dt);
     cliffs.update(seaCam, dt);
     suburbs.update(seaCam, dt);
     buildings.update(seaCam);
@@ -356,6 +377,7 @@ export function buildIslandWorld(
     seaScenery.setTimeOfDay(mode);
     harbors.setTimeOfDay(mode);
     dams.setTimeOfDay(mode);
+    power.setTimeOfDay(mode);
     themeIslands.setTimeOfDay(mode);
     airportLights.setTimeOfDay(mode);
     if (mode === 'day') {
@@ -388,6 +410,8 @@ export function buildIslandWorld(
     getHarborStats: () => harbors.getStats(),
     setDams: (settings) => dams.apply(settings),
     getDamStats: () => dams.getStats(),
+    setPower: (settings) => power.apply(settings),
+    getPowerStats: () => power.getStats(),
     setCliffs: (settings) => cliffs.apply(settings),
     getCliffStats: () => cliffs.getStats(),
     setAirportDetail: (m) => {
@@ -417,6 +441,7 @@ export function buildIslandWorld(
       roads.dispose();
       harbors.dispose();
       dams.dispose();
+      power.dispose();
       cliffs.dispose();
       metropolis.dispose();
       buildings.dispose();
