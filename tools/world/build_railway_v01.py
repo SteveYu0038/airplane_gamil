@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """第六輪補修二十五：鐵路整理。
 
-用法：python -I tools/world/build_railway_v01.py <rail_segments.parquet> <infrastructure.parquet> <roads v06 資料夾> <輸出 public/world>
+用法：python -I tools/world/build_railway_v01.py <rail_segments.parquet> <infrastructure.parquet> <roads v06 資料夾> <輸出 public/world> [軌道取樣.npz]
    rail_segments.parquet 需要的欄位：subtype, class, geometry, rail_flags, names（Overture transportation/segment）
    infrastructure.parquet 需要的欄位：class, geometry, source_tags（Overture base/infrastructure，取車站位置）
 
@@ -13,6 +13,7 @@
    4. 車站與調車場的其他軌道以雙線為準向外展開 1.8 倍（約為實際橫斷面），仍太近的不收錄。
    5. 輸出列車路線 roads/v07/trains.json：每條實體軌道依序經過哪些線、在哪一側、隱藏多長、停靠站位置。
 行車側：台鐵、高鐵靠左，捷運與輕軌靠右。
+第五個參數另存軌道的取樣點（原位置、整理後位置、路線里程），供 build_stations_v01.py 配置月台。
 """
 import collections
 import glob
@@ -586,6 +587,7 @@ for r in pq.read_table(INFRA, columns=['class', 'geometry', 'source_tags'], filt
     g = shapely.from_wkb(r['geometry']).centroid
     f = 'm' if r['class'] == 'subway_station' else 'h' if '高速鐵路' in dict(r['source_tags'] or []).get('operator', '') else 's'
     stops[f].append(project(np.array([[g.x, g.y]]))[0])
+RID, RS = np.full(len(Q), -1), np.full(len(Q), np.nan)     # 取樣點所屬的列車路線與里程
 LEAST_KM = {'h': 20, 's': 5, 'm': 3}    # 太短的軌道（支線、調車線）不行駛列車
 tile_id = {k: i for i, k in enumerate(MAN['tiles'])}
 routes = []
@@ -641,6 +643,7 @@ for i, t in enumerate(tracks):
         gap = 0.0 if to_next else (.5 - (hi - e[-1])) * STEP
     s += gap
     near = cKDTree(real[a:b])
+    RID[a:b], RS[a:b] = len(routes), np.where(run, S, np.nan)
     st = []
     for p in stops[t['f']]:
         d, x = near.query(p)
@@ -652,3 +655,6 @@ for i, t in enumerate(tracks):
     print(t['f'], collections.Counter(t['names']).most_common(1)[0][0], round(s / 1000, 1), 'km，鋪設', round(run.sum() * STEP / 1000, 1), '線', len(legs), '停靠', len(st), '反向' if back else '')
 json.dump({'version': 1, 'tiles': MAN['tiles'], 'routes': routes, 'source': MAN['source'], 'license': MAN['license']}, open(os.path.join(DST, 'trains.json'), 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
 print('路線', len(routes), 'trains.json KiB', round(os.path.getsize(os.path.join(DST, 'trains.json')) / 1024, 1))
+if len(sys.argv) > 5:
+    br = np.concatenate([t['br'] for t in tracks])
+    np.savez_compressed(sys.argv[5], q=Q, v=V, real=real, vc=VC, shown=shown, tid=TID, fam=FAM, bridge=br, y=Y, route=RID, s=RS, name=names.astype(str), wired=wired)

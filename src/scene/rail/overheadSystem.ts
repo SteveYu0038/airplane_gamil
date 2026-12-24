@@ -65,7 +65,10 @@ export class OverheadSystem {
   private readonly filledAt = new THREE.Vector3(1e9, 0, 0);
   private triangles = 0;
 
-  constructor(private readonly surface: (x: number, z: number) => number) {
+  constructor(
+    private readonly surface: (x: number, z: number) => number,
+    private readonly avoid?: (x: number, z: number) => boolean
+  ) {
     this.group.name = 'RailOverhead';
     this.createMeshes();
   }
@@ -127,7 +130,7 @@ export class OverheadSystem {
 
   addTile(key: string, rect: WorldRect, lines: readonly RoadLine[], skip?: (x: number, z: number) => boolean, bench?: BenchPlanner): void {
     if (!lines.some((l) => RAIL_BED[l.kind]?.wired)) return;
-    this.tiles.set(key, { rect, lines, skip, bench, obstacles: new RailObstacles(lines), runs: null });
+    this.tiles.set(key, { rect, lines, skip, bench, obstacles: new RailObstacles(lines, this.avoid), runs: null });
     this.scanTimer = 0;
   }
 
