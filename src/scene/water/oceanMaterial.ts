@@ -199,20 +199,10 @@ export function createOceanMaterial(near: CoastField, far: CoastField): OceanMat
           float coral = uReef.z > 0.0 ? 1.0 - smoothstep(1.10, 1.42, length((p - uReef.xy) * uReef.zw)) : 0.0;
           if (coral > 0.0) {
             vec3 lagoon = mix(vec3(0.150, 0.420, 0.370), vec3(0.018, 0.200, 0.250), 1.0 - exp(-depth / 6.5)) * (0.30 + 0.70 * smoothstep(0.02, 0.12, deepCol.b));
-            // 塊礁：每 46 m 一格、位置與大小不一，密集處連成大片礁盤；中央珊瑚密而深，往外漸疏成一叢一叢，周圍一圈是魚群啃光海草的白沙
-            vec2 rc = p / 46.0, ri = floor(rc);
-            float rd = 1e3;
-            for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
-              vec2 cell = ri + vec2(float(i), float(j));
-              float r0 = oceanHash(cell + 7.0);
-              float flock = smoothstep(0.42, 0.66, oceanNoise(cell / 5.0 + 3.0));
-              if (r0 > 0.16 + 0.62 * flock) continue;
-              vec2 at = (cell + 0.5 + (vec2(oceanHash(cell + 19.0), oceanHash(cell + 41.0)) - 0.5) * 0.8 - rc) * 46.0;
-              float r1 = oceanHash(cell + 63.0);
-              float e = length(at) - (3.0 + 13.0 * r1 * r1 + 15.0 * flock * r1);
-              rd = min(rd, e);
-            }
-            rd += (oceanNoise(p / 8.3 + 5.0) - 0.5) * 11.0 + (oceanNoise(p / 2.7) - 0.5) * 4.5;
+            // 礁盤：兩層雜訊決定位置與大小；中央珊瑚密而深，往外漸疏成一叢一叢，周圍一圈是魚群啃光海草的白沙
+            // rd 近似到礁盤邊緣的距離（公尺，負值在礁盤內）
+            float field = oceanNoise(p / 47.0 + 3.0) * 0.65 + oceanNoise(p / 13.0) * 0.35;
+            float rd = (0.635 - field) * 70.0 + (oceanNoise(p / 5.1) - 0.5) * 5.0 + (oceanNoise(p / 2.3) - 0.5) * 3.0;
             float fine = 1.0 - smoothstep(0.6, 2.4, px);
             float clump = mix(0.5, oceanNoise(p / 2.3 + 13.0) * 0.55 + oceanNoise(p / 5.7) * 0.45, fine);
             // 珊瑚的疏密：由外緣往內 9 m 漸密；外緣只剩零星幾叢
@@ -221,7 +211,7 @@ export function createOceanMaterial(near: CoastField, far: CoastField): OceanMat
             float head = smoothstep(0.40 - edge, 0.40 + edge, dense + (clump - 0.5) * 1.1 * (1.0 - dense * 0.55)) * smoothstep(0.0, 0.12, dense);
             float halo = (1.0 - smoothstep(2.0, 11.0 + px, rd)) * (1.0 - head);
             float seen = detail * exp(-depth / 10.0);
-            lagoon *= 1.0 + 0.13 * halo * seen;
+            lagoon *= 1.0 + 0.10 * halo * seen * fine; // 遠看時白沙圈會變成描邊，隨像素尺寸淡出
             // 叢與叢之間露出沙底；頂部較淺處偏褐黃
             vec3 reefTone = mix(vec3(0.30, 0.44, 0.52), vec3(0.88, 0.80, 0.66), smoothstep(0.36, 0.66, clump));
             lagoon = mix(lagoon, lagoon * reefTone, head * (0.55 + 0.45 * dense) * seen);
