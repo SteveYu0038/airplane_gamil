@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { KAOPING, KINMEN } from '../../sim/greatBridges';
+import { readFileSync } from 'node:fs';
+import { KAOPING, KINMEN, PENGHU, greatBridge } from '../../sim/greatBridges';
+import { HARBOR_FILE, HarborKind, nearSolid, parseHarbors } from '../harbor/harborData';
 import type { BridgeModel, Lod } from './bridgeParts';
 import { kaopingModel } from './kaopingBridge';
 import { kinmenModel } from './kinmenBridge';
@@ -56,4 +58,16 @@ test('橋端左右高差：右側抬高、左側降低，中央漸變，路面�
   assert.equal(s.lift(10, 5), 0);
   s.split = () => 0.1;
   assert.deepEqual([s.lift(0, 6), s.lift(0, 1), s.lift(0, 0), s.lift(0, -1), s.lift(0, -6)], [0.1, 0.1, 0, -0.1, -0.1]);
+});
+
+test('澎湖海堤：設定的碼頭面高程與人工岸線資料一致，護坡塊石與人行道才不會和碼頭面交錯', () => {
+  const buf = readFileSync(new URL(`../../../public/world/${HARBOR_FILE}`, import.meta.url));
+  const { solids } = parseHarbors(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer);
+  const b = greatBridge('penghu_bridge');
+  const crowns = new Set<number>();
+  for (let s = 0; s <= b.length; s += 10) {
+    const p = b.at(s);
+    for (const q of solids) if (q.kind === HarborKind.quay && nearSolid(q, p.x, p.z, PENGHU.half + 2)) crowns.add(q.crown);
+  }
+  assert.deepEqual([...crowns], [PENGHU.quayM]);
 });
