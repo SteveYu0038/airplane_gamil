@@ -61,6 +61,7 @@ import { VEGETATION_SOFTWARE_GL, type VegetationSettings } from './vegetation/ve
 import { ROADS_SOFTWARE_GL } from './roads/roadSystem';
 import { HARBORS_SOFTWARE_GL } from './harbor/harborSystem';
 import { DAMS_SOFTWARE_GL } from './dams/damSystem';
+import { POWER_SOFTWARE_GL } from './power/powerSystem';
 import { CLIFFS_SOFTWARE_GL } from './cliffs/cliffSystem';
 import { STREET_SOFTWARE_GL } from './street/streetSystem';
 import { CLOUDS_SOFTWARE_GL } from './clouds/cloudField';
@@ -454,6 +455,7 @@ export class FlightEngine {
     this.world.setRoads(roads);
     this.world.setHarbors(this.isSoftwareGl && !this.postFxOnSoftwareGl ? HARBORS_SOFTWARE_GL : p.harbors);
     this.world.setDams(this.isSoftwareGl && !this.postFxOnSoftwareGl ? DAMS_SOFTWARE_GL : p.dams);
+    this.world.setPower(this.isSoftwareGl && !this.postFxOnSoftwareGl ? POWER_SOFTWARE_GL : p.power);
     this.world.setCliffs(this.isSoftwareGl && !this.postFxOnSoftwareGl ? CLIFFS_SOFTWARE_GL : p.cliffs);
     this.world.setStreets(this.isSoftwareGl && !this.postFxOnSoftwareGl ? STREET_SOFTWARE_GL : p.streets);
     this.world.setSuburbs(this.isSoftwareGl && !this.postFxOnSoftwareGl ? SUBURBS_SOFTWARE_GL : p.suburbs);

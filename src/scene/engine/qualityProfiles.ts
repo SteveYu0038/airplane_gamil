@@ -12,6 +12,7 @@ import type { CliffSettings } from '../cliffs/cliffSystem';
 import type { StreetSettings } from '../street/streetSystem';
 import type { HarborSettings } from '../harbor/harborSystem';
 import type { DamSettings } from '../dams/damSystem';
+import type { PowerSettings } from '../power/powerSystem';
 import type { SatelliteRange } from '../terrainSatellite';
 import type { CloudSettings } from '../clouds/cloudField';
 
@@ -51,6 +52,8 @@ export interface QualityProfile {
   harbors: HarborSettings;
   /** 高壩與長壩的顯示距離；較小的壩與低堰依比例縮短 */
   dams: DamSettings;
+  /** 輸電鐵塔與電力線 */
+  power: PowerSettings;
   /** 崖面突岩、落石與巨礫：顯示距離倍率 */
   cliffs: CliffSettings;
   /** 市街的行道樹、停放車輛與招牌 */
@@ -76,6 +79,7 @@ export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> =
     roads: { enabled: true, nearM: 5000, farM: 14000, bridgesM: 6000, lampsM: 8000, trafficM: 3500 },
     harbors: { farM: 16000, armorM: 1000 },
     dams: { farM: 14000 },
+    power: { farM: 9000 },
     cliffs: { enabled: true, scale: 1.4 },
     streets: { enabled: true, scale: 1.4 },
     clouds: { enabled: true, radiusM: 42000, maxPuffs: 9000 },
@@ -91,6 +95,7 @@ export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> =
     roads: { enabled: true, nearM: 3500, farM: 11000, bridgesM: 4500, lampsM: 6000, trafficM: 2600 },
     harbors: { farM: 13000, armorM: 750 },
     dams: { farM: 11000 },
+    power: { farM: 7000 },
     cliffs: { enabled: true, scale: 1 },
     streets: { enabled: true, scale: 1 },
     clouds: { enabled: true, radiusM: 34000, maxPuffs: 7000 },
@@ -105,6 +110,7 @@ export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> =
     roads: { enabled: true, nearM: 2000, farM: 8000, bridgesM: 3000, lampsM: 4000, trafficM: 1700 },
     harbors: { farM: 9000, armorM: 450 },
     dams: { farM: 8000 },
+    power: { farM: 5000 },
     cliffs: { enabled: true, scale: 0.65 },
     streets: { enabled: true, scale: 0.65 },
     clouds: { enabled: true, radiusM: 24000, maxPuffs: 4500 },
@@ -119,6 +125,7 @@ export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> =
     roads: { enabled: true, nearM: 0, farM: 5000, bridgesM: 1500, lampsM: 0, trafficM: 0 },
     harbors: { farM: 6000, armorM: 220 },
     dams: { farM: 5500 },
+    power: { farM: 3000 },
     cliffs: { enabled: true, scale: 0.4 },
     streets: { enabled: true, scale: 0.4 },
     clouds: { enabled: true, radiusM: 16000, maxPuffs: 2500 },
