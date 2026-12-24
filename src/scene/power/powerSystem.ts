@@ -105,6 +105,7 @@ export class PowerSystem {
   private refill = true;
   private readonly filledAt = new THREE.Vector3(Infinity, 0, 0);
   private triangles = 0;
+  private loaded: Promise<void> = Promise.resolve();
 
   /**
    * surface：畫面上的地面高度；sample：地形資料的高度（遠處尚未建立網格時用於線下避讓）。
@@ -130,13 +131,19 @@ export class PowerSystem {
 
   /** 載入資料；重複呼叫無作用 */
   load(): void {
-    if (this.state !== 'idle' || this.farM <= 0) return;
+    if (this.farM > 0) void this.ensure();
+  }
+
+  /** 房屋配置前等資料載入（世界資料已就緒時才呼叫） */
+  ensure(): Promise<void> {
+    if (this.state !== 'idle') return this.loaded;
     this.state = 'loading';
-    void loadPower().then((set) => {
+    this.loaded = loadPower().then((set) => {
       if (this.disposed) return;
       if (set) this.setData(set);
       else this.state = 'error';
     });
+    return this.loaded;
   }
 
   private setData(set: PowerSet): void {

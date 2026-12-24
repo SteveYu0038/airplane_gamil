@@ -431,7 +431,7 @@ function nearMaterial(shared: ReturnType<typeof vegUniforms>, extra: Record<stri
       )
       .replace('#include <lights_physical_fragment>', MATTE)
       .replace('#include <lights_fragment_end>', transmit('normal', 'vVegAo'));
-    applyFarShadow(shader);
+    applyFarShadow(shader, true);
   };
   mat.customProgramCacheKey = () => 'veg-near-r7h';
   return mat;
@@ -554,7 +554,7 @@ function midMaterial(shared: ReturnType<typeof vegUniforms>, extra: Record<strin
       )
       .replace('#include <lights_physical_fragment>', MATTE)
       .replace('#include <lights_fragment_end>', transmit('normal', '0.8'));
-    applyFarShadow(shader);
+    applyFarShadow(shader, true);
   };
   mat.customProgramCacheKey = () => 'veg-mid-r7h';
   return mat;

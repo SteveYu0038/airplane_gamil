@@ -32,10 +32,10 @@ test('窗光：注入點都有命中，共用夜景 uniform，並支援 Instance
   assert.equal(s.uniforms.uWinNight, nightUniforms.uNight);
   assert.ok(s.vertexShader.includes('vWinWorld = wwp.xyz;'));
   assert.ok(s.vertexShader.includes('wwp = instanceMatrix * wwp;'));
-  assert.ok(s.fragmentShader.includes('totalEmissiveRadiance *= mix(vec3(1.0), winK * 1.6, uWinNight);'));
+  assert.ok(/totalEmissiveRadiance \*= mix\(vec3\(1\.0\), winK \* 1\.6 \* .*, smoothstep\(0\.0, 0\.3, uWinNight\)\);/.test(s.fragmentShader));
   assert.ok(s.fragmentShader.includes('shape = inWin.x * inWin.y;'), '方塊建築要畫窗框');
   // 窗光要在發光貼圖之後才乘上
-  assert.ok(s.fragmentShader.indexOf('#include <emissivemap_fragment>') < s.fragmentShader.indexOf('uWinNight);'));
+  assert.ok(s.fragmentShader.indexOf('#include <emissivemap_fragment>') < s.fragmentShader.indexOf('winK * 1.6'));
 });
 
 test('窗光：套件建築不畫窗框，且不同設定的程式快取鍵不同', () => {

@@ -1,5 +1,6 @@
 import { QUALITY_PROFILES, resolvePixelRatio, type QualityPreset } from './engine/qualityProfiles';
 import * as THREE from 'three';
+import { setNaturalShade } from './engine/farShadow';
 import { installAerialFog, setAerialFog } from './atmosphere/aerialFog';
 import { installSkyLight } from './atmosphere/skyLight';
 import { CloudField, type CloudFrame, type CloudSettings, type CloudStats } from './clouds/cloudField';
@@ -540,6 +541,7 @@ export function createEnvironmentRig(
       envDirty = true;
     }
 
+    setNaturalShade(timeOfDay === 'dusk' ? 1 : 0, oc);
     currentSunDir = p.sunDir;
     skyUniforms.uEnvNeutral.value = p.envNeutral;
     updateShadowBias();

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { parseEnergy, type SolarField } from './energyData';
 import { EnergySites, TURBINE_PAD_M, insideField } from './energySite';
-import { spinRatio } from './energySystem';
+import { spinRatio, turnToward, yawFacing } from './turbineMotion';
 import { BLOCK_M, FLOATING_LAYOUT, GROUND_LAYOUT, LANE_M, buildFieldGeometry, rowAxes, stationSites } from './solarMesh';
 import { TURBINE_CLASSES, createNacelleGeometry, createRotorGeometry, createTowerGeometry, turbineScale } from './turbineMesh';
 
@@ -135,4 +135,17 @@ test('風機轉速：低於切入、高於切出時停止', () => {
   assert.equal(spinRatio(60), 0);
   assert.ok(spinRatio(10) > 0.5 && spinRatio(10) < spinRatio(20));
   assert.equal(spinRatio(30), 1);
+});
+
+test('風機機艙：轉子朝向來風，並沿較近的方向緩慢轉向', () => {
+  for (const from of [0, 30, 90, 225]) {
+    // 轉子朝 −Z；繞 Y 軸轉 yaw 後的水平方向
+    const yaw = yawFacing(from);
+    const [x, z] = [-Math.sin(yaw), -Math.cos(yaw)];
+    const a = (from * Math.PI) / 180;
+    assert.ok(Math.hypot(x - Math.sin(a), z + Math.cos(a)) < 1e-9, `來向 ${from}`);
+  }
+  assert.ok(Math.abs(turnToward(0, 1, 0.1) - 0.1) < 1e-9);
+  assert.ok(turnToward(yawFacing(350), yawFacing(10), 0.1) < yawFacing(350) + 2 * Math.PI, '跨越正北時走近的一側');
+  assert.equal(turnToward(0.5, 0.55, 0.1), 0.55);
 });

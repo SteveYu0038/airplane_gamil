@@ -74,7 +74,7 @@ export function createCliffMaterial(far: THREE.IUniform<number>): THREE.MeshStan
 }`
       )
       .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(cliffN, 0.0)).xyz);');
-    applyFarShadow(shader);
+    applyFarShadow(shader, true);
   };
   mat.customProgramCacheKey = () => 'cliff-rock-v1';
   return mat;

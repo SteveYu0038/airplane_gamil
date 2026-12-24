@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { RAIL_BED, isRailway, parseRoadTile, type RoadLine } from '../roads/roadTiles';
+import { approachRows } from '../../sim/approachLights';
 import { parseTrains, TRAIN_SPECS } from './trainSchedule';
 import { LegPath, type RailPoint } from './trainPath';
 import { RailObstacles } from './mastPlan';
@@ -84,6 +85,28 @@ test('每座車站都找得到軌道，月台邊緣貼齊畫面上的軌道', ()
   }
   assert.ok(edges > 5000);
   assert.ok(off / edges < 0.02, `過近或找不到軌道 ${off}／${edges}`);
+});
+
+test('進場燈：圍界外的燈排不落在軌道上', () => {
+  const layout = JSON.parse(readFileSync('public/world/world_layout_v18.json', 'utf8')) as { airports: Array<{ id: string; x: number; z: number; heading_deg: number; length_m: number }> };
+  for (const a of layout.airports) {
+    const t = (a.heading_deg * Math.PI) / 180;
+    for (const end of [-1, 1]) {
+      // 圍界內（跑道頭外約 390 m）的軌道不畫出來
+      for (let k = 7; k <= approachRows(a.id, end); k++) {
+        const along = end * (a.length_m / 2 + k * 60);
+        const [x, z] = [a.x + Math.sin(t) * along, a.z - Math.cos(t) * along];
+        for (const l of linesOf(tileAt(x, z).join('_'))) {
+          if (!isRailway(l.kind) || l.bridge) continue;
+          for (let i = 2; i < l.pts.length; i += 2) {
+            const [ax, az, dx, dz] = [l.pts[i - 2], l.pts[i - 1], l.pts[i] - l.pts[i - 2], l.pts[i + 1] - l.pts[i - 1]];
+            const f = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+            assert.ok(Math.hypot(x - ax - dx * f, z - az - dz * f) > 8, `${a.id} 第 ${k} 排`);
+          }
+        }
+      }
+    }
+  }
 });
 
 test('列車停靠位置：旁邊有月台', () => {
