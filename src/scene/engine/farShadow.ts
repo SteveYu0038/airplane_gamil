@@ -70,16 +70,22 @@ float farShadowFactor() {
   vec4 sc = uFSMatrix * vec4(p, 1.0);
   vec3 c = sc.xyz * 0.5 + 0.5;
   if (c.x <= 0.0 || c.x >= 1.0 || c.y <= 0.0 || c.y >= 1.0 || c.z >= 1.0) return 1.0;
-  vec2 ts = vec2(1.0) / vec2(textureSize(uFSMap, 0));
+  // 陰影圖一個像素約 3 m：各取樣依像素內的小數位置加權，亮度才會連續變化；
+  // 等權重平均每跨一格就跳 1/9，近看地面會留下一塊塊硬邊的淡影
+  vec2 size = vec2(textureSize(uFSMap, 0));
+  vec2 f = fract(c.xy * size);
+  vec2 at = (floor(c.xy * size) + 0.5) / size;
   float lit = 0.0;
   for (int y = -1; y <= 1; y++) {
+    float wy = y < 0 ? 1.0 - f.y : y > 0 ? f.y : 1.0;
     for (int x = -1; x <= 1; x++) {
-      float d = texture2D(uFSMap, c.xy + vec2(float(x), float(y)) * ts).r;
+      float wx = x < 0 ? 1.0 - f.x : x > 0 ? f.x : 1.0;
+      float d = texture2D(uFSMap, at + vec2(float(x), float(y)) / size).r;
       d = uFSReversed > 0.5 ? 1.0 - d : d;
-      lit += (c.z - uFSTexel.y > d) ? 0.0 : 1.0;
+      lit += (c.z - uFSTexel.y > d) ? 0.0 : wx * wy;
     }
   }
-  lit /= 9.0;
+  lit /= 4.0;
   // 涵蓋範圍邊緣 10% 淡出，避免看到陰影圖的方框
   vec2 e = abs(c.xy - 0.5) * 2.0;
   float edge = smoothstep(0.8, 1.0, max(e.x, e.y));

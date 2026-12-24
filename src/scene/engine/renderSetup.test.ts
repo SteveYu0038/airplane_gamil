@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
 import { chooseDepthMode, installShadowRange } from './renderSetup';
-import { applyFarShadow, setNaturalShade } from './farShadow';
+import { FAR_SHADOW_FRAGMENT_PARS, applyFarShadow, setNaturalShade } from './farShadow';
 import { pavementPlane } from '../pavementDetail';
 
 const GPU = { software: false, clipControl: true };
@@ -34,6 +34,23 @@ test('遠距陰影：反向深度繪製的陰影圖在取樣時換算回一般�
   applyFarShadow(shader as unknown as THREE.WebGLProgramParametersWithUniforms);
   assert.ok(shader.uniforms.uFSReversed);
   assert.ok(shader.fragmentShader.includes('d = uFSReversed > 0.5 ? 1.0 - d : d;'));
+});
+
+test('遠距陰影：3×3 取樣的權重跨格連續，影子邊緣不會出現硬邊格線', () => {
+  assert.match(FAR_SHADOW_FRAGMENT_PARS, /y < 0 \? 1\.0 - f\.y : y > 0 \? f\.y : 1\.0/);
+  assert.match(FAR_SHADOW_FRAGMENT_PARS, /lit \/= 4\.0/);
+  // 與著色器相同的算法：一維階梯狀的影子（第 10 格起在影子裡），沿線每 0.01 格取一點
+  const lit = (u: number): number => {
+    const f = u - Math.floor(u);
+    let sum = 0;
+    for (const [k, w] of [[-1, 1 - f], [0, 1], [1, f]]) sum += Math.floor(u) + k >= 10 ? 0 : w;
+    return sum / 2;
+  };
+  let jump = 0;
+  for (let u = 6; u < 14; u += 0.01) jump = Math.max(jump, Math.abs(lit(u + 0.01) - lit(u)));
+  assert.ok(jump < 0.006, `最大跳動 ${jump}`);
+  assert.equal(lit(7), 1);
+  assert.equal(lit(12), 0);
 });
 
 test('遠距陰影：地面與樹林的天空光倍率隨時段改變，建物固定不變', () => {
