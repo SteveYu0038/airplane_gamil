@@ -64,6 +64,7 @@ import { DAMS_SOFTWARE_GL } from './dams/damSystem';
 import { ENERGY_SOFTWARE_GL } from './energy/energySystem';
 import { SITE_SOFTWARE_GL } from './power/siteSystem';
 import { FACILITIES_SOFTWARE_GL } from './facility/facilitySystem';
+import { ZONES_OFF } from './zones/zoneSystem';
 import { POWER_SOFTWARE_GL } from './power/powerSystem';
 import { CLIFFS_SOFTWARE_GL } from './cliffs/cliffSystem';
 import { STREET_SOFTWARE_GL } from './street/streetSystem';
@@ -387,6 +388,7 @@ export class FlightEngine {
         this.renderer.shadowMap.needsUpdate = true;
         this.postFx.rebuild();
         this.farShadow.invalidate();
+        this.world.invalidateZones();
         this.world.prepareVegetation(this.renderer);
         this.world.prepareBuildings(this.renderer);
         this.callbacks.onWebglContextRestored?.();
@@ -462,6 +464,7 @@ export class FlightEngine {
     this.world.setEnergy(this.isSoftwareGl && !this.postFxOnSoftwareGl ? ENERGY_SOFTWARE_GL : p.energy);
     this.world.setPowerSites(this.isSoftwareGl && !this.postFxOnSoftwareGl ? SITE_SOFTWARE_GL : p.powerSites);
     this.world.setFacilities(this.isSoftwareGl && !this.postFxOnSoftwareGl ? FACILITIES_SOFTWARE_GL : p.facilities);
+    this.world.setZones(this.isSoftwareGl && !this.postFxOnSoftwareGl ? ZONES_OFF : p.zones);
     this.world.setCliffs(this.isSoftwareGl && !this.postFxOnSoftwareGl ? CLIFFS_SOFTWARE_GL : p.cliffs);
     this.world.setStreets(this.isSoftwareGl && !this.postFxOnSoftwareGl ? STREET_SOFTWARE_GL : p.streets);
     this.world.setSuburbs(this.isSoftwareGl && !this.postFxOnSoftwareGl ? SUBURBS_SOFTWARE_GL : p.suburbs);
@@ -861,6 +864,7 @@ export class FlightEngine {
       canvasAntialias: this.canvasAntialias,
       shadowMapSize: this.renderer.shadowMap.enabled && p.shadows && this.benchOverride?.sunShadows !== false ? p.shadowMapSize : 0,
       farShadowMapSize: !reduced && p.farShadow.enabled && this.benchOverride?.farShadow !== false ? p.farShadow.mapSize : 0,
+      zoneMapSize: reduced ? 0 : p.zones.sizePx,
       satelliteTiles: this.world.getTerrainStats().satelliteTiles,
       satelliteTilePx: 1024,
       textureBytes: this.estimateSceneTextureBytes(),
@@ -1226,6 +1230,7 @@ export class FlightEngine {
     this._sunDir.subVectors(sun.position, sun.target.position).normalize();
     this.renderer.info.reset();
     this.farShadow.update(rawDt, this.camera.position, this._sunDir);
+    this.world.renderZones(this.renderer, rawDt);
     // 煙霧測試用：每秒更新一次植被實例數
     this.vegStatAge += rawDt;
     if (this.vegStatAge > 1) {

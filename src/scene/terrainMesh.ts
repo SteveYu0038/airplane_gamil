@@ -36,6 +36,7 @@ import { HarborSystem, type HarborSettings, type HarborStats } from './harbor/ha
 import { DamSystem, type DamSettings, type DamStats } from './dams/damSystem';
 import { EnergySystem, type EnergySettings, type EnergyStats } from './energy/energySystem';
 import { FacilitySystem, type FacilitySettings, type FacilityStats } from './facility/facilitySystem';
+import { ZoneSystem, type ZoneSettings, type ZoneStats } from './zones/zoneSystem';
 import { PowerSiteSystem, type SiteSettings, type SiteStats } from './power/siteSystem';
 import { PowerSystem, type PowerSettings, type PowerStats } from './power/powerSystem';
 import { CoastField } from './water/coastField';
@@ -91,6 +92,13 @@ export interface IslandWorldBundle {
   /** 各地大型建物（工業區、學校、醫院等）：顯示距離依畫質 */
   setFacilities: (settings: FacilitySettings) => void;
   getFacilityStats: () => FacilityStats;
+  /** 校園、公園、球場等用地的地面 */
+  setZones: (settings: ZoneSettings) => void;
+  getZoneStats: () => ZoneStats;
+  /** 更新用地的地面圖；須在主畫面繪製之前呼叫 */
+  renderZones: (renderer: THREE.WebGLRenderer, dt: number) => void;
+  /** WebGL 內容恢復後，用地的地面圖要重畫 */
+  invalidateZones: () => void;
   /** 機場近景細部（空橋、地勤車、標線、停放客機）的顯示距離（公尺，依畫質） */
   setAirportDetail: (distanceM: number) => void;
   /** 各地地標的分層與隱藏距離（依畫質） */
@@ -268,9 +276,20 @@ export function buildIslandWorld(
   const buildings = new BuildingField('Buildings');
   group.add(buildings.group);
   // 工業區、科學園區、學校、醫院等大型建物：先於城市街廓與市郊房屋配置
-  const facilities = new FacilitySystem();
+  // 校園、公園、墓園、球場等用地：地面另行繪製，街屋不蓋在裡面
+  const zones = new ZoneSystem();
+  const facilities = new FacilitySystem((items) => zones.addBuildings(items));
   group.add(facilities.group);
-  const metropolis = buildUrbanMetropolis(textures, buildings, facilities);
+  const metropolis = buildUrbanMetropolis(textures, buildings, {
+    ensure: async (x0, z0, x1, z1) => {
+      await Promise.all([facilities.ensure(x0, z0, x1, z1), zones.ensure(x0, z0, x1, z1)]);
+    },
+    occupancy: (x0, z0, x1, z1) => {
+      const large = facilities.occupancy(x0, z0, x1, z1);
+      const lots = zones.occupancy(x0, z0, x1, z1);
+      return large && lots && [...large, ...lots];
+    },
+  });
   group.add(metropolis.group);
 
   // 四座機場的跑道燈與 PAPI
@@ -318,7 +337,8 @@ export function buildIslandWorld(
     const plants = energy.occupancy(minX, minZ, maxX, maxZ);
     const sites = powerSites.occupancy(minX, minZ, maxX, maxZ);
     const large = facilities.occupancy(minX, minZ, maxX, maxZ);
-    return city && lines && plants && sites && large && [...city, ...lines, ...plants, ...sites, ...large];
+    const lots = zones.occupancy(minX, minZ, maxX, maxZ);
+    return city && lines && plants && sites && large && lots && [...city, ...lines, ...plants, ...sites, ...large, ...lots];
   });
 
   // ---------------------------------------------------------------------------
@@ -329,10 +349,11 @@ export function buildIslandWorld(
   const vegetation = new VegetationSystem(terrain, suburbs, {
     state: (x0, z0, x1, z1) => {
       const water = roads.state(x0, z0, x1, z1);
-      if (power.waiting || energy.waiting || powerSites.waiting || !facilities.ready(x0, z0, x1, z1)) return 'wait';
+      if (power.waiting || energy.waiting || powerSites.waiting || !facilities.ready(x0, z0, x1, z1) || !zones.ready(x0, z0, x1, z1)) return 'wait';
       return water === 'none' && (power.enabled || energy.enabled || powerSites.enabled || facilities.enabled) ? 'ok' : water;
     },
-    covers: (x, z) => roads.covers(x, z) || power.covers(x, z) || energy.covers(x, z) || powerSites.covers(x, z) || facilities.covers(x, z),
+    covers: (x, z) => roads.covers(x, z) || power.covers(x, z) || energy.covers(x, z) || powerSites.covers(x, z) || facilities.covers(x, z) || zones.trees(x, z) === 0,
+    density: (x, z) => zones.trees(x, z),
   });
   group.add(vegetation.group);
   // 金門農田的木麻黃林帶
@@ -357,7 +378,7 @@ export function buildIslandWorld(
   group.add(cliffs.group);
 
   // 市街的行道樹、停放汽機車與招牌
-  const streets = new StreetSystem(terrain, suburbs, buildings, metropolis.plazas ?? (() => []), (trees) => vegetation.plant(trees));
+  const streets = new StreetSystem(terrain, suburbs, buildings, metropolis.plazas ?? (() => []), (trees) => vegetation.plant(trees), zones);
   group.add(streets.group);
 
   // Update loop for ocean ripples, airport radar, windsock, and tower beacon
@@ -394,6 +415,7 @@ export function buildIslandWorld(
     energy.update(seaCam, elapsedTime, dt);
     powerSites.update(seaCam, elapsedTime);
     facilities.update(seaCam);
+    zones.update(seaCam);
     cliffs.update(seaCam, dt);
     suburbs.update(seaCam, dt);
     buildings.update(seaCam);
@@ -468,6 +490,10 @@ export function buildIslandWorld(
     getPowerSiteStats: () => powerSites.getStats(),
     setFacilities: (settings) => facilities.apply(settings),
     getFacilityStats: () => facilities.getStats(),
+    setZones: (settings) => zones.apply(settings),
+    getZoneStats: () => zones.getStats(),
+    renderZones: (renderer, dt) => zones.render(renderer, seaCam, Math.max(0, seaCam.y - Math.max(0, sampleTerrainHeight(seaCam.x, seaCam.z))), dt),
+    invalidateZones: () => zones.invalidate(),
     setCliffs: (settings) => cliffs.apply(settings),
     getCliffStats: () => cliffs.getStats(),
     setStreets: (settings) => streets.apply(settings),
@@ -506,6 +532,7 @@ export function buildIslandWorld(
       energy.dispose();
       powerSites.dispose();
       facilities.dispose();
+      zones.dispose();
       cliffs.dispose();
       streets.dispose();
       metropolis.dispose();

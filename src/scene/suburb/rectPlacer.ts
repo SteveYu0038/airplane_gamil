@@ -13,6 +13,8 @@ export interface Rect {
   /** 半寬、半深 */
   hw: number;
   hd: number;
+  /** 校園、公園等用地：只排除房屋，不擋樹木 */
+  lot?: boolean;
 }
 
 interface Seg {
@@ -83,10 +85,10 @@ export class RectPlacer {
     return this.some(this.segs, r, 0, (s) => segHitsRect(s, r, s.halfW + margin));
   }
 
-  /** 點是否在建築（外擴 wall）範圍內 */
+  /** 點是否在建築（外擴 wall）範圍內；用地不算 */
   coversWall(x: number, z: number, wall: number): boolean {
     const p: Rect = { x, z, ux: 1, uz: 0, hw: wall, hd: wall };
-    return this.some(this.rects, p, 0, (o) => Math.abs((x - o.x) * o.ux + (z - o.z) * o.uz) < o.hw + wall && Math.abs((z - o.z) * o.ux - (x - o.x) * o.uz) < o.hd + wall);
+    return this.some(this.rects, p, 0, (o) => !o.lot && Math.abs((x - o.x) * o.ux + (z - o.z) * o.uz) < o.hw + wall && Math.abs((z - o.z) * o.ux - (x - o.x) * o.uz) < o.hd + wall);
   }
 
   /** 點是否在建築（外擴 wall）或道路（外擴 road）範圍內 */
