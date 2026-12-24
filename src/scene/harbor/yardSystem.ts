@@ -18,6 +18,8 @@ const CELL_M = 2000;
 const BUILD_MS = 2.5;
 /** 開始建置的距離為顯示距離的倍數；建到一半離開這個範圍就放棄 */
 const BUILD_REACH = 1.1;
+/** 離開顯示距離的這個倍數後釋放網格，長途飛行才不會一直累積顯示記憶體 */
+const RELEASE_REACH = 1.6;
 /** 顯示距離上限（m）；另依畫質的顯示距離縮短 */
 const FAR_M = 9000;
 /** 這個距離內才畫旋梯、欄杆、通風器等細件（m）；更遠時寬度不到一個像素 */
@@ -28,8 +30,8 @@ const POOL_R_M = 44;
 export interface YardSource {
   /** 群組名稱 */
   name: string;
-  /** 讀不到時擲出例外 */
-  load: (base: string) => Promise<YardItem[]>;
+  /** 讀不到時擲出例外；未提供時由外部以 append 分批加入 */
+  load?: (base: string) => Promise<YardItem[]>;
   emit: (sink: YardSink, item: YardItem, ox: number, oz: number) => void;
   /** 高桿燈地面光斑的半徑（m） */
   poolM: number;
@@ -120,12 +122,12 @@ export class PortYardSystem {
 
   private load(): void {
     const base = getWorldBaseUrl();
-    if (base === null) return;
+    if (base === null || !this.source.load) return;
     this.state = 'loading';
     this.source
       .load(base)
       .then((items) => {
-        if (!this.disposed) this.setData(items);
+        if (!this.disposed) this.append(items);
       })
       .catch((e) => {
         this.state = 'error';
@@ -133,7 +135,8 @@ export class PortYardSystem {
       });
   }
 
-  private setData(items: YardItem[]): void {
+  /** 加入設施；分批加入時，同一分格的設施要在同一批 */
+  append(items: readonly YardItem[]): void {
     const byKey = new Map<string, Cell>();
     for (const it of items) {
       const [ix, iz] = [Math.floor(it.x / CELL_M), Math.floor(it.z / CELL_M)];
@@ -142,8 +145,8 @@ export class PortYardSystem {
       if (!c) byKey.set(key, (c = { x: (ix + 0.5) * CELL_M, z: (iz + 0.5) * CELL_M, items: [], mesh: null, coarse: 0, lamps: null, pools: null }));
       c.items.push(it);
     }
-    this.cells = [...byKey.values()];
-    this.masts = this.source.masts?.() ?? items.filter((it) => it.kind === YardKind.mast);
+    this.cells.push(...byKey.values());
+    this.masts = this.source.masts?.() ?? [...this.masts, ...items.filter((it) => it.kind === YardKind.mast)];
     this.state = 'ready';
   }
 
@@ -205,6 +208,7 @@ export class PortYardSystem {
       const d = distance(c);
       // 先完成進行中的一格，再開始下一格
       if (!c.mesh && d < reach && (!this.job || this.job.cell === c) && performance.now() < end) this.build(c, end);
+      if (c.mesh && d > this.farM * RELEASE_REACH) this.release(c);
       if (c.mesh) {
         c.mesh.visible = d < this.farM;
         c.mesh.geometry.setDrawRange(0, d < FINE_M ? Infinity : c.coarse);
@@ -216,13 +220,17 @@ export class PortYardSystem {
     }
   }
 
+  private release(c: Cell): void {
+    for (const o of [c.mesh, c.pools, c.lamps?.points]) if (o) this.group.remove(o);
+    c.mesh?.geometry.dispose();
+    c.pools?.geometry.dispose();
+    c.lamps?.dispose();
+    c.mesh = c.pools = c.lamps = null;
+  }
+
   dispose(): void {
     this.disposed = true;
-    for (const c of this.cells) {
-      c.mesh?.geometry.dispose();
-      c.pools?.geometry.dispose();
-      c.lamps?.dispose();
-    }
+    for (const c of this.cells) this.release(c);
     this.cells = [];
     this.job = null;
     this.group.clear();

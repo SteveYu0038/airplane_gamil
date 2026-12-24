@@ -13,7 +13,7 @@ import { isWorldDataLoaded } from '../sim/terrainData';
 import type { BuildingField } from './buildings/buildingField';
 import type { Plaza } from './city/cityLayout';
 import type { Rect } from './suburb/rectPlacer';
-import { buildTaiwanCities } from './taiwanCities';
+import { buildTaiwanCities, type CityNeighbours } from './taiwanCities';
 
 export interface UrbanMetropolisBundle {
   group: THREE.Group;
@@ -46,10 +46,11 @@ interface BuildingSpec {
  */
 export function buildUrbanMetropolis(
   textures: ProceduralTexturePack,
-  buildings: BuildingField
+  buildings: BuildingField,
+  facilities?: CityNeighbours
 ): UrbanMetropolisBundle {
   // 已載入北台灣地形：改用依真實地形分布的台灣城市（舊的虛構都會只在退回程序地形時使用）
-  if (isWorldDataLoaded()) return buildTaiwanCities(buildings);
+  if (isWorldDataLoaded()) return buildTaiwanCities(buildings, facilities);
   const group = new THREE.Group();
   const disposables: Array<{ dispose: () => void }> = [];
 
