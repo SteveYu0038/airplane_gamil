@@ -6,6 +6,9 @@ import { M, PANES, shaded, skin, type Skin } from './skins';
 const BRICK = skin(M.brick, 0xb0593f);
 const TRIM = skin(M.ashlar, 0xe6dfcc);
 const PAN = skin(M.pantile, 0xbf6a43);
+/** 青灰釉瓦與淺橘瓦：街屋屋頂不只一色 */
+const PAN_GREY = skin(M.pantile, 0x6d7780);
+const PAN_PALE = skin(M.pantile, 0xd08a5c);
 const GREEN = 0x24443a;
 
 /** 山牆外形：u 為 0～w 的 [位置, 高度]，由左下往右下 */
@@ -31,7 +34,7 @@ function gableLine(kind: 'step' | 'bell' | 'neck' | 'spout', w: number, eave: nu
 }
 
 /** 運河街屋：窄面寬、深進，正面高窗與裝飾山牆，頂端伸出吊貨梁 */
-function canalHouse(b: Build, w: number, d: number, floors: number, kind: 'step' | 'bell' | 'neck' | 'spout', wall: Skin, doorColor: number, frame = 0xf3efe4): void {
+function canalHouse(b: Build, w: number, d: number, floors: number, kind: 'step' | 'bell' | 'neck' | 'spout', wall: Skin, doorColor: number, roof = PAN, frame = 0xf3efe4): void {
   const fh = [3.7, 3.4, 3.1, 2.8];
   const eave = fh.slice(0, floors).reduce((a, h) => a + h, 0.5);
   const top = eave + w * 0.78;
@@ -74,7 +77,7 @@ function canalHouse(b: Build, w: number, d: number, floors: number, kind: 'step'
   b.facade([-w / 2, -d / 2], [-w / 2, d / 2], -1.2, eave, shaded(wall, 0.96), { open: flank(1) });
   if (b.lod === 0) for (const s of [-1, 1]) for (let f = 1; f < floors; f++) for (let i = 0; i < 4; i++) b.box(s * (w / 2 + 0.03), d * (0.36 - i * 0.24), 0.05, 0.09, 0.5 + fh[0] + (f - 1) * 3.2 - 0.35, 0.5 + fh[0] + (f - 1) * 3.2 + 0.35, IRON);
   // 屋脊沿深度方向
-  b.at(0, 0, -0.18, 90, () => b.gable(0, 0, d - 0.36, w, eave, top - 0.35, PAN, { eave: 0.12, side: 0, wall: shaded(wall, 0.96) }));
+  b.at(0, 0, -0.18, 90, () => b.gable(0, 0, d - 0.36, w, eave, top - 0.35, roof, { eave: 0.12, side: 0, wall: shaded(wall, 0.96) }));
   chimney(b, w * 0.24, -d * 0.18, eave + w * 0.2, top + 0.9, wall);
 }
 
@@ -147,12 +150,12 @@ const P = (tint: number, m: number = M.brick): Skin => skin(m, tint);
 
 export const NL_KIT: IsleKit = {
   nl_step: { ...HOUSE, house: true, w: 7.6, d: 14, draw: (b) => canalHouse(b, 7.5, 14, 3, 'step', P(0xb25f43), GREEN) },
-  nl_step2: { ...HOUSE, house: true, w: 6.4, d: 12, draw: (b) => canalHouse(b, 6.3, 12, 2, 'step', P(0x994b3b), 0x5a1f1c) },
-  nl_bell: { ...HOUSE, house: true, w: 6.4, d: 13, draw: (b) => canalHouse(b, 6.3, 13, 3, 'bell', P(0x835646), 0x1f3448) },
+  nl_step2: { ...HOUSE, house: true, w: 6.4, d: 12, draw: (b) => canalHouse(b, 6.3, 12, 2, 'step', P(0x994b3b), 0x5a1f1c, PAN_PALE) },
+  nl_bell: { ...HOUSE, house: true, w: 6.4, d: 13, draw: (b) => canalHouse(b, 6.3, 13, 3, 'bell', P(0x835646), 0x1f3448, PAN_GREY) },
   nl_bell2: { ...HOUSE, house: true, w: 7.1, d: 12, draw: (b) => canalHouse(b, 7, 12, 2, 'bell', P(0xede4cc, M.plaster), GREEN) },
   nl_neck: { ...HOUSE, house: true, w: 6.8, d: 14, draw: (b) => canalHouse(b, 6.7, 14, 4, 'neck', P(0xb27f58), 0x2c2a28) },
-  nl_neck2: { ...HOUSE, house: true, w: 6, d: 12, draw: (b) => canalHouse(b, 5.9, 12, 3, 'neck', P(0x74858f, M.plaster), 0xc9b98a) },
-  nl_spout: { ...HOUSE, house: true, w: 8, d: 15, draw: (b) => canalHouse(b, 7.9, 15, 3, 'spout', P(0xa85540), 0x7a2f24) },
+  nl_neck2: { ...HOUSE, house: true, w: 6, d: 12, draw: (b) => canalHouse(b, 5.9, 12, 3, 'neck', P(0x74858f, M.plaster), 0xc9b98a, PAN_GREY) },
+  nl_spout: { ...HOUSE, house: true, w: 8, d: 15, draw: (b) => canalHouse(b, 7.9, 15, 3, 'spout', P(0xa85540), 0x7a2f24, PAN_PALE) },
   /** 農舍：大茅草屋頂帶磚造山牆 */
   nl_farm: {
     ...HOUSE, house: true, w: 24, d: 15,

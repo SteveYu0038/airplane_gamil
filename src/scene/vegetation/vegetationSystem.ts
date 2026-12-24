@@ -306,7 +306,7 @@ vec3 vegSoft(vec3 c) { return mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c,
 vec3 vegTransmit(vec3 albedo, vec3 n, vec3 toCam, vec3 sun, vec3 sunColor, float ao) {
   float wrap = clamp(0.35 - dot(n, sun) * 0.65, 0.0, 1.0);
   float through = pow(max(dot(-toCam, sun), 0.0), 4.0);
-  return sunColor * albedo * vec3(1.15, 1.08, 0.55) * wrap * (0.10 + 0.20 * through) * ao * ao;
+  return sunColor * albedo * (vVegTint.x < 0.0 ? vec3(1.0) : vec3(1.15, 1.08, 0.55)) * wrap * (0.10 + 0.20 * through) * ao * ao;
 }
 `;
 /** 交錯梯度雜訊（Jimenez 2014）：螢幕抖動淡出，不需排序透明 */
@@ -324,7 +324,7 @@ vec3 vegUnpack(float p) {
   return pow(vec3(r, g, b) / 255.0, vec3(2.2));
 }
 vec3 vegTint(vec4 aux) {
-  if (aux.y < -1.5) return vegUnpack(-aux.y - 2.0) / uVegLeaf[int(floor(aux.w))]; // 指定的樹冠顏色（主題島的花樹、橄欖等）
+  if (aux.y < -1.5) return -vegUnpack(-aux.y - 2.0) / uVegLeaf[int(floor(aux.w))]; // 指定的樹冠顏色（主題島的花樹、橄欖等）；負值讓片段著色器略過偏暖處理
   if (aux.y < 0.0) return vec3(1.0);
   return mix(vec3(1.0), clamp(vegUnpack(aux.y) * uVegSatGain / uVegLeaf[int(floor(aux.w))], vec3(0.45), vec3(SAT_RATIO_MAX)), SAT_MIX);
 }
@@ -411,10 +411,10 @@ function nearMaterial(shared: ReturnType<typeof vegUniforms>, extra: Record<stri
         vec2 vegTexel = fwidth(vVegUv) * vec2(${(FOLIAGE_COLS * FOLIAGE_TILE_PX).toFixed(1)}, ${(FOLIAGE_ROWS * FOLIAGE_TILE_PX).toFixed(1)});
         float vegMip = max(0.0, log2(max(vegTexel.x, vegTexel.y)));
         float vegAlpha = vegTex.a * (1.0 + vegMip * 0.2);
-        diffuseColor.rgb *= vegTex.rgb * vVegTint / ${FOLIAGE_MEAN.toFixed(2)};`
+        diffuseColor.rgb *= (vVegTint.x < 0.0 ? vec3(dot(vegTex.rgb, vec3(0.30, 0.59, 0.11))) : vegTex.rgb) * abs(vVegTint) / ${FOLIAGE_MEAN.toFixed(2)};`
       )
       // 樹種基色在 color_fragment 乘入，之後才降飽和：與遠景的計算順序一致
-      .replace('#include <color_fragment>', '#include <color_fragment>\n        if (vVegAo > 0.0) diffuseColor.rgb = vegSoft(diffuseColor.rgb);')
+      .replace('#include <color_fragment>', '#include <color_fragment>\n        if (vVegAo > 0.0 && vVegTint.x > 0.0) diffuseColor.rgb = vegSoft(diffuseColor.rgb);')
       .replace(
         '#include <alphatest_fragment>',
         `vegAlpha = clamp((vegAlpha - 0.45) / max(fwidth(vegAlpha), 1e-3) + 0.5, 0.0, 1.0);
@@ -438,7 +438,7 @@ function nearMaterial(shared: ReturnType<typeof vegUniforms>, extra: Record<stri
       .replace('#include <lights_fragment_end>', transmit('normal', 'vVegAo'));
     applyFarShadow(shader);
   };
-  mat.customProgramCacheKey = () => 'veg-near-r7f';
+  mat.customProgramCacheKey = () => 'veg-near-r7g';
   return mat;
 }
 
@@ -545,8 +545,8 @@ function midMaterial(shared: ReturnType<typeof vegUniforms>, extra: Record<strin
         if (vegCol.a < mix(0.45, 0.22, min(vegMip / 3.0, 1.0))) discard;
         vegCol.rgb /= max(vegCol.a, 0.1); // 圖集背景為 0：還原葉緣顏色
         // 遠景的樹成林，樹幹多在樹蔭裡
-        diffuseColor.rgb *= vegCol.rgb * vegCol.rgb * vVegBright * mix(vec3(0.50, 0.53, 0.56), vVegTint, vegNor.a);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vegSoft(diffuseColor.rgb), vegNor.a);`
+        diffuseColor.rgb *= vegCol.rgb * vegCol.rgb * vVegBright * mix(vec3(0.50, 0.53, 0.56), abs(vVegTint), vegNor.a);
+        if (vVegTint.x > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, vegSoft(diffuseColor.rgb), vegNor.a);`
       )
       .replace(
         '#include <normal_fragment_maps>',
@@ -557,7 +557,7 @@ function midMaterial(shared: ReturnType<typeof vegUniforms>, extra: Record<strin
       .replace('#include <lights_fragment_end>', transmit('normal', '0.8'));
     applyFarShadow(shader);
   };
-  mat.customProgramCacheKey = () => 'veg-mid-r7';
+  mat.customProgramCacheKey = () => 'veg-mid-r7g';
   return mat;
 }
 
@@ -1160,6 +1160,8 @@ export class VegetationSystem {
         // 低地荒地與海岸草地的灌草叢（花蓮礫灘除外）
         let low = mainland && (cover[k] === LANDCOVER.forest || cover[k] === LANDCOVER.coastal) ? scrubDensity(site, grassCover(x, z, cover[k] === LANDCOVER.coastal ? null : (site.bare ?? 0))) * (1 - marbleWeight(x, z)) * this.settings.density : 0;
         if (isle >= 0) {
+          // 粗略層級的地形會把窄灣補成陸地：以細部高度判斷是否臨水
+          site.elevation = Math.min(site.elevation, sampleTerrainHeight(x, z));
           dens = isleDensity(isle, site, clump(x, z)) * this.settings.density;
           low = isleScrub(isle, site, clump(x, z)) * this.settings.density;
         }

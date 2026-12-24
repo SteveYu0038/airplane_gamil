@@ -192,6 +192,9 @@ const fjord: IsleShape = {
   cuts: [
     { path: NO_TOWN.fjord, kind: 'c', rough: 0.45 },
     { path: NO_TOWN.arm, kind: 'c', rough: 0.45 },
+    // 峽灣盡頭：溪流堆出的泥灘與礫石灘
+    { circle: [-930, 672], r: 128, kind: 'm', rough: 0.4 },
+    { circle: [948, 770], r: 100, kind: 'b', rough: 0.4 },
   ],
   features: [
     { hill: [250, -1080], r: [1150, 800], turn: -25, h: 330, p: 1.2, rough: 0.35 },
@@ -207,12 +210,12 @@ const fjord: IsleShape = {
 };
 
 /** 環礁的沙洲：沿橢圓以方位角表示的弧段，半寬逐點不同 */
-const motu = (from: number, to: number, half: readonly number[], off = 0): Shape => ({
+const motu = (from: number, to: number, half: readonly number[], off = 0, kind: ShoreKind = 'b'): Shape => ({
   path: half.map((h, i) => {
     const t = ((from + ((to - from) * i) / (half.length - 1)) * Math.PI) / 180;
     return [Math.sin(t) * (SP_TOWN.a + off), -Math.cos(t) * (SP_TOWN.b + off), h] as const;
   }),
-  kind: 'b',
+  kind,
   rough: 0.8,
 });
 const atoll: IsleShape = {
@@ -223,13 +226,15 @@ const atoll: IsleShape = {
   coast: [],
   adds: [
     motu(243, 300, [70, 150, 215, 235, 190, 120, 60], 30), motu(308, 322, [50, 80, 55]), motu(330, 365, [60, 110, 135, 120, 70], 10), motu(373, 384, [55, 80, 50]),
-    motu(28, 62, [50, 95, 120, 105, 60], 15), motu(70, 80, [45, 70, 45]), motu(88, 128, [55, 110, 130, 105, 90, 55]), motu(136, 147, [45, 75, 50]),
+    // 迎風的東側：浪堆起的珊瑚礫石堤
+    motu(28, 62, [50, 95, 120, 105, 60], 15, 'r'), motu(70, 80, [45, 70, 45], 0, 'r'), motu(88, 128, [55, 110, 130, 105, 90, 55], 0, 'r'), motu(136, 147, [45, 75, 50]),
     motu(155, 187, [50, 100, 125, 90, 50], 20), motu(196, 208, [50, 85, 60]), motu(216, 234, [45, 90, 95, 50]),
-    { path: [[-1010, -420], [-930, -300], [-960, -190]], half: 42, kind: 'b' }, { circle: [520, 640], r: 62, kind: 'b' }, { path: [[650, -720], [800, -640]], half: 45, kind: 'b' },
+    // 潟湖內：沙洲與退潮時露出的海草淺灘
+    { path: [[-1010, -420], [-930, -300], [-960, -190]], half: 42, kind: 'b' }, { circle: [520, 640], r: 62, kind: 'm' }, { path: [[650, -720], [800, -640]], half: 45, kind: 'm' },
   ],
   cuts: [],
   features: [],
-  reef: { a: SP_TOWN.a, b: SP_TOWN.b, flat: 330, lagoon: 9 },
+  reef: { a: SP_TOWN.a, b: SP_TOWN.b, flat: 330, lagoon: 5 },
   cover: { base: 'grass', farm: [], forest: [], town: [{ c: SP_TOWN.village, r: 200 }] },
 };
 
@@ -262,7 +267,7 @@ const spire: IsleShape = {
       [-1130, -900, 105, 150], [-900, -1260, 90, 128], [-1350, -1250, 95, 140], [-300, -1250, 105, 156], [150, -980, 85, 118], [420, -1420, 95, 130], [620, -780, 80, 104], [100, 420, 90, 122], [350, 760, 100, 150], [-120, 900, 78, 108], [700, 1250, 95, 134], [1150, 700, 88, 128], [1350, -350, 90, 118], [-60, 1300, 72, 96]] as const)
       .map(([x, z, r, h]) => ({ tower: [x, z] as P2, r, h })),
   ],
-  cover: { base: 'forest', farm: [{ c: [-250, -780], r: 260 }, { c: [450, -250], r: 300 }, { c: [-80, 60], r: 260 }], forest: [], town: [{ c: [-450, -340], r: 230 }, { c: SEA_TOWN.palace, r: 170 }] },
+  cover: { base: 'forest', farm: [{ c: [-250, -780], r: 260 }, { c: [450, -250], r: 300 }, { c: [-80, 60], r: 260 }, { c: [640, 260], r: 400 }, { c: [1020, -60], r: 260 }], forest: [], town: [{ c: [-450, -340], r: 230 }, { c: SEA_TOWN.palace, r: 170 }] },
 };
 
 const dune: IsleShape = {

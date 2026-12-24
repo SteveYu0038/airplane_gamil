@@ -1,7 +1,8 @@
 # 世界資料 world_v06：其餘 6 座虛構主題島
 
 > 整合開發序列 P6 的 W4（續，2026-12-19）。產生腳本：`tools/world/build_world_v06.py`。
-> 試作的風車島、藍灣島見 [world-v05.md](world-v05.md)；建築元件見 [island-kit.md](island-kit.md)。
+> 試作的風車島、藍灣島見 [world-v05.md](world-v05.md)。
+> 2026-12-24 起地形、海岸、聚落與建築由 [theme-isles-r7.md](theme-isles-r7.md) 取代；本文保留島嶼位置與當時的作法紀錄。
 
 ## 要點
 

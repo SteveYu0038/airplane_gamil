@@ -72,7 +72,7 @@ vec4 zpIsle(float kind, float t, float style, float seed, vec2 q, vec2 dim, vec2
     // 大面積（山城街道之間）：石板、踏平的泥地與零星草叢
     if (dim.y > 60.0) {
       float n = zpN(p + 13.0, 9.0) * 0.6 + zpN(p + 57.0, 2.6) * 0.4;
-      c = mix(vec3(0.360, 0.330, 0.270) * grain, zpKerb(t) * grain * 0.92, smoothstep(0.42, 0.60, n));
+      c = mix(vec3(0.440, 0.416, 0.360) * grain, zpKerb(t) * grain, smoothstep(0.36, 0.56, n));
       c = mix(c, zpGreen(p, t), 0.7 * smoothstep(0.60, 0.72, zpN(p + 101.0, 5.5) * 0.6 + zpN(p + 9.0, 1.7) * 0.4));
       a = 0.95;
     }

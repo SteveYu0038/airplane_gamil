@@ -9,7 +9,7 @@ import {
 } from './terrainData';
 import { loadWorldFixture } from './worldFixture';
 
-// 虛構主題島（風車島、藍灣島有跑道，其餘 6 座無跑道）：島嶼與機場位置；聚落配置見 isles/plan.test.ts
+// 虛構主題島（風車島、藍灣島有跑道，其餘 6 座無跑道）：島嶼與機場位置；聚落配置見 isles/plan/plan.test.ts
 
 const fx = loadWorldFixture();
 const withWorld = (fn: () => void) => {

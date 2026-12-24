@@ -1,7 +1,7 @@
 # 世界資料 world_v05：虛構主題島試作（風車島、藍灣島）
 
 > 整合開發序列 P6 的 W4（2026-12-18）。產生腳本：`tools/world/build_world_v05.py`。
-> 建築元件來自 [island-kit.md](island-kit.md)（`island_kit` v01）；分塊與區域格式同 [world-v03.md](world-v03.md)、[world-v04.md](world-v04.md)。
+> 2026-12-24 起地形、海岸、聚落與建築由 [theme-isles-r7.md](theme-isles-r7.md) 取代；本文保留跑道、任務與當時的作法紀錄。分塊與區域格式同 [world-v03.md](world-v03.md)、[world-v04.md](world-v04.md)。
 
 ## 要點
 

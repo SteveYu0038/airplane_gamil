@@ -33,7 +33,7 @@ const DROP_M = 60000;
 /** 每影格用於產生的時間：至少 3 ms；影格本來就慢時放寬到影格時間的 15%，總時間才不會拖太長 */
 const BUDGET_MS = 3;
 const BUDGET_SHARE = 0.15;
-const BUDGET_MAX_MS = 60;
+const BUDGET_MAX_MS = 120;
 /** 風車葉片只在此距離內轉動 */
 const SPIN_M = 4200;
 const WORKS_PART: KitPart = { lods: [420, 1300], farM: 12000 };

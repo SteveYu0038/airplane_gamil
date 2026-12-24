@@ -84,6 +84,46 @@ export const GR_KIT: IsleKit = {
       b.box(-4.6, -3, 0.8, 0.8, 5, 6.7, LIME);
     },
   },
+  /** 一室小屋：填在大屋之間，屋頂是上層人家的露臺 */
+  gr_cell: {
+    ...HOUSE, house: true, w: 5.4, d: 5.2,
+    draw: (b) => {
+      cube(b, 0, 0, 5, 4.8, -4, 3, LIME, [[door(1.3, 1, 2.2, BLUE), { u: 3.4, ...blueWin(0.85, 1.1, 2.2) }], spread(1, 4.8, blueWin(0.8, 1.2, 2.2)), undefined, spread(1, 4.8, blueWin(0.8, 1.2, 2.2))]);
+      b.box(1.7, -1.6, 0.6, 0.6, 3, 4.3, LIME);
+    },
+  },
+  /** 三層疊落的方屋：每層退縮成露臺，外梯相連 */
+  gr_stack: {
+    ...HOUSE, house: true, w: 11.4, d: 9.4,
+    draw: (b) => {
+      cube(b, 0, 0, 11, 9, -4.5, 3.4, LIME, [[...spread(2, 5, blueWin(0.95, 1.1, 2.3)), door(6.2, 1.2, 2.3, BLUE, { arch: 0.5 }), { u: 9, w: 2.2, y0: 0.1, y1: 1.7, arch: 1, fill: DARK, deep: 0.9 }], spread(2, 9, blueWin(0.85, 1.2, 2.3)), spread(3, 11, blueWin(0.7, 1.6, 2.3)), spread(2, 9, blueWin(0.85, 1.2, 2.3))]);
+      cube(b, 1.4, -1.3, 7.8, 6, 3.4, 6.6, LIME, [[door(1.4, 1, 5.7, BLUE, { y0: 3.45 }), ...spread(2, 7.8, blueWin(0.95, 4.5, 5.7)).slice(1)], spread(2, 6, blueWin(0.85, 4.5, 5.6)), spread(2, 7.8, blueWin(0.7, 4.8, 5.6)), spread(1, 6, blueWin(0.85, 4.5, 5.6))]);
+      cube(b, 2.9, -2, 4.4, 4.4, 6.6, 9.4, LIME, [[door(1.2, 0.95, 8.8, BLUE, { y0: 6.65 }), { u: 3.2, ...blueWin(0.8, 7.6, 8.7) }], spread(1, 4.4, blueWin(0.8, 7.6, 8.6)), undefined, spread(1, 4.4, blueWin(0.8, 7.6, 8.6))], 0.4);
+      pergola(b, -3.7, -1.8, 2.6, 4, 3.4, 2.2);
+      bougainvillea(b, -5, 4.9, 3);
+    },
+  },
+  /** 藍頂小屋：圓頂與單鐘拱（不含宗教符號） */
+  gr_rotunda: {
+    ...HOUSE, house: true, farM: 14000, w: 8.6, d: 12,
+    draw: (b) => {
+      const blue = skin(M.plaster, 0x2f6fb0);
+      cube(b, 0, 0, 7.6, 7.6, -4.5, 4.6, LIME, [[door(3.8, 1.3, 2.4, BLUE, { arch: 0.6 })], spread(1, 7.6, { w: 0.8, y0: 2, y1: 3.2, arch: 0.4, fill: glass(BLUE, PANES.four) }), undefined, spread(1, 7.6, { w: 0.8, y0: 2, y1: 3.2, arch: 0.4, fill: glass(BLUE, PANES.four) })], 0.4);
+      b.lathe(0, -3.8, [[2.4, -4.5], [2.4, 3.6]], b.seg(14), LIME, { from: 90, to: 270 });
+      b.lathe(0, -3.8, [[2.4, 3.6], [1.7, 4.7], [0, 5.2]], b.seg(14), blue, { from: 90, to: 270 });
+      b.lathe(0, 0, [[3, 4.6], [3, 6.2], [3.2, 6.3], [3.2, 6.5], [3, 6.5]], b.seg(18), LIME);
+      dome(b, 0, 0, 3, 6.5, blue, 0.96);
+      b.lathe(0, 0, [[0.4, 9.2], [0.4, 9.7], [0, 10.1]], 8, LIME);
+      // 正面上方的單鐘拱
+      const line: V2[] = [[0, 0], [2.4, 0], [2.4, 2.1], [1.9, 2.9], [1.2, 3.2], [0.5, 2.9], [0, 2.1]];
+      const bell: Opening[] = [{ u: 1.2, w: 1, y0: 5.6, y1: 6.7, arch: 0.5, fill: null, deep: 0.5 }];
+      const out = line.map(([u, v]): V2 => [u, v + 4.9]);
+      b.facade([-1.2, 3.75], [1.2, 3.75], 4.9, 8.1, LIME, { outline: out, open: bell });
+      b.facade([1.2, 3.25], [-1.2, 3.25], 4.9, 8.1, LIME, { outline: out, open: bell.map((o) => ({ ...o, deep: 0 })) });
+      for (let i = 1; i < out.length; i++) { const [p, q] = [out[i], out[(i + 1) % out.length]]; b.quad([p[0] - 1.2, p[1], 3.75], [p[0] - 1.2, p[1], 3.25], [q[0] - 1.2, q[1], 3.25], [q[0] - 1.2, q[1], 3.75], shaded(LIME, 0.97)); }
+      if (b.lod < 2) b.lathe(0, 3.5, [[0.34, 5.75], [0.26, 6], [0.2, 6.35], [0, 6.5]], b.seg(10), skin(M.metal, 0xa9874a));
+    },
+  },
   /** 桶形拱頂屋 */
   gr_vault: {
     ...HOUSE, house: true, w: 7, d: 10,

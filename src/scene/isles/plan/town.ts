@@ -219,6 +219,9 @@ export interface RowOptions extends PutOptions {
   /** 後院的圍籬 */
   fence?: 'hedge' | 'fence' | 'wall';
   limit?: number;
+  /** 每棟隨機偏轉的角度範圍（弧度）與前後錯落的距離：依坡就勢的聚落 */
+  skew?: number;
+  stagger?: number;
 }
 
 export class Town implements TownPlan {
@@ -365,6 +368,16 @@ export class Town implements TownPlan {
     return null;
   }
 
+  /** 在 at 給的隨機位置補小屋，填滿房屋之間的空隙；tries 為嘗試次數 */
+  infill(mix: Mix, tries: number, at: () => { x: number; z: number; yaw: number }, o: Omit<RowOptions, 'mix'> = {}): void {
+    const used = new Map<string, number>();
+    for (let i = 0; i < tries; i++) {
+      const part = this.pick(mix, used);
+      const { x, z, yaw } = at();
+      if (!this.tryPut(part, x, z, yaw, { ...o, tint: o.tints ? this.any(o.tints) : undefined, pad: o.pad ?? 0.1 })) used.set(part, used.get(part)! - 1);
+    }
+  }
+
   /** 依比重輪流選屋型；counts 為這一排已用的數量，避免同型相鄰 */
   pick(mix: Mix, counts: Map<string, number>): string {
     let best = '';
@@ -394,9 +407,10 @@ export class Town implements TownPlan {
         if (s + w > end + 2) break;
         const q = street.at(s + w / 2);
         const [nx, nz] = [-q.tz * side, q.tx * side];
-        const off = width / 2 + (o.setback ?? 0.8) + p.d / 2;
+        const off = width / 2 + (o.setback ?? 0.8) + p.d / 2 + (o.stagger ? this.between(0, o.stagger) : 0);
         const [x, z] = [q.x + nx * off, q.z + nz * off];
-        const it = this.tryPut(part, x, z, facing(-nx, -nz) + (o.back ? Math.PI : 0), { ...o, tint: o.tints ? this.any(o.tints) : undefined, pad: o.pad ?? 0 });
+        const turn = o.skew ? this.between(-o.skew, o.skew) : 0;
+        const it = this.tryPut(part, x, z, facing(-nx, -nz) + (o.back ? Math.PI : 0) + turn, { ...o, tint: o.tints ? this.any(o.tints) : undefined, pad: o.pad ?? 0 });
         if (!it) {
           used.set(part, used.get(part)! - 1);
           s += 2.5;

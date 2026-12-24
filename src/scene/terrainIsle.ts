@@ -5,7 +5,7 @@
  * - 荷蘭：圩田長條地塊、水溝、鬱金香色帶與牧草地；- 希臘：石砌梯田、橄欖與葡萄、乾草坡、火山灰岩層崖面
  * - 歐洲：樹籬圍成的麥田、油菜花與牧草地；- 日本：沿等高線的水梯田與茶園、火山灰山頂
  * - 北歐：石楠荒原、牧草地、花崗岩壁與殘雪；- 南太平洋：珊瑚沙與灌叢
- * - 東南亞：果園與菜畦、石灰岩壁；- 中東：沙丘風紋、礫漠、綠洲菜圃
+ * - 東南亞：沿等高線的水梯田、石灰岩壁；- 中東：沙丘風紋、礫漠、綠洲菜圃
  *
  * 只編譯在沒有衛星影像的地形材質（#ifndef USE_MAP），台灣本島、金門與澎湖沒有額外負擔。
  * 頂點資料（terrainStreamer.ts）：aLand.x 農園、y 聚落、z 沙灘與海床、w 主題代號；頂點顏色的紅色為樹林比例。
@@ -161,7 +161,29 @@ vec3 isleFarmJP(vec2 p, float y, float g, float fw, vec4 grad, float n1, float n
   h += levee * 0.4 * tdLod(2.0, fw);
   return c;
 }
-// 菜畦與果園（東南亞）、綠洲菜圃（中東）、牧草地（北歐）
+// 熱帶水梯田：田埂沿等高線彎曲，每 1.7 m 一階；水田、嫩綠秧田與黃熟的田交錯
+vec3 isleFarmSEA(vec2 p, float y, float g, float fw, float n1, float n2, float n3, out float h, out float wet) {
+  float lv = (y + (tdNoise(p / 54.0 + 8.0) - 0.5) * 3.4 + (tdNoise(p / 19.0 + 3.0) - 0.5) * 0.6) / 1.7;
+  float b = floor(lv), t = fract(lv), run = 1.7 / max(g, 0.045);
+  // 同一階再以田埂隔成數塊
+  float u = (p.x * 0.6 + p.y * 0.8 + (tdNoise(p / 33.0 + 71.0) - 0.5) * 26.0) / 58.0 + tdHash(vec2(b, 3.0)), k = floor(u);
+  float r = tdHash(vec2(b, k) + 0.5), r2 = tdHash(vec2(b, k) + 61.0);
+  vec3 c;
+  wet = 0.0;
+  if (r < 0.34) { c = mix(vec3(0.058, 0.080, 0.074), vec3(0.070, 0.112, 0.052), r2); wet = 1.0; }
+  else if (r < 0.80) c = mix(vec3(0.076, 0.182, 0.030), vec3(0.146, 0.236, 0.042), r2);
+  else c = mix(vec3(0.270, 0.226, 0.070), vec3(0.186, 0.216, 0.058), r2);
+  c *= 0.88 + 0.24 * n2;
+  float levee = max(tdBand(t * run - 0.7, 0.8, fw), tdBand(abs(fract(u) - 0.5) * 58.0 - 28.6, 0.5, fw) * smoothstep(0.02, 0.05, g));
+  // 田坎的陡面：雜草與露出的紅土
+  float riser = tdBand((1.0 - t) * run, min(1.4, run * 0.22), fw);
+  c = mix(c, mix(vec3(0.060, 0.092, 0.026), vec3(0.150, 0.094, 0.054), smoothstep(0.55, 0.75, n1)), riser * 0.9);
+  c = mix(c, vec3(0.082, 0.122, 0.036) * (0.75 + 0.5 * n3), levee);
+  wet *= (1.0 - max(levee, riser)) * tdLod(11.0, fw);
+  h = (levee * 0.45 - riser * 0.3) * tdLod(2.2, fw);
+  return c;
+}
+// 菜畦與果園、綠洲菜圃（中東）、牧草地（北歐）
 vec3 isleFarmBeds(vec2 p, float kind, float fw, vec4 grad, float n1, float n2, float n3, out float h, out float wet) {
   vec2 loc, size, fq;
   vec2 cell = isleLot(p, 480.0, kind < 0.5 ? vec2(46.0, 72.0) : kind < 1.5 ? vec2(17.0, 22.0) : vec2(120.0, 90.0), 0.28, grad, loc, size, fq);
@@ -217,7 +239,7 @@ if (vTDLand.w > 0.015 && vTDLand.w < 0.21) {
   else if (T == 2) { dry = 0.30; bushy = 0.22; rockAt = 0.70; marble = 0.75; rockT = vec3(1.08, 1.0, 0.86); }
   else if (T == 3) { lush = vec3(0.050, 0.104, 0.026); dry = 0.18; bushy = 0.42; rockAt = 0.98; sand = vec3(0.262, 0.240, 0.200); pave = vec3(0.176, 0.150, 0.118); }
   else if (T == 4) { lush = vec3(0.064, 0.106, 0.030); dryC = vec3(0.134, 0.106, 0.058); bushC = vec3(0.076, 0.044, 0.046); dry = 0.52; bushy = 0.40; rockAt = 0.78; marble = 0.8; sand = vec3(0.236, 0.226, 0.204); pave = vec3(0.140, 0.136, 0.126); }
-  else if (T == 5) { lush = vec3(0.070, 0.124, 0.030); dryC = vec3(0.330, 0.290, 0.200); dry = 0.55; bushy = 0.45; rockAt = 9.0; sand = vec3(0.560, 0.505, 0.410); pave = vec3(0.420, 0.372, 0.290); }
+  else if (T == 5) { lush = vec3(0.070, 0.124, 0.030); dryC = vec3(0.330, 0.290, 0.200); dry = 0.24; bushy = 0.55; rockAt = 9.0; sand = vec3(0.560, 0.505, 0.410); pave = vec3(0.420, 0.372, 0.290); }
   else if (T == 6) { lush = vec3(0.050, 0.112, 0.024); dry = 0.20; bushy = 0.40; rockAt = 0.80; marble = 1.0; rockT = vec3(1.06, 1.02, 0.92); sand = vec3(0.420, 0.366, 0.270); pave = vec3(0.196, 0.142, 0.096); }
   else if (T == 7) { lush = vec3(0.110, 0.116, 0.052); sand = vec3(0.420, 0.286, 0.160); rockAt = 0.72; marble = 0.4; rockT = vec3(1.60, 1.12, 0.74); pave = vec3(0.330, 0.246, 0.158); }
 
@@ -272,6 +294,7 @@ if (vTDLand.w > 0.015 && vTDLand.w < 0.21) {
       : T == 1 ? isleFarmGR(p.xz, y, g, fw, n1, n2, n3, fh)
       : T == 2 ? isleFarmEU(p.xz, fw, grad, n1, n2, n3, fh)
       : T == 3 ? isleFarmJP(p.xz, y, g, fw, grad, n1, n2, n3, fh, fwet)
+      : T == 6 ? isleFarmSEA(p.xz, y, g, fw, n1, n2, n3, fh, fwet)
       : isleFarmBeds(p.xz, T == 7 ? 1.0 : T == 4 ? 2.0 : 0.0, fw, grad, n1, n2, n3, fh, fwet);
     c = mix(c, fc, farm);
     h = mix(h, fh, farm);
@@ -282,7 +305,7 @@ if (vTDLand.w > 0.015 && vTDLand.w < 0.21) {
   // 聚落的空地：壓實的土、碎石與雜草；街道與廣場另由用地地面圖畫出
   float town = smoothstep(0.30, 0.70, vTDLand.y + (nm - 0.5) * 0.35);
   if (town > 0.004) {
-    float bare = smoothstep(0.34, 0.66, n1 * 0.55 + n2 * 0.25 + nm * 0.20 + (T == 1 || T == 7 || T == 5 ? 0.35 : T == 0 || T == 2 ? -0.10 : 0.04));
+    float bare = smoothstep(0.34, 0.66, n1 * 0.55 + n2 * 0.25 + nm * 0.20 + (T == 7 || T == 5 ? 0.35 : T == 1 ? 0.02 : T == 0 || T == 2 ? -0.10 : 0.04));
     vec3 tc = mix(c, pave * (0.84 + 0.20 * n2 + 0.24 * (n3 - 0.5)), bare);
     c = mix(c, tc, town);
     h = mix(h, (n3 - 0.5) * 0.03 + (n2 - 0.5) * 0.06, town * bare);
@@ -309,8 +332,13 @@ if (vTDLand.w > 0.015 && vTDLand.w < 0.21) {
   float beach = sandy * (1.0 - smoothstep(1.55, 2.45, shore)) * (1.0 - smoothstep(0.16, 0.34, g));
   if (y < 0.0) beach = 1.0;
   // 岩岸與堤岸：水線附近的濕岩、藻帶與漂石；低平的圩田與河口只到水線邊緣
-  float reefTop = mix(0.55, 2.6, smoothstep(0.06, 0.26, g));
-  float reefW = (1.0 - beach) * (1.0 - smoothstep(reefTop, reefTop + 0.8, shore)) * (T == 7 || T == 5 ? 0.0 : 1.0) * (1.0 - vTDLand.y);
+  float reefTop = mix(0.55, 2.6, smoothstep(0.06, 0.26, g)), flatW = 1.0 - smoothstep(0.035, 0.085, g);
+  float reefW = (1.0 - beach) * (1.0 - smoothstep(reefTop, reefTop + 0.8, shore)) * (T == 7 ? 0.0 : 1.0) * (1.0 - vTDLand.y) * (1.0 - flatW);
+  // 平緩的泥灘：濕泥、積水與草澤
+  float mud = (1.0 - beach) * flatW * (1.0 - smoothstep(0.55, 1.25, shore)) * (1.0 - vTDLand.y);
+  c = mix(c, mix(vec3(0.098, 0.082, 0.060), vec3(0.074, 0.098, 0.040), smoothstep(0.42, 0.58, n1 * 0.6 + n2 * 0.4 + shore * 0.12)), mud);
+  wet = max(wet, mud * (1.0 - smoothstep(0.35, 0.60, n1)) * 0.6);
+  isleW *= 1.0 - mud;
 
   // 岩壁
   float st = (tdNoise(vec2(p.z / 38.0, y / 210.0) + 11.0) + tdNoise(vec2(p.x / 38.0, y / 210.0) + 23.0)) * 0.5;
@@ -321,7 +349,10 @@ if (vTDLand.w > 0.015 && vTDLand.w < 0.21) {
     float cav = 0.5;
     vec3 rc = uMtnReady > 0.5 ? mtnRock(p, nr, isleDx, isleDy, marble, cav) : vec3(0.170, 0.160, 0.142) * (0.7 + 0.6 * n2);
     rc *= rockT;
-    if (T == 1) {
+    if (T == 5) {
+      // 珊瑚礫石堤：灰白的碎塊，縫隙較深
+      rc = mix(vec3(0.200, 0.188, 0.166), vec3(0.420, 0.398, 0.350), n2) * (0.66 + 0.68 * n3);
+    } else if (T == 1) {
       // 火山口崖面：灰、赭紅、米白的堆積層，層面略有起伏
       float s = y + (tdNoise(p.xz / 130.0 + 5.0) - 0.5) * 16.0 + (n1 - 0.5) * 2.0;
       float a = tdNoise(vec2(s / 9.0, 3.0)), b = tdNoise(vec2(s / 3.1, 9.0));
