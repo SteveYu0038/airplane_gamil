@@ -8,6 +8,7 @@ import type { VegetationSettings } from '../vegetation/vegetationSystem';
 import type { SuburbSettings } from '../suburb/suburbSystem';
 import type { LandmarkRange } from '../landmarks/landmarkSystem';
 import type { RoadSettings } from '../roads/roadSystem';
+import type { GreatBridgeSettings } from '../bridges/greatBridgeSystem';
 import type { CliffSettings } from '../cliffs/cliffSystem';
 import type { StreetSettings } from '../street/streetSystem';
 import type { HarborSettings } from '../harbor/harborSystem';
@@ -62,6 +63,8 @@ export interface QualityProfile {
   powerSites: SiteSettings;
   /** 崖面突岩、落石與巨礫：顯示距離倍率 */
   cliffs: CliffSettings;
+  /** 大型橋梁：各級細節的距離倍率 */
+  greatBridges: GreatBridgeSettings;
   /** 市街的行道樹、停放車輛與招牌 */
   streets: StreetSettings;
   /** 衛星分塊影像載入／釋放距離（公尺）與開關（資源預算 R6；低畫質只用總覽影像） */
@@ -89,6 +92,7 @@ export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> =
     energy: { farM: 22000 },
     powerSites: { farM: 9000, skylineM: 28000 },
     cliffs: { enabled: true, scale: 1.4 },
+    greatBridges: { enabled: true, scale: 1.4 },
     streets: { enabled: true, scale: 1.4 },
     clouds: { enabled: true, radiusM: 42000, maxPuffs: 9000 },
     airportDetailM: 9000,
@@ -107,6 +111,7 @@ export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> =
     energy: { farM: 17000 },
     powerSites: { farM: 8000, skylineM: 24000 },
     cliffs: { enabled: true, scale: 1 },
+    greatBridges: { enabled: true, scale: 1 },
     streets: { enabled: true, scale: 1 },
     clouds: { enabled: true, radiusM: 34000, maxPuffs: 7000 },
     airportDetailM: 6500,
@@ -124,6 +129,7 @@ export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> =
     energy: { farM: 12000 },
     powerSites: { farM: 6000, skylineM: 18000 },
     cliffs: { enabled: true, scale: 0.65 },
+    greatBridges: { enabled: true, scale: 0.65 },
     streets: { enabled: true, scale: 0.65 },
     clouds: { enabled: true, radiusM: 24000, maxPuffs: 4500 },
     airportDetailM: 4000,
@@ -141,6 +147,7 @@ export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> =
     energy: { farM: 8000 },
     powerSites: { farM: 4000, skylineM: 12000 },
     cliffs: { enabled: true, scale: 0.4 },
+    greatBridges: { enabled: true, scale: 0.4 },
     streets: { enabled: true, scale: 0.4 },
     clouds: { enabled: true, radiusM: 16000, maxPuffs: 2500 },
     airportDetailM: 2500,

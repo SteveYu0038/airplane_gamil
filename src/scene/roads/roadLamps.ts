@@ -181,7 +181,7 @@ export function placeLamps(sink: LampSink, ln: RoadLine, id: number, ctx: LampCo
         const x = ax + dx * (v - from);
         const z = az + dz * (v - from);
         if (!inside(x, z)) continue;
-        const d = roadDark(kind, ln.airfield ?? false, ctx.dark, x, z);
+        const d = ln.great ? 0 : roadDark(kind, ln.airfield ?? false, ctx.dark, x, z);
         if (d >= DARK_SPARSE || (d >= DARK_LIT && k % SPARSE_EVERY !== SPARSE_PHASE)) continue;
         // 稀疏路段每四盞才亮一盞，仍要左右交錯
         const odd = d >= DARK_LIT ? Math.floor(k / SPARSE_EVERY) % 2 : k % 2;
@@ -191,7 +191,7 @@ export function placeLamps(sink: LampSink, ln: RoadLine, id: number, ctx: LampCo
         if (v <= 0 || v >= total || v < from || v >= to) continue;
         const x = ax + dx * (v - from);
         const z = az + dz * (v - from);
-        if (inside(x, z) && roadDark(kind, ln.airfield ?? false, ctx.dark, x, z) >= DARK_LIT) put(x, z, dx, dz, v, 1);
+        if (!ln.great && inside(x, z) && roadDark(kind, ln.airfield ?? false, ctx.dark, x, z) >= DARK_LIT) put(x, z, dx, dz, v, 1);
       }
     }
     from = to;

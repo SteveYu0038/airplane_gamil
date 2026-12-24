@@ -92,6 +92,8 @@ export interface RoadLine {
   lanes?: number;
   /** 機場外環、巡場與聯外道路（airfieldRoads.ts）：可以鋪在機場範圍內 */
   airfield?: boolean;
+  /** 大型橋梁的車道線（greatBridgeRoads.ts）：橋體另由 scene/bridges/ 繪製，全線設燈 */
+  great?: boolean;
   /** 起點側與終點側的號誌路口（停止線、行人穿越道與時相），由 signalPlan.ts 填入 */
   signals?: [SignalArm | undefined, SignalArm | undefined];
 }

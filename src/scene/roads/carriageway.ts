@@ -34,7 +34,7 @@ const LANES_MAX = 3;
 export const EDGE_U = 0.88;
 export const EDGE_LEFT_M = 0.3;
 
-const paired = (ln: RoadLine): boolean => ln.kind >= RoadKind.motorway && ln.kind <= RoadKind.tertiary && !ln.airfield;
+const paired = (ln: RoadLine): boolean => ln.kind >= RoadKind.motorway && ln.kind <= RoadKind.tertiary && !ln.airfield && !ln.great;
 const cellKey = (i: number, j: number): number => i * 100003 + j;
 
 /** 單一行車方向的路面：國道、快速道路，以及中央分隔的省道、縣道、鄉道 */

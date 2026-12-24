@@ -33,6 +33,7 @@ import { RING_OFFSET_M } from '../../sim/airfield';
 import { airfieldTiles, loadRoadManifest, loadRoadTile, tileWaterMask, type RoadManifest } from './roadData';
 import type { WorldRect } from '../../sim/terrainData';
 import { tileClearance } from './roadClearance';
+import { onGreatFooting } from '../../sim/greatBridges';
 import {
   DARK_PACK,
   KIND_STYLE,
@@ -775,10 +776,10 @@ export class RoadSystem implements TreeObstacles {
     return this.coversWater(x, z) || (t?.data ? tileClearance(t.data)(x, z) : false);
   }
 
-  /** 水面、橋面與壩體（行道樹由街道系統自行避開平面道路） */
+  /** 水面、橋面、橋塔基礎與壩體（行道樹由街道系統自行避開平面道路） */
   coversWater(x: number, z: number): boolean {
     const t = this.tileAt(x, z);
-    return (t?.data ? tileWaterMask(t.data)(x, z) || this.bridges.covers(t.key, x, z) : false) || isOnDam(x, z);
+    return (t?.data ? tileWaterMask(t.data)(x, z) || this.bridges.covers(t.key, x, z) : false) || isOnDam(x, z) || onGreatFooting(x, z);
   }
 
   update(cam: THREE.Vector3, dt: number): void {
@@ -1003,7 +1004,7 @@ export class RoadSystem implements TreeObstacles {
       const skipAt = ln.airfield ? undefined : style.group === 'water' ? skip : skipRoad;
       const grid = job.tile.dark!;
       const light = hasLamps(ln.kind)
-        ? { dark: (x: number, z: number) => roadDark(ln.kind, ln.airfield ?? false, grid, x, z), white: lampWhite(ln.kind, ln.pts[0], ln.pts[1]) }
+        ? { dark: (x: number, z: number) => (ln.great ? 0 : roadDark(ln.kind, ln.airfield ?? false, grid, x, z)), white: lampWhite(ln.kind, ln.pts[0], ln.pts[1]) }
         : undefined;
       if (ln.bridge) {
         // 橋面：資料內的高度；遠處地形較粗時不低於畫面上的地面

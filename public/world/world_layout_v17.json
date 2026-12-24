@@ -2178,20 +2178,20 @@
    "name": "金門大橋",
    "region": "kinmen",
    "a": {
-    "x": -43715.5,
-    "z": -6501.1,
+    "x": -43389.4,
+    "z": -5679.8,
     "ground_m": 7.0
    },
    "b": {
-    "x": -47378.1,
-    "z": -4714.8,
+    "x": -48255.1,
+    "z": -4774.0,
     "ground_m": 3.1
    },
-   "sea_span_m": 4075.0,
+   "sea_span_m": 5037,
    "deck_width_m": 15.0,
    "towers": 5,
    "tower_spacing_m": 200.0,
-   "note": "中心座標 24.45083N 118.28306E、全長約 5.4 km、橋面寬 15 m、5 座橋塔（Wikipedia）；端點為海岸線推算，主跨 200 m 與 280 m 資料不一致，暫採 200 m（需驗證）"
+   "note": "橋軸為 OpenStreetMap 的實際線形（經 Overture Maps），尺寸依據見 docs/bridges-r7.md"
   },
   {
    "id": "penghu_bridge",
@@ -2199,20 +2199,20 @@
    "region": "penghu",
    "style": "girder",
    "a": {
-    "x": -88903.0,
-    "z": 74757.1,
+    "x": -88726.2,
+    "z": 74971.7,
     "ground_m": 5.8
    },
    "b": {
-    "x": -89966.1,
-    "z": 76936.6,
+    "x": -90202.6,
+    "z": 76970.7,
     "ground_m": 5.2
    },
-   "sea_span_m": 2425.0,
+   "sea_span_m": 2488,
    "deck_width_m": 13.0,
    "towers": 0,
    "tower_spacing_m": 0,
-   "note": "白沙島—西嶼，跨吼門水道；全長約 2.5 km（一般資料），端點為海岸線推算，橋型以連續梁簡化（需驗證）"
+   "note": "橋軸為 OpenStreetMap 的實際線形（經 Overture Maps），尺寸依據見 docs/bridges-r7.md"
   }
  ],
  "regions": [
