@@ -146,6 +146,8 @@ interface Cell {
   near: number[][] | null;
   /** 已放進近景緩衝的小塊（nearTiles.ts）；−1＝尚未判斷 */
   nearMask: number;
+  /** 選到的小塊是否整塊都在近景範圍內（是的話，相機移動時不必重新挑選） */
+  nearWhole: boolean;
   /** 各小塊樹根的高度範圍 */
   tileY: Float32Array;
   /** 已放進遠景分塊 */
@@ -1041,6 +1043,7 @@ export class VegetationSystem {
       maskLevel: -1,
       near: null,
       nearMask: -1,
+      nearWhole: false,
       tileY: new Float32Array(0),
       mid: false,
       shade: null,
@@ -1341,14 +1344,22 @@ export class VegetationSystem {
   private updateNear(c: Cell, nearM: number): void {
     const at = this.nearAt;
     const mask = nearM > 0 ? nearTileMask(at.x, at.y, at.z, c.cx * CELL_M, c.cz * CELL_M, CELL_M, c.tileY, nearM + NEAR_STEP_M) : 0;
-    if (mask === c.nearMask) return;
+    const reach = nearM + NEAR_STEP_M;
+    const inTile = (i: number): boolean => ((mask >> this.tileOf(c, i)) & 1) === 1;
+    const inReach = (i: number): boolean => (c.px[i] + this.anchor.x - at.x) ** 2 + (c.py[i] - at.y) ** 2 + (c.pz[i] + this.anchor.z - at.z) ** 2 < reach * reach;
+    let whole = true;
+    if (mask) for (let i = 0; i < c.n && whole; i++) whole = !inTile(i) || inReach(i);
+    if (mask === c.nearMask && (mask === 0 || (whole && c.nearWhole))) return;
     this.releaseNear(c);
-    if (mask === 0 || this.fillNear(c, mask)) c.nearMask = mask;
+    // 範圍邊緣的小塊逐棵挑選：近景模型每棵數百個三角面，範圍外的樹在著色器裡縮成一點，放進來只是白算
+    if (mask === 0 || this.fillNear(c, (i) => inTile(i) && inReach(i))) {
+      c.nearMask = mask;
+      c.nearWhole = whole;
+    }
   }
 
-  private fillNear(c: Cell, mask: number): boolean {
+  private fillNear(c: Cell, inside: (i: number) => boolean): boolean {
     const counts = new Array(MODEL_COUNT).fill(0);
-    const inside = (i: number) => (mask >> this.tileOf(c, i)) & 1;
     for (let i = 0; i < c.n; i++) if (inside(i)) counts[c.model[i]]++;
     const blocks: number[][] = [];
     for (let s = 0; s < MODEL_COUNT; s++) {

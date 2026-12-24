@@ -45,7 +45,7 @@ export function patchTerrainMaterial(mat: THREE.MeshStandardMaterial): void {
     // V3 近景細節須先接（它保留 color_fragment 的 include 文字，下面才換掉）
     applyTerrainDetail(shader);
     // V7b 遠距陰影（用到細節模組的 vTDWorld／vTDNormal）
-    applyFarShadow(shader, true);
+    applyFarShadow(shader);
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <map_fragment>',
@@ -67,7 +67,7 @@ export function patchTerrainMaterial(mat: THREE.MeshStandardMaterial): void {
         #endif`
       );
   };
-  mat.customProgramCacheKey = () => 'terrain-sat-v7-isle';
+  mat.customProgramCacheKey = () => 'terrain-sat-v7-mountain';
 }
 
 function prepTexture(tex: THREE.Texture): THREE.Texture {

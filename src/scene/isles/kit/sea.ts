@@ -20,7 +20,8 @@ function sweep(b: Build, w: number, d: number, y: number, rise: number, m: Skin,
   if (b.lod === 2) return;
   for (const s of [-1, 1]) {
     let p: V3 = [0, y + rise + 0.2, s * (d / 2 + 0.6)];
-    for (let i = 0; i < 4; i++) { const q: V3 = [0, p[1] + horn * (0.2 + i * 0.12), p[2] + s * horn * (0.28 - i * 0.12)]; b.bar(p, q, 0.13 - i * 0.02, 0.18 - i * 0.03, border, i === 3); p = q; }
+    const step = b.lod ? 2 : 1;
+    for (let i = 0; i < 4; i += step) { const q: V3 = [0, p[1] + step * horn * (0.2 + i * 0.12), p[2] + step * s * horn * (0.28 - i * 0.12)]; b.bar(p, q, 0.13 - i * 0.02, 0.18 - i * 0.03, border, i + step > 3); p = q; }
   }
 }
 
@@ -93,8 +94,8 @@ function hall(b: Build): void {
 /** 高腳屋：陡頂、前廊與樓梯；over＝建在水上 */
 function stilt(b: Build, w: number, d: number, wall: Skin, roof: Skin, over: boolean, wing = false): void {
   const y = over ? 1.6 : 2.2;
-  // 遠處只留四隻角柱
-  const far = b.lod === 2;
+  // 遠處只留四隻角柱，前廊欄杆細於一個像素時不畫
+  const far = b.lod > 0;
   for (const x of far ? [-w / 2 + 0.2, w / 2 - 0.2] : [-w / 2 + 0.2, 0, w / 2 - 0.2]) for (const z of far ? [-d / 2 + 0.2, d / 2 + 2.2] : [-d / 2 + 0.2, 0, d / 2 - 0.2, d / 2 + 2.2]) b.lathe(x, z, [[0.17, over ? -6 : -2], [0.15, y]], b.lod ? 3 : 7, POST);
   b.box(0, 1.2, w + 0.5, d + 2.9, y, y + 0.2, TEAK2, { bottom: DARKWOOD });
   const f = y + 0.2;
@@ -104,8 +105,7 @@ function stilt(b: Build, w: number, d: number, wall: Skin, roof: Skin, over: boo
   sweep(b, w + 0.4, d + 1.2, f + 2.7, w * 0.62, roof, { wall, horn: 0.6, border: POST });
   b.quad([-w / 2 - 0.5, f + 2.2, d / 2 + 2.8], [w / 2 + 0.5, f + 2.2, d / 2 + 2.8], [w / 2 + 0.5, f + 2.95, d / 2 + 0.2], [-w / 2 - 0.5, f + 2.95, d / 2 + 0.2], roof);
   b.quad([w / 2 + 0.5, f + 2.12, d / 2 + 2.8], [-w / 2 - 0.5, f + 2.12, d / 2 + 2.8], [-w / 2 - 0.5, f + 2.87, d / 2 + 0.2], [w / 2 + 0.5, f + 2.87, d / 2 + 0.2], shaded(POST, 0.6));
-  b.rail([[-w / 2, f, d / 2 + 2.4], [-0.8, f, d / 2 + 2.4]], 0.9, POST, 1, 0.07);
-  b.rail([[0.8, f, d / 2 + 2.4], [w / 2, f, d / 2 + 2.4]], 0.9, POST, 1, 0.07);
+  if (!far) for (const s of [-1, 1]) b.rail([[s < 0 ? -w / 2 : 0.8, f, d / 2 + 2.4], [s < 0 ? -0.8 : w / 2, f, d / 2 + 2.4]], 0.9, POST, 1, 0.07);
   b.stairs(0, 1.3, d / 2 + 2.6, d / 2 + (over ? 4 : 4.8), f, over ? -0.5 : 0, TEAK2);
   if (wing) b.at(w * 0.78, 0, -1, 0, () => { for (const z of [-2, 2]) b.lathe(1.4, z, [[0.17, over ? -6 : -2], [0.15, y]], 6, POST); b.walls(0, 0, 3.6, 5, y, f + 2.3, wall, [win(1, 3.6), win(1, 5)]); sweep(b, 4, 5.4, f + 2.3, 2, roof, { wall, horn: 0.4, border: POST }); });
 }
