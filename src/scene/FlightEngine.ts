@@ -66,6 +66,7 @@ import { SITE_SOFTWARE_GL } from './power/siteSystem';
 import { FACILITIES_SOFTWARE_GL } from './facility/facilitySystem';
 import { ZONES_OFF } from './zones/zoneSystem';
 import { POWER_SOFTWARE_GL } from './power/powerSystem';
+import { GREAT_BRIDGES_SOFTWARE_GL } from './bridges/greatBridgeSystem';
 import { CLIFFS_SOFTWARE_GL } from './cliffs/cliffSystem';
 import { STREET_SOFTWARE_GL } from './street/streetSystem';
 import { CLOUDS_SOFTWARE_GL } from './clouds/cloudField';
@@ -466,6 +467,7 @@ export class FlightEngine {
     this.world.setFacilities(this.isSoftwareGl && !this.postFxOnSoftwareGl ? FACILITIES_SOFTWARE_GL : p.facilities);
     this.world.setZones(this.isSoftwareGl && !this.postFxOnSoftwareGl ? ZONES_OFF : p.zones);
     this.world.setCliffs(this.isSoftwareGl && !this.postFxOnSoftwareGl ? CLIFFS_SOFTWARE_GL : p.cliffs);
+    this.world.setGreatBridges(this.isSoftwareGl && !this.postFxOnSoftwareGl ? GREAT_BRIDGES_SOFTWARE_GL : p.greatBridges);
     this.world.setStreets(this.isSoftwareGl && !this.postFxOnSoftwareGl ? STREET_SOFTWARE_GL : p.streets);
     this.world.setSuburbs(this.isSoftwareGl && !this.postFxOnSoftwareGl ? SUBURBS_SOFTWARE_GL : p.suburbs);
     this.world.setAirportDetail(p.airportDetailM);

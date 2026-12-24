@@ -15,7 +15,7 @@
 #   2. 聚落範圍：由住宅道路密度與建物覆蓋率推算，寫入地表分類的「都市」格（50 m），取代原本以圓形示意的城鎮。
 #   3. 道路：與本島相同的類別，另加產業道路；聚落內的巷道（service）視為小路。跨海段在 SEA_BRIDGE_M 以內改為橋梁，其餘切除；
 #      離岸 NEAR_M 以內的海面段（濱海道路，地形格 50 m 造成的偏差）用低橋面、不設橋墩。
-#      金門大橋與澎湖跨海大橋由既有模型繪製，同向的來源路段切除，兩端補上引道與接到路網的路段。
+#      金門大橋與澎湖跨海大橋由 src/scene/bridges/ 繪製，同向的海面段切除；橋面車道線與兩端接點由遊戲在載入分塊時補上（greatBridgeRoads.ts）。
 #   4. 格式與分塊方式同 build_roads_v06.py（RD02、10 km 分塊、同一原點）。
 #   橋面高度、聚落門檻值為遊戲推估，不是實測值。
 import json, math, os, struct, subprocess, sys, tempfile
@@ -25,7 +25,7 @@ import pyarrow.parquet as pq
 import shapely
 from scipy import ndimage as nd
 from shapely.geometry import LineString, Point, Polygon, box
-from shapely.ops import linemerge, nearest_points, substring
+from shapely.ops import linemerge, substring
 
 ROADS, WATER, BUILDINGS, OUT = sys.argv[1:5]
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
@@ -49,7 +49,6 @@ TOWN_ROAD, TOWN_BUILT, TOWN_MIN_CELLS = 0.013, 0.075, 4
 SEA, BEACH, FARM, URBAN, FOREST, AIRPORT = 0, 1, 2, 3, 4, 7
 BRIDGE = 0x80
 SEA_H, STEP_M, SEA_KEEP_M, SEA_BRIDGE_M = 0.05, 10.0, 25.0, 1100.0
-MODEL_END_M = 6.0      # 既有大橋模型端點的橋面高出地面（與 kinmenScenery.ts 的 bridgeDeckHeight 一致）
 DOCK_SEA = 0.08        # 水面邊界落在海上的比例超過此值視為港池
 ORPHAN_M = 1200.0      # 獨立路段的最小總長（鄉道以上以 3 倍計）；小離島的環島路保留
 DECK_M, LOW_DECK_M, NEAR_M, GRADE, GIRDER_M, PIER_STEP_M = 5.0, 2.2, 90.0, 0.05, 1.7, 40.0
@@ -244,11 +243,11 @@ for region in [r for r in L['regions'] if r['id'] in AREAS]:
     models = [(np.array([b['a']['x'], b['a']['z']]), np.array([b['b']['x'], b['b']['z']])) for b in L['bridges'] if b['region'] == rid]
 
     def is_model(c):
-        """與既有大橋模型同向且靠近"""
+        """與大型橋梁同向且靠近"""
         d, m = c[-1] - c[0], (c[0] + c[-1]) / 2
         return any(LineString([a, b]).distance(Point(m)) < 800 and abs(np.dot(d, b - a)) > 0.8 * np.hypot(*d) * np.hypot(*(b - a)) for a, b in models)
 
-    def add_road(kind, c, h, force=False):
+    def add_road(kind, c, h):
         global n_bridge, cut_km
         sea = h < SEA_H
         d = np.r_[0, np.cumsum(np.hypot(*np.diff(c, axis=0).T))]
@@ -264,7 +263,7 @@ for region in [r for r in L['regions'] if r['id'] in AREAS]:
             if not v:
                 land.append((kind, g))
                 add_line(g, kind)
-            elif force or kind <= 5 and a > 0 and b < len(d) and g.length <= SEA_BRIDGE_M and not is_model(c[lo:hi + 1]):
+            elif kind <= 5 and a > 0 and b < len(d) and g.length <= SEA_BRIDGE_M and not is_model(c[lo:hi + 1]):
                 far = max(shore[min(nz - 1, max(0, round((q[1] - z0) / sp))), min(nx - 1, max(0, round((q[0] - x0) / sp)))] for q in c[lo:hi + 1])
                 add_bridge(g, kind, max(h[lo], 0.3), max(h[hi], 0.3), DECK_M if far > NEAR_M else LOW_DECK_M)
                 n_bridge += 1
@@ -273,26 +272,6 @@ for region in [r for r in L['regions'] if r['id'] in AREAS]:
 
     for i, (kind, _) in enumerate(lines):
         add_road(kind, dense[i], H[off[i]:off[i + 1]])
-    # 既有大橋模型的兩端：橋面高出地面 MODEL_END_M，沿橋軸接一段引道下降到地面，再接到路網
-    main = shapely.union_all([g for k, g in land if k <= 5])
-    for b in [b for b in L['bridges'] if b['region'] == rid]:
-        for e, o in (('a', 'b'), ('b', 'a')):
-            s = np.array([b[e]['x'], b[e]['z']])
-            u = s - (b[o]['x'], b[o]['z'])
-            q = s + u / np.hypot(*u) * 70
-            t = nearest_points(main, Point(q))[0]
-            c = np.asarray(shapely.segmentize(LineString([s, q, (t.x, t.y)]), STEP_M).coords)
-            h = heights(c)
-            d = np.r_[0, np.cumsum(np.hypot(*np.diff(c, axis=0).T))]
-            y = max(b[e]['ground_m'], 0) + MODEL_END_M - d * GRADE
-            down = np.flatnonzero((y <= h) & (h > SEA_H))
-            k = int(down[0]) if len(down) else len(d) - 1
-            y = np.maximum(y[:k + 1], np.maximum(h[:k + 1], 0.3))
-            y[-1] = h[k]
-            add_deck(LineString(c[:k + 1]), d[:k + 1], y, 3, 2)
-            if k < len(d) - 1:
-                add_road(3, c[k:], h[k:], True)
-            print(f"  {b['name']} {e} 端：引道 {d[k]:.0f} m、接路 {d[-1] - d[k]:.0f} m，坡度最大 {np.abs(np.diff(y) / np.diff(d[:k + 1])).max():.3f}")
     print(f"  道路 {sum(g.length for _, g in land) / 1000:.0f} km、跨海橋 {n_bridge} 座、切除海面段 {cut_km:.1f} km、不相連的短路段 {orphan / 1000:.1f} km")
 
     # ---- 水系 ----

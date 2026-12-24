@@ -149,9 +149,10 @@ export function placeLamps(sink: LampSink, ln: RoadLine, id: number, ctx: LampCo
 
   const put = (x: number, z: number, dx: number, dz: number, v: number, side: number): void => {
     // 行進方向的右側為 (−dz, dx)
+    const o = off + (ln.shoulder?.[Math.min(ln.shoulder.length - 1, Math.round(v / ln.leftStep!))] ?? 0);
     for (const s of [side, -side]) {
-      const bx = x - dz * off * s;
-      const bz = z + dx * off * s;
+      const bx = x - dz * o * s;
+      const bz = z + dx * o * s;
       const ground = ctx.surface(bx, bz);
       const road = deck ? deck(v) : ground;
       // 隧道內
@@ -181,7 +182,7 @@ export function placeLamps(sink: LampSink, ln: RoadLine, id: number, ctx: LampCo
         const x = ax + dx * (v - from);
         const z = az + dz * (v - from);
         if (!inside(x, z)) continue;
-        const d = roadDark(kind, ln.airfield ?? false, ctx.dark, x, z);
+        const d = ln.great ? 0 : roadDark(kind, ln.airfield ?? false, ctx.dark, x, z);
         if (d >= DARK_SPARSE || (d >= DARK_LIT && k % SPARSE_EVERY !== SPARSE_PHASE)) continue;
         // 稀疏路段每四盞才亮一盞，仍要左右交錯
         const odd = d >= DARK_LIT ? Math.floor(k / SPARSE_EVERY) % 2 : k % 2;
@@ -191,7 +192,7 @@ export function placeLamps(sink: LampSink, ln: RoadLine, id: number, ctx: LampCo
         if (v <= 0 || v >= total || v < from || v >= to) continue;
         const x = ax + dx * (v - from);
         const z = az + dz * (v - from);
-        if (inside(x, z) && roadDark(kind, ln.airfield ?? false, ctx.dark, x, z) >= DARK_LIT) put(x, z, dx, dz, v, 1);
+        if (!ln.great && inside(x, z) && roadDark(kind, ln.airfield ?? false, ctx.dark, x, z) >= DARK_LIT) put(x, z, dx, dz, v, 1);
       }
     }
     from = to;

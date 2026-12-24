@@ -20,7 +20,7 @@
 | 跑道真航向 | 063.1°（由兩端座標計算） | 計算值 | 中 |
 | 遊戲跑道標高 | 19.4 m（兩端跑道頭平均；AIP 機場標高 28 m／93 ft 為最高點） | 計算值 | 需驗證 |
 | 06 跑道內移跑道頭 | OurAirports 記 1,575 ft（約 480 m），遊戲未建模 | OurAirports | 需驗證 |
-| 金門大橋 | 中心 24.45083N、118.28306E；全長約 5.4 km、橋面寬 15 m、5 座橋塔；主跨 200 m（資料另載塔距 280 m，不一致） | Wikipedia | 需驗證 |
+| 金門大橋 | 橋梁 4.77 km、五塔、主跨 200 m、橋寬 15 m（主橋 18.8 m）；第七輪第五批起依實際線形與工程資料，見 `docs/bridges-r7.md` | 高速公路局設計篇、OpenStreetMap | 中 |
 | 太武山 | DSM 最高點約 248 m（官方 253 m） | GLO-30 | 中 |
 | 城鎮中心（金城、山外、金沙、金寧、烈嶼） | 概略座標 | 公開地理資料推估 | 需驗證 |
 | 航廈、停機坪、滑行道、登機門、停車場 | 見 `tools/blender/data/airport_layout_regional_osm.json`（v07 起） | OpenStreetMap（ODbL 1.0，經 Overture Maps 取得） | 精度約數公尺，需驗證 |
@@ -32,7 +32,7 @@
 | `tools/world/build_region_kinmen_v01.py` | 由 GLO-30 產生區域高度圖與地表分類，並把 `regions`、`kinmen` 機場、地標、城鎮、PAPI、`bridges` 寫進 `world_layout_v02.json`（重複執行會先移除舊的金門資料）。需要 `pip install numpy tifffile imagecodecs`，不需 Blender。 |
 | `public/world/region_kinmen_height_v02.bin`／`region_kinmen_landcover_v03.bin` | 887 × 642 格、50 m 格距（v01 為 1,096 × 642，v02 裁掉東側海域），編碼與台灣本島相同。地表分類 v03 的聚落範圍改用實際位置，見 `docs/islands-r6e.md`。 |
 | `tools/blender/build_airport_kit.py`（v04） | 新增 `APT_Site_kinmen`（只增不改，松山、花蓮場站逐面相同）。 |
-| `src/scene/kinmenScenery.ts` | 金門大橋（橋面、護欄、墩柱、5 座矮塔與斜拉索、路燈）。防風林自第六輪補修五起由 `src/scene/vegetation/windbreaks.ts` 產生（見 `docs/coastal-trees-r6f.md`）。 |
+| `src/scene/bridges/kinmenBridge.ts` | 金門大橋（第七輪第五批起，取代 `kinmenScenery.ts`；見 `docs/bridges-r7.md`）。防風林自第六輪補修五起由 `src/scene/vegetation/windbreaks.ts` 產生（見 `docs/coastal-trees-r6f.md`）。 |
 | `src/sim/worldFixture.ts` | 測試用：讀取主網格與附加區域。 |
 
 ## 4. 程式介面變更
