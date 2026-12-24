@@ -26,7 +26,7 @@ interface Cell {
   lines: RoadLine[];
   piers: BridgePier[];
   walls: CulvertWall[];
-  /** 平面道路與鐵路（source 的編號，在坡地上的才有擋土牆），以及一端進隧道的橋梁 */
+  /** 經過這一格的平面道路與鐵路（source 的編號，在坡地上的才有擋土牆），以及一端進隧道的橋梁；各格只建立自己範圍內的部分 */
   roads: number[];
   mesh: THREE.Mesh | null;
   dirty: boolean;
@@ -69,6 +69,9 @@ function deckGrade(line: RoadLine, surface: (x: number, z: number) => number): G
   const d = lineDistances(line.pts);
   return { total: d[d.length - 1], level: deckProfile(line, surface, d), width: () => KIND_STYLE[line.kind]?.widthM ?? 4, inTunnel: () => false };
 }
+
+/** v 落在 a～b 之間的第幾格 */
+const cellIndex = (v: number, a: number, b: number): number => Math.max(0, Math.min(CELLS - 1, Math.floor(((v - a) / (b - a)) * CELLS)));
 
 const rectDistance = (r: WorldRect, x: number, z: number): number =>
   Math.hypot(Math.max(0, r.minX - x, x - r.maxX), Math.max(0, r.minZ - z, z - r.maxZ));
@@ -198,8 +201,7 @@ export class BridgeSystem {
         if (bench) t.decks.add(leveled(line, bench), id);
         else if (line.bridge || t.approaches.has(line)) t.decks.add(line, id, this.surface);
         if (!line.airfield && (!line.bridge || line.open)) {
-          const m = Math.floor(line.pts.length / 4) * 2;
-          this.cellOf(t, line.pts[m], line.pts[m + 1], true).roads.push(id);
+          for (const c of this.cellsAlong(t, line)) c.roads.push(id);
         }
         for (const part of line.bridge ? splitLine(line, MAX_LINE_M) : []) {
           const n = part.y!.length;
@@ -232,8 +234,21 @@ export class BridgeSystem {
   }
 
   private cellOf(t: Tile, x: number, z: number, bank = false): Cell {
-    const f = (v: number, a: number, b: number) => Math.max(0, Math.min(CELLS - 1, Math.floor(((v - a) / (b - a)) * CELLS)));
-    return t.cells[(bank ? CELLS * CELLS : 0) + f(z, t.rect.minZ, t.rect.maxZ) * CELLS + f(x, t.rect.minX, t.rect.maxX)];
+    return t.cells[(bank ? CELLS * CELLS : 0) + cellIndex(z, t.rect.minZ, t.rect.maxZ) * CELLS + cellIndex(x, t.rect.minX, t.rect.maxX)];
+  }
+
+  /** 道路可能經過的擋土牆格（依每一段的外框，寧可多不可少） */
+  private cellsAlong(t: Tile, { pts }: RoadLine): Set<Cell> {
+    const out = new Set<Cell>();
+    const { minX, maxX, minZ, maxZ } = t.rect;
+    for (let i = 2; i < pts.length; i += 2) {
+      const [x0, x1] = [Math.min(pts[i - 2], pts[i]), Math.max(pts[i - 2], pts[i])];
+      const [z0, z1] = [Math.min(pts[i - 1], pts[i + 1]), Math.max(pts[i - 1], pts[i + 1])];
+      for (let iz = cellIndex(z0, minZ, maxZ); iz <= cellIndex(z1, minZ, maxZ); iz++) {
+        for (let ix = cellIndex(x0, minX, maxX); ix <= cellIndex(x1, minX, maxX); ix++) out.add(t.cells[(CELLS + iz) * CELLS + ix]);
+      }
+    }
+    return out;
   }
 
   private scan(cam: THREE.Vector3): void {
@@ -264,13 +279,14 @@ export class BridgeSystem {
       emitDeck(sink, line, -1, deckProfile(line, this.surface, d), tile.decks, line.airfield ? undefined : tile.skip, d);
       if ((job.next & 7) === 0 && performance.now() - t0 > budgetMs) return false;
     }
+    const mine = (x: number, z: number) => this.cellOf(tile, x, z, true) === cell;
     while (job.road < cell.roads.length) {
       const id = cell.roads[job.road++];
       const line = tile.source[id];
       const bench = tile.bench.of(line);
-      if (bench) emitWalls(sink, line, bench, this.surface, (x, z, y) => tile.decks.hit(x, z, 0.5, id, y, 5), tile.skip);
-      if (bench) this.portals(job.portals, tile, line, bench, bench.tunnels);
-      else if (line.bridge) this.portals(job.portals, tile, line, deckGrade(line, this.surface), []);
+      if (bench) emitWalls(sink, line, bench, this.surface, (x, z, y) => tile.decks.hit(x, z, 0.5, id, y, 5), tile.skip, mine);
+      if (bench) this.portals(job.portals, tile, line, bench, bench.tunnels, mine);
+      else if (line.bridge) this.portals(job.portals, tile, line, deckGrade(line, this.surface), [], mine);
       if ((bench || (job.road & 31) === 0) && performance.now() - t0 > budgetMs) return false;
     }
     for (const p of cell.piers) if (p.airfield || !tile.skip?.(p.x, p.z)) emitPier(sink, p, this.surface(p.x, p.z));
@@ -280,7 +296,7 @@ export class BridgeSystem {
   }
 
   /** 隧道口：過陡而改走隧道的路段兩端，以及資料切除隧道後留下的斷頭 */
-  private portals(out: Portal[], tile: Tile, line: RoadLine, grade: Grade, tunnels: ReadonlyArray<readonly [number, number]>): void {
+  private portals(out: Portal[], tile: Tile, line: RoadLine, grade: Grade, tunnels: ReadonlyArray<readonly [number, number]>, mine: (x: number, z: number) => boolean): void {
     const last = line.pts.length - 2;
     const at: Array<[number, boolean]> = [];
     for (const [a, b] of tunnels) {
@@ -294,7 +310,7 @@ export class BridgeSystem {
     if (!at.length || tile.skip?.(line.pts[0], line.pts[1]) || tile.skip?.(line.pts[last], line.pts[last + 1])) return;
     for (const [s, entering] of at) {
       const p = portalAt(line, grade, s, entering);
-      if (p) out.push(p);
+      if (p && mine(p.x, p.z)) out.push(p);
     }
   }
 

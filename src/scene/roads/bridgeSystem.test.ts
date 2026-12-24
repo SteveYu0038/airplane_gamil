@@ -59,3 +59,43 @@ test('地形換細節層級後，擋土牆依新的地面重建', () => {
   assert.ok(Math.abs(top() - before - 25) < 0.01);
   sys.dispose();
 });
+
+test('跨越多格的長路：擋土牆依各段的位置串流，遠端附近也看得到，且不重複', () => {
+  // 沿 x 方向 7.6 km，跨 4 格（每格 2.5 km）
+  const { run, sys } = setup([road(RoadKind.secondary, [600, 6000, 4000, 6000, 6100, 6000, 8200, 6000])], (x, z) => 900 - (z - 6000) * (0.45 + 0.1 * Math.sin(x / 90)));
+  const spans = () =>
+    sys.group.children
+      .map((c) => {
+        const g = (c as THREE.Mesh).geometry;
+        g.computeBoundingBox();
+        return [g.boundingBox!.min.x, g.boundingBox!.max.x] as const;
+      })
+      .sort((p, q) => p[0] - q[0]);
+  // 相機在東端以外：全路中點在 5.5 km 外，仍要建立東側兩格
+  run(9900, 6000);
+  const near = spans();
+  assert.equal(near.length, 2);
+  assert.ok(near[1][1] > 8199 && near[0][0] > 4700, JSON.stringify(near));
+  // 走近後整條路都在，各格首尾相接
+  run(4400, 6000);
+  const all = spans();
+  assert.equal(all.length, 4);
+  assert.ok(all[0][0] < 601 && all[3][1] > 8199);
+  for (let i = 1; i < all.length; i++) assert.ok(Math.abs(all[i][0] - all[i - 1][1]) < 0.01, JSON.stringify(all));
+  sys.dispose();
+});
+
+test('分塊內的隧道口只建立一次，位在洞口所在的格子', () => {
+  // x = 3000 處開始為陡坡，路在此進洞；路的中點在另一格
+  const s = (x: number, z: number) => 100 + Math.max(0, x - 3000) * 0.7 - z * 0.001;
+  const { run, sys } = setup([road(RoadKind.primary, [300, 1000, 3000, 1000], { open: 2 })], s);
+  run(3000, 1000);
+  const boxes = sys.group.children.map((c) => {
+    const g = (c as THREE.Mesh).geometry;
+    g.computeBoundingBox();
+    return g.boundingBox!;
+  });
+  assert.equal(boxes.length, 1);
+  assert.ok(boxes[0].min.x > 2900 && boxes[0].max.y > 105, JSON.stringify(boxes[0]));
+  sys.dispose();
+});

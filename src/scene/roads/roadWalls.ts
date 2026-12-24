@@ -18,6 +18,8 @@ const RAIL_W_M = 0.3;
 const BATTER = 0.12;
 const FOOT_M = 1;
 const STEP_M = 16;
+/** 合併測站後的最大間距（m）：太長的一段會整段歸到同一個串流格 */
+const SPAN_MAX_M = 300;
 /** 隧道口：淨高、頂板厚、往山裡收窄的長度（m） */
 const PORTAL_H_M = 5.6;
 const PORTAL_CAP_M = 1.4;
@@ -99,6 +101,7 @@ function between(st: readonly Station[], a: number, b: number): Station[] {
 /**
  * 一條坡地道路兩側的擋土牆與護欄。
  * open(x, z, y) 為 true 的位置是別條道路的路面（路口），護欄在該處中斷；cut 為 true 的位置不砌牆。
+ * keep 依每一段的中點決定是否輸出：長路跨越多個串流格時，各格只輸出自己範圍內的部分，相鄰兩格的端面完全重合。
  */
 export function emitWalls(
   sink: SolidSink,
@@ -106,7 +109,8 @@ export function emitWalls(
   bench: BenchProfile,
   surface: Surface,
   open: (x: number, z: number, y: number) => boolean,
-  cut?: (x: number, z: number) => boolean
+  cut?: (x: number, z: number) => boolean,
+  keep: (x: number, z: number) => boolean = () => true
 ): void {
   const st = stations(ln, bench);
   if (st.length < 2) return;
@@ -141,7 +145,7 @@ export function emitWalls(
         // 兩端各多取一站，牆頂才會漸收到地面
         const lo = i > 0 && !rows[i - 1].out ? i - 1 : i;
         const hi = j < rows.length - 1 && !rows[j + 1].out ? j + 1 : j;
-        if (hi > lo) wallRun(sink, thin(rows.slice(lo, hi + 1)), side, surface);
+        if (hi > lo) wallRun(sink, thin(rows.slice(lo, hi + 1)), side, surface, keep);
         i = j + 1;
       }
     }
@@ -161,7 +165,7 @@ function thin(rows: readonly Row[]): Row[] {
   let from = 0;
   for (let i = 1; i < rows.length - 1; i++) {
     const [a, b] = [rows[from], rows[i + 1]];
-    let skip = rows[i].rail === a.rail && rows[i].rail === b.rail;
+    let skip = rows[i].rail === a.rail && rows[i].rail === b.rail && b.t.s - a.t.s < SPAN_MAX_M;
     for (let k = from + 1; skip && k <= i; k++) {
       const c = rows[k];
       const f = (c.t.s - a.t.s) / (b.t.s - a.t.s || 1);
@@ -176,12 +180,15 @@ function thin(rows: readonly Row[]): Row[] {
   return out;
 }
 
-function wallRun(sink: SolidSink, rows: readonly Row[], side: number, surface: Surface): void {
+function wallRun(sink: SolidSink, rows: readonly Row[], side: number, surface: Surface, keep: (x: number, z: number) => boolean): void {
   const highest = Math.max(...rows.map((r) => r.gap));
   const tiers = highest < 4 ? 1 : highest < 8 ? 2 : 3;
   const width = 3 + tiers * 2;
+  /** 第 k 站到第 k + 1 站是否輸出 */
+  const shown = rows.map(({ t }, k) => k + 1 < rows.length && keep((t.x + rows[k + 1].t.x) / 2, (t.z + rows[k + 1].t.z) / 2));
   let prev = -1;
-  for (const { t, top, gap, rail } of rows) {
+  rows.forEach(({ t, top, gap, rail }, row) => {
+    if (!shown[row] && !(row > 0 && shown[row - 1])) return;
     const base = sink.pos.length / 3;
     const put = (o: number, y: number, shade: number) => {
       sink.pos.push(t.x + t.nx * o * side, y, t.z + t.nz * o * side);
@@ -209,7 +216,7 @@ function wallRun(sink: SolidSink, rows: readonly Row[], side: number, surface: S
       o += ledge;
       put(o, foot, 0.58);
     }
-    if (prev >= 0) {
+    if (row > 0 && shown[row - 1]) {
       for (let k = 0; k + 1 < width; k++) {
         const [p, q, u, v] = [prev + k, prev + k + 1, base + k, base + k + 1];
         if (side > 0) sink.index.push(p, q, u, u, q, v);
@@ -217,7 +224,7 @@ function wallRun(sink: SolidSink, rows: readonly Row[], side: number, surface: S
       }
     }
     prev = base;
-  }
+  });
 }
 
 /**
