@@ -16,6 +16,7 @@
 #   每個 50 公尺格點取周圍 4×4 小格（實地約 25 公尺）的多數；市街占四成以上即為市街，村落才不會被農地淹沒。
 #   寬度不到兩格的市街多半是公路與鐵路，不算市街（沿路的農舍由房屋系統依農地規則配置）。
 #   crop＝農地、urban＝市街；forest、shrub、grass、barren（河床、崩塌地）與濕地＝森林與荒地，由影像的裸露程度決定地面畫法。
+#   港區填海地的草地常被判為作物，周圍以水面與港區為主的小塊農地改為荒地。
 #   海面、機場、港區、高山，以及離海 400 公尺內的沙灘不變；來源沒有資料的水面保留原分類。
 #   高度不變。執行期會在森林與高山的坡地加上細部起伏（terrainData.ts 的 hasRelief），分類改變後若跟著改變，
 #   離線算好的橋面、壩頂與整地高度就會與地面不符；因此以分類位元組的最高位元（0x80）標記「與分類的原則相反」的格點。
@@ -92,6 +93,12 @@ share = {k: ndi.convolve((new == k).astype(np.int8), ring, mode='nearest') for k
 alone = edit & (np.select([new == k for k in share], list(share.values()), 9) == 0)
 most = np.array(list(share))[np.argmax(np.stack(list(share.values())), axis=0)]
 new = np.where(alone & (np.maximum.reduce(list(share.values())) > 0), most, new).astype(np.uint8)
+# 港區填海地上的零碎農地多半是草地的誤判：周圍以水面與港區為主的小塊農地改為荒地
+lab, m = ndi.label(new == FARM, np.ones((3, 3)))
+around = lambda a: np.append(False, ndi.mean(ndi.uniform_filter(a.astype(np.float32), 21), lab, np.arange(1, m + 1)))
+fill = (np.bincount(lab.ravel()) < 400) & (around(np.isin(new, (SEA, BEACH, PORT))) > 0.3) & (around(new == PORT) > 0.05)
+fill[0] = False
+new = np.where(fill[lab] & edit, FOREST, new).astype(np.uint8)
 # 細部起伏的有無不變：改變了「是否為森林或高山」的格點，以最高位元標記
 woody = lambda a: (a == FOREST) | (a == ALPINE)
 flip = (woody(new) != woody(c)) & (ndi.maximum_filter(h, 3) > RELIEF_H)
@@ -99,7 +106,7 @@ flip = (woody(new) != woody(c)) & (ndi.maximum_filter(h, 3) > RELIEF_H)
 names = {SEA: '海', BEACH: '沙灘', FARM: '農地', URBAN: '市街', FOREST: '森林與荒地', ALPINE: '高山', AIRPORT: '機場', PORT: '港區'}
 for k, name in names.items():
     print(f'{name:6s} {int((c == k).sum()):8d} → {int((new == k).sum()):8d}')
-print('孤立格點', int(alone.sum()), '標記細部起伏', int(flip.sum()))
+print('孤立格點', int(alone.sum()), '港區零碎農地', int((fill[lab] & edit).sum()), '標記細部起伏', int(flip.sum()))
 
 out = new | (flip.astype(np.uint8) << 7)
 dst = os.path.join(OUT, 'v09', 'tiles')
