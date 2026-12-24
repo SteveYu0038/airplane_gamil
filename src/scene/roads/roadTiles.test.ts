@@ -176,3 +176,13 @@ test('帶狀網格：drape 時左右兩側各自貼地，道路維持橫向水�
   for (let i = 0; i < stream.pos.length; i += 3) assert.equal(stream.pos[i + 1], stream.pos[i + 2] * 0.5);
   for (let i = 0; i < road.pos.length; i += 3) assert.equal(road.pos[i + 1], 0);
 });
+
+test('帶狀網格：路寬可沿線改變，skip 取得沿線距離', () => {
+  const sink = createSink();
+  buildRibbon(sink, [0, 0, 100, 0], (s) => 10 - s * 0.03, RoadKind.primary, 25, () => 0, { skip: (_x, _z, s) => s > 40 && s < 60 });
+  for (let i = 0; i < sink.pos.length; i += 6) {
+    const x = sink.pos[i];
+    assert.ok(Math.abs(Math.abs(sink.pos[i + 2] - sink.pos[i + 5]) - (10 - x * 0.03)) < 1e-6);
+    assert.ok(x <= 40.5 || x >= 59.5, `${x} 在切除範圍內`);
+  }
+});

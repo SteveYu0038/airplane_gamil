@@ -75,6 +75,12 @@ export interface RoadLine {
   ends?: number;
   /** 起點與終點的端面方向（沿線前進的單位向量 x, z, x, z；0＝垂直於自己的走向），由 roadJunctions.ts 填入 */
   joint?: Float32Array;
+  /** 起點與終點的節點上最寬道路的半寬（m），由 roadJunctions.ts 填入；路基在節點的高度由此決定 */
+  nodeHalf?: [number, number];
+  /** 該端的路面不可收窄（接橋梁、快速道路或鐵路）：1＝起點、2＝終點，由 roadJunctions.ts 填入 */
+  nodeWide?: number;
+  /** 沒有接到其他道路的一端：1＝起點、2＝終點，由 roadJunctions.ts 填入；資料切除的隧道在此處進洞 */
+  open?: number;
   /** 機場外環、巡場與聯外道路（airfieldRoads.ts）：可以鋪在機場範圍內 */
   airfield?: boolean;
 }
@@ -181,7 +187,7 @@ const SKIP_CHECK_M = 12;
 
 export interface RibbonOptions {
   /** true 的點會切斷折線（機場場站內不鋪路） */
-  skip?: (x: number, z: number) => boolean;
+  skip?: (x: number, z: number, s: number) => boolean;
   /** 左右兩側各自貼地（平面道路、山溪），沿斜坡時不會半邊埋進山坡；橋面維持橫向水平 */
   drape?: boolean;
   /** 兩端的端面方向（RoadLine.joint），與相接的線共用時轉折處不留缺口 */
@@ -207,7 +213,7 @@ export interface RibbonOptions {
 export function buildRibbon(
   sink: RibbonSink,
   pts: ArrayLike<number>,
-  widthM: number,
+  widthM: number | ((s: number) => number),
   kind: number,
   stepM: number,
   heightAt: (x: number, z: number, t: number) => number,
@@ -240,24 +246,24 @@ export function buildRibbon(
   // 2. 依 skip 切成多段後逐段輸出；切點以二分法求到 0.2 m 內，接在範圍邊緣
   const last = xs.length - 1;
   const emit = (run: number[]) => {
-    if (run.length >= 2) emitRun(sink, run, xs, zs, ds, total, last, widthM * 0.5, kind, white, heightAt, drape, joint, dark);
+    if (run.length >= 2) emitRun(sink, run, xs, zs, ds, total, last, typeof widthM === 'number' ? () => widthM * 0.5 : (s) => widthM(s) * 0.5, kind, white, heightAt, drape, joint, dark);
   };
   if (!skip) {
     emit(xs.map((_, i) => i));
     return;
   }
-  let open = !skip(xs[0], zs[0]);
+  let open = !skip(xs[0], zs[0], 0);
   let run: number[] = open ? [0] : [];
   for (let i = 1; i <= last; i++) {
     const [ax, az, dx, dz] = [xs[i - 1], zs[i - 1], xs[i] - xs[i - 1], zs[i] - zs[i - 1]];
     const n = Math.max(1, Math.ceil((ds[i] - ds[i - 1]) / SKIP_CHECK_M));
     for (let k = 1; k <= n; k++) {
-      if (!skip(ax + (dx * k) / n, az + (dz * k) / n) === open) continue;
+      if (!skip(ax + (dx * k) / n, az + (dz * k) / n, ds[i - 1] + ((ds[i] - ds[i - 1]) * k) / n) === open) continue;
       let lo = (k - 1) / n;
       let hi = k / n;
       for (let b = 0; b < 6; b++) {
         const f = (lo + hi) / 2;
-        if (!skip(ax + dx * f, az + dz * f) === open) lo = f;
+        if (!skip(ax + dx * f, az + dz * f, ds[i - 1] + (ds[i] - ds[i - 1]) * f) === open) lo = f;
         else hi = f;
       }
       const f = open ? lo : hi;
@@ -592,7 +598,7 @@ function emitRun(
   ds: number[],
   total: number,
   last: number,
-  half: number,
+  half: (s: number) => number,
   kind: number,
   white: number,
   heightAt: (x: number, z: number, t: number) => number,
@@ -649,7 +655,7 @@ function emitRun(
     const nx = -tz;
     const nz = tx;
     const cosHalf = Math.max(0.4, nx * -d1z + nz * d1x);
-    const s = half / cosHalf;
+    const s = half(ds[i]) / cosHalf;
     const [lx, lz, rx, rz] = [xs[i] + nx * s, zs[i] + nz * s, xs[i] - nx * s, zs[i] - nz * s];
     const t = ds[i] / total;
     const y = drape ? 0 : heightAt(xs[i], zs[i], t);

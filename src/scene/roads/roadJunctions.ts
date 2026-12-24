@@ -1,3 +1,4 @@
+import { canNarrow } from './roadBench';
 import { KIND_STYLE, RoadKind, type RoadLine } from './roadTiles';
 
 /**
@@ -254,6 +255,12 @@ export class JunctionPlanner {
   /** 節點兩側接續的線共用端面方向；橋梁兩端的平面道路另外記下 */
   private join(node: Node): void {
     const { arms, lanes, rails } = node;
+    const every = [...arms, ...lanes, ...rails];
+    const half = Math.max(0, ...every.map((a) => halfOf(this.lines[a.line])));
+    for (const a of every) (this.lines[a.line].nodeHalf ??= [0, 0])[a.atEnd ? 1 : 0] = half;
+    const wide = every.some((a) => this.lines[a.line].bridge) || !every.some((a) => halfOf(this.lines[a.line]) === half && canNarrow(this.lines[a.line].kind));
+    if (wide) for (const a of every) this.lines[a.line].nodeWide = (this.lines[a.line].nodeWide ?? 0) | (a.atEnd ? 2 : 1);
+    if (every.length === 1) this.lines[every[0].line].open = (this.lines[every[0].line].open ?? 0) | (every[0].atEnd ? 2 : 1);
     const road = arms.length + lanes.length;
     // 道路等級在此改變時（一條有標線、一條巷道）視為同一條路
     const pairs = [road === 2 ? [...arms, ...lanes] : arms.length > 1 ? this.throughOf(node) : null, road > 2 && lanes.length > 1 ? this.straightest(lanes) : null, rails.length > 1 ? this.straightest(rails) : null];

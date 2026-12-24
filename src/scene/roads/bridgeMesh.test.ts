@@ -159,3 +159,17 @@ test('道路資料 v04：海面上沒有平面道路，橋梁不會往海上伸�
   }
   setWorldDataForTesting(null);
 });
+
+test('短橋：兩端各自對齊節點高度，不受另一端的修正量影響', () => {
+  const g = (x: number) => (x < 20 ? 104 : 97);
+  const at = deckProfile(bridge([0, 0, 40, 0], [100, 100], 3), (x) => g(x));
+  assert.equal(at(0), 104);
+  assert.equal(at(40), 97);
+});
+
+test('坡地上的橋頭與引道同高：取節點周圍靠山側的地面', () => {
+  const hill = (_: number, z: number) => 100 - z * 0.5;
+  const ln: RoadLine = { ...bridge([0, 0, 200, 0], [100, 100], 1), nodeHalf: [5, 0] };
+  const y = deckProfile(ln, hill)(0);
+  assert.ok(Math.abs(y - (100 + 5.4 * 0.5)) < 1e-6, `${y}`);
+});

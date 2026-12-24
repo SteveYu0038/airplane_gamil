@@ -2,31 +2,41 @@ import * as THREE from 'three';
 import type { WorldRect } from '../../sim/terrainData';
 import { DETAIL_NOISE_GLSL } from '../terrainDetail';
 import { DeckIndex, createSolidSink, deckProfile, emitCulvert, emitDeck, emitPier, lineDistances, splitLine, type SolidSink } from './bridgeMesh';
-import type { BridgePier, CulvertWall, RoadLine, RoadTile } from './roadTiles';
+import { walk, type BenchPlanner, type BenchProfile, type Grade } from './roadBench';
+import { KIND_STYLE, RoadKind, type BridgePier, type CulvertWall, type RoadLine, type RoadTile } from './roadTiles';
+import { emitPortal, emitWalls, mergePortals, openPortals, portalAt, type Portal } from './roadWalls';
 
 /**
- * 橋梁與高架結構的串流：每個 10 km 道路分塊再分成 4×4 格，只建立相機附近 distanceM 內的格子，
+ * 橋梁、高架，以及坡地道路擋土牆與隧道口的串流：每個 10 km 道路分塊再分成 4×4 格，只建立相機附近 distanceM 內的格子，
  * 每格一個網格（鏡頭外整格剔除）。索引與網格建置都分幀執行。
  */
 
 const CELLS = 4;
 /** 長橋先切段，每段歸到中點所在的格子 */
 const MAX_LINE_M = 900;
+/** 擋土牆與隧道口的顯示距離相對於橋梁的比例：高度多在 10 m 內，更遠時只剩約 2 像素 */
+const BANK_REACH = 0.6;
 const RELEASE_MARGIN_M = 900;
 const REBUILD_MIN_INTERVAL_S = 4;
 
 interface Cell {
   rect: WorldRect;
+  /** true＝坡地道路的擋土牆與隧道口，顯示距離比橋梁近 */
+  bank: boolean;
   lines: RoadLine[];
   piers: BridgePier[];
   walls: CulvertWall[];
+  /** 平面道路與鐵路（source 的編號，在坡地上的才有擋土牆），以及一端進隧道的橋梁 */
+  roads: number[];
   mesh: THREE.Mesh | null;
   dirty: boolean;
   builtAt: number;
 }
 interface Tile {
-  /** 橋梁，後面接著橋梁兩端的平面道路（只用來判斷護欄位置） */
+  /** 橋梁、橋梁兩端的平面道路（只用來判斷護欄位置），以及其餘的平面道路與鐵路 */
   source: RoadLine[];
+  approaches: ReadonlySet<RoadLine>;
+  bench: BenchPlanner;
   /** 已索引的線數 */
   indexed: number;
   decks: DeckIndex;
@@ -38,7 +48,26 @@ interface Job {
   tile: Tile;
   cell: Cell;
   next: number;
+  road: number;
+  portals: Portal[];
   sink: SolidSink;
+}
+
+/** 坡地道路的路面折線（每 24 m 一點，附海拔），供橋面索引使用 */
+function leveled(line: RoadLine, bench: BenchProfile): RoadLine {
+  const n = Math.max(1, Math.ceil(bench.total / 24));
+  const pts = new Float32Array((n + 1) * 2);
+  const y = new Float32Array(n + 1);
+  walk(line.pts, bench.total / n, n, (k, x, z) => {
+    pts.set([x, z], k * 2);
+    y[k] = bench.level((k * bench.total) / n);
+  });
+  return { kind: line.kind, bridge: false, pts, y };
+}
+
+function deckGrade(line: RoadLine, surface: (x: number, z: number) => number): Grade {
+  const d = lineDistances(line.pts);
+  return { total: d[d.length - 1], level: deckProfile(line, surface, d), width: () => KIND_STYLE[line.kind]?.widthM ?? 4, inTunnel: () => false };
 }
 
 const rectDistance = (r: WorldRect, x: number, z: number): number =>
@@ -89,18 +118,24 @@ export class BridgeSystem {
     this.scanTimer = 0;
   }
 
-  addTile(key: string, rect: WorldRect, data: RoadTile, approaches: readonly RoadLine[], skip?: (x: number, z: number) => boolean): void {
+  addTile(key: string, rect: WorldRect, data: RoadTile, approaches: readonly RoadLine[], bench: BenchPlanner, skip?: (x: number, z: number) => boolean): void {
     const sx = (rect.maxX - rect.minX) / CELLS;
     const sz = (rect.maxZ - rect.minZ) / CELLS;
     const cells: Cell[] = [];
+    const banks: Cell[] = [];
     for (let iz = 0; iz < CELLS; iz++) {
       for (let ix = 0; ix < CELLS; ix++) {
         const minX = rect.minX + ix * sx;
         const minZ = rect.minZ + iz * sz;
-        cells.push({ rect: { minX, maxX: minX + sx, minZ, maxZ: minZ + sz }, lines: [], piers: [], walls: [], mesh: null, dirty: false, builtAt: -1e9 });
+        const cell = (bank: boolean): Cell => ({ rect: { minX, maxX: minX + sx, minZ, maxZ: minZ + sz }, bank, lines: [], piers: [], walls: [], roads: [], mesh: null, dirty: false, builtAt: -1e9 });
+        cells.push(cell(false));
+        banks.push(cell(true));
       }
     }
-    const tile: Tile = { source: [...data.lines.filter((l) => l.bridge), ...approaches], indexed: 0, decks: new DeckIndex(), cells, rect, skip };
+    cells.push(...banks);
+    const near = new Set(approaches);
+    const plain = data.lines.filter((l) => !l.bridge && !l.airfield && l.kind <= RoadKind.lightRail && !near.has(l));
+    const tile: Tile = { source: [...data.lines.filter((l) => l.bridge), ...approaches, ...plain], approaches: near, bench, indexed: 0, decks: new DeckIndex(), cells, rect, skip };
     for (const p of data.piers) this.cellOf(tile, p.x, p.z).piers.push(p);
     for (const w of data.walls ?? []) this.cellOf(tile, w[0], w[1]).walls.push(w);
     this.tiles.set(key, tile);
@@ -120,7 +155,7 @@ export class BridgeSystem {
     for (const t of this.tiles.values()) {
       for (const c of t.cells) {
         if (r.maxX < c.rect.minX || r.minX > c.rect.maxX || r.maxZ < c.rect.minZ || r.minZ > c.rect.maxZ) continue;
-        if (c.mesh) c.dirty = true;
+        if (c.builtAt >= 0) c.dirty = true;
       }
     }
   }
@@ -157,9 +192,15 @@ export class BridgeSystem {
     // 1. 索引：引道與橋面都沿線取樣地面高度，長短差很多，因此每條線都檢查時間預算
     for (const t of this.tiles.values()) {
       while (t.indexed < t.source.length) {
-        const line = t.source[t.indexed];
-        t.decks.add(line, t.indexed, this.surface);
-        t.indexed++;
+        const id = t.indexed++;
+        const line = t.source[id];
+        const bench = t.bench.of(line);
+        if (bench) t.decks.add(leveled(line, bench), id);
+        else if (line.bridge || t.approaches.has(line)) t.decks.add(line, id, this.surface);
+        if (!line.airfield && (!line.bridge || line.open)) {
+          const m = Math.floor(line.pts.length / 4) * 2;
+          this.cellOf(t, line.pts[m], line.pts[m + 1], true).roads.push(id);
+        }
         for (const part of line.bridge ? splitLine(line, MAX_LINE_M) : []) {
           const n = part.y!.length;
           const m = Math.floor(n / 2);
@@ -181,7 +222,7 @@ export class BridgeSystem {
       if (!this.job) {
         const q = this.queue.shift();
         if (!q) return;
-        this.job = { ...q, next: 0, sink: createSolidSink() };
+        this.job = { ...q, next: 0, road: 0, portals: [], sink: createSolidSink() };
       }
       if (this.step(this.job, t0, budgetMs)) {
         this.finish(this.job);
@@ -190,9 +231,9 @@ export class BridgeSystem {
     }
   }
 
-  private cellOf(t: Tile, x: number, z: number): Cell {
+  private cellOf(t: Tile, x: number, z: number, bank = false): Cell {
     const f = (v: number, a: number, b: number) => Math.max(0, Math.min(CELLS - 1, Math.floor(((v - a) / (b - a)) * CELLS)));
-    return t.cells[f(z, t.rect.minZ, t.rect.maxZ) * CELLS + f(x, t.rect.minX, t.rect.maxX)];
+    return t.cells[(bank ? CELLS * CELLS : 0) + f(z, t.rect.minZ, t.rect.maxZ) * CELLS + f(x, t.rect.minX, t.rect.maxX)];
   }
 
   private scan(cam: THREE.Vector3): void {
@@ -200,14 +241,15 @@ export class BridgeSystem {
     for (const tile of this.tiles.values()) {
       if (tile.indexed < tile.source.length) continue;
       for (const cell of tile.cells) {
-        if (!cell.lines.length && !cell.piers.length && !cell.walls.length) continue;
+        if (!cell.lines.length && !cell.piers.length && !cell.walls.length && !cell.roads.length) continue;
         const d = Math.hypot(rectDistance(cell.rect, cam.x, cam.z), Math.max(0, cam.y - 1500));
-        if (d > this.distanceM + (cell.mesh ? RELEASE_MARGIN_M : 0) || this.distanceM <= 0) {
+        const reach = this.distanceM * (cell.bank ? BANK_REACH : 1);
+        if (d > reach + (cell.builtAt >= 0 ? RELEASE_MARGIN_M : 0) || reach <= 0) {
           this.release(cell);
           continue;
         }
         if (this.job?.cell === cell) continue;
-        if (!cell.mesh ? cell.builtAt < 0 || cell.dirty : cell.dirty && this.time - cell.builtAt > REBUILD_MIN_INTERVAL_S) want.push({ tile, cell, d });
+        if (cell.builtAt < 0 || (cell.dirty && this.time - cell.builtAt > REBUILD_MIN_INTERVAL_S)) want.push({ tile, cell, d });
       }
     }
     want.sort((a, b) => a.d - b.d);
@@ -222,9 +264,38 @@ export class BridgeSystem {
       emitDeck(sink, line, -1, deckProfile(line, this.surface, d), tile.decks, line.airfield ? undefined : tile.skip, d);
       if ((job.next & 7) === 0 && performance.now() - t0 > budgetMs) return false;
     }
+    while (job.road < cell.roads.length) {
+      const id = cell.roads[job.road++];
+      const line = tile.source[id];
+      const bench = tile.bench.of(line);
+      if (bench) emitWalls(sink, line, bench, this.surface, (x, z, y) => tile.decks.hit(x, z, 0.5, id, y, 5), tile.skip);
+      if (bench) this.portals(job.portals, tile, line, bench, bench.tunnels);
+      else if (line.bridge) this.portals(job.portals, tile, line, deckGrade(line, this.surface), []);
+      if ((bench || (job.road & 31) === 0) && performance.now() - t0 > budgetMs) return false;
+    }
     for (const p of cell.piers) if (p.airfield || !tile.skip?.(p.x, p.z)) emitPier(sink, p, this.surface(p.x, p.z));
+    for (const p of mergePortals(job.portals)) emitPortal(sink, p, this.surface);
     for (const w of cell.walls) emitCulvert(sink, w, this.surface);
     return true;
+  }
+
+  /** 隧道口：過陡而改走隧道的路段兩端，以及資料切除隧道後留下的斷頭 */
+  private portals(out: Portal[], tile: Tile, line: RoadLine, grade: Grade, tunnels: ReadonlyArray<readonly [number, number]>): void {
+    const last = line.pts.length - 2;
+    const at: Array<[number, boolean]> = [];
+    for (const [a, b] of tunnels) {
+      if (a > 0) at.push([a, true]);
+      if (b < grade.total) at.push([b, false]);
+    }
+    // 分塊邊界上的端點接到隔壁分塊，不是洞口
+    const { minX, maxX, minZ, maxZ } = tile.rect;
+    const onEdge = (i: number) => Math.min(line.pts[i] - minX, maxX - line.pts[i], line.pts[i + 1] - minZ, maxZ - line.pts[i + 1]) < 1;
+    for (const [s, entering] of openPortals(line, grade, this.surface)) if (!onEdge(entering ? last : 0)) at.push([s, entering]);
+    if (!at.length || tile.skip?.(line.pts[0], line.pts[1]) || tile.skip?.(line.pts[last], line.pts[last + 1])) return;
+    for (const [s, entering] of at) {
+      const p = portalAt(line, grade, s, entering);
+      if (p) out.push(p);
+    }
   }
 
   private finish({ cell, sink }: Job): void {
@@ -238,7 +309,7 @@ export class BridgeSystem {
     g.setIndex(sink.pos.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(sink.index, 1) : new THREE.Uint16BufferAttribute(sink.index, 1));
     g.computeBoundingSphere();
     const mesh = new THREE.Mesh(g, this.material);
-    mesh.name = 'BridgeCell';
+    mesh.name = cell.bank ? 'RoadBankCell' : 'BridgeCell';
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.userData.noFarShadow = true;
