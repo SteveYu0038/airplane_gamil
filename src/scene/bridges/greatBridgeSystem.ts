@@ -3,6 +3,7 @@ import type { WorldRect } from '../../sim/terrainData';
 import { cloudShadowB } from '../clouds/cloudShadow';
 import { NO_FAR_SHADOW } from '../engine/farShadow';
 import { pixelAngle } from '../engine/pixelAngle';
+import { nightUniforms } from '../night/nightLights';
 import { createGlowPoints, type GlowPoints } from '../port/glowPoints';
 import { bridgeEnds } from '../roads/greatBridgeRoads';
 import { nodeLevel } from '../roads/roadBench';
@@ -65,8 +66,8 @@ interface Segment {
   dist: number;
 }
 
-/** 橋端修正：起點與終點兩側的高度差（左、右） */
-type EndFix = [number, number, number, number];
+/** 橋端修正，依序為起點左、起點右、終點左、終點右：道路節點的里程與高度差 */
+type EndFix = Array<{ s: number; dh: number }>;
 
 interface Bridge {
   model: BridgeModel;
@@ -122,7 +123,7 @@ export class GreatBridgeSystem {
         }
         return { s0, s1, probe, meshes: [null, null, null], built: [-1, -1, -1], want: -1, dist: Infinity };
       });
-      return { model, segments, material: createBridgeMaterial(uniforms), uniforms, cables: null, lights: null, extras: false, fix: [0, 0, 0, 0], version: 0, dist: Infinity };
+      return { model, segments, material: createBridgeMaterial(uniforms), uniforms, cables: null, lights: null, extras: false, fix: [0, 0, bridge.length, bridge.length].map((s) => ({ s, dh: 0 })), version: 0, dist: Infinity };
     });
   }
 
@@ -223,23 +224,21 @@ export class GreatBridgeSystem {
     } while (performance.now() - t0 < budget);
   }
 
-  /** 橋面高程：設計高程加上兩端的修正 */
-  private levelOf(b: Bridge): (s: number) => number {
-    const { bridge } = b.model;
-    const [l0, r0, l1, r1] = b.fix;
-    const [c0, c1] = [(l0 + r0) / 2, (l1 + r1) / 2];
-    return (s) => bridge.level(s) + c0 * Math.max(0, 1 - s / END_BLEND_M) + c1 * Math.max(0, 1 - (bridge.length - s) / END_BLEND_M);
+  /** 兩端的修正量：左、右兩側各自由節點往橋內漸減，與車道線的高度一致 */
+  private static fixAt(fix: EndFix, right: 0 | 1, s: number): number {
+    const [a, e] = [fix[right], fix[2 + right]];
+    return a.dh * Math.max(0, 1 - Math.max(0, s - a.s) / END_BLEND_M) + e.dh * Math.max(0, 1 - Math.max(0, e.s - s) / END_BLEND_M);
   }
 
   private start(b: Bridge, seg: Segment, lod: Lod): Job {
     const { bridge } = b.model;
     const mid = bridge.at((seg.s0 + seg.s1) / 2);
     const solid = new Solid([Math.round(mid.x), 0, Math.round(mid.z)]);
-    const [l0, r0, l1, r1] = b.fix;
-    const wide = (s: number) => Math.max(1, bridge.half(s));
-    const [t0, t1] = [(r0 - l0) / (2 * wide(0)), (r1 - l1) / (2 * wide(bridge.length))];
-    if (t0 || t1) solid.tilt = (s) => t0 * Math.max(0, 1 - s / END_BLEND_M) + t1 * Math.max(0, 1 - (bridge.length - s) / END_BLEND_M);
-    return { bridge: b, seg, lod, solid, tasks: b.model.build({ bridge, lod, solid, level: this.levelOf(b), ground: this.sample }, seg.s0, seg.s1), next: 0, version: b.version };
+    const { fix } = b;
+    const [left, right] = ([0, 1] as const).map((k) => (s: number) => GreatBridgeSystem.fixAt(fix, k, s));
+    if (fix[0].dh !== fix[1].dh || fix[2].dh !== fix[3].dh || fix[0].s !== fix[1].s || fix[2].s !== fix[3].s) solid.split = (s) => (right(s) - left(s)) / 2;
+    const level = (s: number) => bridge.level(s) + (left(s) + right(s)) / 2;
+    return { bridge: b, seg, lod, solid, tasks: b.model.build({ bridge, lod, solid, level, ground: this.sample }, seg.s0, seg.s1), next: 0, version: b.version };
   }
 
   private finish({ bridge, seg, lod, solid, version }: Job): void {
@@ -276,24 +275,20 @@ export class GreatBridgeSystem {
   /** 橋端高度跟著畫面上的地面；改變時重建 */
   private fixEnds(b: Bridge): void {
     const { bridge } = b.model;
-    const next: EndFix = [0, 0, 0, 0];
     const list = bridgeEnds(bridge.id);
+    const next: EndFix = [];
     for (const atEnd of [false, true]) {
       const own = list.filter((e) => e.atEnd === atEnd);
-      const design = bridge.level(atEnd ? bridge.length : 0);
-      const at = (x: number, z: number, half: number) => Math.max(-MAX_FIX_M, Math.min(MAX_FIX_M, nodeLevel(this.surface, x, z, half, true).y - design));
-      const p = bridge.at(atEnd ? bridge.length : 0);
-      const side = (sg: number): number => {
-        const e = own.find((q) => q.side === sg) ?? own[0];
-        if (!e) return at(p.x, p.z, 0);
+      const end = atEnd ? bridge.length : 0;
+      for (const side of [-1, 1]) {
+        const e = own.find((q) => q.side === side) ?? own[0];
+        const p = e ?? { ...bridge.at(end), s: end, level: bridge.level(end) };
         // 車道線的起點或終點接在這個節點上
-        const last = Math.hypot(e.line.pts[0] - e.x, e.line.pts[1] - e.z) > 1 ? 1 : 0;
-        return at(e.x, e.z, e.line.nodeHalf?.[last] ?? 0);
-      };
-      next[atEnd ? 2 : 0] = side(-1);
-      next[atEnd ? 3 : 1] = side(1);
+        const half = e?.line.nodeHalf?.[Math.hypot(e.line.pts[0] - e.x, e.line.pts[1] - e.z) > 1 ? 1 : 0] ?? 0;
+        next.push({ s: p.s, dh: Math.max(-MAX_FIX_M, Math.min(MAX_FIX_M, nodeLevel(this.surface, p.x, p.z, half, true).y - p.level)) });
+      }
     }
-    if (next.every((v, i) => Math.abs(v - b.fix[i]) < END_TOLERANCE_M)) return;
+    if (next.every((v, i) => Math.abs(v.dh - b.fix[i].dh) < END_TOLERANCE_M && v.s === b.fix[i].s)) return;
     b.fix = next;
     b.version++;
     // 只影響兩端的分段
@@ -302,7 +297,8 @@ export class GreatBridgeSystem {
   }
 
   private light(b: Bridge, time: number): void {
-    const { lamps } = b.model;
+    // 黃昏先開暖色燈（前兩色），全暗後才輪替各色
+    const lamps = nightUniforms.uNight.value < 0.9 ? b.model.lamps.slice(0, 2) : b.model.lamps;
     if (lamps.length < 2) return;
     const t = (time / HOLD_S) % lamps.length;
     const i = Math.floor(t);

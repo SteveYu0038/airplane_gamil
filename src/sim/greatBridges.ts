@@ -256,6 +256,8 @@ export const PENGHU = {
   steelSpan: 50,
   /** 拱門的里程 */
   gates: [52, 2436] as const,
+  /** 海堤兩側碼頭面的高程（m；人工岸線資料 harbors_v03） */
+  quayM: 2.2,
 } as const;
 
 /** 鋼箱梁兩跨的起迄（航道，取最深處附近） */
@@ -317,6 +319,8 @@ export const kaopingOffset = (s: number, length: number): number => 4.85 + (kaop
 /** 國道路面半寬與外側胸牆寬（m） */
 export const KAOPING_LANE_HALF = 5.5;
 export const KAOPING_PARAPET = 0.55;
+/** 外側路肩（m）：橋寬 34.4 m 扣除車道、中央分隔帶與胸牆；兩端漸縮到相接的高架橋寬度 */
+export const kaopingShoulder = (s: number, length: number): number => Math.min(ease(s, 45, 80, 0, 3.55), ease(s, length - 45, 80, 3.55, 0));
 
 function kaoping(): GreatBridge {
   const axis = sampleAxis(RAW.kaoping_bridge.axis);
@@ -332,7 +336,7 @@ function kaoping(): GreatBridge {
     length: L,
     at: axis.at,
     level: profile([[0, y0], [705, 32.6, 300], [1440, 32.5, 120], [L, y1]]),
-    half: (s) => kaopingOffset(s, L) + KAOPING_LANE_HALF + KAOPING_PARAPET,
+    half: (s) => kaopingOffset(s, L) + KAOPING_LANE_HALF + kaopingShoulder(s, L) + KAOPING_PARAPET,
     depth: (s) => (s <= mainEnd ? 3.2 : s < last ? haunch(s, deep, 50, 6.2, 2.8) : 2.5),
     spans: [
       { from: 0, to: a, kind: 'wall' },

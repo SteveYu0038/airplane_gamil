@@ -72,7 +72,8 @@ export function railing(ctx: BuildCtx, from: number, to: number, u: (s: number) 
     const [w, t] = h === heights[heights.length - 1] ? [0.055, 0.04] : [0.03, 0.025];
     for (const sg of [1, -1]) {
       const ring = (s: number): Array<readonly [number, number]> => {
-        const [c, y] = [u(s) * sg, level(s) + h];
+        const c = u(s) * sg;
+        const y = level(s) + h + solid.lift(s, c);
         return [[c - w, y - t], [c + w, y - t], [c + w, y + t], [c - w, y + t]];
       };
       solid.sweep(st, ring, [m, m, m, m]);
@@ -83,8 +84,10 @@ export function railing(ctx: BuildCtx, from: number, to: number, u: (s: number) 
   for (let i = 0; i < n; i++) {
     const s = from + ((to - from) * (i + 0.5)) / n;
     const f = bridge.at(s);
-    const y = level(s);
-    for (const sg of [1, -1]) solid.box(f, 0, u(s) * sg, y + base, y + top, 0.05, 0.035, m);
+    for (const sg of [1, -1]) {
+      const y = level(s) + solid.lift(s, u(s) * sg);
+      solid.box(f, 0, u(s) * sg, y + base, y + top, 0.05, 0.035, m);
+    }
   }
 }
 

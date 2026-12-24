@@ -274,7 +274,7 @@ export function kinmenModel(): BridgeModel {
       ...[-100, 100].map((d) => {
         const s = KINMEN.mid + d;
         const f = bridge.at(s);
-        return { x: f.x, y: level(s) - bridge.depth(s) - 0.4, z: f.z, color: 0x46ff7a, size: 3, mode: 0, phase: 0, nightOnly: 1 };
+        return { x: f.x, y: level(s) - bridge.depth(s) - 0.15, z: f.z, color: 0x46ff7a, size: 1.6, mode: 0, phase: 0, nightOnly: 1 };
       }),
     ],
   };

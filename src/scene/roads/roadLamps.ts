@@ -149,9 +149,10 @@ export function placeLamps(sink: LampSink, ln: RoadLine, id: number, ctx: LampCo
 
   const put = (x: number, z: number, dx: number, dz: number, v: number, side: number): void => {
     // 行進方向的右側為 (−dz, dx)
+    const o = off + (ln.shoulder?.[Math.min(ln.shoulder.length - 1, Math.round(v / ln.leftStep!))] ?? 0);
     for (const s of [side, -side]) {
-      const bx = x - dz * off * s;
-      const bz = z + dx * off * s;
+      const bx = x - dz * o * s;
+      const bz = z + dx * o * s;
       const ground = ctx.surface(bx, bz);
       const road = deck ? deck(v) : ground;
       // 隧道內

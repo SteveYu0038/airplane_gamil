@@ -4,6 +4,7 @@ import {
   greatBridges,
   kaopingMedian,
   kaopingOffset,
+  kaopingShoulder,
   kinmenMedian,
   kinmenOffset,
   locate,
@@ -38,6 +39,8 @@ interface Lane {
   /** 路面左緣離中心線的距離；雙向道路不給 */
   left?: (s: number) => number;
   lanes?: number;
+  /** 路面右緣到橋緣護欄的路肩寬度；路燈立在路肩外側 */
+  shoulder?: (s: number) => number;
   /** 兩個方向在橋端接到同一節點 */
   merge: boolean;
 }
@@ -55,6 +58,7 @@ function lanesOf(b: GreatBridge): Lane[] {
         offset: (s) => kaopingOffset(s, b.length),
         left: (s) => Math.min(KAOPING_LANE_HALF, kaopingOffset(s, b.length) - kaopingMedian(s, b.length)),
         lanes: 3,
+        shoulder: (s) => kaopingShoulder(s, b.length),
         merge: false,
       });
   }
@@ -68,14 +72,31 @@ export interface BridgeEnd {
   side: 1 | -1 | 0;
   x: number;
   z: number;
+  /** 節點沿橋軸的里程（可能略在橋外）與該處的設計高程 */
+  s: number;
+  level: number;
   line: RoadLine;
 }
 const ends = new Map<GreatBridgeId, BridgeEnd[]>();
 /** 已載入道路的橋端節點；分塊尚未載入時為空 */
 export const bridgeEnds = (id: GreatBridgeId): readonly BridgeEnd[] => ends.get(id) ?? [];
 
+/** 節點沿橋軸的里程與設計高程；橋外依橋端的方向與坡度延伸 */
+function nodeOn(b: GreatBridge, x: number, z: number, atEnd: boolean): { s: number; level: number } {
+  const e = atEnd ? b.length : 0;
+  const p = b.at(e);
+  const out = (x - p.x) * p.dx + (z - p.z) * p.dz;
+  const inside = atEnd ? out <= 0 : out >= 0;
+  const s = inside ? (locate(b, x, z, 60)?.s ?? e) : e + out;
+  const slope = (b.level(atEnd ? e : 4) - b.level(atEnd ? e - 4 : 0)) / 4;
+  return { s, level: inside ? b.level(s) : b.level(e) + slope * out };
+}
+
 /** 切除後短於此長度的殘段一併去掉（m） */
 const STUB_M = 14;
+
+/** 節點座標取 0.5 m 的整數倍，與道路資料一致 */
+const snap = (x: number, z: number): [number, number] => [Math.round(x * 2) / 2, Math.round(z * 2) / 2];
 
 /** 去掉一條線與橋重疊的部分；沒有重疊時傳回原線 */
 function cut(line: RoadLine, b: GreatBridge): RoadLine[] {
@@ -114,9 +135,9 @@ function cut(line: RoadLine, b: GreatBridge): RoadLine[] {
           else hi = mid;
         }
         if (now) {
-          runs[runs.length - 1].push(at(lo));
+          runs[runs.length - 1].push(snap(...at(lo)));
           runs.push([]);
-        } else runs[runs.length - 1].push(at(hi));
+        } else runs[runs.length - 1].push(snap(...at(hi)));
       }
       was = now;
     }
@@ -150,13 +171,12 @@ function nodeAt(lines: RoadLine[], x: number, z: number): [number, number] {
       const [vx, vz] = [l.pts[k] - ax, l.pts[k + 1] - az];
       const f = ((x - ax) * vx + (z - az) * vz) / (vx * vx + vz * vz || 1);
       if (f <= 0 || f >= 1 || Math.hypot(ax + vx * f - x, az + vz * f - z) > SNAP_M) continue;
-      // 節點座標取 0.5 m 的整數倍，與資料一致
-      const node: [number, number] = [Math.round((ax + vx * f) * 2) / 2, Math.round((az + vz * f) * 2) / 2];
+      const node = snap(ax + vx * f, az + vz * f);
       lines.splice(i, 1, { ...l, pts: Float32Array.from([...l.pts.slice(0, k), ...node]) }, { ...l, pts: Float32Array.from([...node, ...l.pts.slice(k)]) });
       return node;
     }
   }
-  return [x, z];
+  return snap(x, z);
 }
 
 const within = (r: WorldRect, x: number, z: number): boolean => x >= r.minX && x < r.maxX && z >= r.minZ && z < r.maxZ;
@@ -176,8 +196,9 @@ function addLane(tile: RoadTile, rect: WorldRect, b: GreatBridge, lane: Lane, no
     if (run.length > 1) {
       const first = run[0][3] === 0;
       const last = run[run.length - 1][3] === b.length;
-      if (first && nodes[0]) run[0].splice(0, 2, ...nodes[0]);
-      if (last && nodes[1]) run[run.length - 1].splice(0, 2, ...nodes[1]);
+      const on = [first ? nodes[0] : null, last ? nodes[1] : null].map((q, i) => q && { q, ...nodeOn(b, q[0], q[1], i === 1) });
+      if (on[0]) run[0].splice(0, 3, ...on[0].q, on[0].level);
+      if (on[1]) run[run.length - 1].splice(0, 3, ...on[1].q, on[1].level);
       const list = lane.way < 0 ? run.reverse() : run;
       const line: RoadLine = {
         kind: lane.kind,
@@ -193,16 +214,17 @@ function addLane(tile: RoadTile, rect: WorldRect, b: GreatBridge, lane: Lane, no
         const total = d[d.length - 1];
         const m = Math.max(1, Math.round(total / STEP_M));
         const s0 = list[0][3];
-        line.left = Float32Array.from({ length: m + 1 }, (_, i) => lane.left!(s0 + ((list[list.length - 1][3] - s0) * i) / m));
+        const along = (f: (s: number) => number) => Float32Array.from({ length: m + 1 }, (_, i) => f(s0 + ((list[list.length - 1][3] - s0) * i) / m));
+        line.left = along(lane.left);
+        if (lane.shoulder) line.shoulder = along(lane.shoulder);
         line.leftStep = total / m;
         line.lanes = lane.lanes;
       }
       tile.lines.push(line);
       const list2 = ends.get(b.id) ?? [];
-      for (const [on, atEnd] of [[first, false], [last, true]] as const) {
-        if (!on) continue;
-        const node = nodes[atEnd ? 1 : 0] ?? at(atEnd ? b.length : 0);
-        list2.push({ atEnd, side: lane.way, x: node[0], z: node[1], line });
+      for (const atEnd of [false, true]) {
+        const e = on[atEnd ? 1 : 0];
+        if (e) list2.push({ atEnd, side: lane.way, x: e.q[0], z: e.q[1], s: e.s, level: e.level, line });
       }
       ends.set(b.id, list2);
     }

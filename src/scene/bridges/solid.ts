@@ -33,17 +33,25 @@ export interface Frame {
 }
 export const place = (f: Frame, a: number, b: number, y: number): V3 => [f.x + f.dx * a - f.dz * b, y, f.z + f.dz * a + f.dx * b];
 
+/** 左右高差在離中心線這個距離內漸變（m） */
+const SPLIT_HALF_M = 0.35;
+
 export class Solid {
   readonly pos: number[] = [];
   readonly nor: number[] = [];
   readonly uv: number[] = [];
   readonly mat: number[] = [];
   readonly index: number[] = [];
-  /** 掃掠斷面的橫坡（每公尺的高差）：橋端左右兩側與相接道路的高度不同時使用 */
-  tilt: ((s: number) => number) | null = null;
+  /** 橋端左右兩側相接道路高度差的一半（m）：右側抬高、左側降低，高差由中央護欄吸收，兩側路面各自保持平整 */
+  split: ((s: number) => number) | null = null;
 
   /** 座標相對於 origin，避免單精度誤差 */
   constructor(readonly origin: V3) {}
+
+  /** 橫向位置 u 處的高度修正 */
+  lift(s: number, u: number): number {
+    return this.split ? this.split(s) * Math.max(-1, Math.min(1, u / SPLIT_HALF_M)) : 0;
+  }
 
   get triangles(): number {
     return this.index.length / 3;
@@ -120,11 +128,7 @@ export class Solid {
     edges: ReadonlyArray<Surf | null>,
     opt: { v?: ReadonlyArray<readonly [number, number] | undefined>; cap?: boolean } = {}
   ): void {
-    const { tilt } = this;
-    const secs = stations.map(({ s }) => {
-      const k = tilt?.(s) ?? 0;
-      return k ? section(s).map(([u, h]) => [u, h + k * u] as const) : section(s);
-    });
+    const secs = stations.map(({ s }) => (this.split ? section(s).map(([u, h]) => [u, h + this.lift(s, u)] as const) : section(s)));
     const n = secs[0].length;
     for (let k = 0; k < edges.length; k++) {
       const m = edges[k];

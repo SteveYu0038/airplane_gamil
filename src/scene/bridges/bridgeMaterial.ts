@@ -21,7 +21,7 @@ const is = (id: number): string => `(gbId > ${(id - 0.5).toFixed(1)} && gbId < $
 const PARS = /* glsl */ `
 varying vec2 vGbUv;
 varying vec4 vGbSurf; // 材質、明暗、夜間打光、參數
-varying vec3 vGbPos;
+centroid varying vec3 vGbPos; // 近乎側視的窄面在像素中心取樣會外推到水面以下，邊緣出現黑點
 varying vec3 vGbNor;
 uniform vec3 uLamp;
 uniform float uNight;
@@ -54,7 +54,9 @@ vec3 gbConcrete(vec3 base, float param, vec2 uv, vec2 fw) {
   }
   // 水痕：沿立面往下拉長
   float run = tdNoise(vec2(uv.x / 0.55, vGbPos.y / 6.0)) * 0.6 + tdNoise(vec2(uv.x / 2.3 + 40.0, vGbPos.y / 11.0)) * 0.4;
-  c *= 1.0 - side * 0.30 * smoothstep(0.52, 0.86, run) * tdLod(0.9, fw.x);
+  // 各跨、各面的水痕多寡不同，避免整座橋一樣密
+  float worn = mix(0.25, 1.0, smoothstep(0.35, 0.7, tdNoise(h / 31.0 + 90.0)));
+  c *= 1.0 - side * 0.24 * worn * smoothstep(0.52, 0.86, run) * tdLod(0.9, fw.x);
   // 海面附近：潮間帶的藻類與藤壺，上方為浪花打濕的深色帶
   float edge = vGbPos.y + (tdNoise(vec2(uv.x / 1.4, 3.0)) - 0.5) * 0.7;
   float wet = 1.0 - smoothstep(1.2, 3.4, edge);
@@ -160,7 +162,7 @@ export function createBridgeMaterial(u: BridgeUniforms): THREE.MeshStandardMater
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u, { uNight: nightUniforms.uNight });
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec2 aUv;\nattribute vec4 aSurf;\nvarying vec2 vGbUv;\nvarying vec4 vGbSurf;\nvarying vec3 vGbPos;\nvarying vec3 vGbNor;')
+      .replace('#include <common>', '#include <common>\nattribute vec2 aUv;\nattribute vec4 aSurf;\nvarying vec2 vGbUv;\nvarying vec4 vGbSurf;\ncentroid varying vec3 vGbPos;\nvarying vec3 vGbNor;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGbUv = aUv;\nvGbSurf = vec4(aSurf.x, aSurf.yz / 255.0, aSurf.w);\nvGbPos = (modelMatrix * vec4(position, 1.0)).xyz;\nvGbNor = normal;');
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>\n${PARS}\nvec2 gbTilt;`)
@@ -170,10 +172,11 @@ export function createBridgeMaterial(u: BridgeUniforms): THREE.MeshStandardMater
       .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
+        // 導數要在分支外計算
+        vec3 px = dFdx(vGbPos), py = dFdy(vGbPos);
+        vec2 tx = dFdx(vGbUv), ty = dFdy(vGbUv);
         if (dot(gbTilt, gbTilt) > 0.0) {
           // 石面傾斜：以斷面座標的兩個方向擾動法線
-          vec3 px = dFdx(vGbPos), py = dFdy(vGbPos);
-          vec2 tx = dFdx(vGbUv), ty = dFdy(vGbUv);
           float det = tx.x * ty.y - ty.x * tx.y;
           vec3 along = (px * ty.y - py * tx.y) * sign(det), down = (py * tx.x - px * ty.x) * sign(det);
           vec3 bend = normalize(along + 1e-6) * gbTilt.x + normalize(down + 1e-6) * gbTilt.y;
@@ -197,9 +200,10 @@ export function createBridgeMaterial(u: BridgeUniforms): THREE.MeshStandardMater
 /**
  * 鋼索：面向相機的色帶。頂點為索上的點，normal 為索的方向、aCable＝[左右 ±半徑, 夜間打光, 顏色]。
  * 不到約 0.9 個像素時撐到該寬度並依比例變淡，遠看只會變細變淡，不會斷續閃爍。
+ * 寫入深度，後處理的環境光遮蔽與空氣透視才會以鋼索本身的距離計算，不會透出後方的物體。
  */
 export function createCableMaterial(u: BridgeUniforms): THREE.MeshStandardMaterial {
-  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45, metalness: 0, envMapIntensity: 0.7, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45, metalness: 0, envMapIntensity: 0.7, transparent: true, side: THREE.DoubleSide });
   mat.name = 'GreatBridgeCable';
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u, { uNight: nightUniforms.uNight });

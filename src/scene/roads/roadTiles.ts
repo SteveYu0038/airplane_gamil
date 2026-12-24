@@ -88,6 +88,8 @@ export interface RoadLine {
   /** 沿線等距（leftStep，約 16 m）的路面左緣離中心線的距離（m）：與對向路面在中央分隔帶切齊，由 carriageway.ts 填入 */
   left?: Float32Array;
   leftStep?: number;
+  /** 沿線等距（leftStep）的外側路肩寬（m）：路燈立在路肩外（大型橋梁） */
+  shoulder?: Float32Array;
   /** 單向路面的車道數，由 carriageway.ts 填入 */
   lanes?: number;
   /** 機場外環、巡場與聯外道路（airfieldRoads.ts）：可以鋪在機場範圍內 */

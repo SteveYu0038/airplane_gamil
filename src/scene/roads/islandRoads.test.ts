@@ -35,12 +35,9 @@ test('分塊清單合併：離島分塊指向自己的資料夾，鍵值不與�
   assert.equal(mergeManifests(null, islands, 'x'), null);
 });
 
-test('離島道路：都在金門縣與澎湖縣範圍內，沒有平面道路落在海上，跨海橋兩端接地', () => {
+test('離島道路：都在金門縣與澎湖縣範圍內，沒有平面道路落在海上，跨海橋兩端接地；大橋由執行期加入，資料不含舊端點的引道', () => {
   const fx = loadWorldFixture();
   setWorldDataForTesting(fx);
-  // 金門大橋、澎湖跨海大橋的模型端點：引道由此接起，不接地
-  const ends = fx.layout.bridges!.filter((b) => b.region).flatMap((b) => [b.a, b.b]);
-  let ramps = 0;
   const total: Record<string, number> = { kinmen: 0, penghu: 0 };
   let bridges = 0;
   for (const key of islands.tiles) {
@@ -52,18 +49,12 @@ test('離島道路：都在金門縣與澎湖縣範圍內，沒有平面道路�
     for (const l of t.lines.filter((q) => q.bridge)) {
       bridges++;
       for (const y of l.y!) assert.ok(y > 0 && y < 14, `橋面高度 ${y}`);
-      const ramp = ends.find((e) => Math.hypot(e.x - l.pts[0], e.z - l.pts[1]) < 2);
-      if (ramp) {
-        ramps++;
-        assert.ok(Math.abs(l.y![0] - ramp.ground_m - 6) < 0.2, `引道起點 ${l.y![0]} 應與橋面同高`);
-      }
-      for (const i of ramp ? [l.pts.length - 2] : [0, l.pts.length - 2]) assert.ok(sampleTerrainHeight(l.pts[i], l.pts[i + 1]) > -0.8, `${key} 橋梁在海上斷頭 (${l.pts[i]}, ${l.pts[i + 1]})`);
+      for (const i of [0, l.pts.length - 2]) assert.ok(sampleTerrainHeight(l.pts[i], l.pts[i + 1]) > -0.8, `${key} 橋梁在海上斷頭 (${l.pts[i]}, ${l.pts[i + 1]})`);
     }
   }
   assert.ok(total.kinmen > 700_000 && total.penghu > 500_000, JSON.stringify(total));
-  assert.equal(ramps, 4);
-  // 4 段大橋引道，加上岸線之間實際隔著水道的跨海橋（中正橋、永安橋等；相接的短橋會合併成一座）
-  assert.ok(bridges >= 7 && bridges < 60, `跨海橋 ${bridges}`);
+  // 岸線之間實際隔著水道的跨海橋（中正橋、永安橋等；相接的短橋會合併成一座）
+  assert.ok(bridges >= 3 && bridges < 60, `跨海橋 ${bridges}`);
   setWorldDataForTesting(null);
 });
 
