@@ -1,4 +1,5 @@
 import type { WorldRect } from '../../sim/terrainData';
+import { BESIDE_M, mergeLift, type MergeOther, type MergeStation, type RoadIndex } from './roadMerge';
 import { KIND_STYLE, RoadKind, type RoadLine } from './roadTiles';
 
 /**
@@ -45,6 +46,15 @@ const TUNNEL_GAP_M = 44;
 const STUB_M = 40;
 /** 隧道口離節點的最短距離（m） */
 const PORTAL_CLEAR_M = 12;
+/** 升降量在測站前後的轉折超過此值時，路面在該處另設頂點（m） */
+const BEND_M = 0.04;
+/** 折線端點的容許誤差（m）：端點在節點上時，沿線距離有捨入誤差 */
+const END_SLACK_M = 0.01;
+/** 路口範圍外回到原縱斷面的距離（m），以及路口範圍最多佔這段距離的比例 */
+const PAD_EASE_M = 48;
+const PAD_SHARE = 0.35;
+/** 平地道路每隔多遠查看旁邊是否有坡地道路（m） */
+const BESIDE_STEP_M = 24;
 
 export type Surface = (x: number, z: number) => number;
 
@@ -93,13 +103,13 @@ const benchable = (ln: RoadLine): boolean => !ln.bridge && !ln.airfield && ln.ki
 
 /** 對一條路基的調整：平交道處路面要與軌面同高、擋土牆要斷開 */
 export interface BenchAdjust {
-  /** 升降的高度（m）：每一處為依沿線距離遞增的折線 [沿線距離, 高度差]，兩端為 0 */
+  /** 升降的高度（m）：每一處為依沿線距離遞增的折線 [沿線距離, 高度差]，兩端為 0；在節點處中斷的一端除外 */
   raises: ReadonlyArray<ReadonlyArray<readonly [number, number]>>;
   /** 不砌擋土牆的區間 */
   breaks: ReadonlyArray<readonly [number, number]>;
 }
 /** 依線查詢調整量；plain 為調整前的路基 */
-export type BenchAdjuster = (ln: RoadLine, plain: (ln: RoadLine) => BenchProfile | null) => BenchAdjust | null;
+export type BenchAdjuster = (ln: RoadLine, plain: (ln: RoadLine) => Pick<BenchProfile, 'edge'> | null) => BenchAdjust | null;
 
 /** 一條道路的路基 */
 export class BenchProfile implements Grade {
@@ -107,6 +117,11 @@ export class BenchProfile implements Grade {
   readonly tunnels: Array<[number, number]> = [];
   /** 平交道處的調整 */
   adjust: BenchAdjust | null = null;
+  /** 與相疊的道路同高的升降量（各測站，roadMerge.ts） */
+  private lift: Float32Array | null = null;
+  private settled = false;
+  /** 兩端的路口範圍（m） */
+  private readonly pad: readonly [number, number];
   private readonly step: number;
   private readonly y: Float32Array;
   /** 各測站的路寬倍率 */
@@ -122,6 +137,7 @@ export class BenchProfile implements Grade {
   ) {
     const n = Math.max(1, Math.round(total / STATION_M));
     this.step = total / n;
+    this.pad = [0, 1].map((k) => Math.min(ln.nodePad?.[k] ?? 0, Math.min(PAD_EASE_M, total / 2) * PAD_SHARE)) as [number, number];
     this.widthM = KIND_STYLE[ln.kind]?.widthM ?? 4;
     const half = this.widthM * 0.5 + 0.4;
     const mid = new Float32Array(n + 1);
@@ -168,20 +184,42 @@ export class BenchProfile implements Grade {
     return v[k] + (v[k + 1] - v[k]) * (f - k);
   }
 
+  /** 路口範圍內維持節點的高度，之後在 PAD_EASE_M 內回到原本的縱斷面：回傳對應的沿線距離 */
+  private settle(s: number): number {
+    const { total } = this;
+    const long = Math.min(PAD_EASE_M, total / 2);
+    const one = (d: number, pad: number): number => (d >= long || pad <= 0 ? d : Math.max(0, d - pad) * (long / (long - pad)));
+    return s < total / 2 ? one(s, this.pad[0]) : total - one(total - s, this.pad[1]);
+  }
+
   /** 路面海拔（m） */
   level(s: number): number {
-    return this.at(this.y, s) + this.raised(s);
+    return this.at(this.y, this.settle(s)) + (this.lift ? this.at(this.lift, s) : 0) + this.raised(s);
+  }
+
+  /** 與相疊的道路取同一高度；id 為這條線在 index 的編號，other 為其他線調整前的高度 */
+  merge(pts: ArrayLike<number>, id: number, index: RoadIndex, surface: Surface, other: MergeOther): void {
+    if (this.settled) return;
+    this.settled = true;
+    const stations: MergeStation[] = [];
+    walk(pts, this.step, this.y.length - 1, (k, x, z, dx, dz) => {
+      const ground = surface(x, z);
+      const y = this.plainEdge(k * this.step, ground);
+      stations.push({ x, z, dx, dz, y, up: y > ground + 0.02 });
+    });
+    this.lift = mergeLift(id, index, stations, this.step, other);
   }
 
   /** 平交道引道的升降（m）；相鄰兩處重疊時取變化較大的一處 */
   raised(s: number): number {
     let out = 0;
     for (const p of this.adjust?.raises ?? []) {
-      if (s <= p[0][0] || s >= p[p.length - 1][0]) continue;
+      const last = p.length - 1;
+      if (s < p[0][0] - END_SLACK_M || s > p[last][0] + END_SLACK_M) continue;
       let k = 1;
-      while (p[k][0] < s) k++;
+      while (k < last && p[k][0] < s) k++;
       const [[a, u], [b, v]] = [p[k - 1], p[k]];
-      const e = u + ((v - u) * (s - a)) / (b - a || 1);
+      const e = u + (v - u) * Math.max(0, Math.min(1, (s - a) / (b - a || 1)));
       if (Math.abs(e) > Math.abs(out)) out = e;
     }
     return out;
@@ -189,7 +227,12 @@ export class BenchProfile implements Grade {
 
   /** 路面與牆要另外設測站的位置（沿線距離，未排序） */
   stops(): number[] {
-    return this.adjust?.raises.flatMap((p) => p.map(([s]) => s)).filter((s) => s > 0 && s < this.total) ?? [];
+    const out = this.adjust?.raises.flatMap((p) => p.map(([s]) => s)).filter((s) => s > 0 && s < this.total) ?? [];
+    if (this.pad[0] > 0) out.push(this.pad[0]);
+    if (this.pad[1] > 0) out.push(this.total - this.pad[1]);
+    const v = this.lift;
+    if (v) for (let k = 1; k < v.length - 1; k++) if (Math.abs(v[k - 1] + v[k + 1] - 2 * v[k]) > BEND_M) out.push(k * this.step);
+    return out;
   }
 
   width(s: number): number {
@@ -204,8 +247,19 @@ export class BenchProfile implements Grade {
 
   /** 路面邊緣的高度；ground 為該處的地面 */
   edge(s: number, ground: number): number {
-    const y = Math.max(ground, ground + (this.at(this.y, s) - ground) * this.weight(s));
+    const y = this.mergedEdge(s, ground);
     return this.adjust ? Math.max(ground, y + this.raised(s)) : y;
+  }
+
+  /** 不含平交道的升降 */
+  mergedEdge(s: number, ground: number): number {
+    const y = this.plainEdge(s, ground);
+    return this.lift ? Math.max(ground, y + this.at(this.lift, s)) : y;
+  }
+
+  /** 調整前的高度 */
+  plainEdge(s: number, ground: number): number {
+    return Math.max(ground, ground + (this.at(this.y, this.settle(s)) - ground) * this.weight(s));
   }
 
   inTunnel(s: number): boolean {
@@ -293,6 +347,10 @@ export class BenchPlanner {
   private readonly cache = new Map<RoadLine, { bench: BenchProfile | null; box: WorldRect }>();
   /** 平交道處的調整（rail/crossingLevels.ts）；要在第一次查詢前設定 */
   adjuster: BenchAdjuster | null = null;
+  /** 調整前的路基；調整後的為同一個物件 */
+  private readonly raw = new Map<RoadLine, { bench: BenchProfile | null; box: WorldRect }>();
+  private index: RoadIndex | null = null;
+  private readonly ids = new Map<RoadLine, number>();
 
   constructor(
     private readonly rect: WorldRect,
@@ -309,7 +367,7 @@ export class BenchPlanner {
     const [i0, i1] = [clamp(Math.floor((r.minX - this.rect.minX) / GRID_M), this.nx), clamp(Math.ceil((r.maxX - this.rect.minX) / GRID_M), this.nx)];
     for (let j = clamp(Math.floor((r.minZ - this.rect.minZ) / GRID_M), nz); j <= clamp(Math.ceil((r.maxZ - this.rect.minZ) / GRID_M), nz); j++) this.corners.fill(NaN, j * this.nx + i0, j * this.nx + i1 + 1);
     // 多留 10 m：路面邊緣與節點周圍也取樣地面
-    for (const [ln, { box: b }] of this.cache) if (b.maxX > r.minX - 10 && b.minX < r.maxX + 10 && b.maxZ > r.minZ - 10 && b.minZ < r.maxZ + 10) this.cache.delete(ln);
+    for (const m of [this.cache, this.raw]) for (const [ln, { box: b }] of m) if (b.maxX > r.minX - 10 && b.minX < r.maxX + 10 && b.maxZ > r.minZ - 10 && b.minZ < r.maxZ + 10) m.delete(ln);
   }
 
   of(ln: RoadLine): BenchProfile | null {
@@ -351,10 +409,56 @@ export class BenchPlanner {
     return this.slope(x - r, z - r) > STEEP || this.slope(x + r, z - r) > STEEP || this.slope(x - r, z + r) > STEEP || this.slope(x + r, z + r) > STEEP;
   }
 
+  /** 相疊的道路取同一高度；要在第一次查詢前設定 */
+  mergeBy(index: RoadIndex): void {
+    this.index = index;
+    index.lines.forEach((l, i) => this.ids.set(l, i));
+  }
+
+  private plain(ln: RoadLine): BenchProfile | null {
+    if (!benchable(ln)) return null;
+    let e = this.raw.get(ln);
+    if (!e) this.raw.set(ln, (e = { bench: this.make(ln), box: boxOf(ln.pts) }));
+    return e.bench;
+  }
+
+  /** 與相疊的道路取同一高度；一律依調整前的高度計算，各條線的結果才會相同 */
+  private merged(ln: RoadLine): BenchProfile | null {
+    const { index } = this;
+    const id = this.ids.get(ln);
+    // 平地的道路與坡地道路相疊或相接時也需要路基
+    const bench = this.plain(ln) ?? (index && id !== undefined && this.besideBench(ln, id, index) ? this.make(ln, true) : null);
+    if (bench && index && id !== undefined) {
+      bench.merge(ln.pts, id, index, this.surface, (line, s, x, z) => {
+        const b = this.plain(index.lines[line]);
+        const y = this.surface(x, z);
+        return !b ? { y, up: false } : b.inTunnel(s) ? null : { y: b.plainEdge(s, y), up: true };
+      });
+    }
+    return bench;
+  }
+
+  /** 旁邊是否有坡地道路 */
+  private besideBench(ln: RoadLine, id: number, index: RoadIndex): boolean {
+    if (!benchable(ln)) return false;
+    let total = 0;
+    for (let i = 2; i < ln.pts.length; i += 2) total += Math.hypot(ln.pts[i] - ln.pts[i - 2], ln.pts[i + 1] - ln.pts[i - 1]);
+    if (total < 1) return false;
+    const n = Math.max(1, Math.ceil(total / BESIDE_STEP_M));
+    let hit = false;
+    walk(ln.pts, total / n, n, (_, x, z) => {
+      hit ||= index.near(x, z, BESIDE_M).some((q) => q.line !== id && !!this.plain(index.lines[q.line]));
+    });
+    return hit;
+  }
+
   private adjusted(ln: RoadLine): BenchProfile | null {
-    const adjust = this.adjuster?.(ln, (l) => (benchable(l) ? this.make(l) : null));
+    const adjust = this.adjuster?.(ln, (l) => {
+      const b = this.merged(l);
+      return b && { edge: (s, ground) => b.mergedEdge(s, ground) };
+    });
     // 平地的道路要升降時也需要路基
-    const bench = this.make(ln, !!adjust?.raises.length);
+    const bench = this.merged(ln) ?? (adjust?.raises.length ? this.make(ln, true) : null);
     if (bench && adjust) bench.adjust = adjust;
     return bench;
   }
