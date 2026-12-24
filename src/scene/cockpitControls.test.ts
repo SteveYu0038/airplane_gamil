@@ -94,6 +94,42 @@ test('共用座艙桿件：推力桿往前（−Z）、起落架桿收起時上�
   }
 });
 
+test('踏板與轉向手輪：右舵時右踏板往前、左踏板往後，手輪順時針；離地後手輪回中', () => {
+  const root = new THREE.Group();
+  const P = 'T_Cockpit_';
+  // 踏板在轉軸後上方（與 A350 模型相同），手輪標記在前緣（−Z）
+  const left = lever(root, `${P}RudderPedal_L`, new THREE.Vector3(0, 0.155, 0.16), -13, 13);
+  const right = lever(root, `${P}RudderPedal_R`, new THREE.Vector3(0, 0.155, 0.16), -13, 13);
+  const wheel = lever(root, `${P}Tiller_L`, new THREE.Vector3(0, 0, -0.07), -75, 75);
+  const ctl = createCockpitControls(root, P, []);
+  const input = { pitch: 0, roll: 0, yaw: 1, speedbrake: 0 } as FlightControlInput;
+  const controls = { elevatorDeg: 0, aileronDeg: 0, rudderDeg: -20, spoiler: 0, flapDeg: 0, noseSteerDeg: 40 };
+  ctl.update(physicsState({ onGround: true, controls }), input, 10);
+  assert.ok(tipWorld(right).z < 0.13, `右踏板 z=${tipWorld(right).z}`);
+  assert.ok(tipWorld(left).z > 0.185, `左踏板 z=${tipWorld(left).z}`);
+  assert.ok(tipWorld(wheel).x > 0.04, `手輪前緣應往右 x=${tipWorld(wheel).x}`);
+  ctl.update(physicsState({ onGround: false, controls }), null, 10);
+  assert.ok(Math.abs(tipWorld(wheel).x) < 1e-6 && Math.abs(tipWorld(left).z - 0.16) < 1e-6, '離地且無輸入時回中');
+});
+
+test('A320 座艙沒有踏板與手輪節點時不列為缺件', () => {
+  const missing: string[] = [];
+  createCockpitControls(new THREE.Group(), 'T_Cockpit_', missing);
+  assert.ok(missing.length > 0 && !missing.some((n) => /RudderPedal|Tiller/.test(n)), missing.join('、'));
+});
+
+test('A350-1000 v41：踏板與轉向手輪各自成件，鉸鏈有行程', () => {
+  const nodes = glbNodes('public/models/airbus_a350_1000.glb');
+  const byName = new Map(nodes.map((n) => [n.name ?? '', n]));
+  for (const n of ['RudderPedal_L', 'RudderPedal_R', 'Tiller_L', 'Tiller_R']) {
+    const hinge = byName.get(`SLX_A350_Cockpit_${n}_Hinge`);
+    const part = byName.get(`SLX_A350_Cockpit_${n}`);
+    assert.ok(hinge && part?.mesh !== undefined, `缺少 ${n}`);
+    assert.ok(hinge.children?.some((i) => nodes[i] === part), `${n} 應掛在自己的鉸鏈下`);
+    assert.equal(typeof hinge.extras?.travel_max_deg, 'number', `${n} 缺行程`);
+  }
+});
+
 for (const [label, file, prefix] of [
   ['A320neo', 'public/models/airbus_a320neo.glb', 'Airbus_Cockpit_'],
   ['A350-1000', 'public/models/airbus_a350_1000.glb', 'SLX_A350_Cockpit_'],
