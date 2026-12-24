@@ -49,7 +49,7 @@ import {
   type ImpostorAtlas,
   type TreeModel,
 } from './treeModels';
-import { hash2, heightFactor, packRgb, pickScrub, pickSpecies, scrubDensity, townTreeDensity, treeDensity, Species, WIND_LEAN_ROT, type SiteSample } from './vegetationRules';
+import { hash2, heightFactor, packRgb, pickScrub, pickSpecies, scrubDensity, townTreeDensity, treeDensity, treeFloor, Species, TREE_FLOOR_M, WIND_LEAN_ROT, type SiteSample } from './vegetationRules';
 
 export interface VegetationSettings {
   enabled: boolean;
@@ -1118,6 +1118,7 @@ export class VegetationSystem {
         site.veg = veg[k];
         site.canopy = canopy[k];
         site.elevation = h[k];
+        site.floor = treeFloor(cover[k], mainland);
         const gx = (hr - hl) / wx;
         const gz = (hd - hu) / wz;
         site.slope = Math.hypot(gx, gz);
@@ -1194,7 +1195,7 @@ export class VegetationSystem {
         if (herb && hash2(gx, gz, 13) >= scrub[kn]) continue;
         if (excludedSome && (getAirportBlendFactor(x, z) < 0.98 || isInAirfield(x, z, AIRFIELD_GAP_M) || isInAnyRunwayCorridor(x, z) || isInLandmarkSite(x, z, 5) || isInPortYard(x, z, 5) || isNearLighthouse(x, z, 5))) continue;
         const y = this.terrain.surfaceHeight(x, z);
-        if (y === null || y < (town ? 0.8 : 1.5)) continue;
+        if (y === null || y < Math.min(town ? 0.8 : TREE_FLOOR_M, treeFloor(cover[kn], mainland))) continue;
         if (town && this.obstacles!.covers(x, z)) continue;
         if (wet === 'ok' && this.water!.covers(x, z)) continue;
         if (isAtLakeLevel(x, z, y)) continue;

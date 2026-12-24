@@ -311,24 +311,39 @@ float tdWallTone(vec3 v) {
   return mix(1.0, clamp(wall / ground, 0.3, 1.2), 0.7 * k / (1.0 + k));
 }
 
-// 遠處的市街屋頂：混凝土頂、鐵皮加蓋與巷弄暗縫
-vec3 tdRoofs(vec2 pos, float fw, out float h) {
+// 遠處的市街屋頂：巷道圍成約 64 × 46 m 的街廓，每個街廓兩排連棟房屋，中間是防火巷。
+// 屋頂為混凝土頂、鐵皮加蓋（藍、綠、鏽紅）與紅瓦，夾雜小公園；比像素小的特徵依 tdLod、tdBand 收斂到平均色，不會閃爍
+vec3 tdRoofs(vec2 pos, float fw, vec4 grad, out float h) {
   vec2 id, dir;
   vec2 q = tdZone(pos, 420.0, id, dir);
-  vec2 s = vec2(12.0 + 8.0 * tdHash(id + 2.0), 15.0);
-  q.x += tdHash(vec2(floor(q.y / s.y), id.x)) * 30.0;
-  vec2 g = floor(q / s), f = q - g * s;
-  float r = tdHash(g + id * 19.0), r2 = tdHash(g + id * 19.0 + 71.0);
-  vec3 c = mix(vec3(0.160, 0.156, 0.146), vec3(0.290, 0.282, 0.262), r2);
-  if (r < 0.10) c = mix(vec3(0.060, 0.135, 0.250), vec3(0.095, 0.180, 0.290), r2);
-  else if (r < 0.17) c = mix(vec3(0.060, 0.165, 0.110), vec3(0.090, 0.200, 0.130), r2);
-  else if (r < 0.24) c = mix(vec3(0.200, 0.075, 0.045), vec3(0.260, 0.110, 0.070), r2);
-  else if (r < 0.34) c = vec3(0.080, 0.112, 0.042);
-  vec2 e = min(f, s - f);
-  float gap = 1.0 - smoothstep(0.8, 1.8 + fw * 0.5, min(e.x * 1.6, e.y));
-  c = mix(c, vec3(0.058, 0.058, 0.056), gap * 0.85);
-  h = (1.0 - gap) * (1.0 + 2.0 * r2);
-  return mix(vec3(0.150, 0.150, 0.138), c, tdLod(15.0, fw));
+  vec2 fq = tdAxisFw(dir, grad);
+  float by = floor(q.y / 46.0);
+  float len = 52.0 + 26.0 * tdHash(vec2(by, id.x + 3.0));
+  float bx = floor((q.x + tdHash(vec2(by + 7.0, id.y)) * 40.0) / len);
+  vec2 f = vec2(q.x + tdHash(vec2(by + 7.0, id.y)) * 40.0 - bx * len, q.y - by * 46.0);
+  vec2 block = vec2(bx, by) + id * 23.0;
+  float br = tdHash(block + 0.5), side = step(23.0, f.y);
+  float wid = 6.5 + 6.0 * tdHash(block + vec2(side * 7.0, 31.0));
+  float unit = floor(f.x / wid), fx = f.x - unit * wid;
+  vec2 g = vec2(unit + side * 40.0, 0.0) + block * 3.0;
+  float r = tdHash(g + 0.5), r2 = tdHash(g + 71.0);
+  vec3 c = mix(vec3(0.150, 0.147, 0.138), vec3(0.262, 0.256, 0.240), r2);
+  if (r < 0.09) c = mix(vec3(0.070, 0.130, 0.215), vec3(0.100, 0.170, 0.250), r2);
+  else if (r < 0.15) c = mix(vec3(0.070, 0.150, 0.110), vec3(0.095, 0.180, 0.125), r2);
+  else if (r < 0.27) c = mix(vec3(0.185, 0.082, 0.054), vec3(0.235, 0.112, 0.076), r2);
+  // 看不清單棟時，保留各街廓的明暗與紅瓦比例的差異
+  vec3 mean = vec3(0.186, 0.177, 0.162) * mix(vec3(1.0), mix(vec3(1.10, 0.95, 0.86), vec3(1.02, 1.03, 1.02), br), tdLod(46.0, fw)) * (1.0 + (br - 0.5) * 0.26 * tdLod(46.0, fw));
+  float one = tdLod(wid, max(fq.x, fw * 0.5));
+  c = mix(mean, c, one * 0.85);
+  float park = step(0.93, br);
+  c = mix(c, vec3(0.076, 0.108, 0.042), park * tdLod(46.0, fw));
+  // 隔戶牆與防火巷的陰影
+  float gap = max(tdBand(min(fx, wid - fx), 0.35, fq.x) * 0.6, tdBand(abs(f.y - 23.0), 0.9, fq.y)) * (1.0 - park);
+  c = mix(c, vec3(0.062, 0.062, 0.060), gap * 0.8);
+  float avenue = max(tdBand(min(f.x, len - f.x), 2.2, fq.x), tdBand(min(f.y, 46.0 - f.y), 2.8, fq.y));
+  c = mix(c, vec3(0.094, 0.094, 0.092), avenue * 0.9);
+  h = (1.0 - max(gap, avenue)) * (1.0 - park) * (1.0 + 2.0 * r2) * one;
+  return mix(vec3(0.150, 0.147, 0.136), c, tdLod(30.0, fw));
 }
 `;
 
@@ -387,7 +402,7 @@ export const LAND_ALBEDO_GLSL = /* glsl */ `
       float h1 = 0.0, h2 = 0.0;
       float green = 2.2 * clamp((tdSat0.g - max(tdSat0.r, tdSat0.b)) / max(tdLum0, 0.02), 0.0, 0.5);
       if (roof < 0.999) g += tdTownGround(vTDWorld.xz, tdFwGrass, vec4(tdDx, tdDy), green, h1) * (1.0 - roof);
-      if (roof > 0.001) g += tdRoofs(vTDWorld.xz, tdFwGrass, h2) * roof;
+      if (roof > 0.001) g += tdRoofs(vTDWorld.xz, tdFwGrass, vec4(tdDx, tdDy), h2) * roof;
       lh = mix(h1, h2, roof);
       c = mix(far, g * pow(tone, 0.5), 0.80 * tdFadeMid * tdFlat);
     }

@@ -95,7 +95,9 @@
 
 道路、水系或電力線改版時，第 3～5 步要重做。
 
-從水壩步驟（`build_dams_v01.py`，輸出 `world_layout_v15.json` 與 v07 分塊）重新建置時，先移走 `public/world/world_layout_v16.json`：道路、離島道路與第 1 步在沒有 v16 時會改讀 v15，第 2 步再產生 v16。
+第 2 步之後另有地表分類（`build_landcover_v01.py`，輸出 v09 分塊與 `world_layout_v17.json`，見 [landcover-r6v.md](landcover-r6v.md)），第 3 步起讀取的是 v17。地面高度與 v16 相同，只改分類時不必重做第 3～5 步。
+
+從水壩步驟（`build_dams_v01.py`，輸出 `world_layout_v15.json` 與 v07 分塊）重新建置時，先移走 `public/world/world_layout_v17.json`：道路、離島道路與第 1 步會依序尋找 v17、v16、v15，第 2 步再產生 v16。
 
 ## 5. 檢查
 

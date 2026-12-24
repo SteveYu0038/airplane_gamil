@@ -117,10 +117,10 @@ test('日月潭：湖面平坦（不加地形細部起伏）', () => {
   });
 });
 
-test('畫面用地表分類：沙灘只留在海面附近，往內是防風林與農地；其他分類與主題島不變', () => {
+test('畫面用地表分類：沙灘只留在海面附近，往內是防風林；其他分類與主題島不變', () => {
   withWorld(() => {
     const n: Record<number, number> = {};
-    // 雲林沿海低地：資料整片標為沙灘
+    // 雲林沿海低地
     for (let x = -60000; x <= -50000; x += 100) {
       for (let z = 76000; z <= 86000; z += 100) {
         const raw = sampleLandcover(x, z);
@@ -132,8 +132,7 @@ test('畫面用地表分類：沙灘只留在海面附近，往內是防風林�
         n[c] = (n[c] ?? 0) + 1;
       }
     }
-    assert.ok(n[LANDCOVER.beach] > 0 && n[LANDCOVER.coastal] > 0 && n[LANDCOVER.farmland] > 0, JSON.stringify(n));
-    assert.ok(n[LANDCOVER.farmland] > n[LANDCOVER.beach], '寬闊低地大多不再是沙灘');
+    assert.ok(n[LANDCOVER.beach] > 0 && n[LANDCOVER.coastal] > 0, JSON.stringify(n));
     for (const r of getWorldRegions().filter((q) => q.id.startsWith('isl_'))) {
       const g = r;
       for (let i = 0; i < 400; i++) {
@@ -228,5 +227,61 @@ test('高雄港碼頭：岸線朝海、後線在陸地、碼頭面高於地形�
     }
     assert.equal(isInPortYard(port.x + 9000, port.z), false);
     assert.equal(touchesPort(port.x + 9000, port.z, port.x + 9600, port.z + 600), false);
+  });
+});
+
+test('地表分類依衛星判釋：盆地與平原是農地和城鎮，村落與河岸樹林在實際位置', () => {
+  withWorld(() => {
+    // 經緯度換算為遊戲座標（本島水平比例 0.5）
+    const at = (lat: number, lon: number): [number, number] => [(lon - 121.2328) * 50608, 1380 + (25.0777 - lat) * 55287];
+    /** 半徑 r 公尺內各分類的比例 */
+    const share = (lat: number, lon: number, r: number) => {
+      const [x0, z0] = at(lat, lon);
+      const n: Record<number, number> = {};
+      let all = 0;
+      for (let x = -r; x <= r; x += 50) {
+        for (let z = -r; z <= r; z += 50) {
+          if (x * x + z * z > r * r) continue;
+          const c = sampleLandcover(x0 + x, z0 + z);
+          n[c] = (n[c] ?? 0) + 1;
+          all++;
+        }
+      }
+      return (k: number) => (n[k] ?? 0) / all;
+    };
+    const puli = share(23.966, 120.968, 1500); // 埔里盆地，海拔約 450 公尺
+    assert.ok(puli(LANDCOVER.urban) > 0.2 && puli(LANDCOVER.forest) < 0.5, `埔里：市街 ${puli(LANDCOVER.urban)}、森林 ${puli(LANDCOVER.forest)}`);
+    const plain = share(23.85, 120.42, 4000); // 彰化平原南部
+    assert.ok(plain(LANDCOVER.farmland) > 0.5 && plain(LANDCOVER.urban) > 0.05, `彰化：農地 ${plain(LANDCOVER.farmland)}、市街 ${plain(LANDCOVER.urban)}`);
+    const taipei = share(25.045, 121.53, 2500);
+    assert.ok(taipei(LANDCOVER.urban) > 0.7, `臺北市區：市街 ${taipei(LANDCOVER.urban)}`);
+    const mountain = share(23.6, 121.1, 5000);
+    assert.ok(mountain(LANDCOVER.forest) + mountain(LANDCOVER.alpine) > 0.9, '中央山脈仍是森林與高山');
+  });
+});
+
+test('分類改變的坡地以最高位元保留原本的細部起伏：讀出的分類不含標記，起伏的有無依標記', () => {
+  withWorld(() => {
+    const tiles = fx.layout.terrain!.tiles;
+    // 高 60 公尺以上的格點，地面與網格高度不同（有細部起伏）的比例
+    const n: Record<string, [number, number]> = {};
+    for (const g of fx.tiles.values()) {
+      for (let k = 0; k < g.cover.length; k += 23) {
+        const c = g.cover[k] & 0x7f;
+        if (g.heights[k] < 60 || (c !== LANDCOVER.farmland && c !== LANDCOVER.forest)) continue;
+        const x = g.ox + (k % g.cols) * tiles.spacing_m;
+        const z = g.oz + Math.floor(k / g.cols) * tiles.spacing_m;
+        assert.equal(sampleLandcover(x, z), c);
+        const e = (n[`${c}${g.cover[k] >= 0x80 ? '標記' : ''}`] ??= [0, 0]);
+        e[1]++;
+        if (Math.abs(sampleTerrainHeight(x, z) - g.heights[k]) > 0.02) e[0]++;
+      }
+    }
+    const share = (key: string) => {
+      assert.ok(n[key]?.[1] > 100, `${key}：${n[key]}`);
+      return n[key][0] / n[key][1];
+    };
+    assert.ok(share(`${LANDCOVER.forest}`) > 0.9 && share(`${LANDCOVER.farmland}標記`) > 0.6, JSON.stringify(n));
+    assert.ok(share(`${LANDCOVER.farmland}`) < 0.1 && share(`${LANDCOVER.forest}標記`) < 0.1, JSON.stringify(n));
   });
 });

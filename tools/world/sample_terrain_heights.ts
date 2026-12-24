@@ -16,8 +16,8 @@ const [, , input, output, extra] = process.argv;
 const cols = extra === 'cover' ? 4 : 3;
 const base = new URL('../../public/world/', import.meta.url).href;
 globalThis.fetch = (async (url: string | URL) => {
-  // 廠區整平（build_plant_ground_v01.py，輸出 v16）之前，配置檔先用水壩步驟輸出的 v15
-  for (const file of [String(url), String(url).replace('world_layout_v16', 'world_layout_v15')]) {
+  // 重建時，廠區整平（v16）與地表分類（v17）之前的步驟使用當時已有的配置檔
+  for (const file of [String(url), String(url).replace('world_layout_v17', 'world_layout_v16'), String(url).replace('world_layout_v17', 'world_layout_v15')]) {
     try {
       return new Response(await readFile(new URL(file)));
     } catch {

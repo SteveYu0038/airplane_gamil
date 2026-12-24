@@ -4,6 +4,7 @@ import { LANDCOVER } from '../../sim/terrainData';
 import {
   SPECIES_COUNT,
   Species,
+  TREE_FLOOR_M,
   TROPIC_Z,
   VERTICAL_SCALE,
   WIND_LEAN_ROT,
@@ -16,6 +17,7 @@ import {
   scrubDensity,
   townTreeDensity,
   treeDensity,
+  treeFloor,
   type SiteSample,
 } from './vegetationRules';
 
@@ -34,6 +36,10 @@ test('植被密度：都市、機場、沙灘、海面與海平面附近一律�
     assert.equal(treeDensity(site({ cover })), 0, `cover ${cover}`);
   }
   assert.equal(treeDensity(site({ elevation: 1 })), 0);
+  // 本島沿海有大片高 0.6 公尺的低窪地：依分類長樹，海岸與離島仍為潮間帶以上
+  assert.ok(treeDensity(site({ elevation: 0.6, floor: treeFloor(LANDCOVER.forest, true) })) > 0);
+  assert.equal(treeFloor(LANDCOVER.forest, false), TREE_FLOOR_M);
+  assert.equal(treeFloor(LANDCOVER.coastal, true), TREE_FLOOR_M);
 });
 
 test('植被密度：茂密森林接近 1；影像不是綠色（崩塌、伐木、道路）時大幅降低', () => {

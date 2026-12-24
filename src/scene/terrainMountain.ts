@@ -163,7 +163,7 @@ float tdMtn = 0.0;
   tdLand.xyz *= flatW;
   float proc = clamp(vColor.a, 0.0, 1.0) * flatW;
   tdMtn = uMtnReady * (1.0 - clamp(max(max(tdLand.x, tdLand.y), max(tdLand.z, proc)), 0.0, 1.0)) * (1.0 - tdAir)
-    * (1.0 - step(0.2, vTDLand.w)) * smoothstep(0.4, 1.6, vTDWorld.y);
+    * (1.0 - step(0.2, vTDLand.w)) * smoothstep(0.1, 0.5, vTDWorld.y);
   tdMtn = smoothstep(0.30, 0.70, tdMtn);
 }
 #endif

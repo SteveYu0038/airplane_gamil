@@ -5,7 +5,7 @@
 輸出：src/sim/airfieldPlan.ts
 
 輸入都在 repo 內：
-  public/world/world_layout_v16.json                 機場位置、航向、跑道長寬
+  public/world/world_layout_v17.json                 機場位置、航向、跑道長寬
   tools/blender/data/airport_layout_*_osm.json       場站配置（OpenStreetMap，ODbL-1.0）
   public/world/roads/v06/、roads/islands_v02/        水面多邊形（圍籬避開河道、外環道路過河改為橋）
 
@@ -23,7 +23,7 @@ from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import linemerge, unary_union
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-LAYOUT = json.load(open(os.path.join(ROOT, 'public/world/world_layout_v16.json'), encoding='utf-8'))
+LAYOUT = json.load(open(os.path.join(ROOT, 'public/world/world_layout_v17.json'), encoding='utf-8'))
 DATA = os.path.join(ROOT, 'tools/blender/data')
 SITES = {'main': json.load(open(os.path.join(DATA, 'airport_layout_main_osm.json'), encoding='utf-8'))['main'],
          **{k: v for k, v in json.load(open(os.path.join(DATA, 'airport_layout_regional_osm.json'), encoding='utf-8')).items() if isinstance(v, dict)}}

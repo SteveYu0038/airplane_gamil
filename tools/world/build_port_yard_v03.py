@@ -27,7 +27,7 @@ from shapely.geometry import Polygon
 
 BLD, QUAYS, OUT, *ROADS = sys.argv[1:]
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
-L = json.load(open(os.path.join(OUT, 'world_layout_v16.json'), encoding='utf-8'))
+L = json.load(open(os.path.join(OUT, 'world_layout_v17.json'), encoding='utf-8'))
 PORT = 8
 SHED, BLOCK, TANK, SILO, BOXES, PILE, MAST, BUND = range(8)
 NAMES = ['倉庫廠房', '樓房', '油槽', '筒倉', '貨櫃堆', '散裝貨堆', '高桿燈', '防溢堤']
@@ -87,7 +87,7 @@ def cover(frame, xy):
     for k in set(zip(ix.tolist(), iz.tolist())):
         if k not in tiles:
             f = os.path.join(OUT, T['path'], f't_{k[0]}_{k[1]}.bin')
-            tiles[k] = np.fromfile(f, np.uint8)[n * n * 2:].reshape(n, n) if os.path.exists(f) else None
+            tiles[k] = np.fromfile(f, np.uint8)[n * n * 2:].reshape(n, n) & 0x7f if os.path.exists(f) else None
         if tiles[k] is None:
             continue
         s = (ix == k[0]) & (iz == k[1])

@@ -29,7 +29,7 @@ from shapely.ops import unary_union
 
 SRC, OUT = sys.argv[1:3]
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-L = json.load(open(os.path.join(OUT, 'world_layout_v16.json'), encoding='utf-8'))
+L = json.load(open(os.path.join(OUT, 'world_layout_v17.json'), encoding='utf-8'))
 SEA, PORT = 0, 8
 Q = 4                               # 0.25 m
 MIN_AREA_M2 = 500.0                 # 遊戲面積；更小的不做

@@ -178,7 +178,7 @@ export const TERRAIN_SEA_FILL = /* glsl */ `
 {
   vec3 a = diffuseColor.rgb;
   float sea = smoothstep(1.5, 2.2, a.b / (a.r + 1e-4)) * smoothstep(0.74, 0.92, a.b / (max(a.r, a.g) + 1e-4))
-    * smoothstep(0.5, 1.2, vTDWorld.y) * (1.0 - smoothstep(30.0, 45.0, vTDWorld.y));
+    * smoothstep(0.2, 0.55, vTDWorld.y) * (1.0 - smoothstep(30.0, 45.0, vTDWorld.y));
   if (sea > 0.003) {
     vec2 p = mat2(0.829, 0.559, -0.559, 0.829) * vTDWorld.xz;
     float n = tdNoise(p / 73.0 + 19.0) * 0.6 + tdNoise(p / 21.0 + 5.0) * 0.4;
