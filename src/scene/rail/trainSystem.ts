@@ -7,6 +7,7 @@ import type { BenchPlanner } from '../roads/roadBench';
 import { MAIN_DIR } from '../roads/roadData';
 import { isRailway, type RoadLine } from '../roads/roadTiles';
 import { ROAD_LIFT_M, ROAD_LIFT_PER_M, createContactMaterial } from '../roads/trafficMaterials';
+import { CLEAR_S, type PassWindow } from './crossingTiming';
 import { CONTACT_Y } from './mastMesh';
 import { LegPath, RailPath, type RailPoint } from './trainPath';
 import { LIVERIES, TRAIN_POSE_GLSL, createCarMaterial, createPantographMaterial, createTrainLightMaterial } from './trainMaterial';
@@ -54,6 +55,13 @@ interface Tile {
   bench?: BenchPlanner;
   skip?: (x: number, z: number) => boolean;
   refs: LegRef[];
+}
+
+/** 路線上 s 處的通過時段，以系統時鐘計 */
+function passWindow({ route, table, headway, offset }: Pick<RouteState, 'route' | 'table' | 'headway' | 'offset'>, s: number, warn: number): PassWindow {
+  const length = Math.max(...route.trains.map((t) => TRAIN_SPECS[t].cars * TRAIN_SPECS[t].pitch));
+  const from = table.reach(s) - warn;
+  return { from: from - offset, headway, hold: table.reach(s + length) + CLEAR_S - from };
 }
 
 const boxDistance = (r: WorldRect, x: number, z: number): number => Math.hypot(Math.max(0, r.minX - x, x - r.maxX), Math.max(0, r.minZ - z, z - r.maxZ));
@@ -230,6 +238,26 @@ export class TrainSystem {
   /** 地形換細節層級：軌道高度要重算 */
   markDirty(r: WorldRect): void {
     for (const t of this.tiles.values()) for (const ref of t.refs) if (ref.state.path.paths[ref.leg] && r.maxX >= ref.box.minX && r.minX <= ref.box.maxX && r.maxZ >= ref.box.minZ && r.minZ <= ref.box.maxZ) ref.dirty = true;
+  }
+
+  /** 列車路線是否已載入（或確定讀不到） */
+  get settled(): boolean {
+    return this.state === 'ready' || this.state === 'error';
+  }
+  get clock(): number {
+    return this.time;
+  }
+
+  /** 經過某條線 s 處的列車：由到達前 warn 秒到車尾離開 */
+  passes(key: string, line: number, s: number, lineM: number, warn: number): PassWindow[] {
+    const out: PassWindow[] = [];
+    for (const { state, leg } of this.legsAt.get(key) ?? []) {
+      const l = state.route.legs[leg];
+      const at = (l.back ? lineM - s : s) - l.skip;
+      if (l.line !== line || at < 0 || at > l.length) continue;
+      out.push(passWindow(state, l.from + at, warn));
+    }
+    return out;
   }
 
   getStats(): { routes: number; cars: number; pending: number } {

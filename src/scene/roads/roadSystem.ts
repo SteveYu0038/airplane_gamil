@@ -28,6 +28,9 @@ import { deckProfile, lineDistances } from './bridgeMesh';
 import { JunctionPlanner, TRIMS } from './roadJunctions';
 import { BOX_M, STOP_FROM_M, STOP_LINE_M, SignalPlanner, ZEBRA_FROM_M, ZEBRA_M } from './signalPlan';
 import { SignalSystem } from './signalSystem';
+import { crossingLevels } from '../rail/crossingLevels';
+import { CrossingPlanner, clearSignals } from '../rail/crossingPlan';
+import { CrossingSystem } from '../rail/crossingSystem';
 import { OverheadSystem } from '../rail/overheadSystem';
 import type { StationSites } from '../rail/stationData';
 import { StationSystem } from '../rail/stationSystem';
@@ -104,6 +107,9 @@ export interface RoadStats {
   /** 目前顯示的車站與三角面 */
   stations: number;
   stationTriangles: number;
+  /** 已配置的平交道與其中關閉中的數量 */
+  crossings: number;
+  crossingsClosed: number;
   /** 累計建置耗時（ms） */
   buildMs: number;
 }
@@ -135,6 +141,7 @@ interface TileState {
   bench: BenchPlanner | null;
   /** 號誌路口 */
   signals: SignalPlanner | null;
+  crossings: CrossingPlanner | null;
   meshes: Record<Tier, TileMeshes | null>;
   dirty: Record<Tier, boolean>;
   builtAt: Record<Tier, number>;
@@ -191,6 +198,8 @@ const RAIL_BUDGET_MS = 1;
 /** 列車的顯示距離為車流的兩倍（車身長得多），不超過主要道路的顯示距離；車站的比例；電車線桿的比例與上限（m） */
 const TRAIN_SHARE = 2;
 const STATION_SHARE = 1.6;
+/** 平交道鋪面的顯示距離相對於車輛 */
+const CROSSING_SHARE = 0.8;
 const MAST_SHARE = 0.75;
 const MAST_MAX_M = 2600;
 
@@ -685,6 +694,7 @@ export class RoadSystem implements TreeObstacles {
   private readonly trains: TrainSystem;
   private readonly overhead: OverheadSystem;
   private readonly stations: StationSystem | null;
+  private readonly crossings: CrossingSystem;
   private disposed = false;
 
   constructor(
@@ -703,6 +713,9 @@ export class RoadSystem implements TreeObstacles {
     this.stations = sites ? new StationSystem(sites, (x, z) => this.groundAt(x, z)) : null;
     this.group.add(this.bridges.group, this.lamps.group, this.traffic.group, this.signals.group, this.trains.group, this.overhead.group);
     if (this.stations) this.group.add(this.stations.group);
+    this.crossings = new CrossingSystem((x, z) => this.groundAt(x, z), this.trains, sites ? (x, z) => sites.onPlatform(x, z) : undefined);
+    this.group.add(this.crossings.group);
+    this.traffic.gate = (key, i) => this.crossings.closed(key, i);
     terrain.onSurfaceChanged((r) => {
       this.bridges.markDirty(r);
       this.lamps.markDirty(r);
@@ -711,6 +724,7 @@ export class RoadSystem implements TreeObstacles {
       this.trains.markDirty(r);
       this.overhead.markDirty(r);
       this.stations?.markDirty(r);
+      this.crossings.markDirty(r);
       for (const t of this.tiles.values()) {
         if (r.maxX < t.rect.minX || r.minX > t.rect.maxX || r.maxZ < t.rect.minZ || r.minZ > t.rect.maxZ) continue;
         t.bench?.reset(r);
@@ -761,6 +775,7 @@ export class RoadSystem implements TreeObstacles {
     this.overhead.setDistance(settings.enabled ? Math.min(MAST_MAX_M, trafficM * MAST_SHARE) : 0);
     // 車站是固定的建築：沒有車流的低畫質也在橋梁的距離內顯示
     this.stations?.setDistance(settings.enabled ? Math.min(farM, Math.max(settings.bridgesM, trafficM * STATION_SHARE)) : 0);
+    this.crossings.setDistance(settings.enabled ? Math.min(farM, trafficM * CROSSING_SHARE) : 0, settings.lampsM);
     this.scanTimer = 0;
   }
 
@@ -784,7 +799,8 @@ export class RoadSystem implements TreeObstacles {
     const r = this.trains.getStats();
     const o = this.overhead.getStats();
     const h = this.stations?.getStats() ?? { stations: 0, triangles: 0, pending: 0 };
-    return { tilesLoaded: loaded, meshes, pendingBuilds: planning + this.jobs.length + b.pending + l.pending + c.pending + g.pending + r.pending + o.pending + h.pending, bridgeCells: b.cells, bridgeTriangles: b.triangles, lamps: l.lamps, lampPoles: l.poles, cars: c.cars, carModels: c.near, signals: g.signals, signalPosts: g.posts, trainCars: r.cars, masts: o.masts, railWires: o.wires, stations: h.stations, stationTriangles: h.triangles, buildMs: Math.round(this.buildMs) };
+    const x = this.crossings.getStats();
+    return { tilesLoaded: loaded, meshes, pendingBuilds: planning + this.jobs.length + b.pending + l.pending + c.pending + g.pending + r.pending + o.pending + h.pending + x.pending, bridgeCells: b.cells, bridgeTriangles: b.triangles, lamps: l.lamps, lampPoles: l.poles, cars: c.cars, carModels: c.near, signals: g.signals, signalPosts: g.posts, trainCars: r.cars, masts: o.masts, railWires: o.wires, stations: h.stations, stationTriangles: h.triangles, crossings: x.crossings, crossingsClosed: x.closed, buildMs: Math.round(this.buildMs) };
   }
 
   private tileAt(x: number, z: number): TileState | undefined {
@@ -844,6 +860,7 @@ export class RoadSystem implements TreeObstacles {
     // 桿位要避開月台：車站資料到了才開始配置
     this.overhead.update(cam, dt, this.sites?.waiting ? 0 : rail);
     this.stations?.update(cam, dt, rail);
+    this.crossings.update(cam, dt, this.sites?.waiting ? 0 : rail);
   }
 
   private loadManifest(): void {
@@ -875,6 +892,7 @@ export class RoadSystem implements TreeObstacles {
           junctions: null,
           ways: null,
           signals: null,
+          crossings: null,
           dark: null,
           bench: null,
           meshes: { a: null, b: null, c: null },
@@ -908,6 +926,7 @@ export class RoadSystem implements TreeObstacles {
         t.junctions = new JunctionPlanner(data.lines);
         t.ways = new CarriagewayFinder(data.lines);
         t.signals = new SignalPlanner(data.lines, data.signals ?? []);
+        t.crossings = new CrossingPlanner(data.lines);
         t.status = 'planning';
         // 機場場站與主機場平台不鋪路：分塊 6 km 內有機場才逐點檢查（省下大部分呼叫）
         t.nearAirport = rectDistance(t.rect, 0, RUNWAY_CONFIG.centerZ) < 6000 || getAirports().some((a) => rectDistance(t.rect, a.x, a.z) < 6000);
@@ -931,6 +950,7 @@ export class RoadSystem implements TreeObstacles {
           t.junctions = null;
           t.ways = null;
           t.signals = null;
+          t.crossings = null;
           t.dark = null;
           t.bench = null;
           t.status = 'idle';
@@ -941,6 +961,7 @@ export class RoadSystem implements TreeObstacles {
           this.trains.removeTile(t.key);
           this.overhead.removeTile(t.key);
           this.stations?.removeTile(t.key);
+          this.crossings.removeTile(t.key);
         }
         continue;
       }
@@ -992,8 +1013,10 @@ export class RoadSystem implements TreeObstacles {
     const planning = [...this.tiles.values()].filter((t) => t.status === 'planning');
     if (planning.length > 1) planning.sort((a, b) => rectDistance(a.rect, _cam.x, _cam.z) - rectDistance(b.rect, _cam.x, _cam.z));
     for (const t of planning) {
-      if (!t.ways!.step(late) || !t.junctions!.step(late) || !t.signals!.step(late)) return false;
+      if (!t.ways!.step(late) || !t.junctions!.step(late) || !t.signals!.step(late) || !t.crossings!.step(late)) return false;
       const { lines } = t.data!;
+      clearSignals(t.crossings!.crossings, t.signals!.junctions, lines);
+      t.bench!.adjuster = crossingLevels(t.crossings!.crossings, lines, (x, z) => this.groundAt(x, z));
       t.status = 'ready';
       this.scanTimer = 0;
       const { approaches, trims } = t.junctions!.plan!;
@@ -1001,11 +1024,12 @@ export class RoadSystem implements TreeObstacles {
       this.bridges.addTile(t.key, t.rect, t.data!, approaches.map((i) => lines[i]), t.bench!, skip);
       this.lamps.addTile(t.key, t.rect, lines, trims, t.dark!, skip, t.bench!);
       const planner = t.junctions!;
-      this.traffic.addTile(t.key, t.rect, lines, (id, atEnd) => planner.onward(id, atEnd), t.dark!, skip, t.bench!);
+      this.traffic.addTile(t.key, t.rect, lines, (id, atEnd) => planner.onward(id, atEnd), t.dark!, skip, t.bench!, t.crossings!.crossings);
       this.signals.addTile(t.key, t.rect, lines, t.signals!.junctions, skip, t.bench!);
       this.trains.addTile(t.key, lines, skip, t.bench!);
       this.overhead.addTile(t.key, t.rect, lines, skip, t.bench!);
       this.stations?.addTile(t.key, t.rect, lines, t.bench!);
+      this.crossings.addTile(t.key, t.rect, lines, t.crossings!.crossings, skip, t.bench!);
     }
     return true;
   }
@@ -1070,7 +1094,7 @@ export class RoadSystem implements TreeObstacles {
             : skipAt;
         // 坡地上的道路取水平的路基高度，其餘貼地
         const at = level ? (x: number, z: number, t: number) => level.edge(t * level.total, height(x, z)) : height;
-        buildRibbon(sink, ln.pts, level ? (s) => level.width(s) : style.widthM, ln.kind, WATER_STEP_M, at, { skip: skipLine, drape: true, joint: ln.joint, gridM: water ? 0 : TERRAIN_GRID_M, gridAt: this.terrain.gridOrigin(ln.pts[0], ln.pts[1]), ...light });
+        buildRibbon(sink, ln.pts, level ? (s) => level.width(s) : style.widthM, ln.kind, WATER_STEP_M, at, { skip: skipLine, drape: true, joint: ln.joint, stops: level?.stops(), gridM: water ? 0 : TERRAIN_GRID_M, gridAt: this.terrain.gridOrigin(ln.pts[0], ln.pts[1]), ...light });
       }
       if (style.group === 'road') {
         const [a, b] = ln.signals ?? [];
@@ -1199,6 +1223,7 @@ export class RoadSystem implements TreeObstacles {
     this.trains.dispose();
     this.overhead.dispose();
     this.stations?.dispose();
+    this.crossings.dispose();
     this.roadMat.dispose();
     this.waterMat.dispose();
   }

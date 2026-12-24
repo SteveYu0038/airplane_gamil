@@ -333,7 +333,7 @@ const A350_COCKPIT_LAMPS: readonly CockpitLamp[] = [
 
 /** A350 機翼網格（含操縱面、翼尖小翼與翼尖燈罩），機翼彎曲用 */
 const A350_WING_MESH =
-  /^SLX_A350_(Wing|Winglet|Winglet_Star|Aileron|DroopNose|DroopPanel|FlapFairings|Flap_(In|Out)|Slat_\d+|Spoiler_\d+|NavLens|NavLight|StrobeLight)_[LR]$/;
+  /^SLX_A350_(Wing|Winglet|Winglet_Star|Aileron|DroopNose|DroopPanel|FlapFairings|Flap_(In|Out)|Slat_\d+|Spoiler_\d+|NavLens|NavLight|StrobeLight)_[LR](_Edge)?$/;
 
 function bindStarluxA350Model(scene: THREE.Group, config: AircraftConfig): AirbusModel {
   const missing: string[] = [];

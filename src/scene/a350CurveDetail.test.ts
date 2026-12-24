@@ -16,8 +16,13 @@ test('垂直尾翼前緣半公尺內至少 9 點，近看不成折面', async ()
 
 test('水平尾翼剖面每圈至少 45 點（v36 為 31 點），左右相同', async () => {
   const read = await model;
+  // v61 起前緣金屬蒙皮是獨立零件，剖面要合併計算
   const count = (side: 'L' | 'R') =>
-    distinct(read(`SLX_A350_Horizontal_Tail_${side}`).filter((p) => Math.abs(Math.abs(p[0]) - 3.06) < 0.01));
+    distinct(
+      ['', '_Edge']
+        .flatMap((part) => read(`SLX_A350_Horizontal_Tail_${side}${part}`))
+        .filter((p) => Math.abs(Math.abs(p[0]) - 3.06) < 0.01)
+    );
   assert.ok(count('L') >= 45, `左 ${count('L')} 點`);
   assert.equal(count('L'), count('R'));
 });

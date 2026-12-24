@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { WorldRect } from '../../sim/terrainData';
 import { nightUniforms } from '../night/nightLights';
+import type { Crossing } from '../rail/crossingPlan';
 import { lineSurface } from './lineSurface';
 import type { BenchPlanner } from './roadBench';
 import { DARK_LIT, type DarkGrid } from './roadLight';
@@ -20,8 +21,9 @@ import {
   type TileUniforms,
   type TrafficUniforms,
 } from './trafficMaterials';
-import { FLOW_WRAP, flowAt, type FlowPoint } from './signalFlow';
-import { SIGNAL_CYCLE_S } from './signalPlan';
+import { HoldFlow, type HoldLane, type HoldSource } from './crossingFlow';
+import { CAR_GAP_M, FLOW_WRAP, SCOOTER_GAP_M, flowAt, type FlowPoint } from './signalFlow';
+import { SIGNAL_CYCLE_S, stopOffset } from './signalPlan';
 import {
   CAR_STRIDE,
   CYCLE_S,
@@ -30,6 +32,7 @@ import {
   PATH_STRIDE,
   ROUTE_MIN_M,
   RouteChainer,
+  VEHICLE,
   VEHICLE_SIZE,
   carAt,
   carPose,
@@ -82,6 +85,13 @@ interface RouteState {
   tableRows: number;
   /** 需要畫到哪個程度：0＝投影、1＝車身、2＝只有車燈 */
   rank: number;
+  /** 經過平交道的車道；空陣列＝路線上沒有平交道 */
+  lanes: HoldLane[];
+  holds: HoldFlow | null;
+  /** 沿線最大的相對車流密度 */
+  peak: number;
+  /** 第一輛車在分塊緩衝中的編號；−1＝沒有送到顯示卡 */
+  first: number;
   dirty: boolean;
   builtAt: number;
 }
@@ -95,6 +105,7 @@ interface Tile {
   bench?: BenchPlanner;
   skip?: (x: number, z: number) => boolean;
   chainer: RouteChainer;
+  crossings: readonly Crossing[];
   routes: RouteState[] | null;
   path: Float32Array;
   /** 號誌車道的時間表格（每列 TABLE_ROW 個數），依路線分配整列 */
@@ -107,6 +118,9 @@ interface Tile {
   /** 路線的內容改變（高度重算、車輛重排），要重新送出 */
   stale: boolean;
 }
+/** 平交道的狀態（CrossingSystem）：分塊內第 i 處是否要停車 */
+export type CrossingGate = (key: string, i: number) => boolean;
+
 /** 一個分塊在顯示卡上的物件 */
 interface TileView {
   tex: THREE.DataTexture;
@@ -116,6 +130,8 @@ interface TileView {
   beams: THREE.Mesh;
   lights: THREE.Points;
   buffer: THREE.InstancedInterleavedBuffer | null;
+  /** 每輛車落後原本位置的距離（crossingFlow.ts）；負值表示正在煞車 */
+  lag: THREE.InstancedBufferAttribute | null;
   /** 要投影的車輛數（排在緩衝最前面） */
   casters: number;
   materials: THREE.Material[];
@@ -155,6 +171,71 @@ function createLampGeometry(): THREE.InstancedBufferGeometry {
   const g = new THREE.InstancedBufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, 0, 0.5, 0.5, 0, 0.5, -0.5, 0, -0.5, 0.5, 0, -0.5], 3));
   return g;
+}
+
+/** 路口與後方軌道之間短於此距離時停不下車（m） */
+const BEYOND_M = 14;
+
+/** 路線上各號誌路口的停止位置與路口中心（沿行車方向的距離）：順向、反向 */
+function signalStops(legs: readonly RouteLeg[], lines: readonly RoadLine[], scooter: boolean): [Array<{ stop: number; node: number }>, Array<{ stop: number; node: number }>] {
+  const out: ReturnType<typeof signalStops> = [[], []];
+  const total = routeTotal(legs, lines);
+  let from = 0;
+  for (const { line, back } of legs) {
+    const to = from + routeTotal([{ line, back }], lines);
+    const { signals } = lines[line];
+    // 順向由這條線的末端進入路口、反向由起點進入
+    const [exit, entry] = [signals?.[back ? 0 : 1], signals?.[back ? 1 : 0]];
+    if (exit?.marks) out[0].push({ node: to, stop: to - exit.base - stopOffset(exit.marks, scooter) });
+    if (entry?.marks) out[1].push({ node: total - from, stop: total - from - entry.base - stopOffset(entry.marks, scooter) });
+    from = to;
+  }
+  return out;
+}
+
+/** 路線經過的平交道：依行車方向與車道分組 */
+export function crossingLanes(legs: readonly RouteLeg[], lines: readonly RoadLine[], crossings: readonly Crossing[], cars: ArrayLike<number>): HoldLane[] {
+  if (!crossings.length) return [];
+  const total = routeTotal(legs, lines);
+  /** 順向、反向的停止線；汽車與機車在路口的停止位置不同 */
+  const stops: Array<HoldLane['stops']> = [[], [], [], []];
+  const signals = [false, true].map((scooter) => signalStops(legs, lines, scooter));
+  const add = (back: boolean, s: number, crossing: number): void => {
+    signals.forEach((list, k) => {
+      // 軌道就在號誌路口內或緊接在後：停在路口的停止線，不停在路口中央
+      const near = list[back ? 1 : 0].filter((q) => q.stop < s && q.node > s - BEYOND_M);
+      stops[k * 2 + (back ? 1 : 0)].push({ s: near.length ? Math.max(...near.map((q) => q.stop)) : s, crossing });
+    });
+  };
+  crossings.forEach((c, id) => {
+    let from = 0;
+    for (const { line, back } of legs) {
+      const r = c.roads.find((q) => q.line === line);
+      const len = routeTotal([{ line, back }], lines);
+      if (r) {
+        const at = from + (back ? len - r.s : r.s);
+        const along = r.ahead !== back ? 1 : -1;
+        for (const { dir, stop } of c.approaches) {
+          const s = at + (stop - r.u) * along;
+          add(dir * along < 0, dir * along > 0 ? s : total - s, id);
+        }
+        break;
+      }
+      from += len;
+    }
+  });
+  const out = new Map<string, HoldLane>();
+  for (let i = 0; i < cars.length; i += CAR_STRIDE) {
+    const ahead = cars[i + 1] > 0;
+    const scooter = cars[i + 4] === VEHICLE.scooter;
+    const list = stops[(scooter ? 2 : 0) + (ahead ? 0 : 1)];
+    if (!list.length) continue;
+    const key = `${ahead}${scooter ? 's' : Math.round(cars[i + 2] * 4)}`;
+    let lane = out.get(key);
+    if (!lane) out.set(key, (lane = { stops: list, cars: [], gapM: scooter ? SCOOTER_GAP_M : CAR_GAP_M }));
+    lane.cars.push({ index: i / CAR_STRIDE, length: VEHICLE_SIZE[cars[i + 4]][0] });
+  }
+  return [...out.values()];
 }
 
 const _size = new THREE.Vector2();
@@ -202,6 +283,9 @@ export class TrafficSystem {
     );
   }
 
+  /** 平交道的狀態由外部提供 */
+  gate: CrossingGate | null = null;
+
   /** bodyM：車輛的顯示距離；lightM：夜間車燈的顯示距離 */
   setDistance(bodyM: number, lightM: number): void {
     this.bodyM = bodyM;
@@ -213,7 +297,7 @@ export class TrafficSystem {
     this.scanTimer = 0;
   }
 
-  addTile(key: string, rect: WorldRect, lines: readonly RoadLine[], onward: Onward, dark: DarkGrid, skip?: (x: number, z: number) => boolean, bench?: BenchPlanner): void {
+  addTile(key: string, rect: WorldRect, lines: readonly RoadLine[], onward: Onward, dark: DarkGrid, skip?: (x: number, z: number) => boolean, bench?: BenchPlanner, crossings: readonly Crossing[] = []): void {
     this.tiles.set(key, {
       key,
       rect,
@@ -224,6 +308,7 @@ export class TrafficSystem {
       bench,
       skip,
       chainer: new RouteChainer(lines, onward),
+      crossings,
       routes: null,
       path: new Float32Array(0),
       table: new Float32Array(TABLE_ROW),
@@ -279,7 +364,61 @@ export class TrafficSystem {
       this.scanTimer = 0.5;
       this.scan(cam);
     }
+    this.hold(dt);
     this.updateNear(cam);
+  }
+
+  /** 平交道關閉時停等的車輛 */
+  private hold(dt: number): void {
+    const { gate } = this;
+    if (!gate || dt <= 0) return;
+    const time = this.uniforms.uTime.value;
+    const flow = this.uniforms.uFlow.value;
+    const { x: cycle, y: second } = this.clock.value;
+    for (const t of this.tiles.values()) {
+      const lag = t.view?.lag;
+      for (const state of t.shown) {
+        const { cars, route, lanes, holds } = state;
+        if (!cars || !holds || !lanes.length) continue;
+        const was = holds.active;
+        if (!was && !lanes.some((l) => l.stops.some((q) => gate(t.key, q.crossing)))) continue;
+        const code = (i: number) => Math.abs(cars[i * CAR_STRIDE + 1]) - FLOW_CODE;
+        const table = (i: number, back: number): number => {
+          const c = code(i);
+          const s = second - back;
+          return flowAt(t.table, cars[i * CAR_STRIDE], c % 16, Math.floor(c / 16), s < 0 ? (cycle + FLOW_WRAP - 1) % FLOW_WRAP : cycle, s < 0 ? s + SIGNAL_CYCLE_S : s, _flow).s;
+        };
+        const source: HoldSource = {
+          at: (i) => {
+            if (code(i) >= 0) return table(i, 0);
+            const v = cars[i * CAR_STRIDE + 1];
+            const s = carAt(cars[i * CAR_STRIDE], v, route.total, time);
+            return v > 0 ? s : route.total - s;
+          },
+          free: (i) => (code(i) >= 0 ? Math.max(0, Math.min(35, (table(i, 0) - table(i, dt)) / dt)) : Math.abs(cars[i * CAR_STRIDE + 1])),
+          shown: (i) => cars[i * CAR_STRIDE + 3] <= state.peak * flow,
+          loops: (i) => code(i) < 0,
+          closed: (c) => gate(t.key, c),
+        };
+        holds.active = false;
+        for (const l of lanes) holds.step(l, route.total, dt, source);
+        if (!lag || state.first < 0) continue;
+        const n = holds.lag.length;
+        this.writeLag(lag, state);
+        lag.addUpdateRange(state.first, n);
+        lag.needsUpdate = true;
+      }
+    }
+  }
+
+  private writeLag(out: THREE.InstancedBufferAttribute, { first, holds, gpu }: RouteState): void {
+    const a = out.array as Float32Array;
+    if (!holds) {
+      a.fill(0, first, first + gpu.length / GPU_STRIDE);
+      return;
+    }
+    const { lag, braking } = holds;
+    for (let i = 0; i < lag.length; i++) a[first + i] = braking[i] ? -lag[i] - 1e-3 : lag[i];
   }
 
   /** 目前需要的距離：白天只看得到車身，夜間還有車燈 */
@@ -366,7 +505,7 @@ export class TrafficSystem {
         }
       }
       const n = Math.ceil(total / PATH_STEP_M);
-      t.routes.push({ route: { offset, n, total, kind: t.lines[legs[0].line].kind, lanes: routeLanes(legs, t.lines) }, legs, box, lit: 0, cars: null, gpu: new Float32Array(0), tableRow: 0, tableRows: 0, rank: 2, dirty: false, builtAt: -1e9 });
+      t.routes.push({ route: { offset, n, total, kind: t.lines[legs[0].line].kind, lanes: routeLanes(legs, t.lines) }, legs, box, lit: 0, cars: null, gpu: new Float32Array(0), tableRow: 0, tableRows: 0, rank: 2, lanes: [], holds: null, first: -1, peak: 1, dirty: false, builtAt: -1e9 });
       offset += n + 1;
     }
     t.path = new Float32Array(Math.max(1, Math.ceil(offset / PATH_TEX_W)) * PATH_TEX_W * PATH_STRIDE);
@@ -399,6 +538,9 @@ export class TrafficSystem {
     const tables: Float32Array[] = [];
     placeCars(out, route, most, dark / (route.n + 1), Math.round(state.box.minX * 7 + state.box.minZ * 13) + route.offset, routeStops(legs, t.lines), tables);
     state.cars = new Float32Array(out);
+    state.peak = most;
+    state.lanes = crossingLanes(legs, t.lines, t.crossings, state.cars);
+    state.holds = state.lanes.length ? new HoldFlow(out.length / CAR_STRIDE) : null;
     this.storeTable(t, state, tables);
     state.gpu = this.pack(state);
     t.stale = true;
@@ -530,7 +672,7 @@ export class TrafficSystem {
       const h = target ? target.height : renderer.getDrawingBufferSize(_size).y;
       this.uniforms.uPx.value = 2 / ((camera as THREE.PerspectiveCamera).projectionMatrix.elements[5] * Math.max(1, h));
     };
-    t.view = { tex, table, far, contact, beams, lights, buffer: null, casters: 0, materials: Object.values(mats) };
+    t.view = { tex, table, far, contact, beams, lights, buffer: null, lag: null, casters: 0, materials: Object.values(mats) };
     return t.view;
   }
 
@@ -558,13 +700,22 @@ export class TrafficSystem {
         g.setAttribute('aTint', new THREE.InterleavedBufferAttribute(buffer, 4, 12));
       }
       view.buffer = buffer;
+      view.lag = new THREE.InstancedBufferAttribute(new Float32Array(buffer.count), 1).setUsage(THREE.DynamicDrawUsage);
+      for (const g of geos) g.setAttribute('aLag', view.lag);
     }
     const out = view.buffer.array as Float32Array;
     let o = 0;
-    for (const { gpu } of order) {
-      out.set(gpu, o);
-      o += gpu.length;
+    for (const s of t.routes ?? []) s.first = -1;
+    const lag = view.lag!;
+    for (const s of order) {
+      s.first = o / GPU_STRIDE;
+      out.set(s.gpu, o);
+      this.writeLag(lag, s);
+      o += s.gpu.length;
     }
+    lag.clearUpdateRanges();
+    if (n) lag.addUpdateRange(0, n);
+    lag.needsUpdate = n > 0;
     view.buffer.clearUpdateRanges();
     if (o) view.buffer.addUpdateRange(0, o);
     view.buffer.needsUpdate = o > 0;
@@ -585,19 +736,22 @@ export class TrafficSystem {
       if (!t.shown.size || rectDistance(t.rect, cam.x, cam.z) > range) continue;
       const [cx, cz] = [cam.x - t.ox, cam.z - t.oz];
       for (const state of t.shown) {
-        const { route, box, cars, lit } = state;
+        const { route, box, cars, lit, holds } = state;
         if (!cars || rectDistance(box, cam.x, cam.z) > range) continue;
         const step = route.total / route.n;
         for (let i = 0; i < cars.length; i += CAR_STRIDE) {
           const code = Math.abs(cars[i + 1]) - FLOW_CODE;
           let s: number;
           let brake = false;
+          const late = holds ? holds.lag[i / CAR_STRIDE] : 0;
           if (code >= 0) {
             flowAt(t.table, cars[i], code % 16, Math.floor(code / 16), cycle, second, _flow);
-            if (_flow.s <= 0 || _flow.s >= route.total) continue;
-            s = cars[i + 1] < 0 ? route.total - _flow.s : _flow.s;
+            const at = _flow.s - late;
+            if (at <= 0 || at >= route.total) continue;
+            s = cars[i + 1] < 0 ? route.total - at : at;
             brake = _flow.brake;
-          } else s = carAt(cars[i], cars[i + 1], route.total, time);
+          } else s = carAt(cars[i] - Math.sign(cars[i + 1]) * late, cars[i + 1], route.total, time);
+          if (late > 0) brake = holds!.braking[i / CAR_STRIDE] > 0;
           // 先以最近的取樣點粗篩
           const k = (route.offset + Math.round(s / step)) * PATH_STRIDE;
           const [ex, ey, ez] = [t.path[k] - cx, t.path[k + 1] - cam.y, t.path[k + 2] - cz];
