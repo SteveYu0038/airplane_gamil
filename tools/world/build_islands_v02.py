@@ -31,7 +31,9 @@ ROADS, WATER, BUILDINGS, OUT = sys.argv[1:5]
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 OUT_DIR = os.path.join(OUT, 'roads', 'islands_v02')
 os.makedirs(OUT_DIR, exist_ok=True)
-L = json.load(open(os.path.join(OUT, 'world_layout_v16.json'), encoding='utf-8'))
+# 廠區整平（build_plant_ground_v01.py，輸出 v16）之前先讀水壩步驟輸出的 v15
+LAYOUT_FILE = next(p for p in (os.path.join(OUT, f'world_layout_{v}.json') for v in ('v16', 'v15')) if os.path.exists(p))
+L = json.load(open(LAYOUT_FILE, encoding='utf-8'))
 M3 = json.load(open(os.path.join(OUT, 'roads', 'v06', 'manifest.json'), encoding='utf-8'))
 OX, OZ, TS = M3['origin_x'], M3['origin_z'], M3['tile_size_m']
 

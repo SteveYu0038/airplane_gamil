@@ -95,6 +95,8 @@
 
 道路、水系或電力線改版時，第 3～5 步要重做。
 
+從水壩步驟（`build_dams_v01.py`，輸出 `world_layout_v15.json` 與 v07 分塊）重新建置時，先移走 `public/world/world_layout_v16.json`：道路、離島道路與第 1 步在沒有 v16 時會改讀 v15，第 2 步再產生 v16。
+
 ## 5. 檢查
 
 - 單元測試新增 8 項（`src/scene/power/plants.test.ts`）：資料完整性、主要電廠的煙囪數量與高度、設施落在平台上、道路不穿過設施、設施不重疊、網格面向與尺寸。

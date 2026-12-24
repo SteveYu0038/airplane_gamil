@@ -36,7 +36,9 @@ GROUND = sys.argv[5:] == ['ground']
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 PLANTS = json.load(open(os.path.join(HERE, 'data', 'power_plants_v01.json'), encoding='utf-8'))['plants']
-L = json.load(open(os.path.join(OUT, 'world_layout_v16.json'), encoding='utf-8'))
+# 廠區整平（build_plant_ground_v01.py，輸出 v16）之前先讀水壩步驟輸出的 v15
+LAYOUT_FILE = next(p for p in (os.path.join(OUT, f'world_layout_{v}.json') for v in ('v16', 'v15')) if os.path.exists(p))
+L = json.load(open(LAYOUT_FILE, encoding='utf-8'))
 WIDTH = {1: 11, 2: 10, 3: 10, 4: 8, 5: 6.5, 6: 4.5, 7: 4, 10: 5, 11: 4, 20: 16, 21: 8, 22: 5}
 # 設施種類，與 src/scene/power/siteData.ts、plantData.ts 一致
 SHED, BLOCK, TANK, SILO, PILE, MAST, BUND, POLY = 0, 1, 2, 3, 5, 6, 7, -1
