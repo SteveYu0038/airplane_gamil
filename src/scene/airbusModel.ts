@@ -425,6 +425,10 @@ function bindStarluxA350Model(scene: THREE.Group, config: AircraftConfig): Airbu
     .map((n) => scene.getObjectByName(n))
     .filter((n): n is THREE.Object3D => n !== undefined);
   for (const w of wells) w.castShadow = false;
+  // 開口處的蒙皮（v63 起）：與輪艙互斥顯示。舊版模型的蒙皮沒有開口，找不到時略過
+  const hatches = ['SLX_A350_NoseHatch', 'SLX_A350_MainHatch_L', 'SLX_A350_MainHatch_R']
+    .map((n) => scene.getObjectByName(n))
+    .filter((n): n is THREE.Object3D => n !== undefined);
   if (hasGearV04) missing.push(...gearMissing);
 
   // 操縱面（v02 起；v01 模型沒有這些節點，找不到時只略過不警告）
@@ -611,13 +615,14 @@ function bindStarluxA350Model(scene: THREE.Group, config: AircraftConfig): Airbu
     for (const p of [noseGearPivot, mainGearPivotL, mainGearPivotR]) {
       if (p) p.node.visible = gearVisible;
     }
-    // 艙門與艙口暗面：完全收起時隱藏（機身外表完整，避免接縫與多餘繪製）
+    // 艙門與輪艙：完全收起時隱藏，改顯示開口處的蒙皮（機身外表完整，避免接縫與多餘繪製）
     const bayOpen = physics.gearProgress > 0.001;
     for (const d of doors) {
       d.part.setAngle(d.openDeg * seq.door);
       d.part.node.visible = bayOpen;
     }
     for (const w of wells) w.visible = bayOpen;
+    for (const h of hatches) h.visible = !bayOpen;
     noseSteer?.setAngle(THREE.MathUtils.clamp(-physics.controls.noseSteerDeg, -noseSteerMax, noseSteerMax));
     wheels.update(physics, dt);
     // 轉向架：離地時傾斜（tilt_air_deg），主輪接地後隨避震壓縮回平（需驗證）

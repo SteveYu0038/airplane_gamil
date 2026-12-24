@@ -69,7 +69,7 @@ test('A350-1000 v04 起落架：前輪轉向座、14 個機輪（含半徑）、
   get('SLX_A350_MainGear_Door_L');
 });
 
-test('A350-1000 v23 起落架：零件各為單一節點、輪框不再是鏡面鉻、艙門與輪艙取樣一致', () => {
+test('A350-1000 v23 起落架：零件各為單一節點、輪框不再是鏡面鉻', () => {
   const buf = readFileSync('public/models/airbus_a350_1000.glb');
   const json = JSON.parse(buf.subarray(20, 20 + buf.readUInt32LE(12)).toString('utf8')) as {
     nodes: { name?: string; mesh?: number }[];
@@ -87,12 +87,47 @@ test('A350-1000 v23 起落架：零件各為單一節點、輪框不再是鏡面
   for (const side of ['L', 'R']) {
     assert.ok(tris(`SLX_A350_Gear4_MainStrut_${side}`) > 2000, '主支柱含撐桿、扭力臂與管線');
     assert.ok(tris(`SLX_A350_MainGear_Bogie_${side}`) > 1500, '轉向架含阻尼器與煞車拉桿');
-    // 艙門（內外兩面）與輪艙共用取樣線：輪艙多 3 欄支柱通道
-    assert.equal(tris(`SLX_A350_MainWell_${side}`), 11 * 22 * 2);
+    // 艙門內外兩面
     assert.equal(tris(`SLX_A350_MainDoor_${side}`), 8 * 22 * 2 * 2 + (8 + 22) * 2 * 2);
   }
   for (const w of ['SLX_A350_NoseWheel_L', 'SLX_A350_MainWheel_F_Out_R']) {
     assert.ok(!mats(w).includes('M_SLX_ChromeLip'), `${w} 輪框材質`);
     assert.ok(mats(w).includes('M_SLX_GearStrut'));
+  }
+});
+
+test('A350-1000 v63 輪艙：有深度的艙室，開口處的蒙皮拆成獨立蓋板', () => {
+  const buf = readFileSync('public/models/airbus_a350_1000.glb');
+  const json = JSON.parse(buf.subarray(20, 20 + buf.readUInt32LE(12)).toString('utf8')) as {
+    nodes: { name?: string; mesh?: number; scale?: number[] }[];
+    meshes: { primitives: { material: number; indices: number; attributes: Record<string, number> }[] }[];
+    materials: { name: string }[];
+    accessors: { count: number; min?: number[]; max?: number[]; normalized?: boolean; componentType: number }[];
+  };
+  const part = (name: string) => {
+    const node = json.nodes.find((n) => n.name === name);
+    assert.ok(node?.mesh !== undefined, `缺少網格 ${name}`);
+    const prims = json.meshes[node.mesh].primitives;
+    assert.equal(prims.length, 1, `${name} 為單一 primitive`);
+    const pos = json.accessors[prims[0].attributes.POSITION];
+    assert.ok(pos.min && pos.max, `${name} 有範圍`);
+    // 位置經量化：正規化 16 位元整數要除以 32767，再乘節點縮放
+    const unit = pos.normalized ? (pos.componentType === 5122 ? 1 / 32767 : 1 / 65535) : 1;
+    return {
+      material: json.materials[prims[0].material].name,
+      attributes: prims[0].attributes,
+      height: (pos.max[1] - pos.min[1]) * unit * (node.scale?.[1] ?? 1),
+    };
+  };
+  for (const [well, hatch, skin] of [
+    ['NoseWell', 'NoseHatch', 'Fuselage'],
+    ['MainWell_L', 'MainHatch_L', 'Belly_Fairing'],
+    ['MainWell_R', 'MainHatch_R', 'Belly_Fairing'],
+  ]) {
+    const bay = part(`SLX_A350_${well}`);
+    assert.equal(bay.material, 'M_SLX_BayPaint');
+    assert.ok(bay.attributes.COLOR_0 !== undefined, `${well} 的明暗用頂點色`);
+    assert.ok(bay.height > 0.8, `${well} 深度 ${bay.height.toFixed(2)} m`);
+    assert.equal(part(`SLX_A350_${hatch}`).material, part(`SLX_A350_${skin}`).material, `${hatch} 與蒙皮同材質`);
   }
 });
