@@ -3,6 +3,7 @@
  * 遊戲 GLB 壓縮（P3 / A1＋Q0）
  *
  * 用法：node optimize.mjs <輸入.glb> <輸出.glb> [--quality 160] [--max-size 4096] [--uastc normal|data|all] [--data-quality N]
+ *       [--fine <名稱規則>] [--half <名稱規則>]
  *
  * 處理內容：
  * 1. 幾何：meshopt 重排 → 只量化 NORMAL／TANGENT／TEXCOORD／COLOR（不量化 POSITION，
@@ -11,6 +12,8 @@
  *    資料貼圖（ORM、Normal）用線性；Normal 另加 -normal_map。需要 basisu 執行檔（環境變數 BASISU 或 PATH）。
  *    --uastc normal|data|all：指定類別改用 UASTC（RDO＋Zstandard 超壓縮），避免 ETC1S 在法線上的色塊與帶狀失真
  *    （資源預算 R3，A 級外觀用）；--data-quality 另設 ETC1S 資料貼圖品質（預設同 --quality）。
+ *    --fine／--half：名稱符合規則（正規表示式）的貼圖改用 UASTC／縮為一半邊長。塗裝這類大塊異色斜向交界的貼圖，
+ *    ETC1S 每 4×4 像素只有一組色相，交界會呈鋸齒並帶方塊狀色差；UASTC 的顯示記憶體是 ETC1S 的兩倍，要逐張評估。
  * 3. 節點名稱、extras、材質參數、動畫不變。
  *
  * 輸入必須是 Blender 匯出的未壓縮 GLB；已壓縮的檔案會被拒絕，避免重複壓縮造成品質累積損失。
@@ -27,13 +30,15 @@ import { join, basename } from 'node:path';
 
 function parseArgs(argv) {
   const pos = [];
-  const opt = { quality: 160, maxSize: 4096, uastc: 'none', dataQuality: 0 };
+  const opt = { quality: 160, maxSize: 4096, uastc: 'none', dataQuality: 0, fine: null, half: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--quality') opt.quality = Number(argv[++i]);
     else if (a === '--max-size') opt.maxSize = Number(argv[++i]);
     else if (a === '--uastc') opt.uastc = argv[++i];
     else if (a === '--data-quality') opt.dataQuality = Number(argv[++i]);
+    else if (a === '--fine') opt.fine = new RegExp(argv[++i]);
+    else if (a === '--half') opt.half = new RegExp(argv[++i]);
     else pos.push(a);
   }
   if (pos.length !== 2) {
@@ -77,10 +82,11 @@ async function encodeKtx2(tex, kind, opt, work) {
   let img = sharp(Buffer.from(tex.getImage()));
   const meta = await img.metadata();
   const largest = Math.max(meta.width ?? 0, meta.height ?? 0);
-  if (largest > opt.maxSize) img = img.resize({ width: opt.maxSize, height: opt.maxSize, fit: 'inside' });
+  const limit = opt.half?.test(tex.getName()) ? Math.min(opt.maxSize, largest / 2) : opt.maxSize;
+  if (largest > limit) img = img.resize({ width: limit, height: limit, fit: 'inside' });
   await img.png().toFile(png);
 
-  const uastc = kind !== 'color' && (opt.uastc === 'all' || opt.uastc === kind);
+  const uastc = opt.fine?.test(tex.getName()) || (kind !== 'color' && (opt.uastc === 'all' || opt.uastc === kind));
   const q = kind === 'color' || !opt.dataQuality ? opt.quality : opt.dataQuality;
   const args = uastc
     ? ['-ktx2', '-mipmap', '-uastc', '-uastc_level', '2', '-uastc_rdo_l', '1.0', '-output_file', ktx]
