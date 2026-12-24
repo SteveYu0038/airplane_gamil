@@ -182,9 +182,12 @@ test('房屋的塗裝色都有對應的塗裝面（tints 不會落空）', () =>
   assert.deepEqual(idle, []);
 });
 
-test('藍灣、櫻嶼、沙丘：30 公尺內最近的四棟很少同型', () => {
+test('30 公尺內最近的四棟很少同型', () => {
+  // 金塔島的水上屋與高腳屋各只有 3 種造型
+  const limit: Partial<Record<IsleTheme, number>> = { GR: 0.09, JP: 0.09, ME: 0.09, EU: 0.12, NO: 0.12, SEA: 0.17 };
   for (const { theme, plan } of isles) {
-    if (theme !== 'GR' && theme !== 'JP' && theme !== 'ME') continue;
+    const max = limit[theme];
+    if (max === undefined) continue;
     const h = houses(plan);
     let [same, all] = [0, 0];
     for (const a of h) {
@@ -192,7 +195,7 @@ test('藍灣、櫻嶼、沙丘：30 公尺內最近的四棟很少同型', () =>
       all += near.length;
       same += near.filter((q) => q.b.part === a.part).length;
     }
-    assert.ok(same / all <= 0.09, `${theme} ${((same / all) * 100).toFixed(1)}%`);
+    assert.ok(same / all <= max, `${theme} ${((same / all) * 100).toFixed(1)}%`);
   }
 });
 

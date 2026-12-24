@@ -10,6 +10,7 @@ const PAINT = [0xf2e7cf, 0xe8cfa2, 0xd9b48c, 0xdfe0cf, 0xe6b9a0, 0xc9d2c0, 0xf5e
 
 /** 古堡鎮：岩山城堡、鐘樓廣場、石橋與小港 */
 export function* planEU(t: Town): Generator<void> {
+  t.varied = true;
   const [sx, sz] = EU_TOWN.square;
   const oak = () => ({ species: Species.Broadleaf, h: t.between(6, 11) });
   const fruit = () => ({ species: Species.Broadleaf, h: t.between(3.4, 5) });

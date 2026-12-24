@@ -10,6 +10,7 @@ const BOATS = [0xe8e2d4, 0x35607c, 0xa8382a, 0x4c7a5a];
 
 /** 峽灣漁村：臨水倉屋、彩色木屋、長屋與草皮屋頂的農莊 */
 export function* planNO(t: Town): Generator<void> {
+  t.varied = true;
   const birch = () => ({ species: Species.Broadleaf, h: t.between(4, 7), tint: t.any(BIRCH) });
   const spruce = () => ({ species: Species.Conifer, h: t.between(6, 11), tint: SPRUCE });
   t.yardTree = birch;

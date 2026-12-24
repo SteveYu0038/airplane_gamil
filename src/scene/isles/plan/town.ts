@@ -456,14 +456,24 @@ export class Town implements TownPlan {
     let s = o.from ?? 0;
     const end = line.len - (o.to ?? 0);
     while (s < end && out.length < (o.limit ?? Infinity)) {
-      const part = this.pick(o.mix, used);
+      const at = (name: string) => {
+        const { w, d: deep } = this.kit[name];
+        const q = line.at(s + w / 2);
+        const [nx, nz] = [-q.tz * side, q.tx * side];
+        let d = 0;
+        while (d < reach && this.surface(q.x + nx * d, q.z + nz * d) < 0.5) d += 1.5;
+        const off = d - over + deep / 2;
+        return { nx, nz, d, x: q.x + nx * off, z: q.z + nz * off };
+      };
+      let part = this.pick(o.mix, used);
+      let spot = at(part);
+      for (let k = 0; this.varied && k < 3 && this.sameNear(part, spot.x, spot.z); k++) {
+        used.set(part, used.get(part)! - 1);
+        part = this.pick(o.mix, used);
+        spot = at(part);
+      }
       const p = this.kit[part];
-      const q = line.at(s + p.w / 2);
-      const [nx, nz] = [-q.tz * side, q.tx * side];
-      let d = 0;
-      while (d < reach && this.surface(q.x + nx * d, q.z + nz * d) < 0.5) d += 1.5;
-      const off = d - over + p.d / 2;
-      const [x, z] = [q.x + nx * off, q.z + nz * off];
+      const { nx, nz, d, x, z } = spot;
       const it = d < reach && d > 3 ? this.tryPut(part, x, z, facing(-nx, -nz) + (o.back ? Math.PI : 0), { pad: 0, ...o, y, tint: o.tints ? this.any(o.tints) : undefined }) : null;
       if (it) out.push(it);
       s += it ? p.w + this.between(...(o.gap ?? [0.3, 0.3])) : 3;
