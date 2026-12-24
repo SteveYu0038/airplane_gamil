@@ -16,6 +16,7 @@ import type { DamSettings } from '../dams/damSystem';
 import type { EnergySettings } from '../energy/energySystem';
 import type { SiteSettings } from '../power/siteSystem';
 import type { FacilitySettings } from '../facility/facilitySystem';
+import type { ZoneSettings } from '../zones/zoneSystem';
 import type { PowerSettings } from '../power/powerSystem';
 import type { SatelliteRange } from '../terrainSatellite';
 import type { CloudSettings } from '../clouds/cloudField';
@@ -64,6 +65,8 @@ export interface QualityProfile {
   powerSites: SiteSettings;
   /** 大型建物（工業區、學校、醫院等）的顯示距離（m） */
   facilities: FacilitySettings;
+  /** 用地地面圖：每層邊長（像素）與最近一層的像素大小 */
+  zones: ZoneSettings;
   /** 崖面突岩、落石與巨礫：顯示距離倍率 */
   cliffs: CliffSettings;
   /** 大型橋梁：各級細節的距離倍率 */
@@ -95,6 +98,7 @@ export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> =
     energy: { farM: 22000 },
     powerSites: { farM: 9000, skylineM: 28000 },
     facilities: { farM: 12000, smallM: 6500 },
+    zones: { sizePx: 1280, texelM: 0.35 },
     cliffs: { enabled: true, scale: 1.4 },
     greatBridges: { enabled: true, scale: 1.4 },
     streets: { enabled: true, scale: 1.4 },
@@ -115,6 +119,7 @@ export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> =
     energy: { farM: 17000 },
     powerSites: { farM: 8000, skylineM: 24000 },
     facilities: { farM: 9500, smallM: 5000 },
+    zones: { sizePx: 1024, texelM: 0.4 },
     cliffs: { enabled: true, scale: 1 },
     greatBridges: { enabled: true, scale: 1 },
     streets: { enabled: true, scale: 1 },
@@ -134,6 +139,7 @@ export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> =
     energy: { farM: 12000 },
     powerSites: { farM: 6000, skylineM: 18000 },
     facilities: { farM: 6500, smallM: 3400 },
+    zones: { sizePx: 768, texelM: 0.5 },
     cliffs: { enabled: true, scale: 0.65 },
     greatBridges: { enabled: true, scale: 0.65 },
     streets: { enabled: true, scale: 0.65 },
@@ -153,6 +159,7 @@ export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> =
     energy: { farM: 8000 },
     powerSites: { farM: 4000, skylineM: 12000 },
     facilities: { farM: 4000, smallM: 2000 },
+    zones: { sizePx: 512, texelM: 0.7 },
     cliffs: { enabled: true, scale: 0.4 },
     greatBridges: { enabled: true, scale: 0.4 },
     streets: { enabled: true, scale: 0.4 },

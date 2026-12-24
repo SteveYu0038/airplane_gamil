@@ -12,7 +12,7 @@ import type { SuburbSystem } from '../suburb/suburbSystem';
 import type { TerrainStreamer } from '../terrainStreamer';
 import type { PlantedTree } from '../vegetation/vegetationSystem';
 import { isPlazaStone, townCoreAt } from '../terrainDetail';
-import { parkingBays } from './parkingLots';
+import { parkingBays, type Bay } from './parkingLots';
 import { SIGN_ARTS, createSignAtlas } from './signAtlas';
 import { BIKE_LODS, CAR_LODS, PARKED_TYPES, SIGN_STRIDE, createParkedGeometries, createParkedMaterial, createSignMaterial, parkedCarReach, signGeometry } from './streetModels';
 import { RoadGrid, SIGN_TYPES, STREET_CELL_M, planLots, planPlaza, planSigns, planStreets, type ParkedVehicle, type StreetSign, type StreetTree } from './streetPlan';
@@ -115,7 +115,9 @@ export class StreetSystem {
     private readonly suburbs: SuburbSystem,
     private readonly buildings: BuildingField,
     private readonly plazas: () => readonly Plaza[],
-    private readonly plant: (trees: readonly PlantedTree[]) => void
+    private readonly plant: (trees: readonly PlantedTree[]) => void,
+    /** 校園、醫院與廠區：院落內的停車格，以及某點是否屬於這些用地 */
+    private readonly yards: { bays: (r: { minX: number; minZ: number; maxX: number; maxZ: number }) => Bay[]; contains: (x: number, z: number) => boolean }
   ) {
     this.group.name = 'Street';
     terrain.onSurfaceChanged((r) => this.markDirty(r));
@@ -261,7 +263,8 @@ export class StreetSystem {
     };
     const { trees, vehicles } = planStreets(r, lines, grid, site, c.z > SOUTH_Z);
     for (const p of this.plazas()) if (p.rect.x >= r.minX && p.rect.x < r.maxX && p.rect.z >= r.minZ && p.rect.z < r.maxZ) planPlaza(p.rect, grid, site.town, trees);
-    planLots(parkingBays(r, townCoreAt, isPlazaStone), grid, site, vehicles);
+    planLots(parkingBays(r, townCoreAt, (x, z) => isPlazaStone(x, z) || this.yards.contains(x, z)), grid, site, vehicles);
+    planLots(this.yards.bays(r), grid, { ...site, town: () => true }, vehicles);
     this.buildings.visit(r.minX, r.minZ, r.maxX, r.maxZ, (d, o, ox, oz) => {
       const type = FACADE_TYPES[d[o + 7]];
       if (!SIGN_TYPES.has(type)) return;
