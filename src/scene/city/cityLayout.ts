@@ -68,7 +68,7 @@ export function* layoutCity(area: CityArea, lines: readonly RoadLine[], site: Ro
   const placer = new RectPlacer(lines, bounds);
   for (const q of reserved) placer.add(q);
   const plazas: Plaza[] = [];
-  const b = new RowBuilder(placer, site, rand);
+  const b = new RowBuilder(placer, site, rand, area.cap);
   yield;
 
   const dcAt = (x: number, z: number) => Math.hypot(x - area.x, z - area.z) / area.r;
@@ -144,7 +144,6 @@ export function* layoutCity(area: CityArea, lines: readonly RoadLine[], site: Ro
   };
   function* fill(s: { ln: RoadLine; dc: number }): Generator<void> {
     for (const side of [1, -1] as const) {
-      if (b.placed.length >= area.cap) return;
       yield* marchRow(b, s.ln, side, bounds, planStreet(s.ln.kind, s.dc), (r, nx, nz, w, kind) => {
         if (kind !== 'farm') backRow(b, r, nx, nz, w, kind, area.style, urbanityAt(s.dc));
       });

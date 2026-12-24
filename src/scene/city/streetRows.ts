@@ -80,8 +80,14 @@ export class RowBuilder {
   constructor(
     readonly placer: RectPlacer,
     readonly site: RowSite,
-    readonly rand: () => number
+    readonly rand: () => number,
+    /** 建築數上限：達到後不再放任何一棟 */
+    readonly cap = Infinity
   ) {}
+
+  get full(): boolean {
+    return this.placed.length >= this.cap;
+  }
 
   /** 位置是否空著：不壓路、不重疊、在範圍內 */
   free(r: Rect): boolean {
@@ -90,6 +96,7 @@ export class RowBuilder {
 
   /** 放一棟：正面（套件 +Z）朝 (fx, fz)；lot 為連同空地一併保留的基地 */
   put(type: FacadeType, x: number, z: number, fx: number, fz: number, w: number, d: number, h = 0, lot?: Rect): Rect | null {
+    if (this.full) return null;
     const r: Rect = { x, z, ux: fz, uz: -fx, hw: w / 2, hd: d / 2 };
     if (!this.free(r) || (lot && !this.free(lot))) return null;
     const base = TOWER_HEIGHT_M[type];
@@ -176,6 +183,7 @@ export function* marchRow(b: RowBuilder, ln: RoadLine, side: 1 | -1, bounds: { m
     const nz = dx * side;
     let tries = 0;
     while (next < done + len) {
+      if (b.full) return;
       if (++tries % 16 === 0) yield;
       const s = next - done;
       const ex = ax + dx * s + nx * halfW;

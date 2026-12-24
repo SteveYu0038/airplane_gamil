@@ -63,6 +63,10 @@ test('商業區：高樓成群並附廣場；離島沒有高樓', () => {
   assert.equal(tall(run({ island: true, towers: 0 })), 0);
 });
 
+test('建築數上限：商業區、高樓、街屋與後排合計不超過上限', () => {
+  for (const cap of [40, 300]) assert.equal(run({ cap, towers: 0.3, district: { x: 0, z: 0, rM: 600 } }).placed.length, cap);
+});
+
 test('建築規格表涵蓋所有款式', () => {
   for (const t of FACADE_TYPES) assert.ok(FOOTPRINT[t], t);
 });
