@@ -1,9 +1,9 @@
 /**
  * 港區設施資料（第六輪補修九）：倉庫、樓房、油槽、筒倉、貨櫃堆、散裝貨堆與高桿燈。
- * 由 tools/world/build_port_yard_v02.py 產生（建物輪廓為 OpenStreetMap 與 CC BY 4.0 資料的衍生，堆場為推估）。
+ * 由 tools/world/build_port_yard_v03.py 產生（建物輪廓為 OpenStreetMap 與 CC BY 4.0 資料的衍生，堆場為推估）。
  */
 
-export const YARD_FILE = 'port_yard_v02.bin';
+export const YARD_FILE = 'port_yard_v03.bin';
 
 export const YardKind = { shed: 0, block: 1, tank: 2, silo: 3, containers: 4, pile: 5, mast: 6, bund: 7 } as const;
 
@@ -26,6 +26,8 @@ export interface YardItem {
   ring: Float32Array | null;
   /** 整地平台才有：各邊是否有圍牆 */
   walls?: Uint8Array;
+  /** 傾斜的輸煤廊道才有：低端離地高度（m） */
+  low?: number;
 }
 
 export function parseYard(buf: ArrayBuffer): YardItem[] {

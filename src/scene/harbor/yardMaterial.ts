@@ -226,6 +226,134 @@ vec3 yGlow = vec3(0.0);
   } else if (${is(P.radiator)}) {
     c = mix(vec3(0.205, 0.232, 0.220), vec3(0.290, 0.296, 0.288), step(0.5, seed)) * (1.0 - 0.62 * ydLine(u, 0.16, 0.07, fu));
     yRough = 0.6;
+  } else if (${is(P.cladding)}) {
+    // 發電廠的浪板外牆：底部混凝土踢腳、上方色帶、一道百葉或採光帶；立柱每 7 m、橫樑每 6.4 m 隱約可見
+    float ws = ydHash(seed, 1.0), as = ydHash(seed, 2.0);
+    vec3 body = ws < 0.35 ? vec3(0.470, 0.475, 0.465) : ws < 0.62 ? vec3(0.500, 0.475, 0.410) : ws < 0.84 ? vec3(0.370, 0.420, 0.445) : vec3(0.400, 0.445, 0.400);
+    vec3 accent = as < 0.45 ? vec3(0.060, 0.155, 0.300) : as < 0.75 ? vec3(0.070, 0.220, 0.180) : vec3(0.330, 0.150, 0.065);
+    c = body * (0.94 + 0.10 * ydHash(seed + floor(u / 7.0) * 0.13, floor(v / 6.4) + 3.0) * tdLod(7.0, fu) * tdLod(6.4, fv));
+    c = mix(c, accent, ydBox(v, H * 0.86, H * 0.93, fv) + ydBox(v, H * 0.80, H * 0.815, fv));
+    c *= 1.0 - 0.13 * ydLine(u, 0.45, 0.13, fu) - 0.10 * ydLine(u, 7.0, 0.16, fu) - 0.16 * ydLine(v, 6.4, 0.10, fv);
+    float low = step(0.0, ydHash(seed, 3.0) - 0.35), bandA = H * mix(0.52, 0.30, low), bandB = bandA + min(3.2, H * 0.10);
+    float strip = step(11.0, H) * ydBox(v, bandA, bandB, fv);
+    float cell = floor(u / 3.5), slats = strip * mix(0.92, ydBox(fract(u / 3.5) * 3.5, 0.14, 3.36, fu), tdLod(3.5, fu));
+    float glass = step(0.55, ydHash(seed, 4.0));
+    c = mix(c, mix(vec3(0.150, 0.155, 0.150) * (1.0 - 0.4 * ydLine(v, 0.3, 0.1, fv)), vec3(0.060, 0.072, 0.078), glass), slats);
+    yRough = mix(0.62, 0.28, slats * glass);
+    c = mix(c, vec3(0.255, 0.248, 0.228) * (1.0 + grime), ydBox(v, -9.0, 1.4, fv));
+    // 大型捲門與門上壁燈
+    float bay = floor(u / 14.0), x = (fract(u / 14.0) - 0.5) * 14.0, has = step(0.52, ydHash(seed + bay * 0.29, 5.0)) * step(14.0, L);
+    float gate = has * ydBox(x, -2.6, 2.6, fu) * ydBox(v, -9.0, 5.4, fv);
+    c = mix(c, vec3(0.225, 0.245, 0.260) * (1.0 - 0.28 * ydLine(v, 0.35, 0.07, fv)), gate);
+    c *= (1.0 - 0.26 * streak) * mix(0.80, 1.0, smoothstep(0.0, 4.0, v));
+    c = mix(c, vec3(0.190, 0.100, 0.060), smoothstep(0.66, 0.92, streak * 0.45 + nA * 0.6) * 0.32 * tdLod(5.3, fw));
+    vec2 q = vec2(x, v - 6.3);
+    yGlow = vec3(1.0, 0.84, 0.58) * has * (c * 1.8 * exp(-(q.x * q.x * 0.05 + q.y * q.y * (q.y > 0.0 ? 0.9 : 0.05))) + 2.0 * (1.0 - smoothstep(0.16, 0.16 + max(0.12, fv), length(q))));
+    yGlow += vec3(0.95, 0.95, 0.85) * slats * mix(0.16, 0.55, glass) * mix(0.55, step(0.40, ydHash(seed + cell * 0.17, 6.0)), tdLod(3.5, fu)) * 0.55;
+  } else if (${is(P.frame)}) {
+    // 露天鋼構：深色內部、立柱、樓板、斜撐與管線；夜間每格有照明
+    float cw = L / max(1.0, floor(L / 5.5 + 0.4)), fh = 3.4, col = floor(u / cw), fl = floor(v / fh);
+    float x = fract(u / cw) * cw, y = fract(v / fh) * fh, lod = tdLod(cw, fu) * tdLod(fh, fv);
+    float hk = ydHash(seed + col * 0.31, fl + 7.0);
+    vec3 deep = vec3(0.050, 0.052, 0.054) * (0.7 + 0.8 * hk);
+    vec3 plate = hk > 0.72 ? vec3(0.300, 0.305, 0.300) : hk > 0.60 ? vec3(0.210, 0.150, 0.105) : deep;
+    c = mix(vec3(0.115), plate, lod);
+    // 管線與爐體：不同直徑的橫管
+    float pipe = lod * step(hk, 0.45) * ydBox(y, 1.1 + hk, 1.55 + hk * 1.8, fv);
+    c = mix(c, hk < 0.22 ? vec3(0.330, 0.335, 0.340) : vec3(0.255, 0.235, 0.205), pipe);
+    float brace = lod * step(0.45, hk) * step(hk, 0.72) * (1.0 - smoothstep(0.10, 0.10 + max(fu, fv), abs(y / fh * cw - x) * fh / length(vec2(cw, fh))));
+    float steel = max(max(ydLine(u, cw, 0.42, fu), ydLine(v, fh, 0.34, fv)), brace);
+    c = mix(c, vec3(0.235, 0.262, 0.270) * (1.0 - 0.2 * streak), steel);
+    yRough = 0.75;
+    vec2 q = vec2(x - cw * 0.5, y - fh + 0.75);
+    float on = step(0.34, ydHash(seed + col * 0.47, fl + 11.0));
+    vec3 lc = ydHash(seed + col, fl) < 0.55 ? vec3(1.0, 0.74, 0.42) : vec3(0.96, 0.95, 0.86);
+    yGlow = lc * on * mix(vec3(0.07), vec3(2.7 * (1.0 - smoothstep(0.12, 0.12 + max(0.10, fv), length(q)))) + c * 1.6 * exp(-dot(q, q) * 0.45), lod);
+  } else if (${is(P.stack)} || ${is(P.stackBand)} || ${is(P.stackColor)} || ${is(P.stackGiraffe)}) {
+    // 混凝土煙囪：滑模施工的水平接縫、垂直雨痕、頂端煙垢；彩繪沿高度變化
+    float t = clamp(v / H, 0.0, 1.0);
+    c = vec3(0.390, 0.380, 0.355);
+    if (${is(P.stackBand)}) {
+      // 上半部紅白相間（航空障礙物標誌的常見畫法）
+      float k = floor((t - 0.52) / 0.0686);
+      vec3 paint = mod(k, 2.0) < 0.5 ? vec3(0.420, 0.060, 0.042) : vec3(0.600, 0.590, 0.565);
+      c = mix(c, paint, smoothstep(0.52 - fv / H, 0.52 + fv / H, t));
+    } else if (${is(P.stackColor)}) {
+      // 每支底色不同，由下而上三段漸層色帶
+      float pick = ydHash(seed, 1.0);
+      vec3 tone = pick < 0.25 ? vec3(0.080, 0.230, 0.420) : pick < 0.5 ? vec3(0.090, 0.330, 0.240) : pick < 0.75 ? vec3(0.520, 0.270, 0.060) : vec3(0.420, 0.110, 0.150);
+      vec3 white = vec3(0.600, 0.595, 0.570);
+      float wave = t + 0.012 * sin(u / L * 6.2832 * 2.0 + pick * 6.0);
+      c = mix(white, tone, smoothstep(0.30, 0.302, wave) * (1.0 - smoothstep(0.52, 0.522, wave)));
+      c = mix(c, mix(tone, white, 0.45), smoothstep(0.545, 0.547, wave) * (1.0 - smoothstep(0.66, 0.662, wave)));
+      c = mix(c, mix(tone, white, 0.72), smoothstep(0.685, 0.687, wave) * (1.0 - smoothstep(0.76, 0.762, wave)));
+      c = mix(c, tone, step(0.90, wave));
+    } else if (${is(P.stackGiraffe)}) {
+      // 長頸鹿斑紋：黃底、褐色多邊形斑塊
+      vec2 g = vec2(u / L * 7.0, v / 5.2), gi = floor(g), gf = fract(g);
+      float d1 = 9.0, d2 = 9.0;
+      for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+        vec2 o = vec2(float(i), float(j)), id = vec2(mod(gi.x + o.x + 7.0, 7.0), gi.y + o.y);
+        vec2 q = o + 0.5 + 0.34 * vec2(ydHash(id.x * 0.17, id.y) * 2.0 - 1.0, ydHash(id.y * 0.23, id.x + 5.0) * 2.0 - 1.0) - gf;
+        float d = dot(q, q);
+        if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+      }
+      float patchA = smoothstep(0.10, 0.10 + max(0.02, fv / 5.2), sqrt(d2) - sqrt(d1));
+      c = mix(vec3(0.560, 0.390, 0.130), vec3(0.235, 0.105, 0.035), mix(0.62, patchA, tdLod(5.2, fv)));
+    }
+    c *= 1.0 - 0.10 * ydLine(v, 2.5, 0.06, fv) - 0.05 * ydLine(v, 12.5, 0.20, fv);
+    float wash = tdNoise(vec2(u / 1.4 + seed * 53.0, v / 34.0));
+    c *= 1.0 - 0.20 * smoothstep(0.45, 0.85, wash) * tdLod(1.4, fu);
+    c *= 1.0 - 0.62 * smoothstep(0.955, 1.0, t) - 0.22 * smoothstep(0.86, 1.0, t) * mix(0.5, wash, tdLod(1.4, fu));
+    c *= 0.86 + 0.14 * smoothstep(0.0, 8.0, v);
+  } else if (${is(P.steelStack)}) {
+    // 鋼煙囪與內筒：鍍鋅或塗灰，每 6 m 一圈法蘭，頂端燻黑
+    float t = clamp(v / H, 0.0, 1.0);
+    c = (ydHash(seed, 1.0) < 0.6 ? vec3(0.420, 0.428, 0.432) : vec3(0.500, 0.490, 0.455)) * (1.0 - 0.22 * ydLine(v, 6.0, 0.16, fv) - 0.18 * streak);
+    c *= 1.0 - 0.60 * smoothstep(0.94, 0.985, t);
+    yRough = 0.5;
+  } else if (${is(P.domeShell)}) {
+    // 圓頂煤倉：經緯向板縫、每格略有色差、下緣積塵
+    float n = 48.0, a = u / L * n, ring = v / 2.6;
+    c = vec3(0.440, 0.455, 0.450) * (0.92 + 0.14 * ydHash(seed + floor(a) * 0.071, floor(ring)) * tdLod(L / n, fu) * tdLod(2.6, fv));
+    c *= 1.0 - 0.20 * ydLine(a, 1.0, 0.07, fwidth(a)) - 0.20 * ydLine(v, 2.6, 0.10, fv) - 0.14 * ydLine(a, 4.0, 0.16, fwidth(a));
+    float dust = tdNoise(vec2(u / 3.0, v / 9.0) + seed * 7.0);
+    c *= 1.0 - 0.34 * smoothstep(0.40, 0.90, dust * 0.7 + (1.0 - v / H) * 0.35) * tdLod(3.0, fu);
+    yRough = 0.55;
+  } else if (${is(P.containment)}) {
+    c = vec3(0.500, 0.490, 0.455) * (1.0 - 0.09 * ydLine(v, 3.0, 0.07, fv) - 0.06 * ydLine(u, 6.0, 0.07, fu));
+    c *= 1.0 - 0.22 * streak;
+    c *= 0.88 + 0.12 * smoothstep(0.0, 8.0, v);
+  } else if (${is(P.reactorWall)}) {
+    // 反應器廠房：淺色混凝土分塊，近頂一道藍色帶，少量百葉
+    c = vec3(0.485, 0.475, 0.440) * (1.0 - 0.12 * ydLine(u, 6.0, 0.10, fu) - 0.12 * ydLine(v, 4.5, 0.10, fv)) * (1.0 - 0.24 * streak) * foot;
+    c = mix(c, vec3(0.100, 0.210, 0.330), ydBox(v, H * 0.90, H * 0.945, fv));
+    float cell = ydHash(seed + floor(u / 6.0) * 0.19, floor(v / 4.5) + 2.0);
+    float vent = step(0.90, cell) * step(2.0, v) * ydBox(fract(u / 6.0) * 6.0, 1.6, 4.4, fu) * ydBox(fract(v / 4.5) * 4.5, 1.4, 3.2, fv) * tdLod(4.5, fv);
+    c = mix(c, vec3(0.120, 0.125, 0.125), vent);
+    yGlow = vec3(1.0, 0.88, 0.66) * c * 0.9 * exp(-v * 0.16) * ydBox(fract(u / 18.0) * 18.0, 4.0, 14.0, 6.0);
+  } else if (${is(P.gallery)}) {
+    // 輸煤廊道：浪板與一排小窗
+    c = (ydHash(seed, 1.0) < 0.5 ? vec3(0.330, 0.360, 0.365) : vec3(0.395, 0.385, 0.345)) * (1.0 - 0.14 * ydLine(u, 0.4, 0.12, fu)) * (1.0 - 0.26 * streak);
+    float win = ydBox(v, H * 0.48, H * 0.74, fv) * mix(0.42, ydBox(fract(u / 4.0) * 4.0, 1.1, 2.8, fu), tdLod(4.0, fu));
+    c = mix(c, vec3(0.050, 0.058, 0.062), win);
+    c *= 1.0 - 0.12 * ydLine(u, 8.0, 0.22, fu);
+    yGlow = vec3(1.0, 0.86, 0.60) * win * 0.8;
+  } else if (${is(P.duct)}) {
+    // 煙道與集灰斗：鋼板加勁肋、局部鏽蝕
+    c = vec3(0.265, 0.272, 0.268) * (1.0 - 0.34 * ydLine(u, 1.6, 0.16, fu) - 0.22 * ydLine(v, 1.6, 0.14, fv));
+    c = mix(c, vec3(0.190, 0.100, 0.058), smoothstep(0.55, 0.88, nA * 0.65 + streak * 0.35) * 0.55 * tdLod(5.3, fw));
+    yRough = 0.7;
+  } else if (${is(P.paving)}) {
+    // 廠區地面：混凝土鋪面與瀝青補丁，靠邊與閒置處為草地
+    float g1 = tdNoise(p.xz / 27.0 + seed * 13.0), g2 = mix(0.5, tdNoise(p.xz / 5.5 + seed * 3.0), tdLod(5.5, fw)), g3 = mix(0.5, tdNoise(p.xz / 0.7), tdLod(0.7, fw));
+    vec3 slab = vec3(0.215, 0.208, 0.190) * (0.80 + 0.20 * g3 + 0.24 * g2) * (1.0 - 0.22 * ydLine(u, 6.0, 0.07, fu) - 0.22 * ydLine(v, 6.0, 0.07, fv));
+    slab *= 1.0 - 0.30 * smoothstep(0.62, 0.90, g2 * 0.7 + g3 * 0.3);
+    vec3 grass = mix(vec3(0.062, 0.092, 0.034), vec3(0.120, 0.122, 0.056), g2) * (0.80 + 0.40 * g3);
+    c = mix(slab, grass, smoothstep(0.50, 0.56, g1 * 0.82 + g2 * 0.18));
+  } else if (${is(P.soot)}) {
+    c = vec3(0.022);
+    yRough = 1.0;
   } else if (${is(P.busbar)}) {
     c = vec3(0.420, 0.425, 0.430);
     yRough = 0.45;

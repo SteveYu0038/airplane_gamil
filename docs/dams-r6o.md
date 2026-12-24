@@ -68,6 +68,8 @@
 
 `build_coast_v02.py` → `build_rivers_v01.py` → `build_dams_v01.py` → `build_roads_v06.py`、`build_islands_v02.py` → `build_harbors_v03.py` → `build_airfield_plan.py` → `build_port_yard_v02.py`
 
+> 2026-12-24 起在水壩之後另有發電廠廠區整平（世界資料 v08、`world_layout_v16.json`），完整順序見 [power-plants-r6t.md](power-plants-r6t.md) 第 4 節。
+
 壩址地形不影響港區、離島與機場，這三項沿用補修十三的檔案。
 
 ## 5. 檢查

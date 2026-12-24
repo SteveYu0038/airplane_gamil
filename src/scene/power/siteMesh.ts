@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Part, type HarborSink } from '../harbor/harborMesh';
 import type { YardItem } from '../harbor/yardData';
 import { WARM_MAST, YardPart, box, emitBlock, emitMast, face, fineOf, frameOf, wall, yardRand, type Frame, type P3, type YardSink } from '../harbor/yardMesh';
+import { PlantKind } from './plantData';
 import { SiteKind } from './siteData';
 
 /**
@@ -18,8 +19,8 @@ const POOL_LIFT_M = 0.2;
 
 const P = YardPart;
 
-/** 整地平台：頂面碎石、四周擋土牆，外圍加圍牆 */
-function emitPad(s: YardSink, it: YardItem, f: Frame): void {
+/** 整地平台：頂面鋪面、四周擋土牆，外圍加圍牆 */
+function emitPad(s: YardSink, it: YardItem, f: Frame, ground: number): void {
   const ring = it.ring!;
   const n = ring.length / 2;
   const at = (i: number): [number, number] => [ring[(i % n) * 2], ring[(i % n) * 2 + 1]];
@@ -44,7 +45,7 @@ function emitPad(s: YardSink, it: YardItem, f: Frame): void {
     wall(s, P.siteWall, it.seed, f, q[0] + nx, q[1] + nz, p[0] + nx, p[1] + nz, it.y - 0.2, top, it.y);
     face(fineOf(s), P.concrete, it.seed, [f(p[0], p[1], top), f(p[0] + nx, p[1] + nz, top), f(q[0] + nx, q[1] + nz, top), f(q[0], q[1], top)], [0, 2, 0, 2, l, 2, l, 2], [l, 1]);
   }
-  emitGround(s, it, f, P.gravel, it.y, dir);
+  emitGround(s, it, f, ground, it.y, dir);
 }
 
 /** 朝上的多邊形鋪面；dir 為紋理的 u 方向 */
@@ -85,7 +86,8 @@ function emitHall(s: YardSink, it: YardItem, f: Frame): void {
 /** 合併進分格網格的設施；設備（開關場間隔、變壓器）另以實例繪製 */
 export function emitSite(s: YardSink, it: YardItem, ox: number, oz: number): void {
   const f = frameOf(it, ox, oz);
-  if (it.kind === SiteKind.pad) emitPad(s, it, f);
+  if (it.kind === SiteKind.pad) emitPad(s, it, f, P.gravel);
+  else if (it.kind === PlantKind.pad) emitPad(s, it, f, P.paving);
   else if (it.kind === SiteKind.road) emitGround(s, it, f, P.siteRoad, it.y + ROAD_LIFT_M, [1, 0]);
   else if (it.kind === SiteKind.hall) emitHall(s, it, f);
   else if (it.kind === SiteKind.block) emitBlock(s, it, f);

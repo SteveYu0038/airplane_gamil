@@ -370,7 +370,7 @@ export function buildIslandWorld(
     }
     power.update(seaCam, elapsedTime, dt);
     energy.update(seaCam, elapsedTime, dt);
-    powerSites.update(seaCam);
+    powerSites.update(seaCam, elapsedTime);
     cliffs.update(seaCam, dt);
     suburbs.update(seaCam, dt);
     buildings.update(seaCam);

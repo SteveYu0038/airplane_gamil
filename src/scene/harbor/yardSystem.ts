@@ -33,6 +33,10 @@ export interface YardSource {
   emit: (sink: YardSink, item: YardItem, ox: number, oz: number) => void;
   /** 高桿燈地面光斑的半徑（m） */
   poolM: number;
+  /** 顯示距離上限（m）；未提供時為 FAR_M */
+  maxM?: number;
+  /** 照亮這些設施、但由其他系統繪製的高桿燈 */
+  masts?: () => readonly YardItem[];
   /** 光斑的地面；未提供時為燈下的一片平面 */
   emitPool?: (sink: HarborSink, mast: YardItem, ox: number, oz: number, poolM: number) => void;
 }
@@ -64,7 +68,7 @@ interface Cell {
   pools: THREE.Mesh | null;
 }
 
-function emitPool(sink: HarborSink, it: YardItem, ox: number, oz: number, poolM: number): void {
+export function emitPool(sink: HarborSink, it: YardItem, ox: number, oz: number, poolM: number): void {
   const base = sink.pos.length / 3;
   for (const [a, b] of [[-1, 1], [1, 1], [1, -1], [-1, -1]]) {
     sink.pos.push(it.x - ox + a * poolM, it.y + POOL_LIFT_M, it.z - oz + b * poolM);
@@ -89,7 +93,7 @@ export class PortYardSystem {
   private readonly mat = createYardMaterial();
   private readonly poolMat: THREE.MeshBasicMaterial;
   private cells: Cell[] = [];
-  private masts: YardItem[] = [];
+  private masts: readonly YardItem[] = [];
   private job: { cell: Cell; next: number; sink: YardSink; flood: number[] } | null = null;
   private state: 'idle' | 'loading' | 'ready' | 'error' = 'idle';
   private farM = 0;
@@ -102,7 +106,7 @@ export class PortYardSystem {
   }
 
   apply(farM: number): void {
-    this.farM = Math.min(farM, FAR_M);
+    this.farM = Math.min(farM, this.source.maxM ?? FAR_M);
     this.group.visible = farM > 0;
   }
 
@@ -139,7 +143,7 @@ export class PortYardSystem {
       c.items.push(it);
     }
     this.cells = [...byKey.values()];
-    this.masts = items.filter((it) => it.kind === YardKind.mast);
+    this.masts = this.source.masts?.() ?? items.filter((it) => it.kind === YardKind.mast);
     this.state = 'ready';
   }
 

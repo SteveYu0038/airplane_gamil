@@ -57,7 +57,7 @@ export interface QualityProfile {
   power: PowerSettings;
   /** 太陽光電場與陸上風機 */
   energy: EnergySettings;
-  /** 變電所：平台與建物的顯示距離，設備為其四成 */
+  /** 變電所與發電廠：平台與建物的顯示距離（設備為其四成），以及煙囪與大型廠房的顯示距離 */
   powerSites: SiteSettings;
   /** 崖面突岩、落石與巨礫：顯示距離倍率 */
   cliffs: CliffSettings;
@@ -84,7 +84,7 @@ export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> =
     dams: { farM: 14000 },
     power: { farM: 9000 },
     energy: { farM: 22000 },
-    powerSites: { farM: 9000 },
+    powerSites: { farM: 9000, skylineM: 28000 },
     cliffs: { enabled: true, scale: 1.4 },
     clouds: { enabled: true, radiusM: 42000, maxPuffs: 9000 },
     airportDetailM: 9000,
@@ -101,7 +101,7 @@ export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> =
     dams: { farM: 11000 },
     power: { farM: 7000 },
     energy: { farM: 17000 },
-    powerSites: { farM: 8000 },
+    powerSites: { farM: 8000, skylineM: 24000 },
     cliffs: { enabled: true, scale: 1 },
     clouds: { enabled: true, radiusM: 34000, maxPuffs: 7000 },
     airportDetailM: 6500,
@@ -117,7 +117,7 @@ export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> =
     dams: { farM: 8000 },
     power: { farM: 5000 },
     energy: { farM: 12000 },
-    powerSites: { farM: 6000 },
+    powerSites: { farM: 6000, skylineM: 18000 },
     cliffs: { enabled: true, scale: 0.65 },
     clouds: { enabled: true, radiusM: 24000, maxPuffs: 4500 },
     airportDetailM: 4000,
@@ -133,7 +133,7 @@ export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> =
     dams: { farM: 5500 },
     power: { farM: 3000 },
     energy: { farM: 8000 },
-    powerSites: { farM: 4000 },
+    powerSites: { farM: 4000, skylineM: 12000 },
     cliffs: { enabled: true, scale: 0.4 },
     clouds: { enabled: true, radiusM: 16000, maxPuffs: 2500 },
     airportDetailM: 2500,
