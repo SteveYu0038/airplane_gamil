@@ -45,7 +45,7 @@ vec3 isleFarmNL(vec2 p, float fw, vec4 grad, float n1, float n2, float n3, out f
   vec2 loc, size, fq;
   vec2 cell = isleLot(p, 1500.0, vec2(118.0, 330.0), 0.18, grad, loc, size, fq);
   float r = tdHash(cell + 0.5), r2 = tdHash(cell + 61.0);
-  float bulbs = step(r, 0.18 + 0.62 * smoothstep(0.40, 0.62, tdNoise(p / 780.0 + 3.0)));
+  float bulbs = step(r, 0.06 + 0.60 * smoothstep(0.46, 0.64, tdNoise(p / 780.0 + 3.0)));
   vec3 c = mix(vec3(0.068, 0.138, 0.028), vec3(0.108, 0.176, 0.040), r2);
   h = 0.0;
   if (bulbs > 0.5) {
@@ -308,8 +308,9 @@ if (vTDLand.w > 0.015 && vTDLand.w < 0.21) {
   float sandy = smoothstep(0.34, 0.60, vTDLand.z + (nm - 0.5) * 0.25);
   float beach = sandy * (1.0 - smoothstep(1.55, 2.45, shore)) * (1.0 - smoothstep(0.16, 0.34, g));
   if (y < 0.0) beach = 1.0;
-  // 岩岸與堤岸：水線附近的濕岩、藻帶與漂石
-  float reefW = (1.0 - beach) * (1.0 - smoothstep(1.4, T == 0 ? 2.7 : 3.4, shore)) * (T == 7 || T == 5 ? 0.0 : 1.0) * (1.0 - vTDLand.y);
+  // 岩岸與堤岸：水線附近的濕岩、藻帶與漂石；低平的圩田與河口只到水線邊緣
+  float reefTop = mix(0.55, 2.6, smoothstep(0.06, 0.26, g));
+  float reefW = (1.0 - beach) * (1.0 - smoothstep(reefTop, reefTop + 0.8, shore)) * (T == 7 || T == 5 ? 0.0 : 1.0) * (1.0 - vTDLand.y);
 
   // 岩壁
   float st = (tdNoise(vec2(p.z / 38.0, y / 210.0) + 11.0) + tdNoise(vec2(p.x / 38.0, y / 210.0) + 23.0)) * 0.5;

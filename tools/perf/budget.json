@@ -219,15 +219,6 @@
       "maxFileBytes": 4194304
     },
     {
-      "file": "island_kit.glb",
-      "tier": "B",
-      "groupBy": "^ISL_([A-Za-z]+)_",
-      "groupByFallback": "共用",
-      "maxTrianglesPerGroup": 120000,
-      "maxTrianglesPerNode": 16000,
-      "maxFileBytes": 8388608
-    },
-    {
       "file": "landmarks_north.glb",
       "tier": "B",
       "groupBy": "^LM_([a-z0-9_]+?)(?:_LOD\\d|_Wheel)?$",

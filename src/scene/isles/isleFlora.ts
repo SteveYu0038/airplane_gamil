@@ -23,7 +23,7 @@ const smooth = (a: number, b: number, x: number): number => {
 const hex = (c: number): number => packRgb(c >> 16, (c >> 8) & 255, c & 255);
 /** 指定樹冠顏色（sRGB）：vegetationSystem.ts 的著色器以 −2 以下的值辨識 */
 export const vivid = (c: number): number => -2 - hex(c);
-export const BLOSSOM = [vivid(0xf3bccb), vivid(0xeda3b8), vivid(0xf8d3da)] as const;
+export const BLOSSOM = [vivid(0xef9dbf), vivid(0xe683ab), vivid(0xf5bcd2)] as const;
 export const OLIVE = [vivid(0x7d8a66), vivid(0x8a9470), vivid(0x6f7d58)] as const;
 export const CYPRESS = vivid(0x2f472b);
 export const BIRCH = [vivid(0x8aa44c), vivid(0x9bb05a)] as const;

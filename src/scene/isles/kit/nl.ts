@@ -3,9 +3,9 @@ import { chimney, DARK, DARKWOOD, door, HOUSE, IRON, LARGE, OAK, SMALL, STONE, w
 import { M, PANES, shaded, skin, type Skin } from './skins';
 
 /** 風車島：運河街屋、風車、秤量所、吊橋、農舍與稜堡 */
-const BRICK = skin(M.brick, 0x9a4a35);
+const BRICK = skin(M.brick, 0xb0593f);
 const TRIM = skin(M.ashlar, 0xe6dfcc);
-const PAN = skin(M.pantile, 0x9c5138);
+const PAN = skin(M.pantile, 0xbf6a43);
 const GREEN = 0x24443a;
 
 /** 山牆外形：u 為 0～w 的 [位置, 高度]，由左下往右下 */
@@ -146,13 +146,13 @@ function sails(b: Build, r: number): void {
 const P = (tint: number, m: number = M.brick): Skin => skin(m, tint);
 
 export const NL_KIT: IsleKit = {
-  nl_step: { ...HOUSE, house: true, w: 7.6, d: 14, draw: (b) => canalHouse(b, 7.5, 14, 3, 'step', P(0x9a4a35), GREEN) },
-  nl_step2: { ...HOUSE, house: true, w: 6.4, d: 12, draw: (b) => canalHouse(b, 6.3, 12, 2, 'step', P(0x7c3a30), 0x5a1f1c) },
-  nl_bell: { ...HOUSE, house: true, w: 6.4, d: 13, draw: (b) => canalHouse(b, 6.3, 13, 3, 'bell', P(0x5d3a30), 0x1f3448) },
-  nl_bell2: { ...HOUSE, house: true, w: 7.1, d: 12, draw: (b) => canalHouse(b, 7, 12, 2, 'bell', P(0xe4dcc6, M.plaster), GREEN) },
-  nl_neck: { ...HOUSE, house: true, w: 6.8, d: 14, draw: (b) => canalHouse(b, 6.7, 14, 4, 'neck', P(0x86513c), 0x2c2a28) },
-  nl_neck2: { ...HOUSE, house: true, w: 6, d: 12, draw: (b) => canalHouse(b, 5.9, 12, 3, 'neck', P(0x46505a, M.plaster), 0xc9b98a) },
-  nl_spout: { ...HOUSE, house: true, w: 8, d: 15, draw: (b) => canalHouse(b, 7.9, 15, 3, 'spout', P(0x8c4631), 0x7a2f24) },
+  nl_step: { ...HOUSE, house: true, w: 7.6, d: 14, draw: (b) => canalHouse(b, 7.5, 14, 3, 'step', P(0xb25f43), GREEN) },
+  nl_step2: { ...HOUSE, house: true, w: 6.4, d: 12, draw: (b) => canalHouse(b, 6.3, 12, 2, 'step', P(0x994b3b), 0x5a1f1c) },
+  nl_bell: { ...HOUSE, house: true, w: 6.4, d: 13, draw: (b) => canalHouse(b, 6.3, 13, 3, 'bell', P(0x835646), 0x1f3448) },
+  nl_bell2: { ...HOUSE, house: true, w: 7.1, d: 12, draw: (b) => canalHouse(b, 7, 12, 2, 'bell', P(0xede4cc, M.plaster), GREEN) },
+  nl_neck: { ...HOUSE, house: true, w: 6.8, d: 14, draw: (b) => canalHouse(b, 6.7, 14, 4, 'neck', P(0xb27f58), 0x2c2a28) },
+  nl_neck2: { ...HOUSE, house: true, w: 6, d: 12, draw: (b) => canalHouse(b, 5.9, 12, 3, 'neck', P(0x74858f, M.plaster), 0xc9b98a) },
+  nl_spout: { ...HOUSE, house: true, w: 8, d: 15, draw: (b) => canalHouse(b, 7.9, 15, 3, 'spout', P(0xa85540), 0x7a2f24) },
   /** 農舍：大茅草屋頂帶磚造山牆 */
   nl_farm: {
     ...HOUSE, house: true, w: 24, d: 15,

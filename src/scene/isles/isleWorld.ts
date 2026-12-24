@@ -30,8 +30,10 @@ const PLAN_M = 34000;
 const BUILD_M = 28000;
 /** 距離超過後釋放模型 */
 const DROP_M = 60000;
-/** 每影格用於產生的時間（ms） */
+/** 每影格用於產生的時間：至少 3 ms；影格本來就慢時放寬到影格時間的 15%，總時間才不會拖太長 */
 const BUDGET_MS = 3;
+const BUDGET_SHARE = 0.15;
+const BUDGET_MAX_MS = 60;
 /** 風車葉片只在此距離內轉動 */
 const SPIN_M = 4200;
 const WORKS_PART: KitPart = { lods: [420, 1300], farM: 12000 };
@@ -241,6 +243,7 @@ export class IsleWorld {
   private lod = 1;
   private far = 1;
   private pending = 0;
+  private last = Infinity;
 
   constructor(
     readonly group: THREE.Group,
@@ -271,6 +274,8 @@ export class IsleWorld {
   update(cam: THREE.Vector3, t: number): void {
     this.cam.copy(cam);
     const t0 = performance.now();
+    const budget = Math.min(BUDGET_MAX_MS, Math.max(BUDGET_MS, (t0 - this.last) * BUDGET_SHARE));
+    this.last = t0;
     this.pending = 0;
     for (const i of this.isles) {
       const d = Math.hypot(cam.x - i.info.x, cam.z - i.info.z);
@@ -281,7 +286,7 @@ export class IsleWorld {
       i.tick(cam, t);
       if (d > PLAN_M) continue;
       const near = d < BUILD_M;
-      while (performance.now() - t0 < BUDGET_MS && i.step(near));
+      while (performance.now() - t0 < budget && i.step(near));
       if (!i.ready || (near && !i.built)) this.pending++;
     }
   }
