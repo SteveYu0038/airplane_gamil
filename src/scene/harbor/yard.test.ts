@@ -170,9 +170,9 @@ test('分幀建置：一個影格內所有分格共用時間上限，離開範�
   let clock = 0;
   t.mock.method(performance, 'now', () => (clock += 0.5));
   const sys = new PortYardSystem();
-  const inner = sys as unknown as { state: string; setData(items: YardItem[]): void; cells: Array<{ x: number; items: unknown[]; mesh: unknown }>; job: unknown };
+  const inner = sys as unknown as { state: string; append(items: YardItem[]): void; cells: Array<{ x: number; items: unknown[]; mesh: unknown }>; job: unknown };
   const row = (x: number, n: number) => Array.from({ length: n }, (_, i) => ({ ...base, x: x + (i % 10) * 60, z: 100 + Math.floor(i / 10) * 60 }));
-  inner.setData([...row(100, 40), ...[1, 2, 3, 4].flatMap((k) => row(100 + k * 2000, 3))]);
+  inner.append([...row(100, 40), ...[1, 2, 3, 4].flatMap((k) => row(100 + k * 2000, 3))]);
   sys.apply(5000);
   const built = () => inner.cells.filter((c) => c.mesh).length;
   // 小格各只有 3 個設施：一個影格最多完成一格，不會每格各用一次上限
