@@ -24,13 +24,19 @@ test('A350-1000 v40：KCCU 與 RMP 的按鍵凸出面板', async () => {
   }
 });
 
-test('A350-1000 v40：方向舵踏板立起，且不低於地板', async () => {
-  const points = await part('RudderPedals');
-  const ys = points.map((p) => p[1]);
-  assert.ok(Math.max(...ys) > 4.7, `踏板最高 ${Math.max(...ys).toFixed(3)}`);
-  assert.ok(Math.min(...ys) > 4.445, `踏板最低 ${Math.min(...ys).toFixed(3)}`);
-  for (const x of [-0.62, -0.42, 0.42, 0.62]) {
-    assert.ok(points.some((p) => Math.abs(p[0] - x) < 0.06 && p[1] > 4.7), `缺少 x ${x} 的踏板`);
+test('A350-1000 v41：方向舵踏板立起，全行程不低於地板', async () => {
+  // 踏板節點的原點在轉軸（世界座標高 4.48 m）；地板 4.45 m
+  for (const side of ['L', 'R']) {
+    const points = await part(`RudderPedal_${side}`);
+    for (const deg of [-13, 0, 13]) {
+      const a = (deg * Math.PI) / 180;
+      const ys = points.map((p) => 4.48 + p[1] * Math.cos(a) - p[2] * Math.sin(a));
+      assert.ok(Math.max(...ys) > 4.65, `${side} 踏板 ${deg}° 最高 ${Math.max(...ys).toFixed(3)}`);
+      assert.ok(Math.min(...ys) > 4.455, `${side} 踏板 ${deg}° 最低 ${Math.min(...ys).toFixed(3)}`);
+    }
+    for (const x of side === 'L' ? [-0.62, 0.42] : [-0.42, 0.62]) {
+      assert.ok(points.some((p) => Math.abs(p[0] - x) < 0.06 && p[1] > 0.22), `缺少 x ${x} 的踏板`);
+    }
   }
 });
 
