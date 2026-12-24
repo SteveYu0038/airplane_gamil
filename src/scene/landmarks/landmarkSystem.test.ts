@@ -10,7 +10,7 @@ import { reserveLabel, type LabelBox } from '../../components/map/mapDraw';
 const range: LandmarkRange = { lod0M: 3600, farM: 26000 };
 
 const root = new URL('../../../public/', import.meta.url);
-const layout = JSON.parse(readFileSync(new URL('world/world_layout_v15.json', root), 'utf8')) as WorldLayout;
+const layout = JSON.parse(readFileSync(new URL('world/world_layout_v16.json', root), 'utf8')) as WorldLayout;
 
 describe('地標分層', () => {
   test('近景 LOD0、遠景 LOD1、再遠隱藏；越高越遠才隱藏', () => {

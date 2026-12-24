@@ -64,7 +64,9 @@ REF_X, REF_Z = 0.0, 1380.0
 MX = 111.320 * math.cos(math.radians(24.6)) * 1000 * H_SCALE
 MZ = 110.574 * 1000 * H_SCALE
 
-LAYOUT = json.load(open(os.path.join(OUT, 'world_layout_v15.json'), encoding='utf-8'))['terrain']['tiles']
+# 廠區整平（build_plant_ground_v01.py，輸出 v16）之前先讀水壩步驟輸出的 v15
+LAYOUT_FILE = next(p for p in (os.path.join(OUT, f'world_layout_{v}.json') for v in ('v16', 'v15')) if os.path.exists(p))
+LAYOUT = json.load(open(LAYOUT_FILE, encoding='utf-8'))['terrain']['tiles']
 OX, OZ, TS = LAYOUT['origin_x'], LAYOUT['origin_z'], LAYOUT['tile_size_m']
 AVAILABLE = set(LAYOUT['available'])
 

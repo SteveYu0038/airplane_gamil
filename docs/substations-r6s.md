@@ -2,6 +2,8 @@
 
 日期：2026-12-24　承接 `docs/power-lines-r6q.md`、`docs/energy-r6r.md`
 
+> 2026-12-24 起發電廠廠區的地形整平，本資料依新地形重建為 `power_sites_v02.bin`（腳本改名 `build_power_sites_v02.py`，做法不變），見 [power-plants-r6t.md](power-plants-r6t.md)。
+
 ## 1. 結論
 
 - 台灣本島、金門與澎湖依實際位置與範圍設置變電所 337 處：屋外型 53 處、屋內型 284 處；補修十六的輸電線路不再終止於空地。

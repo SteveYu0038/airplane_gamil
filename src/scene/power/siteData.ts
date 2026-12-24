@@ -1,10 +1,10 @@
 import type { YardItem } from '../harbor/yardData';
 
 /**
- * 變電所的配置資料（public/world/power_sites_v01.bin，由 tools/world/build_power_sites_v01.py 產生）。
+ * 變電所的配置資料（public/world/power_sites_v02.bin，由 tools/world/build_power_sites_v02.py 產生）。
  * 範圍與建物輪廓取自公開圖資；開關場間隔、變壓器與高度為推估的示意配置。
  */
-export const SITE_FILE = 'power_sites_v01.bin';
+export const SITE_FILE = 'power_sites_v02.bin';
 
 /** 設施種類；1（樓房）與 6（高桿燈）沿用 YardKind */
 export const SiteKind = { block: 1, mast: 6, bay345: 20, bay161: 21, transformer: 22, hall: 23, pad: 24, road: 25 } as const;
@@ -60,14 +60,19 @@ export function parseSites(buf: ArrayBuffer): SiteSet {
       w: dv.getUint16(o + 16, true) / 20,
       d: dv.getUint16(o + 18, true) / 20,
       h: dv.getUint16(o + 20, true) / 20,
+      low: dv.getUint16(o + 22, true) / 20,
       ring: null,
     });
   }
   const roads: YardItem[] = [];
   for (let i = 0; i < nRoad; i++) {
     const [x, z, y] = [0, 4, 8].map((k) => dv.getFloat32(o + k, true));
-    const n = dv.getUint16(o + 12, true);
-    roads.push({ kind: SiteKind.road, x, z, y, h: 0, angle: 0, seed: (i * 0.618034) % 1, ...ringAt(o + 16, n) });
+    const [m, h] = [dv.getUint16(o + 12, true), dv.getUint16(o + 14, true) / 20];
+    // 高度不為 0 者為多邊形建物（發電廠）：點數的高 8 位元是種類
+    const n = h > 0 ? m & 255 : m;
+    const it = { x, z, y, h, angle: 0, seed: (i * 0.618034) % 1, ...ringAt(o + 16, n) };
+    if (h > 0) items.push({ kind: m >> 8 || -1, ...it });
+    else roads.push({ kind: SiteKind.road, ...it });
     o += 16 + n * 4;
   }
   return { pads, roads, items };

@@ -16,11 +16,15 @@ const [, , input, output, extra] = process.argv;
 const cols = extra === 'cover' ? 4 : 3;
 const base = new URL('../../public/world/', import.meta.url).href;
 globalThis.fetch = (async (url: string | URL) => {
-  try {
-    return new Response(await readFile(new URL(String(url))));
-  } catch {
-    return new Response(null, { status: 404 });
+  // 廠區整平（build_plant_ground_v01.py，輸出 v16）之前，配置檔先用水壩步驟輸出的 v15
+  for (const file of [String(url), String(url).replace('world_layout_v16', 'world_layout_v15')]) {
+    try {
+      return new Response(await readFile(new URL(file)));
+    } catch {
+      // 檔案不存在：試下一個，都沒有就回傳 404
+    }
   }
+  return new Response(null, { status: 404 });
 }) as typeof fetch;
 
 if (!(await loadWorldData(base))) throw new Error('無法載入世界資料');
