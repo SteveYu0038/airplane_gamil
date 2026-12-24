@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 type Gltf = {
   nodes: { name?: string; mesh?: number }[];
   meshes: { primitives: { attributes: Record<string, number>; material: number }[] }[];
-  materials: { name: string }[];
+  materials: { name: string; pbrMetallicRoughness?: { roughnessFactor?: number; metallicFactor?: number } }[];
   images: unknown[];
 };
 
@@ -53,5 +53,32 @@ test('A350-1000 v65～v66：進氣道與外涵道內壁為霧面襯裡，尾噴�
     for (const axle of ['F', 'M', 'A']) {
       for (const pos of ['In', 'Out']) find(`SLX_A350_MainWheel_${axle}_${pos}_${side}`, 'M_SLX_Tire');
     }
+  }
+});
+
+test('A350-1000 v68：風扇葉片為緞面金屬、整流罩為深色漆，葉根與後方導流葉片以頂點色壓暗', () => {
+  const buf = readFileSync('public/models/airbus_a350_1000.glb');
+  const json = JSON.parse(buf.subarray(20, 20 + buf.readUInt32LE(12)).toString('utf8')) as Gltf;
+  const prims = (name: string) => {
+    const mesh = json.nodes.find((n) => n.name === name)?.mesh;
+    assert.ok(mesh !== undefined, `缺少節點 ${name}`);
+    return json.meshes[mesh].primitives;
+  };
+  const surface = (name: string) => {
+    const m = json.materials.find((k) => k.name === name);
+    assert.ok(m?.pbrMetallicRoughness, `缺少材質 ${name}`);
+    return m.pbrMetallicRoughness;
+  };
+  // 粗糙度太低時葉片會像鏡子，上半映藍天、下半全黑
+  assert.ok((surface('M_SLX_FanBlades').roughnessFactor ?? 1) > 0.4);
+  assert.equal(surface('M_SLX_SpinnerPaint').metallicFactor, 0);
+  for (const side of ['L', 'R']) {
+    for (const [part, material] of [['Fan', 'M_SLX_FanBlades'], ['OGV', 'M_SLX_Titanium']]) {
+      const [p, ...rest] = prims(`SLX_A350_Engine6_${part}_${side}`);
+      assert.equal(rest.length, 0, `${part}_${side} 為單一 primitive`);
+      assert.equal(json.materials[p.material].name, material);
+      assert.ok(p.attributes.COLOR_0 !== undefined, `${part}_${side} 有頂點色`);
+    }
+    assert.equal(json.materials[prims(`SLX_A350_Engine6_Spinner_${side}`)[0].material].name, 'M_SLX_SpinnerPaint');
   }
 });
