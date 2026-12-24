@@ -70,5 +70,5 @@
 
 ## 5. 已知限制與後續
 
-- 地面圖沒有高低起伏：看台、圍牆、球門與燈塔尚未製作。
-- 高鐵與台鐵車站見 `docs/station-r6za.md`，廟宇與教堂見 `docs/temples-r6zd.md`；體育場另行處理。
+- 地面圖沒有高低起伏；看台、體育館、圍牆、球門、籃球架與燈塔由補修三十製作（`docs/sports-r6ze.md`）。
+- 高鐵與台鐵車站見 `docs/station-r6za.md`，廟宇與教堂見 `docs/temples-r6zd.md`。

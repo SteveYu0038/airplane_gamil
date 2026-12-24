@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { getWorldBaseUrl } from '../../sim/terrainData';
-import { createGlowPoints, type GlowPoints } from '../port/glowPoints';
+import { createGlowPoints, type GlowPoint, type GlowPoints } from '../port/glowPoints';
 import { createLampPool } from './harborMaterial';
 import { createHarborSink, Part, type HarborSink } from './harborMesh';
 import { YARD_FILE, YardKind, parseYard, type YardItem } from './yardData';
@@ -41,8 +41,20 @@ export interface YardSource {
   masts?: () => readonly YardItem[];
   /** 網格的材質；未提供時為港區設施的材質 */
   material?: () => THREE.Material;
+  /** 投影用的材質：有鏤空部位時提供 */
+  depthMaterial?: () => THREE.Material;
   /** 光斑的地面；未提供時為燈下的一片平面 */
   emitPool?: (sink: HarborSink, mast: YardItem, ox: number, oz: number, poolM: number) => void;
+  /** 自備的夜間燈光：光點與地面光斑；未提供時依高桿燈產生 */
+  night?: YardNight;
+}
+
+export interface YardNight {
+  /** 光點（世界座標） */
+  lamps: (it: YardItem) => readonly GlowPoint[];
+  /** 照亮的地面（相對於 ox、oz）；沒有時回傳 null */
+  pools: (items: readonly YardItem[], ox: number, oz: number) => THREE.BufferGeometry | null;
+  poolMaterial: () => THREE.Material;
 }
 
 const PORT_YARD: YardSource = {
@@ -95,7 +107,8 @@ function place(geo: THREE.BufferGeometry, mat: THREE.Material, name: string, c: 
 export class PortYardSystem {
   readonly group = new THREE.Group();
   private readonly mat: THREE.Material;
-  private readonly poolMat: THREE.MeshBasicMaterial;
+  private readonly depthMat: THREE.Material | undefined;
+  private readonly poolMat: THREE.Material;
   private cells: Cell[] = [];
   private masts: readonly YardItem[] = [];
   private job: { cell: Cell; next: number; sink: YardSink; flood: number[] } | null = null;
@@ -107,7 +120,8 @@ export class PortYardSystem {
   constructor(private readonly source: YardSource = PORT_YARD) {
     this.group.name = source.name;
     this.mat = source.material?.() ?? createYardMaterial();
-    this.poolMat = createLampPool(source.poolM, MAST_H_M, 0.85);
+    this.depthMat = source.depthMaterial?.();
+    this.poolMat = source.night?.poolMaterial() ?? createLampPool(source.poolM, MAST_H_M, 0.85);
   }
 
   apply(farM: number): void {
@@ -177,7 +191,28 @@ export class PortYardSystem {
     c.mesh = place(geo, this.mat, 'HBR_Yard', c);
     c.mesh.castShadow = true;
     c.mesh.receiveShadow = true;
+    if (this.depthMat) c.mesh.customDepthMaterial = this.depthMat;
     this.group.add(c.mesh);
+    if (this.source.night) this.addNight(c, this.source.night);
+    else this.addMasts(c);
+  }
+
+  /** 設施自備的光點與照亮的地面 */
+  private addNight(c: Cell, night: YardNight): void {
+    const pools = night.pools(c.items, c.x, c.z);
+    const lamps = c.items.flatMap((it) => night.lamps(it));
+    if (pools) {
+      c.pools = place(pools, this.poolMat, 'HBR_YardPools', c);
+      c.pools.renderOrder = 1;
+      this.group.add(c.pools);
+    }
+    if (lamps.length) {
+      c.lamps = createGlowPoints('HBR_YardLamps', lamps, new THREE.Vector3(c.x, 0, c.z));
+      this.group.add(c.lamps.points);
+    }
+  }
+
+  private addMasts(c: Cell): void {
     const masts = c.items.filter((it) => it.kind === YardKind.mast);
     if (!masts.length) return;
     const pools = createHarborSink();
@@ -213,12 +248,15 @@ export class PortYardSystem {
       if (!c.mesh && d < reach && (!this.job || this.job.cell === c) && performance.now() < end) this.build(c, end);
       if (c.mesh && d > this.farM * RELEASE_REACH) this.release(c);
       if (c.mesh) {
-        c.mesh.visible = d < this.farM;
+        // 只有細件的分格（球場器材等）在遠處不必繪製
+        c.mesh.visible = d < this.farM && (d < FINE_M || c.coarse > 0);
         c.mesh.geometry.setDrawRange(0, d < FINE_M ? Infinity : c.coarse);
       }
-      if (c.lamps && c.pools) {
+      const lit = this.night > 0 && d < this.farM;
+      if (c.pools) c.pools.visible = lit;
+      if (c.lamps) {
         c.lamps.uniforms.uNight.value = this.night;
-        c.lamps.points.visible = c.pools.visible = this.night > 0 && d < this.farM;
+        c.lamps.points.visible = lit;
       }
     }
   }
@@ -238,6 +276,7 @@ export class PortYardSystem {
     this.job = null;
     this.group.clear();
     this.mat.dispose();
+    this.depthMat?.dispose();
     this.poolMat.dispose();
   }
 }
