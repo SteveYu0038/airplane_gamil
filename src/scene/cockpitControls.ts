@@ -9,6 +9,9 @@
  * - `<前綴>Sidestick_L/R_Hinge_Pitch`（X 朝右，正角＝拉桿）與其子節點 `_Hinge_Roll`（X 朝前，正角＝右壓）。
  * - `<前綴>RudderPedal_L/R`（可省略）：左踏板與右踏板，兩位駕駛連動；繞本地 X，負角＝往前踩。
  * - `<前綴>Tiller_L/R`（可省略）：前輪轉向手輪，繞本地 Y，負角＝順時針＝右轉。
+ * - `<前綴>ParkBrake`（可省略）：停留煞車手柄，繞本地 Y，0＝OFF、負角＝順時針＝ON。
+ *
+ * 推力桿在反推展開時由慢車往後移到反推檔位。
  */
 import type { AircraftPhysicsState, FlightControlInput } from '../sim/flightPhysics';
 import { AXIS_X, AXIS_Y, HingePart, extraNumber, findNode, moveToward } from './hingeParts';
@@ -18,6 +21,10 @@ import type * as THREE from 'three';
 export const FLAP_LEVER_DETENTS = [0, 10, 20, 40];
 /** 推力桿：油門 1 對應角度（負＝往前） */
 export const THRUST_LEVER_FULL_DEG = -45;
+/** 推力桿：反推全展開對應角度（正＝往後，對應面板的 REV 刻度） */
+export const THRUST_LEVER_REVERSE_DEG = 20;
+/** 停留煞車手柄設定（ON）角度 */
+export const PARK_BRAKE_ON_DEG = -90;
 /** 起落架桿收起角度 */
 export const GEAR_LEVER_UP_DEG = -60;
 /** 減速板桿全開角度 */
@@ -68,14 +75,18 @@ export function createCockpitControls(scene: THREE.Object3D, prefix: string, mis
   const pedalR = optional('RudderPedal_R', AXIS_X, RUDDER_PEDAL_DEG);
   const tillers = [optional('Tiller_L', AXIS_Y, 75), optional('Tiller_R', AXIS_Y, 75)];
 
+  const parkBrake = optional('ParkBrake', AXIS_Y, 90);
+
   let gearLeverDeg = 0;
   let flapLeverDeg = FLAP_LEVER_DETENTS[1];
   let tillerDeg = 0;
+  let parkBrakeDeg = 0;
 
   return {
     update(physics, pilotInput, dt) {
       const c = physics.controls;
-      for (const tl of thrustLevers) tl?.setAngle(THRUST_LEVER_FULL_DEG * physics.throttle);
+      const thrustDeg = THRUST_LEVER_FULL_DEG * physics.throttle + THRUST_LEVER_REVERSE_DEG * (physics.reverserPosition ?? 0);
+      for (const tl of thrustLevers) tl?.setAngle(thrustDeg);
       flapLeverDeg = moveToward(flapLeverDeg, FLAP_LEVER_DETENTS[physics.flaps] ?? 0, 120 * dt);
       flapLever?.setAngle(flapLeverDeg);
       const sbHandle = Math.max(pilotInput?.speedbrake ?? 0, c.spoiler);
@@ -94,6 +105,8 @@ export function createCockpitControls(scene: THREE.Object3D, prefix: string, mis
       // 手輪跟著前輪轉向角；離地後前輪回中，手輪也回中
       tillerDeg = moveToward(tillerDeg, physics.onGround ? -c.noseSteerDeg : 0, 120 * dt);
       for (const t of tillers) t?.setAngle(tillerDeg);
+      parkBrakeDeg = moveToward(parkBrakeDeg, physics.parkingBrake ? PARK_BRAKE_ON_DEG : 0, 240 * dt);
+      parkBrake?.setAngle(parkBrakeDeg);
     },
   };
 }
