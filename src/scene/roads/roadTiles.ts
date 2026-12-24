@@ -279,6 +279,8 @@ export interface RibbonOptions {
   gridM?: number;
   /** 地形格線的起點（離島各自的地形不對齊世界原點） */
   gridAt?: readonly [number, number];
+  /** 另外要設頂點的位置（沿線距離）：路面在此變坡 */
+  stops?: readonly number[];
   /** 夜間明暗程度（0＝全線設燈、1＝不設燈）；水面與鐵路不給 */
   dark?: (x: number, z: number) => number;
   /** 路燈光色（0 暖、1 白） */
@@ -297,7 +299,7 @@ export function buildRibbon(
   kind: number,
   stepM: number,
   heightAt: (x: number, z: number, t: number) => number,
-  { skip, drape = false, joint, gridM = 0, gridAt = [0, 0], dark, white = 0 }: RibbonOptions = {}
+  { skip, drape = false, joint, gridM = 0, gridAt = [0, 0], stops, dark, white = 0 }: RibbonOptions = {}
 ): void {
   // 1. 細分
   const n0 = pts.length / 2;
@@ -316,7 +318,8 @@ export function buildRibbon(
     const bz = pts[i * 2 + 1];
     const len = Math.hypot(bx - ax, bz - az);
     if (len < 1e-3) continue;
-    for (const f of gridM > 0 ? gridCuts(ax - gridAt[0], az - gridAt[1], bx - gridAt[0], bz - gridAt[1], len, gridM) : evenCuts(len, stepM)) {
+    const cuts = gridM > 0 ? gridCuts(ax - gridAt[0], az - gridAt[1], bx - gridAt[0], bz - gridAt[1], len, gridM) : evenCuts(len, stepM);
+    for (const f of stops?.length ? withStops(cuts, stops, acc, len) : cuts) {
       xs.push(ax + (bx - ax) * f);
       zs.push(az + (bz - az) * f);
       ds.push(acc + len * f);
@@ -369,6 +372,12 @@ export function buildRibbon(
 function evenCuts(len: number, stepM: number): number[] {
   const n = Math.max(1, Math.ceil(len / stepM));
   return Array.from({ length: n }, (_, i) => (i + 1) / n);
+}
+
+/** 加入線段（起點的沿線距離 from、長 len）內的指定位置；太靠近端點的不加 */
+function withStops(cuts: readonly number[], stops: readonly number[], from: number, len: number): number[] {
+  const own = stops.map((s) => (s - from) / len).filter((f) => f * len > 0.3 && (1 - f) * len > 0.3);
+  return own.length ? [...cuts, ...own].sort((p, q) => p - q) : [...cuts];
 }
 
 /** 線段切分點（0～1，含終點）：與地形三角形各邊的交點；相距不到 0.5 m 的合併 */

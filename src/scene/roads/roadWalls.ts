@@ -9,6 +9,8 @@ import { RoadKind, type RoadLine } from './roadTiles';
 
 /** 落差小於此值不砌牆（m） */
 const WALL_MIN_M = 0.45;
+/** 平交道引道架高處：路面兩側直接封到地面 */
+const WALL_MIN_RAISED_M = 0.1;
 /** 落差超過此值才設護欄（m）；巷道與產業道路較寬鬆 */
 const RAIL_MIN_M = 1.2;
 const RAIL_MIN_LANE_M = 2.2;
@@ -45,8 +47,8 @@ interface Station {
   nz: number;
 }
 
-/** 沿線的測站：原頂點，加上不超過 STEP_M 的細分點 */
-function stations(ln: RoadLine, bench: Grade): Station[] {
+/** 沿線的測站：原頂點、不超過 STEP_M 的細分點，以及路面變坡的位置 */
+function stations(ln: RoadLine, bench: Grade & Partial<Pick<BenchProfile, 'stops'>>): Station[] {
   const p = ln.pts;
   const m = p.length / 2;
   const dir = (i: number): [number, number] | null => {
@@ -78,23 +80,26 @@ function stations(ln: RoadLine, bench: Grade): Station[] {
     s += len;
     vertex(i, s);
   }
-  return out;
+  const stops = bench.stops?.() ?? [];
+  return stops.length ? [...out, ...stops.map((d) => stationAt(out, d))].sort((q, r) => q.s - r.s) : out;
+}
+
+/** 沿線距離 s 處的測站：由前後兩站內插 */
+function stationAt(st: readonly Station[], s: number): Station {
+  let k = 1;
+  while (k < st.length - 1 && st[k].s < s) k++;
+  const [p, q] = [st[k - 1], st[k]];
+  const f = Math.max(0, Math.min(1, (s - p.s) / (q.s - p.s || 1)));
+  const mix = (u: number, v: number) => u + (v - u) * f;
+  return { s, x: mix(p.x, q.x), z: mix(p.z, q.z), y: mix(p.y, q.y), half: mix(p.half, q.half), nx: mix(p.nx, q.nx), nz: mix(p.nz, q.nz) };
 }
 
 /** 在區間 [a, b] 內補上端點，並去掉範圍外的測站 */
 function between(st: readonly Station[], a: number, b: number): Station[] {
-  const at = (s: number): Station => {
-    let k = 1;
-    while (k < st.length - 1 && st[k].s < s) k++;
-    const [p, q] = [st[k - 1], st[k]];
-    const f = Math.max(0, Math.min(1, (s - p.s) / (q.s - p.s || 1)));
-    const mix = (u: number, v: number) => u + (v - u) * f;
-    return { s, x: mix(p.x, q.x), z: mix(p.z, q.z), y: mix(p.y, q.y), half: mix(p.half, q.half), nx: mix(p.nx, q.nx), nz: mix(p.nz, q.nz) };
-  };
   const out: Station[] = [];
-  if (a > st[0].s) out.push(at(a));
+  if (a > st[0].s) out.push(stationAt(st, a));
   for (const t of st) if (t.s >= a && t.s <= b && (!out.length || t.s - out[out.length - 1].s > 0.2)) out.push(t);
-  if (b < st[st.length - 1].s) out.push(at(b));
+  if (b < st[st.length - 1].s) out.push(stationAt(st, b));
   return out;
 }
 
@@ -116,9 +121,9 @@ export function emitWalls(
   if (st.length < 2) return;
   const spans: Array<[number, number]> = [];
   let from = 0;
-  for (const [a, b] of bench.tunnels) {
-    if (a > from) spans.push([from, a]);
-    from = b;
+  for (const [a, b] of [...bench.tunnels, ...(bench.adjust?.breaks ?? [])].sort((p, q) => p[0] - q[0])) {
+    if (a > from) spans.push([from, Math.min(a, bench.total)]);
+    from = Math.max(from, b);
   }
   if (from < bench.total) spans.push([from, bench.total]);
   const railMin = ln.kind === RoadKind.residential || ln.kind === RoadKind.minor ? RAIL_MIN_LANE_M : RAIL_MIN_M;
@@ -133,15 +138,16 @@ export function emitWalls(
         const gap = top - surface(x, z);
         // 護欄設在臨谷側；靠山側只有落差也大時才設
         const across = top - surface(t.x - t.nx * o, t.z - t.nz * o);
-        return { t, top, gap, out: cut?.(x, z) ?? false, rail: gap > railMin && (gap > across || gap > 3) && !open(x, z, top) };
+        const least = bench.raised(t.s) > WALL_MIN_RAISED_M ? WALL_MIN_RAISED_M : WALL_MIN_M;
+        return { t, top, gap, low: gap < least, out: cut?.(x, z) ?? false, rail: gap > railMin && (gap > across || gap > 3) && !open(x, z, top) };
       });
       for (let i = 0; i < rows.length; ) {
-        if (rows[i].out || rows[i].gap < WALL_MIN_M) {
+        if (rows[i].out || rows[i].low) {
           i++;
           continue;
         }
         let j = i;
-        while (j + 1 < rows.length && !rows[j + 1].out && rows[j + 1].gap >= WALL_MIN_M) j++;
+        while (j + 1 < rows.length && !rows[j + 1].out && !rows[j + 1].low) j++;
         // 兩端各多取一站，牆頂才會漸收到地面
         const lo = i > 0 && !rows[i - 1].out ? i - 1 : i;
         const hi = j < rows.length - 1 && !rows[j + 1].out ? j + 1 : j;

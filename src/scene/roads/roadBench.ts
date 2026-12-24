@@ -91,10 +91,22 @@ export function nodeLevel(surface: Surface, x: number, z: number, half: number, 
 /** 可以做路基的道路與鐵路；橋梁、水面與機場道路除外 */
 const benchable = (ln: RoadLine): boolean => !ln.bridge && !ln.airfield && ln.kind >= RoadKind.motorway && ln.kind < RoadKind.river;
 
+/** 對一條路基的調整：平交道處路面要與軌面同高、擋土牆要斷開 */
+export interface BenchAdjust {
+  /** 升降的高度（m）：每一處為依沿線距離遞增的折線 [沿線距離, 高度差]，兩端為 0 */
+  raises: ReadonlyArray<ReadonlyArray<readonly [number, number]>>;
+  /** 不砌擋土牆的區間 */
+  breaks: ReadonlyArray<readonly [number, number]>;
+}
+/** 依線查詢調整量；plain 為調整前的路基 */
+export type BenchAdjuster = (ln: RoadLine, plain: (ln: RoadLine) => BenchProfile | null) => BenchAdjust | null;
+
 /** 一條道路的路基 */
 export class BenchProfile implements Grade {
   /** 不鋪路的區間（隧道）：沿線距離 [起, 迄]；小於 0 或大於全長表示延續到節點之後 */
   readonly tunnels: Array<[number, number]> = [];
+  /** 平交道處的調整 */
+  adjust: BenchAdjust | null = null;
   private readonly step: number;
   private readonly y: Float32Array;
   /** 各測站的路寬倍率 */
@@ -158,7 +170,26 @@ export class BenchProfile implements Grade {
 
   /** 路面海拔（m） */
   level(s: number): number {
-    return this.at(this.y, s);
+    return this.at(this.y, s) + this.raised(s);
+  }
+
+  /** 平交道引道的升降（m）；相鄰兩處重疊時取變化較大的一處 */
+  raised(s: number): number {
+    let out = 0;
+    for (const p of this.adjust?.raises ?? []) {
+      if (s <= p[0][0] || s >= p[p.length - 1][0]) continue;
+      let k = 1;
+      while (p[k][0] < s) k++;
+      const [[a, u], [b, v]] = [p[k - 1], p[k]];
+      const e = u + ((v - u) * (s - a)) / (b - a || 1);
+      if (Math.abs(e) > Math.abs(out)) out = e;
+    }
+    return out;
+  }
+
+  /** 路面與牆要另外設測站的位置（沿線距離，未排序） */
+  stops(): number[] {
+    return this.adjust?.raises.flatMap((p) => p.map(([s]) => s)).filter((s) => s > 0 && s < this.total) ?? [];
   }
 
   width(s: number): number {
@@ -173,7 +204,8 @@ export class BenchProfile implements Grade {
 
   /** 路面邊緣的高度；ground 為該處的地面 */
   edge(s: number, ground: number): number {
-    return Math.max(ground, ground + (this.at(this.y, s) - ground) * this.weight(s));
+    const y = Math.max(ground, ground + (this.at(this.y, s) - ground) * this.weight(s));
+    return this.adjust ? Math.max(ground, y + this.raised(s)) : y;
   }
 
   inTunnel(s: number): boolean {
@@ -259,6 +291,8 @@ export class BenchPlanner {
   private readonly nx: number;
   private readonly corners: Float32Array;
   private readonly cache = new Map<RoadLine, { bench: BenchProfile | null; box: WorldRect }>();
+  /** 平交道處的調整（rail/crossingLevels.ts）；要在第一次查詢前設定 */
+  adjuster: BenchAdjuster | null = null;
 
   constructor(
     private readonly rect: WorldRect,
@@ -282,7 +316,7 @@ export class BenchPlanner {
     if (!benchable(ln)) return null;
     let e = this.cache.get(ln);
     if (!e) {
-      e = { bench: this.make(ln), box: boxOf(ln.pts) };
+      e = { bench: this.adjusted(ln), box: boxOf(ln.pts) };
       this.cache.set(ln, e);
     }
     return e.bench;
@@ -317,13 +351,21 @@ export class BenchPlanner {
     return this.slope(x - r, z - r) > STEEP || this.slope(x + r, z - r) > STEEP || this.slope(x - r, z + r) > STEEP || this.slope(x + r, z + r) > STEEP;
   }
 
-  private make(ln: RoadLine): BenchProfile | null {
+  private adjusted(ln: RoadLine): BenchProfile | null {
+    const adjust = this.adjuster?.(ln, (l) => (benchable(l) ? this.make(l) : null));
+    // 平地的道路要升降時也需要路基
+    const bench = this.make(ln, !!adjust?.raises.length);
+    if (bench && adjust) bench.adjust = adjust;
+    return bench;
+  }
+
+  private make(ln: RoadLine, always = false): BenchProfile | null {
     const p = ln.pts;
     const m = p.length / 2;
     const half = (KIND_STYLE[ln.kind]?.widthM ?? 4) * 0.5;
     const [h0, h1] = [ln.nodeHalf?.[0] || half, ln.nodeHalf?.[1] || half];
     // 節點的高度取自周圍的地面，鄰格是陡坡時也要計算，否則與相接的道路不同高
-    if (!this.steeper(p, STEEP) && !this.steepAround(p[0], p[1], h0) && !this.steepAround(p[m * 2 - 2], p[m * 2 - 1], h1)) return null;
+    if (!always && !this.steeper(p, STEEP) && !this.steepAround(p[0], p[1], h0) && !this.steepAround(p[m * 2 - 2], p[m * 2 - 1], h1)) return null;
     let total = 0;
     for (let i = 1; i < m; i++) total += Math.hypot(p[i * 2] - p[i * 2 - 2], p[i * 2 + 1] - p[i * 2 - 1]);
     if (total < 1) return null;
