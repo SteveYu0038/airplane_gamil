@@ -46,6 +46,7 @@
 | `world_dams` | 水庫大壩、溢洪道與攔河堰：39 座主要水壩（土石壩、拱壩、重力壩、攔河堰、橡皮壩）與 212 處低堰，造型、材質與白水由程式產生 | 世界 | dams_v01 | 已整合 | 主要量體每座約 180～3,140；1.5 km 內加上欄杆、階梯與閘門細件，每座最多約 5,700 | 41 KiB（延後載入） | 無（程式產生） | `tools/world/build_dams_v01.py`、`data/dam_sites_v01.json` | `public/world/dams_v01.json`；`src/scene/dams/` | 2026-12-24（第六輪補修十四） |
 | `world_signals` | 設有號誌的道路節點（台灣本島、金門、澎湖），執行期併成路口並決定時相、標線與號誌桿；號誌桿、燈面與燈光由程式產生 | 世界 | signals_v01 | 已整合 | 號誌桿每支 442（200 m 內）／92（900 m 內） | 168 KiB（延後載入） | 無（程式產生） | `tools/world/build_signals_v01.py`（來源：Overture Maps release 2026-12-16.0 的 OpenStreetMap 衍生資料，ODbL-1.0） | `public/world/signals_v01.bin`；`src/scene/roads/signal*.ts` | 2026-12-24（第六輪補修十五） |
 | `world_power` | 輸電鐵塔、電桿與電力線（台灣本島、金門、澎湖）：28,083 座、線路 2,166 條；七種塔型、礙子連、電線、標示球與障礙燈由程式產生 | 世界 | power_v01 | 已整合 | 每座 1,568～3,606（240 m 內）／52～492（900 m 內）／16～228（更遠）；電桿 108／8 | 287 KiB（延後載入） | 無（程式產生） | `tools/world/build_power_v01.py`（來源：Overture Maps release 2026-12-16.0 的 OpenStreetMap 衍生資料，ODbL-1.0） | `public/world/power_v01.bin`；`src/scene/power/` | 2026-12-24（第六輪補修十六） |
+| `world_energy` | 太陽光電場（808 個區塊，其中水上 298）與陸上風機（392 座）：光電板陣列、變流器、風機與障礙燈由程式產生 | 世界 | energy_v01 | 已整合 | 風機每座 1,506（900 m 內）／116（更遠）；光電場全部合計約 10 萬 | 48 KiB（延後載入） | 無（程式產生） | `tools/world/build_energy_v01.py`（來源：Overture Maps release 2026-12-16.0 的 OpenStreetMap 衍生資料，ODbL-1.0） | `public/world/energy_v01.bin`；`src/scene/energy/` | 2026-12-24（第六輪補修十七） |
 | `cloud_textures` | 雲貼圖：積雲雲體 6 種 × 4 個仰角，六方向受光（`cloud_heaps_a`、`cloud_heaps_b`）；卷雲與高積雲（`cirrus`） | 環境 | v01 | 已整合 | — | 5.54 MiB（貼圖檔，進入遊戲後背景下載） | 2 張 2304×1536 KTX2 ＋ 1 張 1024² WebP | 無 `.blend`（腳本 `tools/clouds/bake_cloud_heaps.py`、`bake_cirrus.py`） | `public/textures/`（`src/scene/clouds/`） | 2026-12-23（第五輪第三批） |
 | `foliage_textures` | 枝葉貼圖：闊葉、針葉、松針、羽狀葉、竹葉、灌木、樹皮、木麻黃、相思樹、林投、椰子共 12 格（`foliage` 顏色與透明度、`foliage_n` 法線與厚度）；樹木模型 12 種由程式產生 | 環境 | v02 | 已整合 | 每棵 156～504 | 0.66 MiB（貼圖檔，進入遊戲後背景下載） | 2048×1536、1024×768 WebP 各 1 張 | 無 `.blend`（腳本 `tools/vegetation/bake_foliage_atlas.py`） | `public/textures/`（`src/scene/vegetation/`） | 2026-12-23（第五輪第四批） |
 
@@ -100,6 +101,7 @@
 | `world_dams` | OpenStreetMap（經 Overture Maps 取得：base/infrastructure 的 dam、weir）；經濟部水利署「水庫基本資料」（壩型與壩高） | https://www.openstreetmap.org/copyright 、https://data.gov.tw/dataset/32726 | ODbL 1.0；政府資料開放授權條款－第 1 版（需標示提供機關） | 2026-12-24 |
 | `world_signals` | OpenStreetMap（經 Overture Maps 取得：base/infrastructure 的 traffic_signals） | https://www.openstreetmap.org/copyright 、https://docs.overturemaps.org | ODbL 1.0（衍生資料庫依相同授權提供；署名「© OpenStreetMap contributors」） | 2026-12-24 |
 | `world_power` | OpenStreetMap（經 Overture Maps 取得：base/infrastructure 的 power_line、minor_line、power_tower、power_pole） | https://www.openstreetmap.org/copyright 、https://docs.overturemaps.org | ODbL 1.0（衍生資料庫依相同授權提供；署名「© OpenStreetMap contributors」） | 2026-12-24 |
+| `world_energy` | OpenStreetMap（經 Overture Maps 取得：base/infrastructure 的 plant、generator，能源別為 solar、wind） | https://www.openstreetmap.org/copyright 、https://docs.overturemaps.org | ODbL 1.0（衍生資料庫依相同授權提供；署名「© OpenStreetMap contributors」） | 2026-12-24 |
 
 ---
 
@@ -261,4 +263,5 @@
 | 2026-12-24 | 河谷與水庫水位（第六輪補修十三）：地形升為 `world/v06/tiles/`、`overview_v06.bin` 與 `world_layout_v14.json`，道路與水系升為 `world/roads/v05/`（155 處湖泊與水庫附水位），人工岸線與港區設施依新地形重建為 `harbors_v03.bin`、`port_yard_v02.bin`；檔案大小不變，沒有新增模型或貼圖；說明見 `docs/rivers-r6n.md` | PR #150 |
 | 2026-12-24 | 水庫大壩與攔河堰（第六輪補修十四）：新增 `world/dams_v01.json`（39 座主要水壩與 212 處低堰，延後載入）；壩址地形升為 `world/v07/tiles/`、`overview_v07.bin` 與 `world_layout_v15.json`，道路與水系升為 `world/roads/v06/`；湖山水庫改用官方滿水位；造型、材質與白水由程式產生，沒有新增模型或貼圖，首次載入不變；新增資料來源經濟部水利署（政府資料開放授權，已列入致謝頁）；說明見 `docs/dams-r6o.md` | PR #156 |
 | 2026-12-24 | 路口號誌、停止線與車輛停等（第六輪補修十五）：新增 `world/signals_v01.bin`（57,463 處號誌對應到 42,868 個道路節點，168 KiB，延後載入）；號誌桿、燈光、停止線、行人穿越道、機慢車停等區與車輛停等由程式產生，沒有新增模型或貼圖，首次載入不變；說明見 `docs/traffic-signals-r6p.md` | PR #158 |
-| 2026-12-24 | 輸電鐵塔與電力線（第六輪補修十六）：新增 `world/power_v01.bin`（鐵塔與電桿 28,083 座、線路 2,166 條，287 KiB，延後載入）；塔型、電線、標示球與障礙燈由程式產生，房屋與樹木讓出塔腳與線下空間；沒有新增模型或貼圖，首次載入不變；說明見 `docs/power-lines-r6q.md` | 本次 PR |
+| 2026-12-24 | 輸電鐵塔與電力線（第六輪補修十六）：新增 `world/power_v01.bin`（鐵塔與電桿 28,083 座、線路 2,166 條，287 KiB，延後載入）；塔型、電線、標示球與障礙燈由程式產生，房屋與樹木讓出塔腳與線下空間；沒有新增模型或貼圖，首次載入不變；說明見 `docs/power-lines-r6q.md` | PR #160 |
+| 2026-12-24 | 太陽光電場與陸上風機（第六輪補修十七）：新增 `world/energy_v01.bin`（光電場 808 個區塊、陸上風機 392 座，48 KiB，延後載入）；光電板陣列、變流器、風機與障礙燈由程式產生，房屋與樹木讓出場地；沒有新增模型或貼圖，首次載入不變；說明見 `docs/energy-r6r.md` | 本次 PR |
