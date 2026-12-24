@@ -411,7 +411,7 @@ function nearMaterial(shared: ReturnType<typeof vegUniforms>, extra: Record<stri
         vec2 vegTexel = fwidth(vVegUv) * vec2(${(FOLIAGE_COLS * FOLIAGE_TILE_PX).toFixed(1)}, ${(FOLIAGE_ROWS * FOLIAGE_TILE_PX).toFixed(1)});
         float vegMip = max(0.0, log2(max(vegTexel.x, vegTexel.y)));
         float vegAlpha = vegTex.a * (1.0 + vegMip * 0.2);
-        diffuseColor.rgb *= (vVegTint.x < 0.0 ? vec3(dot(vegTex.rgb, vec3(0.30, 0.59, 0.11))) : vegTex.rgb) * abs(vVegTint) / ${FOLIAGE_MEAN.toFixed(2)};`
+        diffuseColor.rgb *= (vVegTint.x < 0.0 ? vec3(dot(vegTex.rgb, vec3(0.2126, 0.7152, 0.0722))) : vegTex.rgb) * abs(vVegTint) / ${FOLIAGE_MEAN.toFixed(2)};`
       )
       // 樹種基色在 color_fragment 乘入，之後才降飽和：與遠景的計算順序一致
       .replace('#include <color_fragment>', '#include <color_fragment>\n        if (vVegAo > 0.0 && vVegTint.x > 0.0) diffuseColor.rgb = vegSoft(diffuseColor.rgb);')
@@ -438,7 +438,7 @@ function nearMaterial(shared: ReturnType<typeof vegUniforms>, extra: Record<stri
       .replace('#include <lights_fragment_end>', transmit('normal', 'vVegAo'));
     applyFarShadow(shader);
   };
-  mat.customProgramCacheKey = () => 'veg-near-r7g';
+  mat.customProgramCacheKey = () => 'veg-near-r7h';
   return mat;
 }
 
@@ -498,6 +498,8 @@ function midMaterial(shared: ReturnType<typeof vegUniforms>, extra: Record<strin
         vVegFade = step(0.02, vegScale);
         if (vVegFade < 0.5 || vVegIn < 0.002) transformed = iPos.xyz;
         vVegTint = vegTint(iAux);
+        // 指定樹冠色：片段著色器只取圖集的明暗，不帶葉片貼圖的黃綠色
+        if (vVegTint.x < 0.0) vVegTint *= uVegLeaf[vegM] / dot(uVegLeaf[vegM], vec3(0.2126, 0.7152, 0.0722));
         vVegBright = iAux.z;`
       )
       .replace('varying float vVegIn;', 'varying float vVegIn;\nvarying float vVegBright;')
@@ -545,7 +547,9 @@ function midMaterial(shared: ReturnType<typeof vegUniforms>, extra: Record<strin
         if (vegCol.a < mix(0.45, 0.22, min(vegMip / 3.0, 1.0))) discard;
         vegCol.rgb /= max(vegCol.a, 0.1); // 圖集背景為 0：還原葉緣顏色
         // 遠景的樹成林，樹幹多在樹蔭裡
-        diffuseColor.rgb *= vegCol.rgb * vegCol.rgb * vVegBright * mix(vec3(0.50, 0.53, 0.56), abs(vVegTint), vegNor.a);
+        vegCol.rgb *= vegCol.rgb;
+        if (vVegTint.x < 0.0) vegCol.rgb = mix(vegCol.rgb, vec3(dot(vegCol.rgb, vec3(0.2126, 0.7152, 0.0722))), vegNor.a);
+        diffuseColor.rgb *= vegCol.rgb * vVegBright * mix(vec3(0.50, 0.53, 0.56), abs(vVegTint), vegNor.a);
         if (vVegTint.x > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, vegSoft(diffuseColor.rgb), vegNor.a);`
       )
       .replace(
@@ -557,7 +561,7 @@ function midMaterial(shared: ReturnType<typeof vegUniforms>, extra: Record<strin
       .replace('#include <lights_fragment_end>', transmit('normal', '0.8'));
     applyFarShadow(shader);
   };
-  mat.customProgramCacheKey = () => 'veg-mid-r7g';
+  mat.customProgramCacheKey = () => 'veg-mid-r7h';
   return mat;
 }
 

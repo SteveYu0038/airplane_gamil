@@ -10,7 +10,9 @@ import {
   sampleLandcover,
   sampleTerrainHeight,
   sampleTerrainSlope,
+  getIslands,
 } from '../sim/terrainData';
+import { SP_TOWN } from '../sim/isles/sites';
 import { buildAirportLights } from './airportLights';
 import { applyPavementDetail, createDesignatorTexture, pavementPlane } from './pavementDetail';
 import { buildSecondaryAirports, type SecondaryAirportsBundle } from './secondaryAirports';
@@ -176,6 +178,8 @@ export function buildIslandWorld(
   disposables.push(coastNear, coastFar);
   const ocean = createOceanMaterial(coastNear, coastFar);
   const oceanUniforms = ocean.uniforms;
+  const atoll = getIslands().find((i) => i.theme === 'SP');
+  if (atoll) oceanUniforms.uReef.value.set(atoll.x, atoll.z, 1 / SP_TOWN.a, 1 / SP_TOWN.b);
   const oceanMat = ocean.material;
   // 海況隨風改變時約 4 秒平滑過渡（玩家改風速是瞬間的）
   const seaLook = seaLookFromWind(0, 0);

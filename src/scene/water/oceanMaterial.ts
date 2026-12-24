@@ -26,6 +26,7 @@ export interface OceanMaterialBundle {
     uWindDir: { value: THREE.Vector2 };
     uTurbid: { value: number };
     uEstuary: { value: number };
+    uReef: { value: THREE.Vector4 };
   };
   setSeaLook: (look: SeaLook) => void;
 }
@@ -46,6 +47,8 @@ export function createOceanMaterial(near: CoastField, far: CoastField): OceanMat
     uTurbid: { value: 0 },
     /** 河口、港灣等封閉水域偏河水的程度 0～1（本島 1，離島與主題島 0） */
     uEstuary: { value: 0 },
+    /** 珊瑚環礁：中心 x、z 與兩軸半徑的倒數；倒數為 0 表示沒有 */
+    uReef: { value: new THREE.Vector4() },
   };
 
   const material = new THREE.MeshStandardMaterial({
@@ -64,6 +67,7 @@ export function createOceanMaterial(near: CoastField, far: CoastField): OceanMat
     shader.uniforms.uWindDir = uniforms.uWindDir;
     shader.uniforms.uTurbid = uniforms.uTurbid;
     shader.uniforms.uEstuary = uniforms.uEstuary;
+    shader.uniforms.uReef = uniforms.uReef;
     shader.uniforms.uSunGlint = sunGlint;
     shader.uniforms.uCoastNear = near.uniform;
     shader.uniforms.uCoastNearInfo = { value: near.info };
@@ -90,6 +94,7 @@ export function createOceanMaterial(near: CoastField, far: CoastField): OceanMat
         uniform vec2 uWindDir;
         uniform float uTurbid;
         uniform float uEstuary;
+        uniform vec4 uReef;
         uniform float uSunGlint;
         uniform sampler2D uCoastNear;
         uniform vec4 uCoastNearInfo;
@@ -184,6 +189,14 @@ export function createOceanMaterial(near: CoastField, far: CoastField): OceanMat
           float silt = uTurbid * (1.0 - smoothstep(12.0, 44.0, depth + (oceanNoise(p * 0.0011) - 0.5) * 20.0 + (oceanNoise(p * 0.0046 + 7.0) - 0.5) * 9.0));
           vec3 siltCol = mix(vec3(0.050, 0.110, 0.094), vec3(0.118, 0.132, 0.096), exp(-depth / 9.0)) * (0.35 + 0.65 * smoothstep(0.02, 0.12, deepCol.b));
           vec3 water = mix(shallowCol, mix(shelfCol, deepCol, tShelf), tShallow);
+          // 環礁潟湖：白色珊瑚沙把光反射回來，淺處碧綠、深處轉為藍綠
+          float coral = uReef.z > 0.0 ? 1.0 - smoothstep(1.10, 1.42, length((p - uReef.xy) * uReef.zw)) : 0.0;
+          if (coral > 0.0) {
+            vec3 lagoon = mix(vec3(0.150, 0.420, 0.370), vec3(0.018, 0.200, 0.250), 1.0 - exp(-depth / 6.5)) * (0.30 + 0.70 * smoothstep(0.02, 0.12, deepCol.b));
+            // 塊礁：較暗的斑塊
+            lagoon *= 1.0 - 0.30 * smoothstep(0.62, 0.74, oceanNoise(p / 47.0 + 3.0) * 0.65 + oceanNoise(p / 13.0) * 0.35) * detail;
+            water = mix(water, lagoon, coral * (1.0 - smoothstep(9.0, 22.0, depth)));
+          }
           water = mix(water, siltCol, silt * 0.88);
           // 河口與港灣：與河面同一組灰綠色（roadSystem.ts 的河水），出海口才逐漸轉為海水色
           vec3 riverCol = mix(vec3(0.030, 0.064, 0.050), vec3(0.078, 0.098, 0.062), oceanNoise(p / 64.0 + 11.0) * 0.7 + 0.15) * (0.35 + 0.65 * smoothstep(0.02, 0.12, deepCol.b));

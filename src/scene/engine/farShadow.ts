@@ -67,6 +67,12 @@ float farShadowFactor() {
     }
   }
   lit /= 9.0;
+#ifdef FAR_SHADOW_TERMINATOR
+  // 地形網格約 25–50 m 一格：接近背光的坡面，相鄰三角形會一格受光、一格自我遮蔽而出現梳齒狀條紋。
+  // 依平滑法線與太陽的夾角先行轉暗，交界就跟著坡面連續變化。矩陣第三列為遠離太陽的方向。
+  vec3 fsAway = normalize(vec3(uFSMatrix[0].z, uFSMatrix[1].z, uFSMatrix[2].z));
+  lit = min(lit, smoothstep(0.0, 0.16, -dot(normalize(vTDNormal), fsAway)));
+#endif
   // 涵蓋範圍邊緣 10% 淡出，避免看到陰影圖的方框
   vec2 e = abs(c.xy - 0.5) * 2.0;
   float edge = smoothstep(0.8, 1.0, max(e.x, e.y));
@@ -87,15 +93,18 @@ export function farShadowLightsChunk(): string {
   return chunk.slice(0, start) + patched + chunk.slice(end);
 }
 
-/** 接到地形材質的 onBeforeCompile（須在 V3 細節之後：用到 vTDWorld／vTDNormal） */
-export function applyFarShadow(shader: THREE.WebGLProgramParametersWithUniforms): void {
+/**
+ * 接到地形材質的 onBeforeCompile（須在 V3 細節之後：用到 vTDWorld／vTDNormal）。
+ * terminator＝地形：以平滑法線處理受光與背光的交界。
+ */
+export function applyFarShadow(shader: THREE.WebGLProgramParametersWithUniforms, terminator = false): void {
   shader.uniforms.uFSMap = farShadowUniforms.uFSMap;
   shader.uniforms.uFSMatrix = farShadowUniforms.uFSMatrix;
   shader.uniforms.uFSOn = farShadowUniforms.uFSOn;
   shader.uniforms.uFSTexel = farShadowUniforms.uFSTexel;
   shader.uniforms.uFSReversed = farShadowUniforms.uFSReversed;
   shader.fragmentShader = shader.fragmentShader
-    .replace('varying vec3 vTDNormal;', `varying vec3 vTDNormal;\n${FAR_SHADOW_FRAGMENT_PARS}`)
+    .replace('varying vec3 vTDNormal;', `varying vec3 vTDNormal;\n${terminator ? '#define FAR_SHADOW_TERMINATOR\n' : ''}${FAR_SHADOW_FRAGMENT_PARS}`)
     .replace('#include <lights_fragment_begin>', `float tdFarShadow = farShadowFactor();\n${farShadowLightsChunk()}`)
     // 陰影區也被建築或山遮去部分天空光；只扣約 28% 間接漫射，陰影才讀得出來，又不會變成死黑
     .replace(

@@ -48,7 +48,8 @@ vec4 zpIsle(float kind, float t, float style, float seed, vec2 q, vec2 dim, vec2
     } else if (style > 0.5) {
       // 分格鋪面：每格明暗交錯，格線為淺色石條，外圍一圈收邊
       vec2 g = q / 6.0, k = floor(g), f = abs(fract(g) - 0.5) * 6.0;
-      c *= mix(1.0, 0.88 + 0.24 * mod(k.x + k.y, 2.0), tdLod(6.0, uTexel));
+      float alt = t > 5.5 ? 0.09 : 0.24;
+      c *= mix(1.0, 1.0 - alt * 0.5 + alt * mod(k.x + k.y, 2.0), tdLod(6.0, uTexel));
       c = mix(c, zpKerb(t) * 1.12, max(zpBand(3.0 - f.x, 0.22), zpBand(3.0 - f.y, 0.22)) * 0.7);
       c = mix(c, zpKerb(t) * 0.92, zpBand(m - 1.1, 0.55));
       float r = length(q), R = min(dim.x, dim.y) * 0.24;

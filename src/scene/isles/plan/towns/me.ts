@@ -82,6 +82,18 @@ export function* planME(t: Town): Generator<void> {
     t.tryPut('me_souk', q.x, q.z, facing(q.tx, q.tz), { onLane: true, pad: -0.2, tint: t.any([0xffffff, 0xd9a05a, 0xb8563a, 0x4f7f8c]) });
   }
   for (const l of lanes) t.row(l, 3.8, { mix: HOMES, setback: 0.4, gap: [0.05, 0.6], run: [3, 7], breakM: 3, tints: EARTH });
+  // 巷弄後方：補滿土屋，只留零星棗椰園子
+  const spot = () => ({ x: t.between(x0 + 12, x1 - 12), z: t.between(z0 + 12, z1 - 12), yaw: Math.floor(t.rnd() * 4) * (Math.PI / 2) + t.between(-0.08, 0.08) });
+  const near = (x: number, z: number) => Math.abs(x - ax) < 60 && z > az - 62;
+  t.infill({ me_house: 0.8, me_house2: 0.8, me_house3: 0.55, me_house4: 1, me_wind: 0.35 }, 5200, () => {
+    let s = spot();
+    while (near(s.x, s.z)) s = spot();
+    return s;
+  }, { tints: EARTH, pad: 0.25 });
+  for (let i = 0; i < 260; i++) {
+    const s = spot();
+    if (!near(s.x, s.z)) t.plant(s.x, s.z, palm());
+  }
   for (const l of lanes) t.along(l, 'me_jars', 29, 1.6, { alternate: true, onLane: true });
   t.lamps(lanes[0], 6.5, 21, 'me_lamp');
   for (const l of lanes.slice(1)) t.lamps(l, 3.6, 40, 'me_lamp');

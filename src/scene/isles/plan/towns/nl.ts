@@ -75,6 +75,13 @@ export function* planNL(t: Town): Generator<void> {
     const p = polar(c, 180 + (i - 4) * 9, 27 + (i % 2) * 5);
     t.tryPut(i % 3 ? 'nl_cheese' : 'cart', p[0], p[1], (i - 4) * 0.12, { onLane: true, y: TOP });
   }
+  // 廣場外圈的樹列、長椅與路燈；港口側留空給船隻起卸
+  for (let az = -108; az <= 108; az += 12) {
+    const [x, z] = polar(c, az, 53);
+    if (!spokes.some((k) => Math.abs(((k - az + 540) % 360) - 180) < 7)) t.trees.push({ x, z, y: TOP, ...elm() });
+  }
+  for (const az of [-120, -84, -54, -18, 18, 54, 84, 120]) t.tryPut('lamp', ...polar(c, az, 47), facing(0, 1), { onLane: true, y: TOP });
+  for (const az of [-100, -64, -40, 40, 64, 100]) t.tryPut('bench', ...polar(c, az, 49.5), -az * DEG + Math.PI, { onLane: true, y: TOP });
   for (const az of [150, 165, 195, 210]) t.tryPut('bench', ...polar(c, az, 57), facing(0, 1), { onLane: true, y: TOP });
   yield;
 

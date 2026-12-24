@@ -58,7 +58,7 @@ export function isleDensity(theme: number, s: SiteSample, noise: number): number
       break;
     case T.SP:
       // 椰林：沙洲中央成叢，灘邊只有零星幾棵
-      d = town ? 0.14 : cover === LANDCOVER.sea ? 0 : (cover === LANDCOVER.beach ? 0.10 + 0.22 * clump : 0.36 + 0.26 * clump) * smooth(1.6, 2.3, y);
+      d = town ? 0.14 : cover === LANDCOVER.sea ? 0 : (cover === LANDCOVER.beach ? 0.08 + 0.20 * clump : 0.62 + 0.2 * clump) * smooth(1.5, 2.1, y);
       break;
     case T.SEA:
       d = forest ? 0.88 : farm ? 0.012 + 0.05 * smooth(0.70, 0.85, noise) : town ? 0.08 : 0.3;

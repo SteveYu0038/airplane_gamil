@@ -234,8 +234,8 @@ const atoll: IsleShape = {
   ],
   cuts: [],
   features: [],
-  reef: { a: SP_TOWN.a, b: SP_TOWN.b, flat: 330, lagoon: 5 },
-  cover: { base: 'grass', farm: [], forest: [], town: [{ c: SP_TOWN.village, r: 200 }] },
+  reef: { a: SP_TOWN.a, b: SP_TOWN.b, flat: 330, lagoon: 7.5 },
+  cover: { base: 'forest', farm: [], forest: [], town: [{ c: SP_TOWN.village, r: 200 }] },
 };
 
 const spire: IsleShape = {

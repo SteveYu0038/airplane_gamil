@@ -302,7 +302,7 @@ export function buildIsle(shape: IsleShape, g: IsleGrid): { heights: Float32Arra
       let c: number;
       if (h < 0) c = COVER.sea;
       else if (g.airport && af <= 60) c = COVER.airport;
-      else if (h < 1.9 && sandy > 0.5 && sd < 130) c = COVER.beach;
+      else if (h < (shape.reef ? 1.55 : 1.9) && sandy > 0.5 && sd < 130) c = COVER.beach;
       else if (inside(shape.cover.town)) c = COVER.urban;
       else if (inside(shape.cover.forest)) c = COVER.forest;
       else if (shape.cover.base === 'sand' && !inside(shape.cover.farm)) c = COVER.beach;
