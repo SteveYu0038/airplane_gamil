@@ -29,10 +29,10 @@ interface DetailRegion {
 export const DETAIL_REGIONS: readonly DetailRegion[] = [
   { rect: [1032, 520, 320, 320], ppm: [1600, 1600], leather: 0.55, paint: 0 }, // 座椅皮革
   { rect: [1364, 520, 320, 320], ppm: [1600, 1600], leather: 0.35, paint: 0 }, // 座椅打孔嵌片
-  { rect: [1840, 520, 176, 176], ppm: [1000, 1000], leather: 0, paint: 0.3 }, // 中央台與側台烤漆
+  { rect: [1840, 520, 176, 176], ppm: [1000, 1000], leather: 0, paint: 0.1 }, // 中央台與側台烤漆
   { rect: [1032, 848, 792, 136], ppm: [1600, 1600], leather: 0.4, paint: 0 }, // 遮光罩軟質面材
   { rect: [764, 872, 256, 256], ppm: [800, 800], leather: 0.35, paint: 0 }, // 內壁上半皮革紋
-  { rect: [0, 0, 1024, 512], ppm: [522, 708], leather: 0, paint: 0.25 }, // 主儀表板烤漆
+  { rect: [0, 0, 1024, 512], ppm: [522, 708], leather: 0, paint: 0.09 }, // 主儀表板烤漆
 ];
 
 /** 可重現的亂數（0～1） */
@@ -100,7 +100,7 @@ function paintHeight(size: number, cells: number): Float32Array {
 
 /** 細部貼圖資料：RG 為皮革、BA 為烤漆的法線 xy（0.5 為平）。 */
 export function detailPixels(size = DETAIL_SIZE): Uint8Array<ArrayBuffer> {
-  const layers = [leatherHeight(size, 40), paintHeight(size, 40)];
+  const layers = [leatherHeight(size, 40), paintHeight(size, 64)];
   const data = new Uint8Array(size * size * 4);
   const relief = 3;
   layers.forEach((h, layer) => {
