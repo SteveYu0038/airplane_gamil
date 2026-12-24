@@ -277,7 +277,7 @@ if (tdMeadow > 0.004) {
 /** 接在 TERRAIN_DETAIL_NORMAL 之後 */
 export const MOUNTAIN_NORMAL_GLSL = /* glsl */ `
 if (tdMtn > 0.003) {
-  normal = normalize(mix(normal, normalize((viewMatrix * vec4(mtnN, 0.0)).xyz), tdMtn * (1.0 - tdWaste)));
+  normal = normalize(mix(normal, normalize((viewMatrix * vec4(mtnN, 0.0)).xyz), tdMtn * (1.0 - tdWaste) * (1.0 - tdZone)));
 }
 `;
 

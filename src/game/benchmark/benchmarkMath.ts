@@ -92,6 +92,8 @@ export interface GpuMemoryInputs {
   shadowMapSize: number;
   /** 遠距陰影圖邊長（0＝關閉） */
   farShadowMapSize: number;
+  /** 用地地面圖每層的邊長（0＝關閉） */
+  zoneMapSize: number;
   /** 已載入的衛星分塊數與邊長 */
   satelliteTiles: number;
   satelliteTilePx: number;
@@ -114,6 +116,7 @@ const MIPMAP_FACTOR = 4 / 3;
  * - 合成器：場景影像半浮點色彩 8 B＋深度 4 B／像素，多重取樣時另加同規格 × 取樣數（第六輪起只有一張多重取樣緩衝）；
  *   N8AO 為 1 張全解析度輸出加 3 張半浮點緩衝（半解析度為 1/4 像素），泛光 mip 鏈約 1/3 張，SMAA 2 張 RGBA8。
  * - 未啟用合成器：畫布 RGBA8＋深度，antialias 時 × 4。
+ * - 用地地面圖：八層 RGBA8，加一張四倍取樣的暫存圖（色彩、深度與解析）。
  * - 陰影圖：深度 4 B＋色彩 4 B／像素（保守）。
  * - 衛星分塊：RGBA8 含 mipmap。
  */
@@ -128,6 +131,7 @@ export function estimateGpuMemory(i: GpuMemoryInputs): GpuMemoryEstimate {
   } else {
     rt = px * 8 * (i.canvasAntialias ? 4 : 1);
   }
+  rt += i.zoneMapSize ** 2 * (8 * 4 + 4 * (4 + 4) + 4);
   const shadows = (i.shadowMapSize ** 2 + i.farShadowMapSize ** 2) * 8;
   const satellite = i.satelliteTiles * i.satelliteTilePx ** 2 * 4 * MIPMAP_FACTOR;
   const textures = Math.max(0, i.textureBytes);

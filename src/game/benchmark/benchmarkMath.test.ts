@@ -52,6 +52,7 @@ const ULTRA_RETINA: GpuMemoryInputs = {
   canvasAntialias: true,
   shadowMapSize: 4096,
   farShadowMapSize: 4096,
+  zoneMapSize: 1280,
   satelliteTiles: 10,
   satelliteTilePx: 1024,
   textureBytes: 128 * MIB,
@@ -75,6 +76,7 @@ test('效能基準：低畫質（無合成器、無陰影）顯示記憶體遠�
     bloom: false,
     shadowMapSize: 0,
     farShadowMapSize: 0,
+    zoneMapSize: 0,
     satelliteTiles: 0,
   });
   assert.equal(low.shadows, 0);

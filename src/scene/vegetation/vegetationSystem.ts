@@ -647,6 +647,8 @@ export interface TreeObstacles {
   covers: (x: number, z: number) => boolean;
   /** 只查水面與橋面（行道樹緊鄰路緣，不套用道路的避讓距離） */
   coversWater?: (x: number, z: number) => boolean;
+  /** 校園、公園、墓園等用地的樹木密度；null＝不在用地內，依地表分類 */
+  density?: (x: number, z: number) => number | null;
 }
 /** 等待房屋配置與水面資料的上限（秒），逾時先照常種樹，資料到了再重新產生 */
 const OBSTACLE_WAIT_S = 12;
@@ -1149,6 +1151,11 @@ export class VegetationSystem {
         let dens = (town && site.cover === LANDCOVER.urban ? townTreeDensity(x, z, site.veg) : treeDensity(site)) * this.settings.density;
         // 低地荒地與海岸草地的灌草叢（花蓮礫灘除外）
         let low = mainland && (cover[k] === LANDCOVER.forest || cover[k] === LANDCOVER.coastal) ? scrubDensity(site, grassCover(x, z, cover[k] === LANDCOVER.coastal ? null : (site.bare ?? 0))) * (1 - marbleWeight(x, z)) * this.settings.density : 0;
+        const lot = wet === 'ok' ? this.water!.density?.(x, z) ?? null : null;
+        if (lot !== null) {
+          dens = lot * this.settings.density;
+          low = 0;
+        }
         if (dens + low > 0 && keepClear(x, z)) {
           dens = low = 0;
           excludedSome = true;
@@ -1166,7 +1173,7 @@ export class VegetationSystem {
     const planted: PlantedTree[] = [...(this.planted.get(`${c.cx}_${c.cz}`) ?? [])];
     // 田區交界沿農路的樹列；位置與地面著色器畫的農路、渠道相同（fieldGrid.ts）
     if (mainland && cover.includes(LANDCOVER.farmland)) {
-      for (const t of fieldTrees(x0, z0, CELL_M, (x, z) => sampleGroundCover(x, z) === LANDCOVER.farmland && !keepClear(x, z))) {
+      for (const t of fieldTrees(x0, z0, CELL_M, (x, z) => sampleGroundCover(x, z) === LANDCOVER.farmland && !keepClear(x, z) && (wet !== 'ok' || (this.water!.density?.(x, z) ?? null) === null))) {
         planted.push({ ...t, y: 0, onGround: true, floor: treeFloor(LANDCOVER.farmland, true) });
       }
     }

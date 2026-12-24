@@ -3,7 +3,11 @@ import * as THREE from 'three';
 import { COAST_ALBEDO_GLSL } from './terrainCoast';
 import { LAND_ALBEDO_GLSL, LAND_PARS_GLSL } from './terrainLand';
 import { sunState } from './atmosphere/sunState';
+import { DETAIL_NOISE_GLSL } from './detailNoise';
+export { DETAIL_NOISE_GLSL } from './detailNoise';
 import { MOUNTAIN_ALBEDO_GLSL, MOUNTAIN_NORMAL_GLSL, MOUNTAIN_PARS_GLSL, MOUNTAIN_WEIGHT_GLSL, WASTELAND_GLSL, mountainUniforms } from './terrainMountain';
+import { zoneMapUniforms } from './zones/zoneMap';
+import { ZONE_ALBEDO_GLSL, ZONE_PARS_GLSL } from './zones/zoneTerrain';
 
 /**
  * V3 地表近景細節材質（第三輪世界寫實化）。
@@ -106,26 +110,6 @@ vTDNormal = normalize(mat3(modelMatrix) * objectNormal);
 vTDLand = aLand;
 `;
 
-/** 雜訊與逐層淡出函式（地形與機場鋪面共用） */
-export const DETAIL_NOISE_GLSL = /* glsl */ `
-float tdHash(vec2 i) {
-  vec3 p3 = fract(vec3(mod(i, 4096.0).xyx) * 0.1031);
-  p3 += dot(p3, p3.yzx + 33.33);
-  return fract((p3.x + p3.y) * p3.z);
-}
-float tdNoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(mix(tdHash(i), tdHash(i + vec2(1.0, 0.0)), u.x),
-             mix(tdHash(i + vec2(0.0, 1.0)), tdHash(i + vec2(1.0, 1.0)), u.x), u.y);
-}
-// 依像素涵蓋的地面大小 fw 淡出：特徵尺寸 scale 小於約 2 個像素就不畫
-float tdLod(float scale, float fw) {
-  return 1.0 - smoothstep(0.25 * scale, 0.6 * scale, fw);
-}
-`;
-
 export const TERRAIN_DETAIL_FRAGMENT_PARS = /* glsl */ `
 uniform float uNight;
 uniform float uTDStrength;
@@ -143,6 +127,7 @@ ${DETAIL_NOISE_GLSL}
 ${LAND_PARS_GLSL}
 ${MOUNTAIN_PARS_GLSL}
 ${WASTELAND_GLSL}
+${ZONE_PARS_GLSL}
 // 機場草皮：回傳底色，h 為草束高度（公尺，給法線擾動）
 vec3 tdAirfieldGrass(vec2 pos, float fw, out float h) {
   // 雜訊座標轉 34°：避免斑塊沿格線（與多數跑道、割草方向平行）排成馬賽克
@@ -303,6 +288,7 @@ if (tdFadeMid > 0.001 && tdAir < 0.999 && tdMtn < 0.997) {
 ${LAND_ALBEDO_GLSL}
 ${COAST_ALBEDO_GLSL}
 ${MOUNTAIN_ALBEDO_GLSL}
+${ZONE_ALBEDO_GLSL}
 if (tdAir > 0.001) {
   float tdGrassH;
   vec3 tdGrass = tdAirfieldGrass(vTDWorld.xz, tdFwGrass, tdGrassH);
@@ -342,7 +328,7 @@ if (uNight > 0.001) {
   float urb = (1.0 - veg0) * (1.0 - smoothstep(0.22, 0.40, s0)) * smoothstep(0.07, 0.16, l0) * (1.0 - smoothstep(0.32, 0.5, l0))
     * (1.0 - smoothstep(0.12, 0.3, slope0)) * step(1.0, vTDWorld.y) * (1.0 - smoothstep(250.0, 600.0, vTDWorld.y));
   // 機場草皮與沙灘沒有住家燈光；農地只留零星農舍（影像中的收割田、乾草地亮度與市區相近，會被誤判）
-  urb *= (1.0 - tdAir) * (1.0 - clamp(vTDLand.z, 0.0, 1.0)) * (1.0 - 0.75 * clamp(vTDLand.x, 0.0, 1.0));
+  urb *= (1.0 - tdAir) * (1.0 - clamp(vTDLand.z, 0.0, 1.0)) * (1.0 - 0.75 * clamp(vTDLand.x, 0.0, 1.0)) * (1.0 - 0.8 * tdZone);
   if (urb > 0.01) {
     vec2 xz = vTDWorld.xz;
     float fwN = max(length(fwidth(xz)), 1e-3);
@@ -363,7 +349,7 @@ if (uNight > 0.001) {
   }
   // 市街近處：路燈與窗戶照到空地的光，依地坪顏色決定（強度為遊戲設定）；只看地表分類，不由衛星色猜測，農地才不會出現亮斑。
   // 遠處併入上面的光毯
-  float street = clamp(vTDLand.y, 0.0, 1.0) * (1.0 - tdAir);
+  float street = clamp(vTDLand.y, 0.0, 1.0) * (1.0 - tdAir) * (1.0 - 0.5 * tdZone);
   if (street > 0.01) {
     float reach = max(uTDTown, 900.0);
     totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.79, 0.56) * street * 0.12 * (1.0 - smoothstep(reach * 0.45, reach * 0.95, tdDist)) * uNight;
@@ -386,7 +372,7 @@ export function applyTerrainDetail(shader: THREE.WebGLProgramParametersWithUnifo
   shader.uniforms.uTDCore = terrainDetailUniforms.uTDCore;
   shader.uniforms.uTDPlaza = terrainDetailUniforms.uTDPlaza;
   shader.uniforms.uSunState = sunState;
-  Object.assign(shader.uniforms, mountainUniforms);
+  Object.assign(shader.uniforms, mountainUniforms, zoneMapUniforms);
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', `#include <common>\n${TERRAIN_DETAIL_VERTEX_PARS}`)
     .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>\n${TERRAIN_DETAIL_VERTEX}`);
