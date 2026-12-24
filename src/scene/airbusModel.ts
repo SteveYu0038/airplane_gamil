@@ -26,7 +26,7 @@ import { AXIS_X, AXIS_Y, AXIS_Z, DEG, HingePart, blenderLocalToGltf, extraNumber
 import { createCockpitControls } from './cockpitControls';
 import { nightFactorFor } from './night/nightLights';
 import { useCockpitSkyLight } from './atmosphere/skyLight';
-import { applyCockpitFlood, applyGrazingEmissiveFade } from './night/aircraftNightShading';
+import { applyCockpitFlood, applyGrazingEmissiveFade, type CockpitLamp } from './night/aircraftNightShading';
 import { createControlSurfaceRig, type ControlSurfaceNames } from './controlSurfaceRig';
 import { createWheelSet, gearSequence } from './gearRig';
 import { A350_WING_FLEX, createWingFlexRig, wingLoadRatio } from './wingFlex';
@@ -319,6 +319,16 @@ export function bindAirbusModel(scene: THREE.Group, config: AircraftConfig = A32
 /** A350-1000（晨星航空塗裝）資產綁定（起落架、風扇、FX_SLX_* 機外燈與座艙遮蔽切換）。節點前綴 SLX_／STARLUX_ 為 v01 起固定的資產代碼，不隨塗裝更名 */
 /** 夜間座艙泛光強度（乘在材質底色上；F7 0.35，F10 擴及全座艙並限制底色範圍後為 0.3，需 Mac 確認） */
 const A350_COCKPIT_FLOOD = 0.3;
+/**
+ * 夜間座艙燈（F61，模型座標）：遮光罩下緣照儀表板、頂板照中央台、兩側窗台下照側台。
+ * 配置依一般客機座艙的燈種，位置與亮度為遊戲用推估，需驗證。
+ */
+const A350_COCKPIT_LAMPS: readonly CockpitLamp[] = [
+  { a: [-1.05, 5.27, -32.78], b: [1.05, 5.27, -32.78], power: 2.6, range: 0.28, aim: { dir: [0, -1, -0.4], inner: 45, outer: 80 } },
+  { a: [0, 6.2, -31.95], b: [0, 6.2, -31.95], power: 2.2, range: 1.4, aim: { dir: [0, -1, -0.04], inner: 8, outer: 24 } },
+  { a: [-1.92, 5.3, -32.25], b: [-1.92, 5.3, -31.6], power: 3.2, range: 0.4, aim: { dir: [0, -1, 0], inner: 35, outer: 75 } },
+  { a: [1.92, 5.3, -32.25], b: [1.92, 5.3, -31.6], power: 3.2, range: 0.4, aim: { dir: [0, -1, 0], inner: 35, outer: 75 } },
+];
 
 /** A350 機翼網格（含操縱面、翼尖小翼與翼尖燈罩），機翼彎曲用 */
 const A350_WING_MESH =
@@ -490,11 +500,13 @@ function bindStarluxA350Model(scene: THREE.Group, config: AircraftConfig): Airbu
   });
   const floodMats = new Set<THREE.MeshStandardMaterial>();
   const floodClones = new Map<THREE.Material, THREE.MeshStandardMaterial>();
+  const cockpitMeshes: THREE.Mesh[] = [];
   cockpitRoot?.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh || Array.isArray(mesh.material)) return;
     const mat = mesh.material as THREE.MeshStandardMaterial;
     if (!mat.isMeshStandardMaterial) return;
+    cockpitMeshes.push(mesh);
     if (outsideMats.has(mat)) {
       let c = floodClones.get(mat);
       if (!c) {
@@ -508,7 +520,7 @@ function bindStarluxA350Model(scene: THREE.Group, config: AircraftConfig): Airbu
       floodMats.add(mat);
     }
   });
-  const cockpitFlood = applyCockpitFlood(floodMats);
+  const cockpitFlood = applyCockpitFlood(floodMats, A350_COCKPIT_LAMPS, cockpitRoot ?? undefined, cockpitMeshes);
   useCockpitSkyLight(floodMats);
   const cockpitDetail = applyCockpitDetail(floodMats, 'M_SLX_Cockpit_v05');
   // 門縫、短艙接縫（v20 起）與機腹面板縫（v27 起）拉遠後不到一個像素，依像素大小淡出，避免斷續黑點
