@@ -312,7 +312,7 @@ export class JunctionPlanner {
   }
 
   /** 沿路線走過節點後接續的線：兩條相接時取另一條，三條以上只沿主線前進 */
-  private onward(line: number, atEnd: boolean): Arm | null {
+  onward(line: number, atEnd: boolean): Arm | null {
     const id = this.nodeOf[line * 2 + (atEnd ? 1 : 0)];
     if (id < 0) return null;
     const node = this.nodes[id];

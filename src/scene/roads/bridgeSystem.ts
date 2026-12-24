@@ -191,46 +191,61 @@ export class BridgeSystem {
 
   update(cam: THREE.Vector3, dt: number, budgetMs: number): void {
     this.time += dt;
-    const t0 = performance.now();
-    // 1. 索引：引道與橋面都沿線取樣地面高度，長短差很多，因此每條線都檢查時間預算
-    for (const t of this.tiles.values()) {
-      while (t.indexed < t.source.length) {
-        const id = t.indexed++;
-        const line = t.source[id];
-        const bench = t.bench.of(line);
-        if (bench) t.decks.add(leveled(line, bench), id);
-        else if (line.bridge || t.approaches.has(line)) t.decks.add(line, id, this.surface);
-        if (!line.airfield && (!line.bridge || line.open)) {
-          for (const c of this.cellsAlong(t, line)) c.roads.push(id);
-        }
-        for (const part of line.bridge ? splitLine(line, MAX_LINE_M) : []) {
-          const n = part.y!.length;
-          const m = Math.floor(n / 2);
-          const x = n > 2 ? part.pts[m * 2] : (part.pts[0] + part.pts[2]) / 2;
-          const z = n > 2 ? part.pts[m * 2 + 1] : (part.pts[1] + part.pts[3]) / 2;
-          this.cellOf(t, x, z).lines.push(part);
-        }
-        if (performance.now() - t0 > budgetMs) return;
-      }
-    }
-    // 2. 決定要建立與釋放的格子
     this.scanTimer -= dt;
-    if (this.scanTimer <= 0) {
-      this.scanTimer = 0.5;
-      this.scan(cam);
-    }
-    // 3. 建立網格
-    while (performance.now() - t0 < budgetMs) {
-      if (!this.job) {
-        const q = this.queue.shift();
-        if (!q) return;
-        this.job = { ...q, next: 0, road: 0, portals: [], sink: createSolidSink() };
+    const t0 = performance.now();
+    const late = () => performance.now() - t0 > budgetMs;
+    // 由近而遠逐塊索引，每完成一塊就先建立它的網格：附近的橋梁不必等遠處的分塊
+    const waiting = this.unindexed(cam);
+    for (;;) {
+      if (this.scanTimer <= 0) {
+        this.scanTimer = 0.5;
+        this.scan(cam);
       }
-      if (this.step(this.job, t0, budgetMs)) {
-        this.finish(this.job);
-        this.job = null;
-      }
+      if (!this.buildCells(t0, budgetMs) || late()) return;
+      const t = waiting.shift();
+      if (!t || !this.indexTile(t, late)) return;
+      this.scanTimer = 0;
     }
+  }
+
+  /** 建立排隊中的網格；全部完成回傳 true */
+  private buildCells(t0: number, budgetMs: number): boolean {
+    while (this.job || this.queue.length) {
+      if (performance.now() - t0 > budgetMs) return false;
+      this.job ??= { ...this.queue.shift()!, next: 0, road: 0, portals: [], sink: createSolidSink() };
+      if (!this.step(this.job, t0, budgetMs)) return false;
+      this.finish(this.job);
+      this.job = null;
+    }
+    return true;
+  }
+
+  /** 索引一個分塊；引道與橋面都沿線取樣地面高度，長短差很多，因此每條線都檢查時間預算。全部完成回傳 true */
+  private indexTile(t: Tile, late: () => boolean): boolean {
+    while (t.indexed < t.source.length) {
+      const id = t.indexed++;
+      const line = t.source[id];
+      const bench = t.bench.of(line);
+      if (bench) t.decks.add(leveled(line, bench), id);
+      else if (line.bridge || t.approaches.has(line)) t.decks.add(line, id, this.surface);
+      if (!line.airfield && (!line.bridge || line.open)) {
+        for (const c of this.cellsAlong(t, line)) c.roads.push(id);
+      }
+      for (const part of line.bridge ? splitLine(line, MAX_LINE_M) : []) {
+        const n = part.y!.length;
+        const m = Math.floor(n / 2);
+        const x = n > 2 ? part.pts[m * 2] : (part.pts[0] + part.pts[2]) / 2;
+        const z = n > 2 ? part.pts[m * 2 + 1] : (part.pts[1] + part.pts[3]) / 2;
+        this.cellOf(t, x, z).lines.push(part);
+      }
+      if (late() && t.indexed < t.source.length) return false;
+    }
+    return true;
+  }
+
+  private unindexed(cam: THREE.Vector3): Tile[] {
+    const list = [...this.tiles.values()].filter((t) => t.indexed < t.source.length);
+    return list.length > 1 ? list.sort((a, b) => rectDistance(a.rect, cam.x, cam.z) - rectDistance(b.rect, cam.x, cam.z)) : list;
   }
 
   private cellOf(t: Tile, x: number, z: number, bank = false): Cell {

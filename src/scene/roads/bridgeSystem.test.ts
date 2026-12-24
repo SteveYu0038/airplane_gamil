@@ -42,6 +42,26 @@ test('擋土牆的顯示距離比橋梁近；平地道路不產生網格', () =>
   sys.dispose();
 });
 
+test('附近的分塊先索引並建立橋梁，不必等遠處的分塊', () => {
+  const near = { minX: 0, maxX: 10000, minZ: 0, maxZ: 10000 };
+  const far = { ...near, minX: 10000, maxX: 20000 };
+  // 遠處分塊的地面高度取樣很慢（每次 1 毫秒）
+  const sys = new BridgeSystem((x) => {
+    for (const t0 = performance.now(); x > 10000 && performance.now() - t0 < 1; );
+    return 0;
+  });
+  sys.setDistance(5000);
+  const add = (key: string, rect: typeof near, lines: RoadLine[], approaches: RoadLine[] = []) =>
+    sys.addTile(key, rect, { lines, areas: [], piers: [] } as unknown as RoadTile, approaches, new BenchPlanner(rect, () => 0));
+  const ramps = Array.from({ length: 50 }, (_, i) => road(RoadKind.primary, [18000, 5000 + i * 40, 18100, 5000 + i * 40]));
+  add('far', far, ramps, ramps);
+  add('near', near, [road(RoadKind.primary, [9000, 5000, 9100, 5000], { bridge: true, y: new Float32Array([12, 12]), ends: 3 })]);
+  for (let i = 0; i < 3; i++) sys.update(new THREE.Vector3(8800, 50, 5000), 0.05, 4);
+  assert.ok(sys.isIndexed('near') && !sys.isIndexed('far'));
+  assert.equal(sys.group.children.length, 1);
+  sys.dispose();
+});
+
 test('地形換細節層級後，擋土牆依新的地面重建', () => {
   let lift = 0;
   const { run, sys, bench } = setup([road(RoadKind.primary, [1000, 6000, 1300, 6000])], (_, z) => 800 - z * 0.1 - Math.max(0, z - 5000) * 0.4 + lift);
