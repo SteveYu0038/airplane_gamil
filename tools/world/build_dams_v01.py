@@ -379,7 +379,9 @@ for site in SITES:
         bank = [float(ground(*(p + (p - q) / np.hypot(*(p - q)) * 25))) for p, q in ((a[0], a[1]), (a[-1], a[-2]))]
         deck = max(U + (3.0 if kind == 'barrage' else 1.0), min(np.mean(bank) + 0.5, U + 6))
         # 堰體上下游各一格內的河床降到下游高程；上游的水面由水平的水池多邊形蓋住，不沿著河床傾斜
-        cap = np.where((D > -REAR_M) & (D < 130) & (inside < 60), DL - 0.6 + inside * WALL + np.maximum(D - 80, 0) * 0.02, np.inf)
+        # 林地的坡面執行期會再加上約 ±3 m 的細部起伏，多降一些，堰址才不會露出河床
+        spare = np.where((c[s] == 4) | (c[s] == 5), 1.6, 0.6) if U > 40 else 0.6
+        cap = np.where((D > -REAR_M) & (D < 130) & (inside < 60), DL - spare + inside * WALL + np.maximum(D - 80, 0) * 0.02, np.inf)
         cap = np.where((D <= -REAR_M) & (D > -POOL_M) & (inside == 0), U - 0.8, cap)
         changed = lower(s, cap)
         for rise, y in (((inside > 0) & (inside < 60) & (D > -POOL_M) & (D < 0), U + 0.8), ((inside > 0) & (inside < 60) & (np.abs(D) < 40), deck - 0.2)):
@@ -390,9 +392,13 @@ for site in SITES:
         # 來源沒有下游河面的，補一段到河床高過水面為止的水平水面
         q = Point(a[len(a) // 2] - nm[len(a) // 2] * 40)
         if not any(not poly_lake[i] or i != lake for i in ptree.query(q, predicate='within')):
-            v = Polygon([*(a - nm * 1), *(a - nm * 115)[::-1]]).buffer(0)
-            pools.append([r1(DL), [[r1(x), r1(z)] for x, z in max(shapely.get_parts(v), key=lambda k: k.area).exterior.coords[:-1]]])
-            print(f'   補上下游水面 {DL:.1f}')
+            # 寬度由堰體逐漸縮到 28 m，接上河道的線
+            far = a - nm * 130
+            low = far[int(np.argmin(ground(far[:, 0], far[:, 1])))]
+            u = (a[-1] - a[0]) / np.hypot(*(a[-1] - a[0]))
+            v = Polygon([*(a - nm), *(a[2:-2] - nm[2:-2] * 45)[::-1][:1], low + u * 14, low - u * 14, a[2] - nm[2] * 45]).buffer(0)
+            pools.append([None, [[r1(x), r1(z)] for x, z in max(shapely.get_parts(v), key=lambda k: k.area).exterior.coords[:-1]]])
+            print(f'   補上下游水面 {v.area:.0f} 平方公尺')
     if 'chute' in site:
         w = site['chute']['width']
         p = resample(np.array(site['chute']['path'], float), 8.0)
@@ -437,7 +443,7 @@ for site in SITES:
             for i in hit[:1] if hit else []:
                 q = polys[i].representative_point()
                 # 水面邊緣與補上的範圍之間的窄縫一併填滿，否則壩前會露出一條湖底
-                zone = band(0, 170 * sg)
+                zone = band(0, 170 * sg).buffer(45).difference(strip(0, -200))
                 part = [v for v in shapely.get_parts(polys[i].union(b).buffer(20).buffer(-20).intersection(zone).union(b)) if v.intersects(b)]
                 b = max(part, key=lambda v: v.area).simplify(1.0) if kind in ('arch', 'gravity') and part else b
                 fills.append([r1(q.x), r1(q.y), round(polys[i].area), [[r1(x), r1(z)] for x, z in b.exterior.coords[:-1]]])

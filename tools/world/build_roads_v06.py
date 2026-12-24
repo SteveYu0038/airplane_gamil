@@ -661,7 +661,7 @@ def tiles_of(g):
 
 LEVELS = json.load(open(os.path.join(REPO, 'tools/world/data/lake_levels_v02.json'), encoding='utf-8'))
 level_tree = STRtree(shapely.points([v[:2] for v in LEVELS]))
-# 水壩旁的水面：fill 併入、cut 切除 [x, z, 原多邊形面積, 範圍]；pool 是另外加上的水平水面 [水位, 範圍]
+# 水壩旁的水面：fill 併入、cut 切除 [x, z, 原多邊形面積, 範圍]；pool 是另外加上的水平水面 [水位, 範圍]，沒有水位的貼地
 DAMS = json.load(open(os.path.join(REPO, 'tools/world/data/dam_water_v01.json'), encoding='utf-8'))
 edits = [(k, *v) for k in ('fill', 'cut') for v in DAMS[k]]
 edit_tree = STRtree(shapely.points([v[1:3] for v in edits]))
@@ -719,7 +719,7 @@ for s, c, g in zip(t.column('subtype').to_pylist(), t.column('class').to_pylist(
             add_water(pg if pg.is_valid else pg.buffer(0), poly_kind)
             n_water[poly_kind] += 1
 for level, ring in DAMS['pool']:
-    add_water(Polygon(ring).buffer(0), 31, level)
+    add_water(Polygon(ring).buffer(0), 30 if level is None else 31, level)
 print('水系', dict(n_water), '水壩旁的水面修正', len(edited), '/', len(edits), '水平水面', len(DAMS['pool']))
 
 
