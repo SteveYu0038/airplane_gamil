@@ -1,6 +1,6 @@
 import * as THREE from 'three';
+import { BAND_GLSL } from '../harbor/bandGlsl';
 import { nightUniforms } from '../night/nightLights';
-import { DETAIL_NOISE_GLSL } from '../terrainDetail';
 import { TemplePart as P } from './templeParts';
 
 /**
@@ -15,14 +15,7 @@ varying vec4 vTm;
 varying vec2 vTmDim;
 varying vec3 vTmWorld;
 uniform float uTmNight;
-${DETAIL_NOISE_GLSL}
-float tmHash(float a, float b) { return fract(sin(a * 91.73 + b * 47.31 + 0.7) * 43758.5453); }
-// 週期 p、線寬 w 的細線；細到看不清楚時改為平均濃度
-float tmLine(float x, float p, float w, float fw) {
-  float d = abs(fract(x / p + 0.5) - 0.5) * p;
-  return (1.0 - smoothstep(w * 0.5, w * 0.5 + fw, d)) * min(1.0, w / fw) * tdLod(p, fw) + (1.0 - tdLod(p, fw)) * w / p;
-}
-float tmBox(float x, float a, float b, float fw) { return clamp((x - a) / fw + 0.5, 0.0, 1.0) * clamp((b - x) / fw + 0.5, 0.0, 1.0); }
+${BAND_GLSL}
 // 彩繪與剪黏的用色：青、綠、朱、黃、白、粉
 vec3 tmPaint(float s) {
   return s < 0.20 ? vec3(0.035, 0.115, 0.290) : s < 0.44 ? vec3(0.045, 0.210, 0.130) : s < 0.62 ? vec3(0.370, 0.050, 0.030) : s < 0.80 ? vec3(0.520, 0.310, 0.055) : s < 0.92 ? vec3(0.520, 0.500, 0.440) : vec3(0.420, 0.160, 0.150);

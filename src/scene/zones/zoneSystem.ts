@@ -7,7 +7,7 @@ import { loadZoneManifest, loadZoneTile, type Zone } from './zoneData';
 import { createFlatMesh, emitApron, emitZone, toFlatGeometry } from './zoneGeometry';
 import { ZoneIndex } from './zoneIndex';
 import { ZoneMap, type ZoneMapSettings } from './zoneMap';
-import { zoneBays } from './zoneYards';
+import { besideField, zoneBays } from './zoneYards';
 
 /**
  * 用地範圍（第六輪補修二十四）：校園、公園、墓園、球場與跑道等的地面，畫成地面圖由地形著色器取用；
@@ -122,9 +122,9 @@ export class ZoneSystem {
     return [...this.index.within(r.minX, r.minZ, r.maxX, r.maxZ)].flatMap((zone) => zoneBays(zone, r, at));
   }
 
-  /** 是否在用地內 */
+  /** 是否在用地內，或在田徑場、棒球場與看台之間：市中心的停車場不延伸到這裡 */
   contains(x: number, z: number): boolean {
-    return this.enabled && this.index.at(x, z) !== null;
+    return this.enabled && (this.index.at(x, z) !== null || besideField(x, z, (px, pz) => this.index.at(px, pz)));
   }
 
   /** 樹木密度；null＝不在用地內 */

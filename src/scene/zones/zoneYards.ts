@@ -40,6 +40,14 @@ export function yardOf(kind: number, param: number): Yard | null {
   return null;
 }
 
+const FIELD_EDGE_M = 9;
+/** 田徑場與棒球場外側多為看台：這段距離內不停車 */
+export const besideField = (x: number, z: number, at: (x: number, z: number) => Zone | null): boolean =>
+  [[1, 0], [-1, 0], [0, 1], [0, -1], [0.6, 0], [-0.6, 0], [0, 0.6], [0, -0.6]].some(([a, b]) => {
+    const kind = at(x + a * FIELD_EDGE_M, z + b * FIELD_EDGE_M)?.kind;
+    return kind === ZoneKind.track || kind === ZoneKind.baseball;
+  });
+
 /** 一處用地在矩形範圍內的停車格；at 為該點最上層的用地（球場、草地等蓋住的不算） */
 export function zoneBays(zone: Zone, r: { minX: number; minZ: number; maxX: number; maxZ: number }, at: (x: number, z: number) => Zone | null): Bay[] {
   const out: Bay[] = [];
@@ -75,7 +83,7 @@ export function zoneBays(zone: Zone, r: { minX: number; minZ: number; maxX: numb
             const z = zone.fz + u * s + v * c;
             if (x < box.x0 || x >= box.x1 || z < box.z0 || z >= box.z1) continue;
             // 車頭與車尾都要在同一處用地內
-            if ([-2.6, 0, 2.6].every((k) => insideZone(zone, x - s * k, z + c * k) && at(x - s * k, z + c * k) === zone)) out.push({ x, z, dx: -s, dz: c });
+            if ([-2.6, 0, 2.6].every((k) => insideZone(zone, x - s * k, z + c * k) && at(x - s * k, z + c * k) === zone) && !besideField(x, z, at)) out.push({ x, z, dx: -s, dz: c });
           }
         }
       }

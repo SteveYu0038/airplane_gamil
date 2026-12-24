@@ -167,3 +167,21 @@ test('院落的停車格在用地內、互不重疊，且與地面圖樣使用�
   assert.ok(ZONE_FRAGMENT.includes(`vec2(${yard.cell[0].toFixed(3)}, ${yard.cell[1].toFixed(3)}), seed, vec3(${yard.share.map((v) => v.toFixed(3)).join(', ')}), ${yard.way.toFixed(2)}`));
   assert.ok(ZONE_FRAGMENT.includes('tdHash(k + id * 3.0)') && ZONE_FRAGMENT.includes('tdHash(vec2(k.y, id))'));
 });
+
+test('跑道中間的大片球場畫成草地；田徑場與棒球場旁不停車', () => {
+  const tracks = zones.filter((z) => z.kind === ZoneKind.track);
+  const mid = zones.filter((z) => z.kind === ZoneKind.court && z.w > 30 && tracks.some((q) => Math.hypot(q.fx - z.fx, q.fz - z.fz) < Math.min(q.w, q.d) * 0.2));
+  assert.equal(mid.length, 0, `跑道中間的硬地球場 ${mid.length}`);
+  const index = new ZoneIndex();
+  index.add(zones);
+  const at = (x: number, z: number) => index.at(x, z);
+  let n = 0;
+  for (const z of zones.filter((q) => q.kind === ZoneKind.campus).slice(0, 500)) {
+    const b = zoneBox(z);
+    for (const p of zoneBays(z, { minX: b.x0, minZ: b.z0, maxX: b.x1, maxZ: b.z1 }, at)) {
+      n++;
+      for (const d of [-5.4, 5.4]) assert.ok(at(p.x + d, p.z)?.kind !== ZoneKind.track && at(p.x, p.z + d)?.kind !== ZoneKind.track, '車停在跑道旁');
+    }
+  }
+  assert.ok(n > 1000, `車格 ${n}`);
+});
