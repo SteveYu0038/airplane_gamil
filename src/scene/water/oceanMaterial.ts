@@ -25,6 +25,7 @@ export interface OceanMaterialBundle {
     uWhitecap: { value: number };
     uWindDir: { value: THREE.Vector2 };
     uTurbid: { value: number };
+    uEstuary: { value: number };
   };
   setSeaLook: (look: SeaLook) => void;
 }
@@ -43,6 +44,8 @@ export function createOceanMaterial(near: CoastField, far: CoastField): OceanMat
     uWindDir: { value: new THREE.Vector2(0.7, 0.71).normalize() },
     /** 近岸混濁度 0（清澈）～1（泥沙多） */
     uTurbid: { value: 0 },
+    /** 河口、港灣等封閉水域偏河水的程度 0～1（本島 1，離島與主題島 0） */
+    uEstuary: { value: 0 },
   };
 
   const material = new THREE.MeshStandardMaterial({
@@ -60,6 +63,7 @@ export function createOceanMaterial(near: CoastField, far: CoastField): OceanMat
     shader.uniforms.uWhitecap = uniforms.uWhitecap;
     shader.uniforms.uWindDir = uniforms.uWindDir;
     shader.uniforms.uTurbid = uniforms.uTurbid;
+    shader.uniforms.uEstuary = uniforms.uEstuary;
     shader.uniforms.uSunGlint = sunGlint;
     shader.uniforms.uCoastNear = near.uniform;
     shader.uniforms.uCoastNearInfo = { value: near.info };
@@ -85,6 +89,7 @@ export function createOceanMaterial(near: CoastField, far: CoastField): OceanMat
         uniform float uWhitecap;
         uniform vec2 uWindDir;
         uniform float uTurbid;
+        uniform float uEstuary;
         uniform float uSunGlint;
         uniform sampler2D uCoastNear;
         uniform vec4 uCoastNearInfo;
@@ -155,6 +160,20 @@ export function createOceanMaterial(near: CoastField, far: CoastField): OceanMat
           g *= shoal;
           vec3 nW = normalize(vec3(-g.x, 1.0, -g.y));
 
+          // 開闊程度：四周 800 m 處至少一側離岸夠遠才算面向外海；河道、港區與潟湖沒有湧浪進來
+          float open = 1.0;
+          float calm = 0.0;
+          if (wN > 0.0 && shore < 420.0) {
+            float o1 = 1.0 - wF; float o2 = o1; float w0;
+            vec4 e1 = coastSample(uCoastFar, uCoastFarInfo, p + vec2(800.0, 0.0), w0); o1 = max(o1, e1.b);
+            vec4 e2 = coastSample(uCoastFar, uCoastFarInfo, p - vec2(800.0, 0.0), w0); o1 = max(o1, e2.b);
+            vec4 e3 = coastSample(uCoastFar, uCoastFarInfo, p + vec2(0.0, 800.0), w0); o2 = max(o2, e3.b);
+            vec4 e4 = coastSample(uCoastFar, uCoastFarInfo, p - vec2(0.0, 800.0), w0); o2 = max(o2, e4.b);
+            open = smoothstep(0.35, 0.95, max(o1, o2));
+            calm = (1.0 - open) * wN * (1.0 - smoothstep(260.0, 420.0, shore));
+          }
+          float estuary = calm * uEstuary;
+
           // --- 水色：淺灘偏綠、近岸大陸棚藍綠、外海深藍（基色＝材質顏色，隨時段改變） ---
           vec3 deepCol = diffuseColor.rgb;
           vec3 shelfCol = deepCol * vec3(0.85, 1.25, 0.95) + vec3(0.014, 0.045, 0.030);
@@ -166,6 +185,9 @@ export function createOceanMaterial(near: CoastField, far: CoastField): OceanMat
           vec3 siltCol = mix(vec3(0.050, 0.110, 0.094), vec3(0.118, 0.132, 0.096), exp(-depth / 9.0)) * (0.35 + 0.65 * smoothstep(0.02, 0.12, deepCol.b));
           vec3 water = mix(shallowCol, mix(shelfCol, deepCol, tShelf), tShallow);
           water = mix(water, siltCol, silt * 0.88);
+          // 河口與港灣：與河面同一組灰綠色（roadSystem.ts 的河水），出海口才逐漸轉為海水色
+          vec3 riverCol = mix(vec3(0.030, 0.064, 0.050), vec3(0.078, 0.098, 0.062), oceanNoise(p / 64.0 + 11.0) * 0.7 + 0.15) * (0.35 + 0.65 * smoothstep(0.02, 0.12, deepCol.b));
+          water = mix(water, riverCol, estuary * 0.92);
           // 只有淺水透得出海床；深水完全不透明，否則海床網格的範圍邊界會透出直線色差
           diffuseColor.a = mix(diffuseColor.a, 1.0, smoothstep(5.0, 18.0, depth));
           // 浪谷略深、浪峰略亮（次表面散射的簡化）
@@ -188,14 +210,6 @@ export function createOceanMaterial(near: CoastField, far: CoastField): OceanMat
           float shoreFoam = 0.0;
           float px = length(fwidth(p)); // 導數須在分支外計算
           if (wN > 0.0 && shore < 420.0) {
-            // 開闊程度：四周 800 m 處至少一側離岸夠遠才算面向外海；河道、港區與潟湖沒有湧浪進來
-            float o1 = 1.0 - wF; float o2 = o1; float w0;
-            vec4 e1 = coastSample(uCoastFar, uCoastFarInfo, p + vec2(800.0, 0.0), w0); o1 = max(o1, e1.b);
-            vec4 e2 = coastSample(uCoastFar, uCoastFarInfo, p - vec2(800.0, 0.0), w0); o1 = max(o1, e2.b);
-            vec4 e3 = coastSample(uCoastFar, uCoastFarInfo, p + vec2(0.0, 800.0), w0); o2 = max(o2, e3.b);
-            vec4 e4 = coastSample(uCoastFar, uCoastFarInfo, p - vec2(0.0, 800.0), w0); o2 = max(o2, e4.b);
-            float open = smoothstep(0.35, 0.95, max(o1, o2));
-
             // 白沫的鏤空紋理：兩層雜訊的山脊（泡沫網），解析不到時改用平均覆蓋
             float r1 = 1.0 - abs(oceanNoise(p * 0.42 + vec2(uTime * 0.10, -uTime * 0.07)) * 2.0 - 1.0);
             float r2 = 1.0 - abs(oceanNoise(p * 1.35 + vec2(-uTime * 0.13, uTime * 0.09) + 31.0) * 2.0 - 1.0);
@@ -210,7 +224,7 @@ export function createOceanMaterial(near: CoastField, far: CoastField): OceanMat
             float rim = run * (1.0 - smoothstep(edgeH + 0.25, edgeH + 0.75, hNear));
             // 遠看解析不到沖刷帶時（像素大於帶寬）補一條窄白線
             float thin = smoothstep(2.0, 9.0, px) * (1.0 - smoothstep(px * 0.8, px * 1.8 + 8.0, shore)) * 0.55;
-            float swash = max(run * mix(lace * 0.85, 1.0, rim * 0.55), thin) * mix(0.35, 1.0, open);
+            float swash = max(run * mix(lace * 0.85, 1.0, rim * 0.55), thin) * mix(0.35, 1.0, open) * (1.0 - 0.85 * estuary);
 
             // 碎浪線：每道間距隨位置不同；前緣（向岸側）較實，向海側漸散成鏤空的泡沫
             // 波浪在水深接近波高時才破碎，碎浪帶以水深限制，不會在離岸的深水出現白線
@@ -233,7 +247,7 @@ export function createOceanMaterial(near: CoastField, far: CoastField): OceanMat
           // 白沫粗糙、不反光；岸線附近略透明以柔化 50 m 網格的岸線鋸齒
           roughnessFactor = mix(roughnessFactor, 0.85, foam);
           float shoreAlpha = smoothstep(-2.5, 0.3, hNear) * wN;
-          diffuseColor.a = max(mix(diffuseColor.a, 0.72, shoreAlpha), foam * 0.95);
+          diffuseColor.a = max(mix(mix(diffuseColor.a, 0.96, estuary), mix(0.72, 0.90, estuary), shoreAlpha), foam * 0.95);
           nW = normalize(mix(nW, vec3(0.0, 1.0, 0.0), foam * 0.6));
           normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);
         }`

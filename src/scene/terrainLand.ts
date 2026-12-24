@@ -13,6 +13,10 @@
  * 田塊尺寸、作物比例與顏色為一般理解與視覺調校值，需驗證；遊戲世界水平比例為 0.5，田塊尺寸已相應縮小。
  */
 
+import { FIELD, FIELD_EDGE } from './fieldGrid';
+
+const f = (v: number) => v.toFixed(3);
+
 export const LAND_PARS_GLSL = /* glsl */ `
 // 區塊方向：把平面切成邊界彎曲的大區，回傳旋轉後的區內座標，id 為區塊編號、dir 為區內 x 軸的方向
 vec2 tdZone(vec2 p, float size, out vec2 id, out vec2 dir) {
@@ -44,10 +48,38 @@ float tdRows(float x, float period, float fw, out float h) {
   return mix(0.3183, max(-s, 0.0), 1.0 - smoothstep(0.16, 0.40, f));
 }
 
+// 雜訊值與其對 p 的偏導數
+vec3 tdNoiseD(vec2 p) {
+  vec2 i = floor(p), t = fract(p);
+  vec2 u = t * t * (3.0 - 2.0 * t), du = 6.0 * t * (1.0 - t);
+  float a = tdHash(i), b = tdHash(i + vec2(1.0, 0.0)), c = tdHash(i + vec2(0.0, 1.0)), d = tdHash(i + vec2(1.0, 1.0));
+  float k = a - b - c + d;
+  return vec3(a + (b - a) * u.x + (c - a) * u.y + k * u.x * u.y, du * (vec2(b - a, c - a) + k * u.yx));
+}
+
+// 田區：同 tdZone，另外算出到兩組交界線的距離（s，公尺，正值在座標較大的一側）與像素沿法線涵蓋的寬度（sw）。
+// 交界的位置與 fieldGrid.ts 的 fieldCoord 相同（樹列依此種植）
+vec2 tdFieldZone(vec2 p, vec4 grad, out vec2 id, out vec2 dir, out vec2 s, out vec2 sw) {
+  vec3 nx = tdNoiseD(p / ${f(FIELD.wave)} + ${f(FIELD.seedX)}), ny = tdNoiseD(p / ${f(FIELD.wave)} + ${f(FIELD.seedY)});
+  vec2 w = p + (vec2(nx.x, ny.x) - 0.5) * ${f(FIELD.warp)};
+  id = floor(w / ${f(FIELD.size)});
+  vec2 t = w / ${f(FIELD.size)} - id;
+  vec2 gx = vec2(1.0, 0.0) + nx.yz * ${f(FIELD.warp / FIELD.wave)}, gy = vec2(0.0, 1.0) + ny.yz * ${f(FIELD.warp / FIELD.wave)};
+  float lx = max(length(gx), 0.3), ly = max(length(gy), 0.3);
+  s = (t - step(0.5, t)) * ${f(FIELD.size)} / vec2(lx, ly);
+  gx /= lx;
+  gy /= ly;
+  sw = max(vec2(length(vec2(dot(gx, grad.xy), dot(gx, grad.zw))), length(vec2(dot(gy, grad.xy), dot(gy, grad.zw)))), 1e-3);
+  float a = (tdHash(id + 5.0) - 0.5) * 1.9;
+  float c = cos(a), n = sin(a);
+  dir = vec2(c, n);
+  return vec2(c * p.x + n * p.y, c * p.y - n * p.x) + tdHash(id + 9.0) * 700.0;
+}
+
 // 農地：回傳顏色；vis 可見程度（遠處淡出）、h 高度（公尺）、wet 水面程度（1＝平靜水面）
 vec3 tdFarmland(vec2 pos, float fw, vec4 grad, float vis, out float h, out float wet) {
-  vec2 id, dir;
-  vec2 q = tdZone(pos, 600.0, id, dir);
+  vec2 id, dir, es, ew;
+  vec2 q = tdFieldZone(pos, grad, id, dir, es, ew);
   vec2 fq = tdAxisFw(dir, grad);
   float zone = tdHash(id + 21.0);
   // 田塊：列高 58 m，每列內切成條；相鄰兩條常種同一種作物
@@ -97,11 +129,32 @@ vec3 tdFarmland(vec2 pos, float fw, vec4 grad, float vis, out float h, out float
   float edge = max(ridge, road);
   // 田埂比像素細時不再墊高：斜面只落在零星像素上，會變成一串亮點
   h = mix(h, 0.22 * max(ridge * tdLod(1.6, max(fq.x, fq.y)), road * tdLod(4.0, fq.y)), edge);
+  // 田區交界：農路、內面工渠道與路肩草地，田塊在此收邊
+  vec2 bank = vec2(tdBand(es.x - ${f((FIELD_EDGE.canal + FIELD_EDGE.trees) / 2)}, ${f((FIELD_EDGE.canal - FIELD_EDGE.trees) / 2 + 1.9)}, ew.x), tdBand(es.y - ${f((FIELD_EDGE.canal + FIELD_EDGE.trees) / 2)}, ${f((FIELD_EDGE.canal - FIELD_EDGE.trees) / 2 + 1.9)}, ew.y));
+  float verge = max(bank.x, bank.y);
+  if (verge > 0.001) {
+    vec2 dc = es - ${f(FIELD_EDGE.canal)};
+    vec2 lined = vec2(tdBand(dc.x, ${f(FIELD_EDGE.water + FIELD_EDGE.wall)}, ew.x), tdBand(dc.y, ${f(FIELD_EDGE.water + FIELD_EDGE.wall)}, ew.y));
+    vec2 water = vec2(tdBand(dc.x, ${f(FIELD_EDGE.water)}, ew.x), tdBand(dc.y, ${f(FIELD_EDGE.water)}, ew.y));
+    vec2 way = vec2(tdBand(es.x, ${f(FIELD_EDGE.road)}, ew.x), tdBand(es.y, ${f(FIELD_EDGE.road)}, ew.y));
+    float rd = max(way.x, way.y), wl = max(lined.x, lined.y) * (1.0 - rd), wt = max(water.x, water.y) * (1.0 - rd);
+    vec3 e = mix(vec3(0.078, 0.120, 0.036), vec3(0.140, 0.132, 0.068), n1 * 0.6 + (n2 - 0.5) * 0.7 * l2) * (1.0 + (n3 - 0.5) * 0.5 * l3);
+    e = mix(e, vec3(0.200, 0.194, 0.178) * (0.85 + 0.3 * n2), wl);
+    e = mix(e, vec3(0.030, 0.042, 0.034), wt);
+    // 農路多為水泥路面，部分為柏油；輪跡之間較暗
+    vec3 pave = mix(vec3(0.205, 0.198, 0.180), vec3(0.098, 0.098, 0.096), step(0.62, tdNoise(pos / 900.0 + 5.0))) * (0.86 + 0.26 * n2);
+    e = mix(e, pave, rd);
+    c = mix(c, e, verge);
+    h = mix(h, (n3 - 0.5) * 0.10 * l3 * (1.0 - rd) * (1.0 - wl) - 0.35 * wt * tdLod(3.0, max(ew.x, ew.y)), verge);
+    edge = max(edge * (1.0 - verge), verge * (1.0 - wt));
+    if (wt > 0.5) wet = 1.0;
+  }
   // 水面不是全有就是全無，遠處逐塊失去水光（各田塊的距離不同）：粗糙度停在中間值時，逆光會整片泛白。
   // 風吹皺的地方反射略散（0.93），平靜處接近鏡面（1）；再粗糙的話，離太陽倒影 15 度外仍會泛白
   if (wet > 0.0) wet = step(edge, 0.5) * smoothstep(0.0, 0.12, tdLod(26.0, fw) * vis * 1.12 - r2) * mix(1.0, 0.93, smoothstep(0.35, 0.75, tdNoise(pos / 46.0 + r3 * 9.0)));
-  // 看不清單一田塊時回到平均色
-  return mix(vec3(0.112, 0.146, 0.050), c, tdLod(26.0, fw));
+  // 看不清單一田塊時回到田區的平均色：各區的作物與成熟程度不同，遠看仍有深淺
+  vec3 mean = mix(vec3(0.096, 0.146, 0.044), vec3(0.134, 0.146, 0.058), zone) * (0.88 + 0.24 * tdHash(id + 77.0));
+  return mix(mix(vec3(0.112, 0.146, 0.050), mean, tdLod(300.0, fw)), c, tdLod(26.0, fw));
 }
 
 // 離島旱地：dry 1＝澎湖（九成休耕）、0.5＝金門（高粱、小麥、花生輪作）。回傳顏色；h 高度（公尺）
@@ -342,7 +395,8 @@ vec3 tdRoofs(vec2 pos, float fw, vec4 grad, out float h) {
   c = mix(c, vec3(0.062, 0.062, 0.060), gap * 0.8);
   float avenue = max(tdBand(min(f.x, len - f.x), 2.2, fq.x), tdBand(min(f.y, 46.0 - f.y), 2.8, fq.y));
   c = mix(c, vec3(0.094, 0.094, 0.092), avenue * 0.9);
-  h = (1.0 - max(gap, avenue)) * (1.0 - park) * (1.0 + 2.0 * r2) * one;
+  // 高低差的明暗由相鄰像素的高度差算出：一棟要涵蓋十個以上的像素才畫，否則整片市街會變成黑白方格
+  h = (1.0 - max(gap, avenue)) * (1.0 - park) * (1.0 + 2.0 * r2) * tdLod(wid * 0.30, max(fq.x, fq.y));
   return mix(vec3(0.150, 0.147, 0.136), c, tdLod(30.0, fw));
 }
 `;
