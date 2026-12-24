@@ -6,6 +6,7 @@ import {
   approachCeiling,
   getAirports,
   getLakes,
+  getWorldGrid,
   getWorldRegions,
   isAtLakeLevel,
   isInAirportSite,
@@ -277,6 +278,9 @@ test('分類改變的坡地以最高位元保留原本的細部起伏：讀出�
         if (Math.abs(sampleTerrainHeight(x, z) - g.heights[k]) > 0.02) e[0]++;
       }
     }
+    // 分塊載入前使用的總覽網格也有標記；地圖取得的分類不含標記
+    assert.ok(fx.overview.cover.some((b) => b >= 0x80));
+    assert.ok(getWorldGrid()!.cover.every((b) => b <= LANDCOVER.port));
     const share = (key: string) => {
       assert.ok(n[key]?.[1] > 100, `${key}：${n[key]}`);
       return n[key][0] / n[key][1];

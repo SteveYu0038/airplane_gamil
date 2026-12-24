@@ -514,6 +514,9 @@ export function getPapi(): WorldPapi[] {
   return worldData?.layout.papi ?? [];
 }
 
+/** 去掉細部起伏標記的分類網格（地圖用），只在第一次取用時產生 */
+let classGrid: { from: Uint8Array; cover: Uint8Array } | null = null;
+
 /** 地圖繪製用：唯讀取得台灣本島的高度與地表分類網格（v03 為 500 m 總覽網格；未載入資料時為 null；請勿修改內容） */
 export function getWorldGrid(): {
   originX: number;
@@ -526,7 +529,8 @@ export function getWorldGrid(): {
 } | null {
   const w = worldData?.main ?? worldData?.overview;
   if (!w) return null;
-  return { originX: w.ox, originZ: w.oz, spacing: w.sp, cols: w.cols, rows: w.rows, heights: w.heights, cover: w.cover };
+  if (classGrid?.from !== w.cover) classGrid = { from: w.cover, cover: w.cover.map((b) => b & ~RELIEF_FLIP) };
+  return { originX: w.ox, originZ: w.oz, spacing: w.sp, cols: w.cols, rows: w.rows, heights: w.heights, cover: classGrid.cover };
 }
 
 /** 附加區域的唯讀網格（地圖用；請勿修改內容） */

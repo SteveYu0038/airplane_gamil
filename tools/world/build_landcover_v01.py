@@ -125,7 +125,11 @@ step = (rows - 1) // (O['rows'] - 1)
 near = {k: ndi.uniform_filter((new == k).astype(np.float32), step)[::step, ::step] for k in (FARM, URBAN, FOREST, ALPINE)}
 top = np.array(list(near))[np.argmax(np.stack(list(near.values())), axis=0)]
 land = (np.isin(ov, (FARM, URBAN, FOREST, ALPINE)) | ((ov == BEACH) & (new[::step, ::step] != BEACH))) & (np.maximum.reduce(list(near.values())) > 0)
+was = ov.copy()
 ov[land] = top[land]
+# 分塊載入前以總覽網格取高度，細部起伏同樣要標記
+ovh = np.frombuffer(raw, '<u2', m).reshape(O['rows'], O['cols']) / 10 - 100
+ov |= ((woody(ov) != woody(was)) & (ndi.maximum_filter(ovh, 3) > RELIEF_H)).astype(np.uint8) << 7
 with open(os.path.join(OUT, 'overview_v09.bin'), 'wb') as f:
     f.write(raw[:m * 2] + ov.tobytes())
 L['version'] = 'world_layout_v17'
