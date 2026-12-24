@@ -44,6 +44,7 @@
 | `world_satellite` | 地表寫實色彩（Q4）：台灣本島總覽影像、126 張 10 km 分塊影像（1024²，約 9.8 m／像素）、金門與澎湖區域影像（25 m／像素） | 世界 | sat_v01 | 已整合 | — | 分塊合計約 17.4 MiB（每張約 145 KB，相機 12 km 內才載入）＋總覽 0.27 MiB＋金門 0.27 MiB＋澎湖 0.11 MiB | WebP（sRGB）；顯示記憶體每張分塊約 5.6 MB（含 mipmap） | `tools/world/build_satellite_v01.py`（來源：ESA WorldCover 2021 Sentinel-2 合成影像，CC BY 4.0，需驗證） | `public/world/sat/v01/`；`world_layout_v07.json` 的 `terrain.satellite`；`src/scene/terrainSatellite.ts` | 2026-12-19（P7-Q4 PR） |
 | `world_roads` | 台灣本島道路、鐵路、河川與水面向量資料：10 km 分塊，執行期沿地形鋪成網格，並供城市沿街配置使用；v02 起含橋面高度與橋墩，v03 切除海面上的道路，v04 依新岸線重建並加入魚塭、鹽田與埤塘，v05 依整理過的河谷重算橋面高度並附上水庫水位，v06 配合水壩調整水面；離島為 islands_v02 | 世界 | roads_v06、islands_v02（舊版封存於 git 歷史） | 已整合 | 串流（依畫質 1.5–14 km 內建置） | 分塊合計 13.5 MiB（127 塊）＋離島 0.27 MiB（19 塊），依相機距離延後載入 | — | `tools/world/build_roads_v06.py`、`build_islands_v02.py`（來源：Overture Maps release 2026-12-16.0 的 OpenStreetMap 衍生資料，ODbL-1.0） | `public/world/roads/v06/`、`roads/islands_v02/`；`src/scene/roads/` | 2026-12-24（第六輪補修十四） |
 | `world_dams` | 水庫大壩、溢洪道與攔河堰：39 座主要水壩（土石壩、拱壩、重力壩、攔河堰、橡皮壩）與 212 處低堰，造型、材質與白水由程式產生 | 世界 | dams_v01 | 已整合 | 主要量體每座約 180～3,140；1.5 km 內加上欄杆、階梯與閘門細件，每座最多約 5,700 | 41 KiB（延後載入） | 無（程式產生） | `tools/world/build_dams_v01.py`、`data/dam_sites_v01.json` | `public/world/dams_v01.json`；`src/scene/dams/` | 2026-12-24（第六輪補修十四） |
+| `world_signals` | 設有號誌的道路節點（台灣本島、金門、澎湖），執行期併成路口並決定時相、標線與號誌桿；號誌桿、燈面與燈光由程式產生 | 世界 | signals_v01 | 已整合 | 號誌桿每支 442（200 m 內）／92（900 m 內） | 168 KiB（延後載入） | 無（程式產生） | `tools/world/build_signals_v01.py`（來源：Overture Maps release 2026-12-16.0 的 OpenStreetMap 衍生資料，ODbL-1.0） | `public/world/signals_v01.bin`；`src/scene/roads/signal*.ts` | 2026-12-24（第六輪補修十五） |
 | `cloud_textures` | 雲貼圖：積雲雲體 6 種 × 4 個仰角，六方向受光（`cloud_heaps_a`、`cloud_heaps_b`）；卷雲與高積雲（`cirrus`） | 環境 | v01 | 已整合 | — | 5.54 MiB（貼圖檔，進入遊戲後背景下載） | 2 張 2304×1536 KTX2 ＋ 1 張 1024² WebP | 無 `.blend`（腳本 `tools/clouds/bake_cloud_heaps.py`、`bake_cirrus.py`） | `public/textures/`（`src/scene/clouds/`） | 2026-12-23（第五輪第三批） |
 | `foliage_textures` | 枝葉貼圖：闊葉、針葉、松針、羽狀葉、竹葉、灌木、樹皮、木麻黃、相思樹、林投、椰子共 12 格（`foliage` 顏色與透明度、`foliage_n` 法線與厚度）；樹木模型 12 種由程式產生 | 環境 | v02 | 已整合 | 每棵 156～504 | 0.66 MiB（貼圖檔，進入遊戲後背景下載） | 2048×1536、1024×768 WebP 各 1 張 | 無 `.blend`（腳本 `tools/vegetation/bake_foliage_atlas.py`） | `public/textures/`（`src/scene/vegetation/`） | 2026-12-23（第五輪第四批） |
 
@@ -96,6 +97,7 @@
 | `world_satellite` | ESA WorldCover 2021 Sentinel-2 合成影像 | https://esa-worldcover.org | CC BY 4.0（需驗證） | 2026-12-19 |
 | `world_roads` | OpenStreetMap（經 Overture Maps 取得：transportation/segment、base/water） | https://www.openstreetmap.org/copyright 、https://docs.overturemaps.org | ODbL 1.0（衍生資料庫依相同授權提供；署名「© OpenStreetMap contributors」） | 2026-12-19 |
 | `world_dams` | OpenStreetMap（經 Overture Maps 取得：base/infrastructure 的 dam、weir）；經濟部水利署「水庫基本資料」（壩型與壩高） | https://www.openstreetmap.org/copyright 、https://data.gov.tw/dataset/32726 | ODbL 1.0；政府資料開放授權條款－第 1 版（需標示提供機關） | 2026-12-24 |
+| `world_signals` | OpenStreetMap（經 Overture Maps 取得：base/infrastructure 的 traffic_signals） | https://www.openstreetmap.org/copyright 、https://docs.overturemaps.org | ODbL 1.0（衍生資料庫依相同授權提供；署名「© OpenStreetMap contributors」） | 2026-12-24 |
 
 ---
 
@@ -255,4 +257,5 @@
 | 2026-12-24 | 山坡道路（第六輪補修十一）：水平路基、擋土牆、護欄與隧道口由程式產生，山區道路依規範收窄；沒有新增模型、貼圖或資料檔，首次載入不變；說明見 `docs/mountain-roads-r6l.md` | PR #147 |
 | 2026-12-24 | 道路車流與分隔道路（第六輪補修十二）：七種車輛、行車路線、車底陰影與夜間車燈由程式產生，分隔道路在中央切齊並改畫車道線；沒有新增模型、貼圖或資料檔，首次載入不變；說明見 `docs/road-traffic-r6m.md` | PR #149 |
 | 2026-12-24 | 河谷與水庫水位（第六輪補修十三）：地形升為 `world/v06/tiles/`、`overview_v06.bin` 與 `world_layout_v14.json`，道路與水系升為 `world/roads/v05/`（155 處湖泊與水庫附水位），人工岸線與港區設施依新地形重建為 `harbors_v03.bin`、`port_yard_v02.bin`；檔案大小不變，沒有新增模型或貼圖；說明見 `docs/rivers-r6n.md` | PR #150 |
-| 2026-12-24 | 水庫大壩與攔河堰（第六輪補修十四）：新增 `world/dams_v01.json`（39 座主要水壩與 212 處低堰，延後載入）；壩址地形升為 `world/v07/tiles/`、`overview_v07.bin` 與 `world_layout_v15.json`，道路與水系升為 `world/roads/v06/`；湖山水庫改用官方滿水位；造型、材質與白水由程式產生，沒有新增模型或貼圖，首次載入不變；新增資料來源經濟部水利署（政府資料開放授權，已列入致謝頁）；說明見 `docs/dams-r6o.md` | 本次 PR |
+| 2026-12-24 | 水庫大壩與攔河堰（第六輪補修十四）：新增 `world/dams_v01.json`（39 座主要水壩與 212 處低堰，延後載入）；壩址地形升為 `world/v07/tiles/`、`overview_v07.bin` 與 `world_layout_v15.json`，道路與水系升為 `world/roads/v06/`；湖山水庫改用官方滿水位；造型、材質與白水由程式產生，沒有新增模型或貼圖，首次載入不變；新增資料來源經濟部水利署（政府資料開放授權，已列入致謝頁）；說明見 `docs/dams-r6o.md` | PR #156 |
+| 2026-12-24 | 路口號誌、停止線與車輛停等（第六輪補修十五）：新增 `world/signals_v01.bin`（57,463 處號誌對應到 42,868 個道路節點，168 KiB，延後載入）；號誌桿、燈光、停止線、行人穿越道、機慢車停等區與車輛停等由程式產生，沒有新增模型或貼圖，首次載入不變；說明見 `docs/traffic-signals-r6p.md` | 本次 PR |
