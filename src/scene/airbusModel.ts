@@ -28,7 +28,7 @@ import { nightFactorFor } from './night/nightLights';
 import { useCockpitSkyLight } from './atmosphere/skyLight';
 import { applyCockpitFlood, applyGrazingEmissiveFade, type CockpitLamp } from './night/aircraftNightShading';
 import { createControlSurfaceRig, type ControlSurfaceNames } from './controlSurfaceRig';
-import { createWheelSet, gearSequence } from './gearRig';
+import { createWheelSet, gearSequence, strutDoorOpen } from './gearRig';
 import { A350_WING_FLEX, createWingFlexRig, wingLoadRatio } from './wingFlex';
 import { applyCabinReflection } from './cabinReflection';
 import { applyCockpitDetail } from './cockpitDetail';
@@ -417,14 +417,27 @@ function bindStarluxA350Model(scene: THREE.Group, config: AircraftConfig): Airbu
         : null;
     })
     .filter((b): b is NonNullable<typeof b> => b !== null);
-  const doors = ['SLX_A350_NoseDoor_L', 'SLX_A350_NoseDoor_R', 'SLX_A350_MainDoor_L', 'SLX_A350_MainDoor_R']
-    .map((n) => optional(`${n}_Hinge`, AXIS_X))
-    .filter((d): d is HingePart => d !== null)
-    .map((part) => ({ part, openDeg: extraNumber(part.node, 'open_deg', 80) }));
+  const bayDoors = (names: string[]) =>
+    names
+      .map((n) => optional(`${n}_Hinge`, AXIS_X))
+      .filter((d): d is HingePart => d !== null)
+      .map((part) => ({ part, openDeg: extraNumber(part.node, 'open_deg', 80) }));
+  const doors = bayDoors(['SLX_A350_NoseDoor_L', 'SLX_A350_NoseDoor_R', 'SLX_A350_MainDoor_L', 'SLX_A350_MainDoor_R']);
+  const legDoors = ['SLX_A350_MainGear_Door_L', 'SLX_A350_MainGear_Door_R']
+    .map((n) => scene.getObjectByName(n))
+    .filter((n): n is THREE.Object3D => n !== undefined);
+  // 前輪支柱旁的艙門：v64 起掛在機身，舊版掛在支柱上跟著轉動，找不到時不算缺件
+  const strutDoors = bayDoors(
+    ['SLX_A350_NoseAftDoor_L', 'SLX_A350_NoseAftDoor_R'].filter((n) => scene.getObjectByName(`${n}_Hinge`))
+  );
   const wells = ['SLX_A350_NoseWell', 'SLX_A350_MainWell_L', 'SLX_A350_MainWell_R']
     .map((n) => scene.getObjectByName(n))
     .filter((n): n is THREE.Object3D => n !== undefined);
   for (const w of wells) w.castShadow = false;
+  // 開口處的蒙皮（v63 起）：與輪艙互斥顯示。舊版模型的蒙皮沒有開口，找不到時略過
+  const hatches = ['SLX_A350_NoseHatch', 'SLX_A350_MainHatch_L', 'SLX_A350_MainHatch_R']
+    .map((n) => scene.getObjectByName(n))
+    .filter((n): n is THREE.Object3D => n !== undefined);
   if (hasGearV04) missing.push(...gearMissing);
 
   // 操縱面（v02 起；v01 模型沒有這些節點，找不到時只略過不警告）
@@ -578,7 +591,8 @@ function bindStarluxA350Model(scene: THREE.Group, config: AircraftConfig): Airbu
 
   let wasCockpit: boolean | null = null;
   const MAIN_GEAR_RETRACT_DEG = 88;
-  const NOSE_GEAR_RETRACT_DEG = 95;
+  // v64 起收輪過程看得到艙內，前輪要整個收進蒙皮內（95° 時還凸出 0.2 m）；角度為遊戲用推估【需驗證】
+  const NOSE_GEAR_RETRACT_DEG = strutDoors.length > 0 ? 101 : 95;
 
   const update = (frame: AirbusVisualFrame) => {
     const { dt, physics } = frame;
@@ -607,17 +621,26 @@ function bindStarluxA350Model(scene: THREE.Group, config: AircraftConfig): Airbu
     noseGearPivot?.setAngle(NOSE_GEAR_RETRACT_DEG * retract);
     mainGearPivotL?.setAngle(MAIN_GEAR_RETRACT_DEG * retract);
     mainGearPivotR?.setAngle(-MAIN_GEAR_RETRACT_DEG * retract);
-    const gearVisible = seq.gear > 0.02;
+    // 艙門與輪艙：完全收起時隱藏，改顯示開口處的蒙皮（機身外表完整，避免接縫與多餘繪製）
+    const bayOpen = physics.gearProgress > 0.001;
+    // 輪艙有深度時（v63 起），起落架收到底後仍留在艙內，直到艙門關上
+    const gearVisible = hatches.length > 0 ? bayOpen : seq.gear > 0.02;
     for (const p of [noseGearPivot, mainGearPivotL, mainGearPivotR]) {
       if (p) p.node.visible = gearVisible;
     }
-    // 艙門與艙口暗面：完全收起時隱藏（機身外表完整，避免接縫與多餘繪製）
-    const bayOpen = physics.gearProgress > 0.001;
+    // 支柱門收到底時貼著機翼下表面，只會露出一條細邊，改由機翼蒙皮表現
+    for (const d of legDoors) d.visible = seq.gear > 0.02;
     for (const d of doors) {
       d.part.setAngle(d.openDeg * seq.door);
       d.part.node.visible = bayOpen;
     }
-    for (const w of wells) w.visible = bayOpen;
+    for (const d of strutDoors) {
+      d.part.setAngle(d.openDeg * strutDoorOpen(physics.gearProgress));
+      d.part.node.visible = bayOpen;
+    }
+    // 座艙視角看不到機腹，兩者都不畫
+    for (const w of wells) w.visible = bayOpen && !frame.isCockpitView;
+    for (const h of hatches) h.visible = !bayOpen && !frame.isCockpitView;
     noseSteer?.setAngle(THREE.MathUtils.clamp(-physics.controls.noseSteerDeg, -noseSteerMax, noseSteerMax));
     wheels.update(physics, dt);
     // 轉向架：離地時傾斜（tilt_air_deg），主輪接地後隨避震壓縮回平（需驗證）
