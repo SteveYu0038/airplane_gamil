@@ -197,8 +197,9 @@ export function buildIsle(shape: IsleShape, g: IsleGrid): { heights: Float32Arra
     }
     if ('tower' in f) {
       const d = Math.hypot(x - f.tower[0], z - f.tower[1]) * (1 + 0.16 * n1.noise2D(x / 60, z / 60));
-      const t = 1 - smooth(f.r * 0.42, f.r, d);
-      return h + (f.h - h) * t * (0.9 + 0.1 * n1.noise2D(x / 45 + 3, z / 45));
+      // 陡壁上接圓頂：頂面由中心往外緩降，避免平頂像樹樁
+      const t = (1 - smooth(f.r * 0.5, f.r, d)) * (1 - 0.34 * smooth(0, f.r * 0.62, d));
+      return h + (f.h - h) * t * (0.94 + 0.1 * n1.noise2D(x / 45 + 3, z / 45));
     }
     let k: number;
     let top: number;

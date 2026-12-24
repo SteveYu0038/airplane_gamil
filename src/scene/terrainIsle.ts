@@ -227,7 +227,9 @@ if (vTDLand.w > 0.015 && vTDLand.w < 0.21) {
   float fw = tdFw, y = p.y, g = mtnG;
   vec2 q = mat2(0.829, 0.559, -0.559, 0.829) * p.xz;
   float n0 = tdNoise(q / 310.0 + 9.0), nm = tdNoise(q / 64.0 + 21.0);
-  float n1 = mix(0.5, tdNoise(q / 13.0 + 4.0), tdLod(13.0, fw)), n2 = mix(0.5, tdNoise(q / 2.3 + 31.0), tdLod(2.3, fw)), n3 = mix(0.5, tdNoise(q / 0.35 + 7.0), tdLod(0.35, fw));
+  // 各尺度取不同方位並以兩層相疊：格點方向一致時，近看會露出方格
+  vec2 q2 = mat2(0.545, 0.839, -0.839, 0.545) * q;
+  float n1 = mix(0.5, tdNoise(q2 / 13.0 + 4.0), tdLod(13.0, fw)), n2 = mix(0.5, clamp(0.5 + (tdNoise(q / 2.3 + 31.0) + tdNoise(q2 / 1.6 + 63.0) - 1.0) * 0.74, 0.0, 1.0), tdLod(2.3, fw)), n3 = mix(0.5, tdNoise(q / 0.35 + 7.0), tdLod(0.35, fw));
   float patchy = n0 * 0.45 + nm * 0.35 + n1 * 0.20;
   float h = 0.0, rough = 0.02, wet = 0.0;
 
@@ -246,11 +248,20 @@ if (vTDLand.w > 0.015 && vTDLand.w < 0.21) {
   float dk = smoothstep(0.30, 0.75, patchy + (dry - 0.5) * 0.9);
   vec3 c = mix(lush, dryC, dk);
   // 灌叢由三種尺度疊成，邊緣破碎；大尺度只決定疏密，避免出現迷彩般的圓斑
-  float na = mix(0.5, tdNoise(vec2(q.y, -q.x) / 27.0 + 15.0), tdLod(27.0, fw));
+  float na = mix(0.5, tdNoise(vec2(q2.y, -q2.x) / 27.0 + 15.0), tdLod(27.0, fw));
   float bush = smoothstep(0.47, 0.66, nm * 0.16 + na * 0.26 + n1 * 0.34 + n2 * 0.24 + (n0 - 0.5) * 0.22 + (bushy - 0.35) * 0.45);
   c = mix(c, bushC, bush * 0.72);
   c *= 0.92 + 0.16 * n1 + (n2 - 0.5) * 0.34 + (n3 - 0.5) * 0.46;
   h = (n2 - 0.5) * 0.12 + (n3 - 0.5) * 0.05 + bush * 0.7 * tdLod(4.0, fw);
+  if (T == 1) {
+    // 乾草坡上一叢叢的矮灌木：每 3.1 m 一格、位置與大小不一，疏密隨大尺度變化
+    vec2 sq = q2 / 3.1, sk = floor(sq);
+    float sr = tdHash(sk + 17.0), on = step(sr, 0.20 + 0.55 * smoothstep(0.35, 0.68, na * 0.6 + n1 * 0.4));
+    float sd = length(fract(sq) - 0.5 - (vec2(tdHash(sk + 3.0), tdHash(sk + 11.0)) - 0.5) * 0.44) * 3.1;
+    float shrub = (1.0 - smoothstep(0.35 + 0.65 * sr, 0.75 + 0.95 * sr, sd + (n3 - 0.5) * 0.5)) * on * tdLod(3.1, fw);
+    c = mix(c, mix(vec3(0.058, 0.070, 0.034), vec3(0.112, 0.112, 0.062), tdHash(sk + 29.0)), shrub * 0.85);
+    h += shrub * 0.45;
+  }
 
   float seed = clamp(vColor.r, 0.0, 1.0);
   float forest = smoothstep(0.35, 0.65, seed + (nm - 0.5) * 0.7 + (n1 - 0.5) * 0.35);

@@ -158,6 +158,8 @@ function proceduralWeight(x: number, z: number, y: number, satellite: boolean): 
 
 /** 主題島區塊的格數（25 m 格）：岸線與聚落坡面需要比 50 m 更細的格線 */
 export const ISLE_CELLS = 80;
+/** 主題島 25 m 格的使用距離；再遠改用 50 m 格，與其他地區的最細格線相同 */
+const ISLE_FINE_M = 1700;
 /** 海床低於此高度時合併格線（主題島） */
 const SEABED_MERGE_M = -7;
 /** 頂點屬性 aLand.w 的主題代號：（序號＋1）× 6 / 255，低於離島旱地使用的 0.25 */
@@ -462,7 +464,7 @@ export function createTerrainStreamer(material: THREE.MeshStandardMaterial): Ter
     if (d < c.detailM * (c.lod === 0 ? HYSTERESIS : 1)) return 0;
     let lod = LOD_DIST.length;
     for (let i = 0; i < LOD_DIST.length; i++) {
-      const limit = LOD_DIST[i] * (c.lod >= 0 && c.lod <= i ? HYSTERESIS : 1);
+      const limit = (i === 0 && c.cells === ISLE_CELLS ? ISLE_FINE_M : LOD_DIST[i]) * (c.lod >= 0 && c.lod <= i ? HYSTERESIS : 1);
       if (d < limit) {
         lod = i;
         break;
