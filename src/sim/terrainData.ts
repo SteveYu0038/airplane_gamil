@@ -257,7 +257,7 @@ interface WorldData {
 let worldData: WorldData | null = null;
 
 const WORLD_BASE_URL = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
-const WORLD_LAYOUT_FILE = 'world_layout_v16.json';
+const WORLD_LAYOUT_FILE = 'world_layout_v17.json';
 
 /** 啟動時預先載入各機場周邊多少公尺內的分塊（出發機場可任選，降落與起飛都要精確地形） */
 const AIRPORT_PRELOAD_RADIUS_M = 8000;
@@ -514,6 +514,9 @@ export function getPapi(): WorldPapi[] {
   return worldData?.layout.papi ?? [];
 }
 
+/** 去掉細部起伏標記的分類網格（地圖用），只在第一次取用時產生 */
+let classGrid: { from: Uint8Array; cover: Uint8Array } | null = null;
+
 /** 地圖繪製用：唯讀取得台灣本島的高度與地表分類網格（v03 為 500 m 總覽網格；未載入資料時為 null；請勿修改內容） */
 export function getWorldGrid(): {
   originX: number;
@@ -526,7 +529,8 @@ export function getWorldGrid(): {
 } | null {
   const w = worldData?.main ?? worldData?.overview;
   if (!w) return null;
-  return { originX: w.ox, originZ: w.oz, spacing: w.sp, cols: w.cols, rows: w.rows, heights: w.heights, cover: w.cover };
+  if (classGrid?.from !== w.cover) classGrid = { from: w.cover, cover: w.cover.map((b) => b & ~RELIEF_FLIP) };
+  return { originX: w.ox, originZ: w.oz, spacing: w.sp, cols: w.cols, rows: w.rows, heights: w.heights, cover: classGrid.cover };
 }
 
 /** 附加區域的唯讀網格（地圖用；請勿修改內容） */
@@ -624,8 +628,25 @@ function gridAt(x: number, z: number): GridData | null {
   return null;
 }
 
+/** 分類位元組的最高位元：表示「細部起伏的有無」與「是否為森林、高山」相反（見 hasRelief） */
+const RELIEF_FLIP = 0x80;
+
 /** 取地表分類；世界外視為海 */
 export function sampleLandcover(x: number, z: number): number {
+  return coverByteAt(x, z) & ~RELIEF_FLIP;
+}
+
+/**
+ * 是否加上細部起伏：原則上是森林與高山。地表分類改用衛星判釋時（tools/world/build_landcover_v01.py），
+ * 分類改變的格點以最高位元記錄「與原則相反」，地面高度因此完全不變，離線算好的橋面、壩頂與整地高度仍然吻合。
+ */
+function hasRelief(x: number, z: number): boolean {
+  const b = coverByteAt(x, z);
+  const c = b & ~RELIEF_FLIP;
+  return (c === LANDCOVER.forest || c === LANDCOVER.alpine) !== b >= RELIEF_FLIP;
+}
+
+function coverByteAt(x: number, z: number): number {
   if (!worldData) return getUrbanDistrictFactor(x, z) > 0.5 ? LANDCOVER.urban : LANDCOVER.forest;
   const w = gridAt(x, z);
   if (!w) return LANDCOVER.sea;
@@ -1052,8 +1073,7 @@ export function sampleTerrainHeight(x: number, z: number): number {
     let h = sampleWorldGrid(x, z);
     // 細部起伏：只加在森林與高山的坡地，避免影響城市、農田、機場與谷底的平坦地面；湖面（日月潭等）保持平坦
     if (h > 40 && !isLakeSurface(x, z, h)) {
-      const c = sampleLandcover(x, z);
-      const relief = c === LANDCOVER.forest || c === LANDCOVER.alpine ? reliefAt(x, z) : 0;
+      const relief = hasRelief(x, z) ? reliefAt(x, z) : 0;
       if (relief > 0) h += detailNoise.fbm(x * 0.006, z * 0.006, 3) * 6 * relief;
     }
     // 地標場地壓平（在機場場站之前，機場高度優先）

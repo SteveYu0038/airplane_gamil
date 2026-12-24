@@ -295,7 +295,9 @@ try {
   // OpenStreetMap（ODbL）、Copernicus DEM 與 ESA WorldCover（Q4 地表色彩，CC BY 4.0）署名必須出現在致謝頁
   await page.locator('[data-testid="credits-panel"]').getByText('© OpenStreetMap contributors').waitFor({ timeout: UI_TIMEOUT_MS });
   await page.locator('[data-testid="credits-panel"]').getByText('produced using Copernicus WorldDEM-90', { exact: false }).waitFor({ timeout: UI_TIMEOUT_MS });
-  await page.locator('[data-testid="credits-panel"]').getByText('Contains modified Copernicus Sentinel data (2021)', { exact: false }).waitFor({ timeout: UI_TIMEOUT_MS });
+  // ESA WorldCover 有兩筆：合成影像（地表色彩）與地表分類，各自都要有署名
+  const esa = page.locator('[data-testid="credits-panel"]').getByText('Contains modified Copernicus Sentinel data (2021)', { exact: false });
+  for (let i = 0; i < 2; i++) await esa.nth(i).waitFor({ timeout: UI_TIMEOUT_MS });
   // 第三方授權聲明：致謝頁要有連結，且建置產物中的 THIRD_PARTY_NOTICES.txt 必須存在並收錄 three
   const noticesHref = await page.locator('[data-testid="third-party-notices-link"]').getAttribute('href', { timeout: UI_TIMEOUT_MS });
   const noticesRes = await page.request.get(new URL(noticesHref ?? '', page.url()).toString());

@@ -50,7 +50,7 @@ const RELEASE_M = 900;
 const SCAN_M = 120;
 const BUDGET_MS = 2;
 /** 建築最低地面高度（海面為 0 m） */
-const MIN_LAND_M = 0.8;
+const MIN_LAND_M = 0.5;
 /** 同時下載道路分塊的分塊數上限 */
 const MAX_LOADING = 3;
 /** 房屋離機場圍界的最小距離：讓出外環道路（圍界外 14 m，寬 10 m）與退縮 */

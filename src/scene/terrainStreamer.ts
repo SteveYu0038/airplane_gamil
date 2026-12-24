@@ -127,6 +127,16 @@ function boundsList(): Array<{ prefix: string; regionId: string | null; minX: nu
 const _color = new THREE.Color();
 /** 海岸草地採用程序化配色的比例，其餘為衛星影像 */
 const COASTAL_PROCEDURAL = 0.7;
+/** 這個高度以下是灘地與海床（公尺） */
+const SHORE_M = 0.8;
+/** 農地、市街與樹林的下限：西部海岸有大片高 0.6 公尺的低窪農地與魚塭，不是沙灘 */
+const LOWLAND_M = 0.3;
+
+/** 是否畫成沙灘或海床：依高度與地表分類（sampleGroundCover）決定 */
+export function isShore(y: number, cover: number): boolean {
+  if (y >= SHORE_M) return false;
+  return y < LOWLAND_M || cover === LANDCOVER.sea || cover === LANDCOVER.beach || cover === LANDCOVER.coastal;
+}
 
 /**
  * 衛星影像區域的程序化權重（頂點顏色 alpha）：海面、沙灘用程序化配色（1），其餘用影像（0）。
@@ -136,8 +146,9 @@ const COASTAL_PROCEDURAL = 0.7;
  */
 function proceduralWeight(x: number, z: number, y: number, satellite: boolean): number {
   if (y >= 0.8 && isAirfieldGround(x, z, AIRFIELD_VERGE_M)) return AIRFIELD_GRASS;
-  if (!satellite || y < 0.8) return 1;
+  if (!satellite) return 1;
   const c = sampleGroundCover(x, z);
+  if (isShore(y, c)) return 1;
   // 海岸草地：影像多為潮間帶、蚵棚與魚塭的灰藍色，鋪在陸地上像積水，只留三成的濃淡變化
   if (c === LANDCOVER.coastal) return COASTAL_PROCEDURAL;
   return c === LANDCOVER.sea || c === LANDCOVER.beach ? 1 : 0;
@@ -203,7 +214,7 @@ function buildChunkGeometry(
       } else if (cover === LANDCOVER.port) {
         // 港區：農地與市街同時為 1（terrainLand.ts 以兩者之和判斷）；水邊的低處由碼頭面蓋住，不畫沙灘
         land[k * 4] = land[k * 4 + 1] = 255;
-      } else if (y >= 0.8) {
+      } else if (!isShore(y, cover)) {
         if (cover === LANDCOVER.farmland) land[k * 4] = 255;
         else if (cover === LANDCOVER.urban) land[k * 4 + 1] = 255;
         else if (cover === LANDCOVER.beach || cover === LANDCOVER.sea) land[k * 4 + 2] = 255;

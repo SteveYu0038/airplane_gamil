@@ -61,6 +61,8 @@ export interface SiteSample {
   bare?: number;
   /** 離島的旱作程度（sampleDryland）：澎湖 1、金門 0.5、其他 0；季風強、樹木矮而稀 */
   dryland?: number;
+  /** 長樹的最低地面（treeFloor）；未提供時為 TREE_FLOOR_M */
+  floor?: number;
 }
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -69,6 +71,13 @@ const smoothstep = (e0: number, e1: number, x: number) => {
   return t * t * (3 - 2 * t);
 };
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+
+/** 長樹的最低地面（公尺）：海邊與離島為潮間帶以上；本島西部有大片高 0.6 公尺的低窪農地與樹林 */
+export const TREE_FLOOR_M = 1.5;
+const LOWLAND_TREE_FLOOR_M = 0.5;
+export function treeFloor(cover: number, mainland: boolean): number {
+  return mainland && (cover === LANDCOVER.forest || cover === LANDCOVER.farmland) ? LOWLAND_TREE_FLOOR_M : TREE_FLOOR_M;
+}
 
 /** 實際海拔（公尺） */
 export function realElevation(worldY: number): number {
@@ -80,7 +89,7 @@ export function realElevation(worldY: number): number {
  * 機場、沙灘、海面一律 0；都市的行道樹與公園另見 townTreeDensity（須先知道房屋位置）。
  */
 export function treeDensity(s: SiteSample): number {
-  if (s.elevation < 1.5) return 0;
+  if (s.elevation < (s.floor ?? TREE_FLOOR_M)) return 0;
   const e = realElevation(s.elevation);
   // 森林界線：約 3,300 m 起變稀、3,700 m 以上只剩灌叢（以地表顏色呈現）
   const treeline = 1 - smoothstep(3300, 3700, e);
@@ -126,7 +135,7 @@ export function treeDensity(s: SiteSample): number {
  * 海拔約 300 m 以上、坡度較陡處逐漸減少。比例為視覺調校值。
  */
 export function scrubDensity(s: SiteSample, grass: number): number {
-  if (s.elevation < 1.8) return 0;
+  if (s.elevation < (s.floor ?? TREE_FLOOR_M) + 0.3) return 0;
   const low = (1 - smoothstep(130, 320, realElevation(s.elevation))) * (1 - smoothstep(0.3, 0.6, s.slope));
   if (s.cover === LANDCOVER.coastal) return low * mix(0.03, 0.42, grass);
   if (s.cover === LANDCOVER.forest && s.bare !== undefined) return low * smoothstep(0.08, 0.35, s.bare) * mix(0.03, 0.48, grass);
