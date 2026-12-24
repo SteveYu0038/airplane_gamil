@@ -55,7 +55,7 @@ test('水庫：跨分塊的水面等高，水面下的地形低於水位', () =>
   const lakes = areas.filter((a) => a.level !== undefined);
   assert.ok(lakes.length > 180, `${lakes.length}`);
   assert.ok(lakes.every((a) => a.kind === RoadKind.lake && a.level! >= 1 && a.level! < 3500));
-  // 曾文水庫、石門水庫、德基水庫、翡翠水庫：水位取自來源高程的水面
+  // 曾文水庫、石門水庫、德基水庫、翡翠水庫：水位取自來源高程的水面，為遊戲高度（本島垂直比例 0.8）
   const near = (lat: number, lon: number) => {
     const [x, z] = [(lon - 121.2328) * 50608, 1380 + (25.0777 - lat) * 55287];
     return new Set(lakes.filter((a) => a.verts.some((_, i) => i % 2 === 0 && Math.hypot(a.verts[i] - x, a.verts[i + 1] - z) < 1500)).map((a) => Math.round(a.level! * 10) / 10));

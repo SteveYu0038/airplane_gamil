@@ -32,7 +32,7 @@ REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 OUT_DIR = os.path.join(OUT, 'roads', 'islands_v02')
 os.makedirs(OUT_DIR, exist_ok=True)
 L = json.load(open(os.path.join(OUT, 'world_layout_v14.json'), encoding='utf-8'))
-M3 = json.load(open(os.path.join(OUT, 'roads', 'v04', 'manifest.json'), encoding='utf-8'))
+M3 = json.load(open(os.path.join(OUT, 'roads', 'v05', 'manifest.json'), encoding='utf-8'))
 OX, OZ, TS = M3['origin_x'], M3['origin_z'], M3['tile_size_m']
 
 # 處理範圍（經緯度）；金門只含金門縣各島
