@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { YardItem } from '../harbor/yardData';
-import { PortYardSystem } from '../harbor/yardSystem';
+import { PortYardSystem, type YardSource } from '../harbor/yardSystem';
 import type { Rect } from '../suburb/rectPlacer';
-import { TileFeed } from '../tiles/tileFeed';
+import { TileFeed, type TileManifest } from '../tiles/tileFeed';
 import { FacilityKind, loadFacilityManifest, loadFacilityTile } from './facilityData';
 import { FacilityIndex } from './facilityIndex';
 import { emitFacility } from './facilityMesh';
@@ -38,30 +38,50 @@ const PRELOAD_M = 3000;
 export const isBig = (it: YardItem): boolean =>
   it.kind === FacilityKind.fab || it.h > BIG_HEIGHT_M || it.w * it.d * (it.ring ? 0.6 : 1) > BIG_AREA_M2;
 
+/** 分塊下載的建物：大型建物與廟宇（scene/temple/）共用下載、避讓與顯示距離的處理 */
+export interface FacilitySource {
+  /** 主控台訊息用的名稱 */
+  label: string;
+  /** 群組名稱 */
+  name: string;
+  manifest: () => Promise<TileManifest>;
+  tile: (ix: number, iz: number) => Promise<{ pads: YardItem[]; items: YardItem[] }>;
+  emit: YardSource['emit'];
+  /** 顯示得較遠的大型量體 */
+  isBig: (it: YardItem) => boolean;
+  material?: YardSource['material'];
+}
+
+const FACILITIES: FacilitySource = { label: '大型建物', name: 'Facilities', manifest: loadFacilityManifest, tile: loadFacilityTile, emit: emitFacility, isBig };
+
 export class FacilitySystem {
   readonly group = new THREE.Group();
-  private readonly big = new PortYardSystem({ name: 'FacilitiesBig', emit: emitFacility, poolM: 1, maxM: 14000 });
-  private readonly small = new PortYardSystem({ name: 'FacilitiesSmall', emit: emitFacility, poolM: 1 });
+  private readonly big: PortYardSystem;
+  private readonly small: PortYardSystem;
   private readonly index = new FacilityIndex();
-  private readonly feed = new TileFeed({
-    label: '大型建物',
-    manifest: loadFacilityManifest,
-    tile: loadFacilityTile,
-    onTile: ({ pads, items }) => {
-      this.index.add(pads);
-      this.index.add(items);
-      this.items += items.length;
-      this.big.append(items.filter(isBig));
-      this.small.append([...pads, ...items.filter((it) => !isBig(it))]);
-      this.onItems?.(items);
-    },
-  });
+  private readonly feed: TileFeed<{ pads: YardItem[]; items: YardItem[] }>;
   private settings: FacilitySettings = { farM: 0, smallM: 0 };
   private items = 0;
 
   /** @param onItems 每下載一塊資料時通知（建物周圍的鋪面用） */
-  constructor(private readonly onItems?: (items: readonly YardItem[]) => void) {
-    this.group.name = 'Facilities';
+  constructor(onItems?: (items: readonly YardItem[]) => void, source: FacilitySource = FACILITIES) {
+    const { emit, material } = source;
+    this.big = new PortYardSystem({ name: `${source.name}Big`, emit, material, poolM: 1, maxM: 14000 });
+    this.small = new PortYardSystem({ name: `${source.name}Small`, emit, material, poolM: 1 });
+    this.feed = new TileFeed({
+      label: source.label,
+      manifest: source.manifest,
+      tile: source.tile,
+      onTile: ({ pads, items }) => {
+        this.index.add(pads);
+        this.index.add(items);
+        this.items += items.length;
+        this.big.append(items.filter(source.isBig));
+        this.small.append([...pads, ...items.filter((it) => !source.isBig(it))]);
+        onItems?.(items);
+      },
+    });
+    this.group.name = source.name;
     this.group.add(this.big.group, this.small.group);
   }
 

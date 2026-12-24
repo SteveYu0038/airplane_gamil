@@ -36,6 +36,7 @@ import { DamSystem, type DamSettings, type DamStats } from './dams/damSystem';
 import { EnergySystem, type EnergySettings, type EnergyStats } from './energy/energySystem';
 import { FacilitySystem, type FacilitySettings, type FacilityStats } from './facility/facilitySystem';
 import { StationSites } from './rail/stationData';
+import { createTempleSystem } from './temple/templeSystem';
 import { ZoneSystem, type ZoneSettings, type ZoneStats } from './zones/zoneSystem';
 import { PowerSiteSystem, type SiteSettings, type SiteStats } from './power/siteSystem';
 import { PowerSystem, type PowerSettings, type PowerStats } from './power/powerSystem';
@@ -283,17 +284,21 @@ export function buildIslandWorld(
   const zones = new ZoneSystem();
   const facilities = new FacilitySystem((items) => zones.addBuildings(items));
   group.add(facilities.group);
+  // 廟宇、佛寺、祠堂與教堂：避讓方式與大型建物相同
+  const temples = createTempleSystem((trees) => vegetation.plant(trees));
+  group.add(temples.group);
   // 車站的月台、站房與高架大廳
   const stations = new StationSites();
   const metropolis = buildUrbanMetropolis(textures, buildings, {
     ensure: async (x0, z0, x1, z1) => {
-      await Promise.all([facilities.ensure(x0, z0, x1, z1), zones.ensure(x0, z0, x1, z1), stations.ensure()]);
+      await Promise.all([facilities.ensure(x0, z0, x1, z1), temples.ensure(x0, z0, x1, z1), zones.ensure(x0, z0, x1, z1), stations.ensure()]);
     },
     occupancy: (x0, z0, x1, z1) => {
       const large = facilities.occupancy(x0, z0, x1, z1);
+      const holy = temples.occupancy(x0, z0, x1, z1);
       const lots = zones.occupancy(x0, z0, x1, z1);
       const rail = stations.occupancy(x0, z0, x1, z1);
-      return large && lots && rail && [...large, ...lots, ...rail];
+      return large && holy && lots && rail && [...large, ...holy, ...lots, ...rail];
     },
   });
   group.add(metropolis.group);
@@ -340,9 +345,10 @@ export function buildIslandWorld(
     const plants = energy.occupancy(minX, minZ, maxX, maxZ);
     const sites = powerSites.occupancy(minX, minZ, maxX, maxZ);
     const large = facilities.occupancy(minX, minZ, maxX, maxZ);
+    const holy = temples.occupancy(minX, minZ, maxX, maxZ);
     const lots = zones.occupancy(minX, minZ, maxX, maxZ);
     const rail = stations.occupancy(minX, minZ, maxX, maxZ);
-    return city && lines && plants && sites && large && lots && rail && [...city, ...lines, ...plants, ...sites, ...large, ...lots, ...rail];
+    return city && lines && plants && sites && large && holy && lots && rail && [...city, ...lines, ...plants, ...sites, ...large, ...holy, ...lots, ...rail];
   });
 
   // ---------------------------------------------------------------------------
@@ -353,10 +359,10 @@ export function buildIslandWorld(
   const vegetation = new VegetationSystem(terrain, suburbs, {
     state: (x0, z0, x1, z1) => {
       const water = roads.state(x0, z0, x1, z1);
-      if (power.waiting || energy.waiting || powerSites.waiting || !facilities.ready(x0, z0, x1, z1) || !zones.ready(x0, z0, x1, z1)) return 'wait';
+      if (power.waiting || energy.waiting || powerSites.waiting || !facilities.ready(x0, z0, x1, z1) || !temples.ready(x0, z0, x1, z1) || !zones.ready(x0, z0, x1, z1)) return 'wait';
       return water === 'none' && (power.enabled || energy.enabled || powerSites.enabled || facilities.enabled) ? 'ok' : water;
     },
-    covers: (x, z) => roads.covers(x, z) || power.covers(x, z) || energy.covers(x, z) || powerSites.covers(x, z) || facilities.covers(x, z) || stations.covers(x, z) || zones.trees(x, z) === 0,
+    covers: (x, z) => roads.covers(x, z) || power.covers(x, z) || energy.covers(x, z) || powerSites.covers(x, z) || facilities.covers(x, z) || temples.covers(x, z) || stations.covers(x, z) || zones.trees(x, z) === 0,
     density: (x, z) => zones.trees(x, z),
   });
   group.add(vegetation.group);
@@ -423,6 +429,7 @@ export function buildIslandWorld(
     energy.update(seaCam, elapsedTime, dt);
     powerSites.update(seaCam, elapsedTime);
     facilities.update(seaCam);
+    temples.update(seaCam);
     zones.update(seaCam);
     cliffs.update(seaCam, dt);
     if (isWorldDataLoaded()) greatBridges.update(seaCam, elapsedTime, dt);
@@ -459,6 +466,7 @@ export function buildIslandWorld(
     energy.setTimeOfDay(mode);
     powerSites.setTimeOfDay(mode);
     facilities.setTimeOfDay(mode);
+    temples.setTimeOfDay(mode);
     themeIslands.setTimeOfDay(mode);
     airportLights.setTimeOfDay(mode);
     if (mode === 'day') {
@@ -497,7 +505,10 @@ export function buildIslandWorld(
     getEnergyStats: () => energy.getStats(),
     setPowerSites: (settings) => powerSites.apply(settings),
     getPowerSiteStats: () => powerSites.getStats(),
-    setFacilities: (settings) => facilities.apply(settings),
+    setFacilities: (settings) => {
+      facilities.apply(settings);
+      temples.apply(settings);
+    },
     getFacilityStats: () => facilities.getStats(),
     setZones: (settings) => zones.apply(settings),
     getZoneStats: () => zones.getStats(),
@@ -543,6 +554,7 @@ export function buildIslandWorld(
       energy.dispose();
       powerSites.dispose();
       facilities.dispose();
+      temples.dispose();
       zones.dispose();
       cliffs.dispose();
       greatBridges.dispose();

@@ -39,6 +39,8 @@ export interface YardSource {
   maxM?: number;
   /** 照亮這些設施、但由其他系統繪製的高桿燈 */
   masts?: () => readonly YardItem[];
+  /** 網格的材質；未提供時為港區設施的材質 */
+  material?: () => THREE.Material;
   /** 光斑的地面；未提供時為燈下的一片平面 */
   emitPool?: (sink: HarborSink, mast: YardItem, ox: number, oz: number, poolM: number) => void;
 }
@@ -92,7 +94,7 @@ function place(geo: THREE.BufferGeometry, mat: THREE.Material, name: string, c: 
 
 export class PortYardSystem {
   readonly group = new THREE.Group();
-  private readonly mat = createYardMaterial();
+  private readonly mat: THREE.Material;
   private readonly poolMat: THREE.MeshBasicMaterial;
   private cells: Cell[] = [];
   private masts: readonly YardItem[] = [];
@@ -104,6 +106,7 @@ export class PortYardSystem {
 
   constructor(private readonly source: YardSource = PORT_YARD) {
     this.group.name = source.name;
+    this.mat = source.material?.() ?? createYardMaterial();
     this.poolMat = createLampPool(source.poolM, MAST_H_M, 0.85);
   }
 
