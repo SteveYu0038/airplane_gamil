@@ -4,7 +4,7 @@
 # 來源：Overture Maps Foundation（release 2026-12-16.0）base/land、base/water 與 base/infrastructure，
 #       全部為 OpenStreetMap 衍生資料（ODbL-1.0，© OpenStreetMap contributors）。
 #
-# 用法（在 build_coast_v02.py 與 build_harbors_v02.py 之前執行）：
+# 用法（在 build_coast_v02.py 與 build_harbors_v03.py 之前執行）：
 #   python3 -I tools/world/find_moles_v01.py <land.parquet> <water.parquet> <infra.parquet> <輸出 works.parquet> <roads.parquet>…
 #
 # 部分大型港口的外堤只畫成陸地的一部分（例如花蓮港東堤）。陸域輪廓中符合下列條件的細長部分視為防波堤：

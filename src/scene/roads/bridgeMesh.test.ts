@@ -108,8 +108,8 @@ test('橋墩：由地面下方到梁底，離地太低時不放；帽梁比墩�
   assert.equal(low.index.length, 0);
 });
 
-test('道路資料 v04：臺北分塊的橋面高度合理，橋墩都在橋面下方', () => {
-  const root = new URL('../../../public/world/roads/v04/', import.meta.url);
+test('道路資料：臺北分塊的橋面高度合理，橋墩都在橋面下方', () => {
+  const root = new URL('../../../public/world/roads/v05/', import.meta.url);
   const m = JSON.parse(readFileSync(new URL('manifest.json', root), 'utf8')) as { tiles: string[]; origin_x: number; origin_z: number; tile_size_m: number; unit_m: number };
   assert.ok(m.tiles.includes('8_2'));
   const buf = readFileSync(new URL('r_8_2.bin', root));
@@ -124,9 +124,9 @@ test('道路資料 v04：臺北分塊的橋面高度合理，橋墩都在橋面�
   for (const p of t.piers) assert.ok(decks.hit(p.x, p.z, 0.5, -1, p.y, 1), `橋墩 (${p.x}, ${p.z}) 不在橋下`);
 });
 
-test('道路資料 v04：海面上沒有平面道路，橋梁不會往海上伸出後斷頭', () => {
+test('道路資料：海面上沒有平面道路，橋梁不會往海上伸出後斷頭', () => {
   setWorldDataForTesting(loadWorldFixture());
-  const root = new URL('../../../public/world/roads/v04/', import.meta.url);
+  const root = new URL('../../../public/world/roads/v05/', import.meta.url);
   const m = JSON.parse(readFileSync(new URL('manifest.json', root), 'utf8')) as { origin_x: number; origin_z: number; tile_size_m: number; unit_m: number };
   // 高雄港南側、雲林麥寮（填海造地多，v02 有數十公里道路落在海面）
   for (const [x, z] of [[-46705, 140429], [-54500, 90000]]) {

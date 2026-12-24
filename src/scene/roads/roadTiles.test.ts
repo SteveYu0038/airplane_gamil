@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BRIDGE_FLAG, KIND_STYLE, RoadKind, areaMask, buildRibbon, createSink, cutArea, parseRoadTile, shoreLines, subdivideArea } from './roadTiles';
 
-/** 依 tools/world/build_roads_v04.py 的格式組一個分塊 */
+/** 依 tools/world/build_roads_v05.py 的格式組一個分塊 */
 function makeTile(): ArrayBuffer {
   const parts: number[] = [];
   const u8 = (v: number) => parts.push(v & 255);
@@ -11,7 +11,7 @@ function makeTile(): ArrayBuffer {
   const i16 = (v: number) => u16(v < 0 ? v + 65536 : v);
   'RD02'.split('').forEach((c) => u8(c.charCodeAt(0)));
   u32(2);
-  u32(1);
+  u32(2);
   u32(1);
   // 國道（橋梁，起點接地）：(−10, 0) → (10, 0) → (20, 0) m，橋面 3 → 8 → 8.5 m（3 點 → 補 2 位元組）
   u8(RoadKind.motorway | BRIDGE_FLAG); u8(1); u16(3); i16(-20); i16(0); i16(20); i16(0); i16(40); i16(0); i16(30); i16(80); i16(85); u16(0);
@@ -21,6 +21,8 @@ function makeTile(): ArrayBuffer {
   i16(10); i16(0); u8(127); u8(0); i16(70); u8(RoadKind.motorway); u8(0); u16(0);
   // 湖面 3 頂點 1 三角形（3 個索引 → 補 2 位元組）
   u8(RoadKind.lake); u8(0); u16(3); u32(3); i16(0); i16(0); i16(40); i16(0); i16(0); i16(40); u16(0); u16(1); u16(2); u16(0);
+  // 附水位 1127.2 m 的水庫
+  u8(RoadKind.lake); u8(1); u16(3); u32(3); u16(11272); u16(0); i16(0); i16(0); i16(-40); i16(0); i16(0); i16(-40); u16(0); u16(1); u16(2); u16(0);
   return new Uint8Array(parts).buffer;
 }
 
@@ -36,7 +38,10 @@ test('道路分塊：解析線、橋梁旗標與水面三角形（座標相對�
   assert.deepEqual([t.piers[0].x, t.piers[0].z, t.piers[0].dx, t.piers[0].y], [1005, 2000, 1, 7]);
   assert.equal(t.lines[1].bridge, false);
   assert.deepEqual(Array.from(t.lines[1].pts.slice(4)), [1050, 2050]);
-  assert.equal(t.areas.length, 1);
+  assert.equal(t.areas.length, 2);
+  assert.equal(t.areas[0].level, undefined);
+  assert.equal(Math.round(t.areas[1].level! * 10), 11272);
+  assert.deepEqual(Array.from(t.areas[1].verts), [1000, 2000, 980, 2000, 1000, 1980]);
   assert.deepEqual(Array.from(t.areas[0].index), [0, 1, 2]);
   assert.deepEqual(Array.from(t.areas[0].verts), [1000, 2000, 1020, 2000, 1000, 2020]);
   assert.throws(() => parseRoadTile(new Uint8Array(16).buffer, 0, 0, 0.5));

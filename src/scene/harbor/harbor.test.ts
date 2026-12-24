@@ -6,7 +6,7 @@ import { loadWorldFixture } from '../../sim/worldFixture';
 import { HarborKind, forEachEdge, isNearHarborWork, nearSolid, parseHarbors, setHarborData, type HarborSolid } from './harborData';
 import { armorGeometry, createHarborSink, emitHead, emitLamp, emitPool, emitSolid, headLight, LAMP_H_M, Part, placeArmor, quayLamps, sectionOf } from './harborMesh';
 
-const raw = readFileSync('public/world/harbors_v02.bin');
+const raw = readFileSync('public/world/harbors_v03.bin');
 const data = parseHarbors(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer);
 const breakwaters = data.solids.filter((s) => s.kind === HarborKind.breakwater);
 
