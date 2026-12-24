@@ -4,6 +4,8 @@ import { AIRFIELD_GRASS, setMowDirection } from './terrainDetail';
 import {
   LANDCOVER,
   WORLD_CONFIG,
+  isleThemeAt,
+  sampleIsleCover,
   getAirports,
   getTerrainRects,
   getTerrainTilesInfo,
@@ -154,6 +156,20 @@ function proceduralWeight(x: number, z: number, y: number, satellite: boolean): 
   return c === LANDCOVER.sea || c === LANDCOVER.beach ? 1 : 0;
 }
 
+/** 主題島區塊的格數（25 m 格）：岸線與聚落坡面需要比 50 m 更細的格線 */
+export const ISLE_CELLS = 80;
+/** 主題島 25 m 格的使用距離；再遠改用 50 m 格，與其他地區的最細格線相同 */
+const ISLE_FINE_M = 1700;
+/** 海床低於此高度時合併格線（主題島） */
+const SEABED_MERGE_M = -7;
+/** 頂點屬性 aLand.w 的主題代號：（序號＋1）× 6 / 255，低於離島旱地使用的 0.25 */
+export const isleCode = (theme: number): number => (theme + 1) * 6;
+
+/** 區塊所屬的主題島：附加區域的區塊由區域西北角排起，最後一排的中心可能超出區域，因此以西北角判斷 */
+function chunkIsle(x0: number, z0: number, size: number): number {
+  return size === CHUNK_SIZE ? isleThemeAt(x0 + 1, z0 + 1) : -1;
+}
+
 function buildChunkGeometry(
   x0: number,
   z0: number,
@@ -178,6 +194,7 @@ function buildChunkGeometry(
   const fw = frame ? frame.max_x - frame.min_x : 1;
   const fh = frame ? frame.max_z - frame.min_z : 1;
   const eps = Math.max(25, sp * 0.5);
+  const isle = chunkIsle(x0, z0, size);
 
   for (let iz = 0; iz < side; iz++) {
     for (let ix = 0; ix < side; ix++) {
@@ -199,12 +216,24 @@ function buildChunkGeometry(
       nor[k * 3] = -dx * inv;
       nor[k * 3 + 1] = inv;
       nor[k * 3 + 2] = -dz * inv;
+      col[k * 4 + 3] = proceduralWeight(x, z, y, frame !== null);
+      uv[k * 2] = x / 200;
+      uv[k * 2 + 1] = z / 200;
+      if (isle >= 0) {
+        // 主題島：配色全由著色器決定（terrainIsle.ts），頂點只帶各分類的比例；頂點顏色的紅色為樹林比例
+        const m = sampleIsleCover(x, z);
+        land[k * 4] = Math.round(m.farm * 255);
+        land[k * 4 + 1] = Math.round(m.town * 255);
+        land[k * 4 + 2] = Math.round((y < 0 ? 1 : m.sand) * 255);
+        land[k * 4 + 3] = isleCode(isle);
+        col[k * 4] = m.forest;
+        continue;
+      }
       const c = sampleBiomeColor(y, Math.hypot(dx, dz), x, z);
       _color.setRGB(c.r, c.g, c.b, THREE.SRGBColorSpace);
       col[k * 4] = _color.r;
       col[k * 4 + 1] = _color.g;
       col[k * 4 + 2] = _color.b;
-      col[k * 4 + 3] = proceduralWeight(x, z, y, frame !== null);
       const cover = sampleGroundCover(x, z);
       const foot = frame && y >= 0.8 ? cliffFoot(x, z, y, sampleTerrainHeight) : 0;
       if (foot > 0) {
@@ -220,8 +249,6 @@ function buildChunkGeometry(
         else if (cover === LANDCOVER.beach || cover === LANDCOVER.sea) land[k * 4 + 2] = 255;
         land[k * 4 + 3] = Math.round(sampleDryland(x, z) * 255);
       } else land[k * 4 + 2] = 255;
-      uv[k * 2] = x / 200;
-      uv[k * 2 + 1] = z / 200;
       if (uv1 && frame) {
         uv1[k * 2] = (x - frame.min_x) / fw;
         uv1[k * 2 + 1] = (z - frame.min_z) / fh;
@@ -230,15 +257,26 @@ function buildChunkGeometry(
   }
 
   const index: number[] = [];
-  for (let iz = 0; iz < n; iz++) {
-    for (let ix = 0; ix < n; ix++) {
-      const a = iz * side + ix;
-      const b = a + 1;
-      const c = a + side;
-      const d = c + 1;
-      index.push(a, c, b, b, c, d);
-    }
-  }
+  const quad = (ix: number, iz: number, k: number) => {
+    const a = iz * side + ix;
+    const b = a + k;
+    const c = a + side * k;
+    const d = c + k;
+    index.push(a, c, b, b, c, d);
+  };
+  // 主題島：深水下的海床看不見細節，8×8 或 4×4 格併成一格（接縫也在水面下，不會露出）
+  const deep = (ix: number, iz: number, k: number): boolean => {
+    for (let j = iz; j <= iz + k; j++) for (let i = ix; i <= ix + k; i++) if (pos[(j * side + i) * 3 + 1] > SEABED_MERGE_M) return false;
+    return true;
+  };
+  const fill = (x: number, z: number, k: number) => {
+    if (k === 1 || (k <= 8 && isle >= 0 && deep(x, z, k))) return quad(x, z, k);
+    // 併格只到 4×4；更小的直接用原格線
+    const h = k > 4 ? k / 2 : 1;
+    for (let j = 0; j < k; j += h) for (let i = 0; i < k; i += h) fill(x + i, z + j, h);
+  };
+  const block = isle >= 0 && n % 8 === 0 ? 8 : 1;
+  for (let iz = 0; iz < n; iz += block) for (let ix = 0; ix < n; ix += block) fill(ix, iz, block);
 
   // 裙邊：沿四邊複製邊緣頂點並往下壓，與原邊緣組成垂直帶
   const skirtDepth = 15 + sp * 0.24;
@@ -287,6 +325,12 @@ function buildChunkGeometry(
   return geo;
 }
 
+/** 範圍內是否有陸地或淺灘（主題島的外海區塊不必用細格線） */
+function hasLand(x0: number, z0: number, size: number): boolean {
+  for (let z = z0; z <= z0 + size; z += 100) for (let x = x0; x <= x0 + size; x += 100) if (sampleTerrainHeight(x, z) > -2.5) return true;
+  return false;
+}
+
 export function createTerrainStreamer(material: THREE.MeshStandardMaterial): TerrainStreamer {
   const group = new THREE.Group();
   group.name = 'TerrainStreamer';
@@ -333,7 +377,10 @@ export function createTerrainStreamer(material: THREE.MeshStandardMaterial): Ter
       for (let cx = 0; cx < nx; cx++) {
         const frame = b.regionId ? sat.regionFrame(b.regionId) : sat.mainFrame;
         const mat = b.regionId ? sat.regionMaterial(b.regionId) : sat.mainMaterial;
-        chunks.push(makeChunk(b.prefix, cx, cz, b.minX + cx * CHUNK_SIZE, b.minZ + cz * CHUNK_SIZE, CHUNK_SIZE, CELLS, frame, mat));
+        const x0 = b.minX + cx * CHUNK_SIZE;
+        const z0 = b.minZ + cz * CHUNK_SIZE;
+        const cells = chunkIsle(x0, z0, CHUNK_SIZE) >= 0 && hasLand(x0, z0, CHUNK_SIZE) ? ISLE_CELLS : CELLS;
+        chunks.push(makeChunk(b.prefix, cx, cz, x0, z0, CHUNK_SIZE, cells, frame, mat));
       }
     }
   }
@@ -417,7 +464,7 @@ export function createTerrainStreamer(material: THREE.MeshStandardMaterial): Ter
     if (d < c.detailM * (c.lod === 0 ? HYSTERESIS : 1)) return 0;
     let lod = LOD_DIST.length;
     for (let i = 0; i < LOD_DIST.length; i++) {
-      const limit = LOD_DIST[i] * (c.lod >= 0 && c.lod <= i ? HYSTERESIS : 1);
+      const limit = (i === 0 && c.cells === ISLE_CELLS ? ISLE_FINE_M : LOD_DIST[i]) * (c.lod >= 0 && c.lod <= i ? HYSTERESIS : 1);
       if (d < limit) {
         lod = i;
         break;

@@ -30,7 +30,7 @@ from rail_lines import railways  # noqa: E402
 BLD, OUT, *ROADS = sys.argv[1:]
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 DEST = os.path.join(OUT, 'temples/v01')
-L = json.load(open(os.path.join(OUT, 'world_layout_v17.json'), encoding='utf-8'))
+L = json.load(open(os.path.join(OUT, 'world_layout_v18.json'), encoding='utf-8'))
 URBAN, PORT = 3, 8
 TILE_M = 20000.0
 ROAD_GAP_M = 1.0

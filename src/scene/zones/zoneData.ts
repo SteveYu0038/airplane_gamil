@@ -12,6 +12,8 @@ export const ZONE_DIR = 'zones/v01/';
 export const ZoneKind = {
   campus: 1, hospital: 2, industrial: 3, park: 4, grass: 5, cemetery: 6, golf: 7, theme: 8, bare: 9, driving: 10, stadium: 11, plaza: 12,
   fairway: 13, green: 14, bunker: 15, tee: 16, water: 17, range: 18, field: 19, baseball: 20, track: 21, court: 22, tennis: 23, sand: 24, play: 25, apron: 26,
+  // 主題島聚落（執行期由 isles/plan 配置；param 整數部分為主題、小數第一位為樣式）
+  isleEdge: 27, isleStreet: 28, islePlaza: 29, isleGarden: 30, isleYard: 31, isleLawn: 32, isleTrack: 33,
 } as const;
 
 /** 沒有樹木的用地：球場、跑道、水池與鋪面 */

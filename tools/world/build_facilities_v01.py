@@ -29,7 +29,7 @@ from rail_lines import railways  # noqa: E402
 BLD, LAND, OUT, *ROADS = sys.argv[1:]
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 DEST = os.path.join(OUT, 'facilities/v01')
-L = json.load(open(os.path.join(OUT, 'world_layout_v17.json'), encoding='utf-8'))
+L = json.load(open(os.path.join(OUT, 'world_layout_v18.json'), encoding='utf-8'))
 FARM, URBAN, PORT = 2, 3, 8
 # 種類代碼與 src/scene/facility/facilityData.ts 的 FacilityKind 一致；0（廠房倉庫）沿用 YardKind
 SHED, FAB, SCHOOL, OFFICE, RETAIL, HALL, GREEN = 0, 40, 41, 42, 43, 44, 45

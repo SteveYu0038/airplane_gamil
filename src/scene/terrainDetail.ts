@@ -1,6 +1,7 @@
 import { nightUniforms } from './night/nightLights';
 import * as THREE from 'three';
 import { COAST_ALBEDO_GLSL } from './terrainCoast';
+import { ISLE_ALBEDO_GLSL, ISLE_NORMAL_GLSL, ISLE_PARS_GLSL } from './terrainIsle';
 import { LAND_ALBEDO_GLSL, LAND_PARS_GLSL } from './terrainLand';
 import { sunState } from './atmosphere/sunState';
 import { DETAIL_NOISE_GLSL } from './detailNoise';
@@ -22,6 +23,7 @@ import { ZONE_ALBEDO_GLSL, ZONE_PARS_GLSL } from './zones/zoneTerrain';
  *
  * - 沙灘（第五輪）：由頂點屬性 aLand 指定，見 terrainCoast.ts；濕沙、漂流物、沙紋與濱海植物
  * - 農地與市街（第五輪）：由頂點屬性 aLand（地表分類）指定，見 terrainLand.ts；田塊、田埂、菜畦、市區地坪與遠處屋頂
+ * - 虛構主題島（第七輪第六批）：沒有衛星影像的材質另外編譯，見 terrainIsle.ts
  * - 山區（第七輪）：森林、高山與陡坡改用林冠、岩壁圖磚，見 terrainMountain.ts
  * - 影像為海、地形為陸地處（第六輪）：機場墊高與海岸外移的地面，影像仍是海水色，改為草地或沙地（TERRAIN_SEA_FILL）
  *
@@ -97,7 +99,7 @@ export function setTerrainDetail(s: Partial<TerrainDetailSettings>): void {
 }
 
 export const TERRAIN_DETAIL_VERTEX_PARS = /* glsl */ `
-attribute vec4 aLand; // x 農地、y 市街（兩者皆為 1 是港區）、z 沙灘與海床、w 離島旱地（1 澎湖、0.5 金門）
+attribute vec4 aLand; // x 農地、y 市街（兩者皆為 1 是港區）、z 沙灘與海床、w 離島旱地（1 澎湖、0.5 金門）或主題島代號（terrainIsle.ts）
 varying vec4 vTDLand;
 varying vec3 vTDWorld;
 varying vec3 vTDNormal;
@@ -126,6 +128,7 @@ varying vec3 vTDNormal;
 ${DETAIL_NOISE_GLSL}
 ${LAND_PARS_GLSL}
 ${MOUNTAIN_PARS_GLSL}
+${ISLE_PARS_GLSL}
 ${WASTELAND_GLSL}
 ${ZONE_PARS_GLSL}
 // 機場草皮：回傳底色，h 為草束高度（公尺，給法線擾動）
@@ -285,9 +288,11 @@ if (tdFadeMid > 0.001 && tdAir < 0.999 && tdMtn < 0.997) {
     + (mid * 3.0 * (wVeg + wRock)) * tdFadeMid;
   tdRough = (0.04 * wVeg - 0.10 * wUrban - 0.04 * wRock) * tdFadeMid;
 }
+${ISLE_ALBEDO_GLSL}
 ${LAND_ALBEDO_GLSL}
 ${COAST_ALBEDO_GLSL}
 ${MOUNTAIN_ALBEDO_GLSL}
+${ISLE_NORMAL_GLSL}
 ${ZONE_ALBEDO_GLSL}
 if (tdAir > 0.001) {
   float tdGrassH;
@@ -352,7 +357,12 @@ if (uNight > 0.001) {
   float street = clamp(vTDLand.y, 0.0, 1.0) * (1.0 - tdAir) * (1.0 - 0.5 * tdZone);
   if (street > 0.01) {
     float reach = max(uTDTown, 900.0);
-    totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.79, 0.56) * street * 0.12 * (1.0 - smoothstep(reach * 0.45, reach * 0.95, tdDist)) * uNight;
+    float lampLit = 0.12;
+    #ifndef USE_MAP
+    // 主題島的街道不屬於道路系統，沒有路面燈光：改由地坪畫出路燈照亮的光斑
+    if (vTDLand.w > 0.015 && vTDLand.w < 0.21) lampLit = 0.06 + (0.22 + 0.62 * smoothstep(0.24, 0.86, tdNoise(vTDWorld.xz / 15.0 + 5.0))) * clamp(tdZone, 0.0, 1.0);
+    #endif
+    totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.79, 0.56) * street * lampLit * (1.0 - smoothstep(reach * 0.45, reach * 0.95, tdDist)) * uNight;
   }
 }
 `;

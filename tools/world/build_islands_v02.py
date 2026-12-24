@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# 金門縣與澎湖縣的道路、水系與聚落範圍（world/roads/islands_v02/、world_layout_v17.json 引用的離島 landcover）
+# 金門縣與澎湖縣的道路、水系與聚落範圍（world/roads/islands_v02/、world_layout_v18.json 引用的離島 landcover）
 #
 # 來源：Overture Maps Foundation（release 2026-12-16.0）transportation/segment、base/water、buildings/building，
 #       只採用來源為 OpenStreetMap 的圖徵（ODbL-1.0，© OpenStreetMap contributors）。

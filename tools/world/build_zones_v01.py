@@ -21,7 +21,7 @@ from shapely.geometry import Polygon
 SRC, OUT = sys.argv[1:]
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 DEST = os.path.join(OUT, 'zones/v01')
-L = json.load(open(os.path.join(OUT, 'world_layout_v17.json'), encoding='utf-8'))
+L = json.load(open(os.path.join(OUT, 'world_layout_v18.json'), encoding='utf-8'))
 FOREST, ALPINE, AIRPORT, PORT = 4, 5, 7, 8
 TILE_M = 20000.0
 # 種類代碼與 src/scene/zones/zoneData.ts 的 ZoneKind 一致；數字小的先畫

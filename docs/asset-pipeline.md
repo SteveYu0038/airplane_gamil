@@ -73,7 +73,7 @@ airplane_gamil/
 | 地勤設備 | `gse_kit` | `GseKit` | `GSE_<種類>_LOD<n>`；材質 `M_GSE_*`、貼圖 `T_GSE_*` |
 | 台北101 | `landmark_taipei_101` | `Taipei101` | `LM_101_`、`Landmark_` |
 | 各地特色建築（分區套件） | `landmarks_base`（共用材質與貼圖）、`landmarks_<分區>`（遠景檔）、`landmarks_<分區>_near`（近景檔）；分區：`north`、`central`、`south`、`kaohsiung`、`island` | `Landmarks<分區>`（`LandmarksNorth`；其餘四區合併為 `LandmarksSouth`） | `LM_<代號>`、`LM_<代號>_LOD0`／`_LOD1`；轉動零件 `_Wheel`；材質 `M_LMK_*`、貼圖 `T_LMK_*` |
-| 主題島建築套件 | `island_kit` | `IslandKit` | `ISL_<主題>_`（主題代碼見 `docs/island-kit.md`） |
+| 主題島建築套件（2026-12-24 起改由程式產生，代碼保留不用） | `island_kit` | `IslandKit` | `ISL_<主題>_` |
 | 城市建築 | `city_kit` | `CityKit` | `TW_` |
 | 浮光群島（虛構奇幻區域） | `sky_isles` | `SkyIsles` | `SKY_<名稱>_LOD<n>`；擺放資料 `SKY_Place_<名稱>`；材質 `SKY_*` |
 | 岸肩起重機 | `port_crane` | `PortCrane` | `PORT_Crane_LOD<n>`、可動件 `PORT_CraneTrolley_LOD<n>`、`PORT_CraneSpreader_LOD<n>`；材質 `M_PORT_Crane` |

@@ -23,7 +23,7 @@ from shapely.ops import substring
 
 KINMEN, PENGHU, OUT = sys.argv[1:4]
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
-LAYOUT = os.path.join(OUT, 'world_layout_v17.json')
+LAYOUT = os.path.join(OUT, 'world_layout_v18.json')
 raw = open(LAYOUT, encoding='utf-8').read()
 L = json.loads(raw)
 BRIDGE = 0x80

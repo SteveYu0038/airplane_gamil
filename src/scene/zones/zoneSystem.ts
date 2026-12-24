@@ -78,6 +78,13 @@ export class ZoneSystem {
     return c;
   }
 
+  /** 由程式配置的用地（主題島的街道、廣場與庭園） */
+  addLocal(zones: readonly Zone[]): void {
+    this.index.add(zones);
+    this.zones += zones.length;
+    for (const z of zones) this.cellAt(z.x, z.z).zones.push(z);
+  }
+
   /** 大型建物下載後，在周圍加上鋪面 */
   addBuildings(items: readonly YardItem[]): void {
     for (const it of items) this.cellAt(it.x, it.z).aprons.push(it);

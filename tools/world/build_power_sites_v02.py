@@ -31,7 +31,7 @@ from shapely.ops import unary_union
 
 SRC, BLD, OUT = sys.argv[1:4]
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-L = json.load(open(os.path.join(OUT, 'world_layout_v17.json'), encoding='utf-8'))
+L = json.load(open(os.path.join(OUT, 'world_layout_v18.json'), encoding='utf-8'))
 MIN_AREA_M2 = 150.0                 # 遊戲面積；更小的不做
 CITY_KEEP = 1.05                    # 離城市中心超過半徑的這個倍數才做
 WIDTH = {1: 11, 2: 10, 3: 10, 4: 8, 5: 6.5, 6: 4.5, 7: 4, 10: 5, 11: 4.4, 12: 9.4, 13: 8.4, 14: 11, 15: 5, 16: 5.8, 17: 9.4, 20: 16, 21: 8, 22: 5}

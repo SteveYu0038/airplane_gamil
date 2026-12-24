@@ -463,6 +463,7 @@ export class FlightEngine {
     this.world.setDams(this.isSoftwareGl && !this.postFxOnSoftwareGl ? DAMS_SOFTWARE_GL : p.dams);
     this.world.setPower(this.isSoftwareGl && !this.postFxOnSoftwareGl ? POWER_SOFTWARE_GL : p.power);
     this.world.setEnergy(this.isSoftwareGl && !this.postFxOnSoftwareGl ? ENERGY_SOFTWARE_GL : p.energy);
+    this.world.setIsles(p.isles);
     this.world.setPowerSites(this.isSoftwareGl && !this.postFxOnSoftwareGl ? SITE_SOFTWARE_GL : p.powerSites);
     this.world.setFacilities(this.isSoftwareGl && !this.postFxOnSoftwareGl ? FACILITIES_SOFTWARE_GL : p.facilities);
     this.world.setZones(this.isSoftwareGl && !this.postFxOnSoftwareGl ? ZONES_OFF : p.zones);
@@ -839,7 +840,8 @@ export class FlightEngine {
   /** 效能基準：地形與衛星分塊是否已在目前位置載入完成 */
   public isStreamingSettled(): boolean {
     const t = this.world.getTerrainStats();
-    return t.pending === 0 && this.world.fantasy.getState() !== 'loading' && tilesReadyAround(this.camera.position.x, this.camera.position.z, 4000);
+    const isles = this.world.getIsleStats();
+    return t.pending === 0 && !isles.loading && isles.pending === 0 && this.world.fantasy.getState() !== 'loading' && tilesReadyAround(this.camera.position.x, this.camera.position.z, 4000);
   }
 
   /** 效能基準：放到指定起點（空中起點啟用自動駕駛保持），相機切到指定視角 */

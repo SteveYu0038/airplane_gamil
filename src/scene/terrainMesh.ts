@@ -10,7 +10,9 @@ import {
   sampleLandcover,
   sampleTerrainHeight,
   sampleTerrainSlope,
+  getIslands,
 } from '../sim/terrainData';
+import { SP_TOWN } from '../sim/isles/sites';
 import { buildAirportLights } from './airportLights';
 import { applyPavementDetail, createDesignatorTexture, pavementPlane } from './pavementDetail';
 import { buildSecondaryAirports, type SecondaryAirportsBundle } from './secondaryAirports';
@@ -20,7 +22,7 @@ import { kinmenWindbreaks } from './vegetation/windbreaks';
 import { PortKits, type PortKitStats } from './port/portKits';
 import { defineShipLoads } from './port/portTerminal';
 import { buildSeaScenery } from './seaScenery';
-import { buildThemeIslands } from './themeIslands';
+import { IsleSystem, type IsleSettings } from './isles/isleSystem';
 import { buildFantasyRealm, type FantasyRealmBundle } from './fantasy/fantasyRealm';
 import { buildSouthLandmarks } from './southLandmarks';
 import { buildLandmarkSystem, type LandmarkRange, type LandmarkStats } from './landmarks/landmarkSystem';
@@ -92,6 +94,9 @@ export interface IslandWorldBundle {
   getEnergyStats: () => EnergyStats;
   /** 變電所：顯示距離依畫質 */
   setPowerSites: (settings: SiteSettings) => void;
+  /** 主題島聚落：顯示距離依畫質 */
+  setIsles: (settings: IsleSettings) => void;
+  getIsleStats: IsleSystem['getStats'];
   getPowerSiteStats: () => SiteStats;
   /** 各地大型建物（工業區、學校、醫院等）：顯示距離依畫質 */
   setFacilities: (settings: FacilitySettings) => void;
@@ -174,6 +179,8 @@ export function buildIslandWorld(
   disposables.push(coastNear, coastFar);
   const ocean = createOceanMaterial(coastNear, coastFar);
   const oceanUniforms = ocean.uniforms;
+  const atoll = getIslands().find((i) => i.theme === 'SP');
+  if (atoll) oceanUniforms.uReef.value.set(atoll.x, atoll.z, 1 / SP_TOWN.a, 1 / SP_TOWN.b);
   const oceanMat = ocean.material;
   // 海況隨風改變時約 4 秒平滑過渡（玩家改風速是瞬間的）
   const seaLook = seaLookFromWind(0, 0);
@@ -212,9 +219,9 @@ export function buildIslandWorld(
   group.add(portKits.group);
   const seaScenery = buildSeaScenery(portKits);
   group.add(seaScenery.group);
-  // W4 虛構主題島（風車島、藍灣島）：靠近時才載入 island_kit.glb
-  const themeIslands = buildThemeIslands();
-  group.add(themeIslands.group);
+  // 虛構主題島（8 座）的聚落、地標與水岸景物：靠近時才下載程式並產生
+  const isles = new IsleSystem({ plant: (trees) => vegetation.plant(trees), addZones: (list) => zones.addLocal(list) });
+  group.add(isles.group);
   const fantasy = buildFantasyRealm();
   group.add(fantasy.group);
 
@@ -359,10 +366,10 @@ export function buildIslandWorld(
   const vegetation = new VegetationSystem(terrain, suburbs, {
     state: (x0, z0, x1, z1) => {
       const water = roads.state(x0, z0, x1, z1);
-      if (power.waiting || energy.waiting || powerSites.waiting || !facilities.ready(x0, z0, x1, z1) || !temples.ready(x0, z0, x1, z1) || !zones.ready(x0, z0, x1, z1)) return 'wait';
+      if (power.waiting || energy.waiting || powerSites.waiting || !facilities.ready(x0, z0, x1, z1) || !temples.ready(x0, z0, x1, z1) || !zones.ready(x0, z0, x1, z1) || !isles.ready(x0, z0, x1, z1)) return 'wait';
       return water === 'none' && (power.enabled || energy.enabled || powerSites.enabled || facilities.enabled) ? 'ok' : water;
     },
-    covers: (x, z) => roads.covers(x, z) || power.covers(x, z) || energy.covers(x, z) || powerSites.covers(x, z) || facilities.covers(x, z) || temples.covers(x, z) || stations.covers(x, z) || zones.trees(x, z) === 0,
+    covers: (x, z) => roads.covers(x, z) || power.covers(x, z) || energy.covers(x, z) || powerSites.covers(x, z) || facilities.covers(x, z) || temples.covers(x, z) || stations.covers(x, z) || zones.trees(x, z) === 0 || isles.covers(x, z),
     density: (x, z) => zones.trees(x, z),
   });
   group.add(vegetation.group);
@@ -441,7 +448,7 @@ export function buildIslandWorld(
     const frameMs = dt * 1000;
     coastNear.update(seaCam.x, seaCam.z, dt, Math.max(1.5, frameMs * 0.04) * (coastNear.ready ? 1 : 2));
     coastFar.update(seaCam.x, seaCam.z, dt, Math.max(0.5, frameMs * 0.015));
-    themeIslands.update(seaCam, elapsedTime);
+    isles.update(seaCam, elapsedTime);
     fantasy.update(seaCam, elapsedTime, dt);
     landmarks.update(seaCam, elapsedTime);
     secondaryAirports.update(seaCam, elapsedTime, dt);
@@ -467,7 +474,6 @@ export function buildIslandWorld(
     powerSites.setTimeOfDay(mode);
     facilities.setTimeOfDay(mode);
     temples.setTimeOfDay(mode);
-    themeIslands.setTimeOfDay(mode);
     airportLights.setTimeOfDay(mode);
     if (mode === 'day') {
       oceanMat.color.setHex(OCEAN_DAY_COLOR);
@@ -505,6 +511,8 @@ export function buildIslandWorld(
     getEnergyStats: () => energy.getStats(),
     setPowerSites: (settings) => powerSites.apply(settings),
     getPowerSiteStats: () => powerSites.getStats(),
+    setIsles: (settings) => isles.apply(settings),
+    getIsleStats: () => isles.getStats(),
     setFacilities: (settings) => {
       facilities.apply(settings);
       temples.apply(settings);
@@ -566,7 +574,7 @@ export function buildIslandWorld(
       landmarks.dispose();
       seaScenery.dispose();
       portKits.dispose();
-      themeIslands.dispose();
+      isles.dispose();
       fantasy.dispose();
       airfieldDetails.dispose();
       fences.dispose();
