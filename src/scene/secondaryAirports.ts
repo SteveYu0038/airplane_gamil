@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { createGltfLoader } from './loaders/gltf';
 import { mergeByMaterial } from './mergeByMaterial';
-import { applyWindowLights } from './night/windowLights';
-import { createAirportSite, REGIONAL_AIRPORTS, SITE_LOAD_M, type AirportSite } from './airportSite';
+import { applyAirportGlass, prepareAirportGlass } from './airportGlass';
+import { createAirportSite, REGIONAL_AIRPORTS, SITE_LOAD_M, type AirportSite, type LandsideSink } from './airportSite';
 import { getAirports, type WorldAirport } from '../sim/terrainData';
 import { applyPaintWear, applyPavementDetail, createDesignatorTexture, pavementPlane } from './pavementDetail';
 import { airportDesignators } from '../nav/core';
@@ -41,7 +41,9 @@ const MAX_TRIES = 3;
 
 export function buildSecondaryAirports(
   /** 機場套件載入後的回呼（主機場場站與停放客機由 mainAirport.ts 取用） */
-  onKitLoaded?: (kit: THREE.Object3D) => void
+  onKitLoaded?: (kit: THREE.Object3D) => void,
+  /** 場站掛上後的停放車輛與樹木（世界座標） */
+  onLandside?: LandsideSink
 ): SecondaryAirportsBundle {
   const group = new THREE.Group();
   group.name = 'SecondaryAirports';
@@ -172,7 +174,7 @@ export function buildSecondaryAirports(
         state: 'idle',
         tries: 0,
         retryAt: 0,
-        site: createAirportSite({ id: a.id, parent: ap }),
+        site: createAirportSite({ id: a.id, parent: ap, onLandside }),
         placeholder: [taxi, apron, ...links, terminal, tower],
       });
       return;
@@ -197,15 +199,14 @@ export function buildSecondaryAirports(
     .filter((a) => a.id !== 'main')
     .forEach(build);
 
-  // 共用機場套件 v09：載入後取代主題島的簡化航廈與塔台，並提供各場站的材質與停放客機
+  // 共用機場套件 v10：載入後取代主題島的簡化航廈與塔台，並提供各場站的材質與停放客機
   const kitEmissive: THREE.MeshStandardMaterial[] = [];
   let timeOfDay: 'day' | 'dusk' = 'day';
   /** 共用套件（材質、停放客機）；載入後才下載各機場場站 */
   let kit: THREE.Object3D | null = null;
   const kitMaterials = new Map<string, THREE.Material>();
   let disposed = false;
-  // 帷幕面積大，窗光亮度取照明燈具與招牌的一半，避免整面過曝看不出窗格
-  const applyKitEmissive = () => kitEmissive.forEach((m) => (m.emissiveIntensity = timeOfDay === 'day' ? 0 : m.name === 'M_APT_Glass' ? 0.5 : 1.0));
+  const applyKitEmissive = () => kitEmissive.forEach((m) => (m.emissiveIntensity = timeOfDay === 'day' ? 0 : 1.0));
   createGltfLoader()
     .loadAsync('/models/airport_kit.glb')
     .then((gltf) => {
@@ -226,12 +227,12 @@ export function buildSecondaryAirports(
           const sm = mm as THREE.MeshStandardMaterial;
           if (kitMaterials.has(sm.name)) return;
           kitMaterials.set(sm.name, sm);
-          if (sm.emissiveMap) kitEmissive.push(sm);
-          // 夜間窗光逐格亮暗與色溫不同；航廈多數空間整夜開燈，點燈比例較辦公大樓高【遊戲設定】
+          if (sm.name === 'M_APT_Glass') applyAirportGlass(sm);
+          else if (sm.emissiveMap) kitEmissive.push(sm);
           if (sm.name === 'M_APT_Apron') applyPavementDetail(sm, 'concrete');
           if (sm.name === 'M_APT_Asphalt') applyPavementDetail(sm, 'asphalt');
+          if (sm.name === 'M_APT_Paver') applyPavementDetail(sm, 'paver');
           if (sm.name.startsWith('M_APT_Paint')) applyPaintWear(sm, sm.name === 'M_APT_PaintBlack' ? 0.12 : 0.3);
-          if (sm.name === 'M_APT_Glass') applyWindowLights(sm, { frame: false, litRatio: 0.8 });
           disposables.push(sm);
         });
         disposables.push(m.geometry);
@@ -263,7 +264,9 @@ export function buildSecondaryAirports(
         }
         place(towerKit, kitGroup, `Collider_APT_${p.a.id}_Tower`, p.towerX, p.towerZ, rot);
         place(hangar, kitGroup, `Collider_APT_${p.a.id}_Hangar`, tx, p.termZ + tLen / 2 + 120, rot);
-        p.ap.add(mergeByMaterial(kitGroup, disposables));
+        const merged = mergeByMaterial(kitGroup, disposables);
+        prepareAirportGlass(merged);
+        p.ap.add(merged);
       }
       kit = gltf.scene;
       onKitLoaded?.(gltf.scene);

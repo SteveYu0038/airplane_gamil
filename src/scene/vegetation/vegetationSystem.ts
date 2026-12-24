@@ -93,8 +93,8 @@ const CAND_PER_SIDE = CELL_M / CAND_M; // 24
 const SUB_M = 24;
 const SUB_N = CELL_M / SUB_M + 1; // 9×9 取樣
 const BLOCK = 64;
-/** 近景每棵樹數百個三角面，區塊尾端的空位也要算頂點，用較小的區塊 */
-const NEAR_BLOCK = 16;
+/** 近景每棵樹數百個三角面，區塊尾端的空位也要算頂點；草地與停車場的樹稀疏，每格每種只有幾棵，用最小的區塊 */
+const NEAR_BLOCK = 4;
 const GEN_BUDGET_MS = 2.5;
 /** 植被在不透明物件之後繪製（透明物件 renderOrder 另行排序，不受影響） */
 export const VEGETATION_RENDER_ORDER = 1;
