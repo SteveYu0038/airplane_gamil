@@ -30,6 +30,13 @@ float ydBox(float x, float a, float b, float fw) { return clamp((x - a) / fw + 0
 vec3 ydMetal(float s) {
   return s < 0.27 ? vec3(0.085, 0.165, 0.285) : s < 0.48 ? vec3(0.090, 0.195, 0.150) : s < 0.72 ? vec3(0.330, 0.340, 0.345) : s < 0.88 ? vec3(0.430, 0.405, 0.345) : vec3(0.250, 0.095, 0.060);
 }
+// 校舍的底色與色帶
+vec3 ydSchool(float s) {
+  return s < 0.38 ? vec3(0.520, 0.470, 0.380) : s < 0.58 ? vec3(0.500, 0.500, 0.470) : s < 0.76 ? vec3(0.455, 0.330, 0.235) : s < 0.90 ? vec3(0.400, 0.440, 0.420) : vec3(0.330, 0.170, 0.115);
+}
+vec3 ydAccent(float s) {
+  return s < 0.30 ? vec3(0.310, 0.120, 0.070) : s < 0.50 ? vec3(0.420, 0.220, 0.080) : s < 0.68 ? vec3(0.090, 0.210, 0.170) : s < 0.84 ? vec3(0.090, 0.170, 0.310) : vec3(0.460, 0.330, 0.110);
+}
 vec3 ydBoxColor(float s) {
   return s < 0.20 ? vec3(0.190, 0.040, 0.032) : s < 0.38 ? vec3(0.030, 0.080, 0.190) : s < 0.52 ? vec3(0.030, 0.140, 0.095) : s < 0.66 ? vec3(0.330, 0.115, 0.025) : s < 0.80 ? vec3(0.250, 0.255, 0.260) : s < 0.92 ? vec3(0.440, 0.435, 0.410) : vec3(0.040, 0.190, 0.220);
 }
@@ -351,6 +358,138 @@ vec3 yGlow = vec3(0.0);
     slab *= 1.0 - 0.30 * smoothstep(0.62, 0.90, g2 * 0.7 + g3 * 0.3);
     vec3 grass = mix(vec3(0.062, 0.092, 0.034), vec3(0.120, 0.122, 0.056), g2) * (0.80 + 0.40 * g3);
     c = mix(slab, grass, smoothstep(0.50, 0.56, g1 * 0.82 + g2 * 0.18));
+  } else if (${is(P.schoolFront)} || ${is(P.schoolWall)} || ${is(P.schoolEnd)}) {
+    // 校舍：走廊側有欄杆牆與開口，教室側為成排鋁窗，山牆只有少量開窗；每層樓板一道線腳，外牆有色帶
+    vec3 body = ydSchool(ydHash(seed, 1.0)), accent = ydAccent(ydHash(seed, 2.0));
+    float floors = max(1.0, floor((H - 0.9) / 3.0 + 0.25)), fh = (H - 0.9) / floors, fl = floor(v / fh), y = fract(v / fh) * fh;
+    float cw = L / max(1.0, floor(L / 4.2 + 0.3)), col = floor(u / cw), x = (fract(u / cw) - 0.5) * cw;
+    // 樓層與開間各自淡出：開間看不清時仍看得到一層一層的橫帶
+    float inWall = step(0.0, v) * step(fl + 0.5, floors), lh = tdLod(cw, fu), lv = tdLod(fh, fv), lod = lh * lv;
+    c = body * (1.0 - 0.30 * streak);
+    float band = inWall * ydBox(y, 0.12, 0.92, fv);
+    float glass = 0.0, lit = step(0.72, ydHash(seed + col * 0.37 + fl * 0.113, 5.0));
+    if (${is(P.schoolFront)}) {
+      // 開放走廊：後方教室的門窗在陰影裡
+      float gap = inWall * mix(0.50, ydBox(y, 1.02, fh - 0.42, fv), lv) * mix(0.90, ydBox(abs(x), -1.0, cw * 0.5 - 0.20, fu), lh);
+      float back = ydBox(fract(u / 1.4) * 1.4, 0.12, 1.28, fu);
+      vec3 deep = mix(body * 0.20, vec3(0.040, 0.048, 0.052), mix(0.7, back, tdLod(1.4, fu)));
+      c = mix(c, accent * 0.92, band * step(0.25, ydHash(seed, 4.0)) * 0.85);
+      c = mix(c, deep, gap);
+      yGlow = vec3(0.95, 0.97, 0.90) * gap * mix(0.10, lit * 0.34, lod) * step(0.4, ydHash(seed, 6.0));
+    } else if (${is(P.schoolWall)}) {
+      glass = inWall * mix(0.46, ydBox(y, 0.98, fh - 0.62, fv), lv) * mix(0.88, ydBox(abs(x), -1.0, cw * 0.5 - 0.26, fu), lh);
+      c = mix(c, accent, band * step(0.55, ydHash(seed, 4.0)) * 0.7);
+      vec3 pane = mix(vec3(0.050, 0.062, 0.068), vec3(0.230, 0.235, 0.220), step(0.74, ydHash(seed + col * 0.23 + fl * 0.071, 7.0)) * lod);
+      c = mix(c, pane, glass);
+      c = mix(c, vec3(0.340, 0.345, 0.340), glass * ydLine(u, cw / 4.0, 0.07, fu) * lod);
+      // 窗上遮陽板的陰影
+      c *= 1.0 - 0.45 * inWall * lod * ydBox(y, fh - 0.80, fh - 0.58, fv);
+      yGlow = vec3(0.95, 0.97, 0.90) * mix(glass * 0.10, glass * lit * 0.42, lod) * step(0.5, ydHash(seed, 6.0));
+    } else {
+      glass = inWall * step(0.5, ydHash(seed, 8.0)) * ydBox(abs(u - L * 0.5), -1.0, 0.55, fu) * ydBox(y, 1.0, fh - 0.8, fv);
+      c = mix(c, accent, step(ydHash(seed, 9.0), 0.55) * ydBox(abs(u - L * 0.5), -1.0, min(1.1, L * 0.18), fu) * 0.85);
+      c = mix(c, vec3(0.050, 0.062, 0.068), glass);
+    }
+    c *= 1.0 - 0.22 * inWall * step(0.5, fl) * ydBox(y, -0.1, 0.14, fv) * lod;
+    yRough = mix(0.88, 0.22, glass);
+    c *= foot;
+  } else if (${is(P.officeWall)}) {
+    // 醫院、辦公樓：帶狀窗、方窗或玻璃帷幕三種；一樓為大面玻璃與石材
+    float style = ydHash(seed, 1.0), ts = ydHash(seed, 2.0);
+    vec3 tile = ts < 0.32 ? vec3(0.500, 0.490, 0.460) : ts < 0.54 ? vec3(0.430, 0.390, 0.330) : ts < 0.74 ? vec3(0.350, 0.355, 0.355) : ts < 0.90 ? vec3(0.330, 0.235, 0.185) : vec3(0.265, 0.280, 0.300);
+    float floors = max(1.0, floor((H - 0.9) / 3.3 + 0.25)), fh = (H - 0.9) / floors, fl = floor(v / fh), y = fract(v / fh) * fh;
+    float bay = style < 0.62 ? 3.6 : 1.5, cw = L / max(1.0, floor(L / bay + 0.3)), col = floor(u / cw), x = (fract(u / cw) - 0.5) * cw;
+    float inWall = step(0.0, v) * step(fl + 0.5, floors), lh = tdLod(cw, fu), lv = tdLod(fh, fv), lod = lh * lv, low = step(fl, 0.5);
+    c = tile * (style < 0.62 ? 1.0 : 0.72) * (1.0 - 0.26 * streak) * (1.0 - 0.08 * ydLine(v, 0.6, 0.04, fv));
+    // 帶狀窗與帷幕牆的橫向樓層線較粗，開間看不清時仍保留
+    vec2 row = style < 0.36 ? vec2(0.95, fh - 0.75) : style < 0.62 ? vec2(0.90, fh - 0.80) : vec2(0.85, fh - 0.08);
+    float hx = style < 0.36 ? cw * 0.5 - 0.10 : style < 0.62 ? min(1.05, cw * 0.4) : cw * 0.5 - 0.05;
+    float win = inWall * mix((row.y - row.x) / fh, ydBox(y, row.x, row.y, fv), lv) * mix(hx * 2.0 / cw, ydBox(abs(x), -1.0, hx, fu), lh);
+    // 帷幕牆：樓板處為不透明玻璃，每四片一道較粗的直櫺
+    float pier = ydLine(u, cw * 4.0, 0.42, fu);
+    win *= 1.0 - step(0.62, style) * pier * 0.85;
+    float shop = inWall * low * mix(0.62, ydBox(y, 0.35, fh - 0.70, fv) * ydBox(abs(x), -1.0, cw * 0.5 - 0.16, fu), lod);
+    win = mix(win, shop, low * step(8.0, L));
+    float r = ydHash(seed + col * 0.23 + fl * 0.071, 7.0);
+    vec3 pane = style < 0.62 ? vec3(0.045, 0.056, 0.064) : mix(vec3(0.050, 0.082, 0.098), vec3(0.075, 0.108, 0.118), ts);
+    pane = mix(pane, vec3(0.240, 0.240, 0.225), step(0.80, r) * step(style, 0.62) * lod * 0.8);
+    c = mix(c, pane, win);
+    c = mix(c, tile * 1.12, inWall * step(0.5, fl) * step(style, 0.62) * ydBox(y, 0.0, 0.18, fv) * lod * 0.7);
+    yRough = mix(0.80, 0.14, win);
+    // 開燈以房間為單位（帷幕牆約三片玻璃一間），每間亮度與色溫不同
+    float room = style < 0.62 ? col : floor(col / 3.0), rr = ydHash(seed + room * 0.37 + fl * 0.113, 5.0), lit = step(0.64, rr) * (0.35 + 1.6 * (rr - 0.64));
+    yGlow = (ydHash(seed + room * 0.19 + fl * 0.07, 6.0) < 0.5 ? vec3(1.0, 0.80, 0.52) : vec3(0.95, 0.96, 0.92)) * mix(win * 0.16, win * lit * 0.62, lod);
+    c *= mix(foot, 1.0, 0.4);
+  } else if (${is(P.fabWall)}) {
+    // 科技廠：金屬包板，每 3 m 一道橫縫；頂部色帶、局部百葉與低樓層帶狀窗
+    float ws = ydHash(seed, 1.0);
+    vec3 body = ws < 0.45 ? vec3(0.560, 0.565, 0.560) : ws < 0.72 ? vec3(0.440, 0.455, 0.465) : ws < 0.88 ? vec3(0.530, 0.505, 0.450) : vec3(0.330, 0.350, 0.370);
+    float cell = ydHash(seed + floor(u / 6.0) * 0.13, floor(v / 3.0) + 3.0);
+    c = body * (0.95 + 0.07 * cell * tdLod(3.0, fv) * tdLod(6.0, fu)) * (1.0 - 0.30 * ydLine(v, 3.0, 0.09, fv) - 0.24 * ydLine(u, 6.0, 0.08, fu));
+    c = mix(c, ydAccent(ydHash(seed, 2.0)) * 1.1, step(0.35, ydHash(seed, 3.0)) * ydBox(v, H - 3.0, H - 1.7, fv));
+    float part = ydHash(seed + floor(u / 18.0) * 0.17, 4.0);
+    float slats = step(0.62, part) * ydBox(v, H * 0.52, H * 0.78, fv) * ydBox(fract(u / 18.0) * 18.0, 1.5, 16.5, fu);
+    slats = mix(0.09 * step(0.0, v), slats, tdLod(18.0, fu));
+    c = mix(c, vec3(0.190, 0.200, 0.205) * (1.0 - 0.4 * ydLine(v, 0.35, 0.12, fv)), slats);
+    float rows = step(part, 0.40) * step(v, H * 0.50) * step(3.0, v) * ydBox(fract(v / 4.4) * 4.4, 1.5, 3.1, fv);
+    float win = mix(0.12 * step(v, H * 0.5), rows * mix(0.9, ydBox(fract(u / 1.8) * 1.8, 0.05, 1.75, fu), tdLod(1.8, fu)), tdLod(4.4, fv));
+    c = mix(c, vec3(0.042, 0.054, 0.062), win);
+    float x = (fract(u / 9.0) - 0.5) * 9.0, dock = step(0.60, ydHash(seed + floor(u / 9.0) * 0.29, 5.0)) * step(20.0, L);
+    c = mix(c, vec3(0.300, 0.310, 0.315) * (1.0 - 0.28 * ydLine(v, 0.35, 0.07, fv)), dock * ydBox(abs(x), -1.0, 2.0, fu) * ydBox(v, -9.0, 4.0, fv));
+    c *= (1.0 - 0.05 * streak) * mix(0.86, 1.0, smoothstep(0.0, 3.0, v));
+    yRough = mix(0.48, 0.16, win);
+    yGlow = vec3(0.90, 0.95, 1.0) * win * mix(0.4, step(0.30, ydHash(seed + floor(u / 5.4) * 0.19, floor(v / 4.4))), tdLod(5.4, fu)) * 0.6;
+    yGlow += vec3(0.95, 0.93, 0.82) * dock * c * 1.6 * exp(-(x * x * 0.10 + (v - 4.6) * (v - 4.6) * (v > 4.6 ? 1.2 : 0.10)));
+  } else if (${is(P.retailWall)}) {
+    // 賣場：少窗的包板外牆、頂部招牌色帶、一樓玻璃入口與騎樓
+    float ws = ydHash(seed, 1.0);
+    vec3 body = ws < 0.40 ? vec3(0.540, 0.530, 0.500) : ws < 0.65 ? vec3(0.420, 0.425, 0.425) : ws < 0.85 ? vec3(0.500, 0.440, 0.340) : vec3(0.360, 0.185, 0.130);
+    c = body * (1.0 - 0.12 * ydLine(u, 4.0, 0.06, fu) - 0.12 * ydLine(v, 2.4, 0.06, fv)) * (1.0 - 0.24 * streak);
+    vec3 sign = ydAccent(ydHash(seed, 2.0)) * 1.35;
+    float span = floor(u / 16.0), sx = (fract(u / 16.0) - 0.5) * 16.0;
+    float board = step(0.35, ydHash(seed + span * 0.31, 3.0)) * step(12.0, L) * ydBox(abs(sx), -1.0, 5.6, fu) * ydBox(v, H * 0.62, H * 0.62 + min(3.2, H * 0.22), fv);
+    board = mix(0.10 * step(H * 0.5, v), board, tdLod(16.0, fu));
+    c = mix(c, sign, board);
+    float text = board * tdLod(1.6, fu) * step(0.45, tdNoise(vec2(u / 0.55 + seed * 90.0, v / 0.9))) * ydBox(abs(sx), -1.0, 4.4, fu) * ydBox(v, H * 0.62 + 0.7, H * 0.62 + min(3.2, H * 0.22) - 0.6, fv);
+    c = mix(c, vec3(0.620, 0.600, 0.550), text * 0.8);
+    float door = ydBox(v, -9.0, min(3.6, H * 0.4), fv) * step(0.30, ydHash(seed + floor(u / 8.0) * 0.23, 4.0)) * mix(0.85, ydBox(fract(u / 2.0) * 2.0, 0.06, 1.94, fu), tdLod(2.0, fu));
+    c = mix(c, vec3(0.052, 0.062, 0.068), door);
+    yRough = mix(0.72, 0.18, door);
+    yGlow = sign * board * 1.4 + vec3(0.9) * text * 0.7 + vec3(1.0, 0.92, 0.76) * door * 0.55;
+    c *= mix(foot, 1.0, 0.5);
+  } else if (${is(P.hallPanel)}) {
+    // 體育館、禮堂：壁柱分格、上方一排高窗、下方色帶
+    float ws = ydHash(seed, 1.0);
+    vec3 body = ws < 0.45 ? vec3(0.500, 0.480, 0.430) : ws < 0.75 ? vec3(0.420, 0.425, 0.420) : vec3(0.400, 0.280, 0.210);
+    float cw = L / max(1.0, floor(L / 5.0 + 0.3)), x = (fract(u / cw) - 0.5) * cw;
+    c = body * (1.0 - 0.28 * streak);
+    c = mix(c, body * 1.14, mix(0.14, ydBox(abs(x), cw * 0.5 - 0.36, cw, fu), tdLod(cw, fu)));
+    float win = ydBox(v, H * 0.62, H * 0.86, fv) * mix(0.72, ydBox(abs(x), -1.0, cw * 0.5 - 0.62, fu), tdLod(cw, fu));
+    c = mix(c, vec3(0.050, 0.062, 0.068), win);
+    c = mix(c, ydAccent(ydHash(seed, 2.0)), step(0.4, ydHash(seed, 3.0)) * ydBox(v, H * 0.50, H * 0.56, fv));
+    float door = step(0.55, ydHash(seed + floor(u / cw) * 0.31, 4.0)) * ydBox(abs(x), -1.0, 1.4, fu) * ydBox(v, -9.0, 2.8, fv);
+    c = mix(c, vec3(0.120, 0.135, 0.140), door);
+    yRough = mix(0.85, 0.20, win);
+    yGlow = vec3(1.0, 0.95, 0.80) * win * step(0.45, ydHash(seed, 5.0)) * 0.5;
+    c *= foot;
+  } else if (${is(P.greenhouse)}) {
+    // 溫室：半透明塑膠膜、鋼管骨架，下方透出作物的綠色
+    float g = mix(0.5, tdNoise(vec2(u / 2.4 + seed * 31.0, v / 1.6)), tdLod(2.4, fu));
+    c = mix(vec3(0.440, 0.465, 0.450), vec3(0.330, 0.375, 0.330), g * 0.7) * (0.90 + 0.12 * ydHash(seed, 1.0));
+    c *= 1.0 - 0.24 * ydLine(u, 2.5, 0.09, fu);
+    c = mix(c, vec3(0.150, 0.185, 0.120), 0.22 * smoothstep(0.35, 0.8, nA) * tdLod(5.3, fw));
+    yRough = 0.32;
+    yGlow = vec3(0.95, 0.80, 0.55) * step(0.90, ydHash(seed, 2.0)) * 0.10;
+  } else if (${is(P.deckRoof)}) {
+    // 大型屋面：淺色防水層、排水分區與檢修走道
+    c = mix(vec3(0.330, 0.330, 0.320), vec3(0.250, 0.255, 0.255), ydHash(seed, 12.0));
+    c *= 0.86 + 0.24 * mix(0.5, tdNoise(p.xz / 3.4 + seed * 11.0), tdLod(3.4, fw)) + 0.10 * mix(0.5, tdNoise(p.xz / 17.0), tdLod(17.0, fw));
+    c *= 1.0 - 0.10 * ydLine(u, 12.0, 0.25, fu) - 0.10 * ydLine(v, 12.0, 0.25, fv);
+    c = mix(c, vec3(0.400, 0.395, 0.370), ydLine(u, 36.0, 1.3, fu) * 0.6);
+  } else if (${is(P.helipad)}) {
+    vec2 q = vec2(u - L * 0.5, v - H * 0.5);
+    float r = length(q), ring = ydBox(r, 5.0, 5.5, fw), h1 = ydBox(abs(q.x), 1.1, 1.7, fw) * ydBox(abs(q.y), -1.0, 2.2, fw), h2 = ydBox(abs(q.y), -1.0, 0.3, fw) * ydBox(abs(q.x), -1.0, 1.7, fw);
+    c = mix(vec3(0.090, 0.160, 0.115), vec3(0.560, 0.555, 0.520), clamp(ring + h1 + h2, 0.0, 1.0));
   } else if (${is(P.soot)}) {
     c = vec3(0.022);
     yRough = 1.0;

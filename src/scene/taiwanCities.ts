@@ -12,7 +12,7 @@ import { RowBuilder, type Placed, type SiteKind } from './city/streetRows';
 import { tuneTaipei101 } from './landmarks/taipei101';
 import { isNearLighthouse } from './lighthouseSites';
 import { isInPortYard, loadPortFor, portReadyFor } from './portLayout';
-import { RectPlacer, type Rect } from './suburb/rectPlacer';
+import { RectPlacer, rectsOverlap, type Rect } from './suburb/rectPlacer';
 import { setTownCores, terrainDetailUniforms } from './terrainDetail';
 import { valueNoise, type HouseStyle } from './suburb/suburbLayout';
 import {
@@ -90,7 +90,13 @@ const MIN_LAND_HEIGHT_M = 0.8;
 /** 城市遠景隱藏距離：超過此距離的建築不繪製，限制中南部全建後的繪製呼叫 */
 const CITY_HIDE_DISTANCE_M = 60000;
 
-export function buildTaiwanCities(field: BuildingField): TaiwanCitiesBundle {
+/** 先於城市街廓配置的大型建物（工業區、學校、醫院等） */
+export interface CityNeighbours {
+  ensure: (minX: number, minZ: number, maxX: number, maxZ: number) => Promise<void>;
+  occupancy: (minX: number, minZ: number, maxX: number, maxZ: number) => Rect[] | null;
+}
+
+export function buildTaiwanCities(field: BuildingField, facilities?: CityNeighbours): TaiwanCitiesBundle {
   const group = new THREE.Group();
   group.name = 'TaiwanCities';
   const disposables: Array<{ dispose: () => void }> = [];
@@ -138,6 +144,8 @@ export function buildTaiwanCities(field: BuildingField): TaiwanCitiesBundle {
     const cap = CITY_CAP[name] ?? DEFAULT_CAP;
     const r = city.radius_m * 1.4;
     const rects: Rect[] = [];
+    /** 大型建物與廠區平台：街廓、廟宇與校園都要讓開 */
+    const taken = facilities?.occupancy(city.x - r, city.z - r, city.x + r, city.z + r) ?? [];
     const chunks = new Map<string, { x: number; z: number; data: number[]; topM: number }>();
     // 離島（金門、澎湖）：區域內為 1:1 比例，閩南合院與 2–4 層街屋
     const island = !!city.region;
@@ -174,6 +182,7 @@ export function buildTaiwanCities(field: BuildingField): TaiwanCitiesBundle {
         if (sampleTerrainSlope(sx, sz) > 0.08) continue;
         if (tower101 && Math.hypot(sx - tower101.x, sz - tower101.z) < 300) continue;
         if (reserved.some((q) => Math.hypot(q.x - sx, q.z - sz) < 300)) continue;
+        if (taken.some((q) => rectsOverlap(q, { x: sx, z: sz, ux: 1, uz: 0, hw: rr, hd: rr }))) continue;
         reserved.push({ x: sx, z: sz, r: rr });
         citySpecials.push({ type, x: sx, y: sampleTerrainHeight(sx, sz) - 0.2, z: sz, rot: (Math.floor(rand() * 4) * Math.PI) / 2 });
         got++;
@@ -246,6 +255,7 @@ export function buildTaiwanCities(field: BuildingField): TaiwanCitiesBundle {
       const grid = new SiteGrid(city.x - r, city.z - r, r * 2, kindOf);
       const keep: Rect[] = reserved.map((q) => ({ x: q.x, z: q.z, ux: 1, uz: 0, hw: q.r, hd: q.r }));
       if (tower101) keep.push(...siteOf101(tower101));
+      keep.push(...taken);
       const { placed, areas, plazas } = yield* layoutCity(
         {
           x: city.x, z: city.z, r, cap, style: houses, island, urbanity,
@@ -268,6 +278,7 @@ export function buildTaiwanCities(field: BuildingField): TaiwanCitiesBundle {
       // 沒有道路資料（舊版世界資料、讀取失敗）：沿用網格散布，由市中心往外越外圍越稀疏
       cells.sort((a, b) => a.dc - b.dc);
       const placer = new RectPlacer([], { minX: city.x - r, maxX: city.x + r, minZ: city.z - r, maxZ: city.z + r });
+      for (const q of taken) placer.add(q);
       for (const c of cells) {
         if (count >= cap) break;
         if (++work % 24 === 0) yield;
@@ -342,9 +353,8 @@ export function buildTaiwanCities(field: BuildingField): TaiwanCitiesBundle {
   /** 讀取城市範圍的道路後沿街建立；沒有道路資料時退回網格散布 */
   const buildWithRoads = (city: CityZone) => {
     const r = city.radius_m * 1.4 + 200;
-    void loadRoadsInRect(city.x - r, city.z - r, city.x + r, city.z + r)
-      .catch(() => [])
-      .then((tiles) => {
+    void Promise.all([loadRoadsInRect(city.x - r, city.z - r, city.x + r, city.z + r).catch(() => []), facilities?.ensure(city.x - r, city.z - r, city.x + r, city.z + r)])
+      .then(([tiles]) => {
         if (disposed) return;
         jobs.push({ city, run: buildCity(city, tiles.flatMap((t) => t.lines), waterMaskOf(tiles)) });
       });

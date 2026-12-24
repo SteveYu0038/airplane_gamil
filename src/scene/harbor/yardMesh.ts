@@ -7,7 +7,7 @@ import { YardKind, type YardItem } from './yardData';
  */
 
 /** 部位代碼，與 yardMaterial.ts 一致 */
-export const YardPart = { shedWall: 0, metalRoof: 1, blockWall: 2, flatRoof: 3, tankWall: 4, tankRoof: 5, boxSide: 6, boxEnd: 7, boxTop: 8, pile: 9, concrete: 10, steel: 11, lantern: 12, gravel: 13, hallWall: 14, insulator: 15, oilTank: 16, radiator: 17, busbar: 18, siteRoad: 19, siteWall: 20, cladding: 21, frame: 22, stack: 23, stackBand: 24, stackColor: 25, stackGiraffe: 26, domeShell: 27, containment: 28, gallery: 29, duct: 30, paving: 31, reactorWall: 32, soot: 33, steelStack: 34 } as const;
+export const YardPart = { shedWall: 0, metalRoof: 1, blockWall: 2, flatRoof: 3, tankWall: 4, tankRoof: 5, boxSide: 6, boxEnd: 7, boxTop: 8, pile: 9, concrete: 10, steel: 11, lantern: 12, gravel: 13, hallWall: 14, insulator: 15, oilTank: 16, radiator: 17, busbar: 18, siteRoad: 19, siteWall: 20, cladding: 21, frame: 22, stack: 23, stackBand: 24, stackColor: 25, stackGiraffe: 26, domeShell: 27, containment: 28, gallery: 29, duct: 30, paving: 31, reactorWall: 32, soot: 33, steelStack: 34, schoolFront: 35, schoolWall: 36, schoolEnd: 37, officeWall: 38, fabWall: 39, retailWall: 40, hallPanel: 41, greenhouse: 42, deckRoof: 43, helipad: 44 } as const;
 
 export interface YardSink {
   pos: number[];
