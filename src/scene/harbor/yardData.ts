@@ -24,6 +24,8 @@ export interface YardItem {
   seed: number;
   /** 多邊形建物的輪廓（相對 x、z，逆時針由上往下看） */
   ring: Float32Array | null;
+  /** 整地平台才有：各邊是否有圍牆 */
+  walls?: Uint8Array;
 }
 
 export function parseYard(buf: ArrayBuffer): YardItem[] {
