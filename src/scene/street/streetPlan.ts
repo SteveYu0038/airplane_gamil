@@ -35,6 +35,8 @@ export interface ParkedVehicle {
   hue: number;
   /** 地面高度；畫出時才取得 */
   y?: number;
+  /** 停在鋪面平坦的場地（機場）：y 由提供者給定，不取地形高度、不傾斜 */
+  flat?: boolean;
 }
 
 /** 招牌：中心位置、板面法線（沿著街道）、離地高度與尺寸 */
@@ -200,7 +202,7 @@ function avenueSpecies(x: number, z: number, south: boolean): Species {
 }
 
 /** 停放汽車的車種與車色 */
-function pickCar(x: number, z: number): { type: number; hue: number } {
+export function pickCar(x: number, z: number): { type: number; hue: number } {
   const v = h2(x, z, 41);
   const type = v < 0.42 ? VEHICLE.sedan : v < 0.86 ? VEHICLE.suv : VEHICLE.van;
   return { type, hue: type === VEHICLE.sedan && h2(x, z, 43) < 0.07 ? TAXI : h2(x, z, 42) };

@@ -1,12 +1,12 @@
 # 主機場（桃園國際機場 05L/23R 側）場站：由 build_airport_kit.py 匯入並呼叫 build()
 # 資料：tools/blender/data/airport_layout_main_osm.json（© OpenStreetMap contributors，ODbL 1.0，
-#       由 tools/blender/data/make_airport_layout_main.py 產生）；點 = [cross, along] = Blender (x, y)。
+#       由 tools/blender/data/make_airport_layout_main.py 產生）；道路與停車場另經 airport_layout.py 套用陸側整理結果；點 = [cross, along] = Blender (x, y)。
 # 相依：shapely（鋪面、道路聯集與三角化），與 bpy 裝在同一個 Python 環境。
 #
 # 節點（遊戲端 src/scene/airportSite.ts 依名稱取用）：
 #   APT_Site_main（空物件，extras：stands＝停放客機位置 JSON、exits＝連接道穿過跑道旁 75 m 線的 along 座標 JSON）
 #     Collider_APT_main_*      建物、塔台、棚廠、鋪面（遠近都顯示）
-#     APT_main_Near_*          空橋、車輛、標線、燈具、立面細部（依畫質只在近距離顯示）
+#     APT_main_Near_*          空橋、標線、燈具、路緣、立面細部（依畫質只在近距離顯示）
 #   APT_acft_N、APT_acft_W     停放客機（窄體／廣體，虛構塗裝，機鼻朝 Blender +Y；尾翼與發動機罩為獨立材質供實例著色）
 #
 # 資料可信度：平面輪廓、登機門、滑行道、停機坪、道路、新塔台高度（65 m）取自 OSM；
@@ -18,31 +18,30 @@ import numpy as np
 import shapely
 from shapely.geometry import LineString, Point, Polygon, box as sbox
 from shapely.ops import unary_union
-import airport_markings
+import airport_landside, airport_layout, airport_markings
 from airport_common import BODY, occupied, retract
-
-DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'airport_layout_main_osm.json')
 
 
 def build(K, C, rng):
     """C＝airport_common.make() 的共用工具；rng＝主機場專用亂數"""
     k = SimpleNamespace(**K)
     bpy, MB = k.bpy, k.MB
+    over = []                                                                    # 出境層高架車道的範圍：下方不種樹、不立路燈
     GLASS, CONC, ROOF, STEEL, ACCENT, DARK, RUBBER, WARN, BRIDGE = k.GLASS, k.CONC, k.ROOF, k.STEEL, k.ACCENT, k.DARK, k.RUBBER, k.WARN, k.BRIDGE
     APRON, PWHITE, PRED = k.APRON, k.PWHITE, k.PRED
     ASPH, RWHITE, TLIGHT = C.ASPH, C.RWHITE, C.TLIGHT
     tri_mesh, beam, wall, ring_walls, eave_roof, landside_deck = C.tri_mesh, C.beam, C.wall, C.ring_walls, C.eave_roof, C.landside_deck
     clean, line, flood_mast = k.clean, k.line, k.flood_mast
     building = lambda *a, **q: k.building(*a, rng_b=rng, **q)
-    D = json.load(open(DATA, encoding='utf-8'))['main']
+    D = airport_layout.load('main')
 
     root = bpy.data.objects.new('APT_Site_main', None); k.col.objects.link(root)
-    root['version'] = 'v09'
+    root['version'] = 'v10'
     root['source'] = '© OpenStreetMap contributors（ODbL 1.0），經 Overture Maps 2026-12-16.0 取得'
     root['kit_note'] = '原點＝跑道中點；+X＝航向右側；+Y＝航向（glTF −Z）；遊戲主跑道 3,000 m（實際約 3,660 m）'
     objs = {}
     def add(o, loc=(0, 0, 0), rot=0.0):
-        o.location = loc; o.rotation_euler = (0, 0, rot); o.parent = root; o['version'] = 'v09'; objs[o.name] = o; return o
+        o.location = loc; o.rotation_euler = (0, 0, rot); o.parent = root; o['version'] = 'v10'; objs[o.name] = o; return o
 
     B = D['buildings']; by_name = {b['name']: b for b in B if b['name']}
     polys = [Polygon(b['poly']).buffer(0) for b in B]
@@ -63,13 +62,7 @@ def build(K, C, rng):
     shoulder = conc.buffer(8.0, quad_segs=2).difference(conc).intersection(sbox(26, -1508, 1284, 1498)).simplify(0.6)
     pave = MB(); tri_mesh(pave, conc, 0.10, APRON); tri_mesh(pave, shoulder, 0.06, ASPH)
 
-    # 陸側道路與停車場
     bld_all = unary_union(polys)
-    road = unary_union([LineString(r['line']).buffer(r['w'] / 2 + 0.6, cap_style='round', quad_segs=2) for r in D['roads'] if not r['bridge']])
-    park = unary_union([Polygon(p).buffer(0) for p in D['parking']])
-    land = unary_union([road, park]).difference(conc.buffer(8.0)).difference(bld_all.buffer(0.5)).simplify(0.4)
-    tri_mesh(pave, land, 0.05, ASPH)
-    add(pave.obj('Collider_APT_main_Pavement'))
 
     # ------------------------------------------------------------------ 標線（近景）
     mk = MB()
@@ -80,14 +73,6 @@ def build(K, C, rng):
         for p in (g.geoms if hasattr(g, 'geoms') else [g]):
             if p.geom_type == 'Point' and all(abs(p.y - e) > 20 for e in exits): exits.append(round(p.y, 1))
     exits.sort()
-    for a in D['parking']:                                                     # 停車格線（沿 cross 方向排列）
-        P = Polygon(a).buffer(-3)
-        if P.is_empty: continue
-        x0, y0, x1, y1 = P.bounds
-        for yy in np.arange(y0 + 5, y1 - 4, 16.0):
-            seg = LineString([(x0, yy), (x1, yy)]).intersection(P)
-            for g in (seg.geoms if hasattr(seg, 'geoms') else [seg]):
-                if g.length > 10: line(mk, list(g.coords), 0.15, PWHITE, z=0.09)
 
     # ------------------------------------------------------------------ 第一航廈（211 × 153 m）
     T = MB(); N1 = MB()                                                        # T：航廈量體；N1：近景細部
@@ -109,7 +94,7 @@ def build(K, C, rng):
         wall(T, a, b, 18.6, zf1(tt) - 1.0, GLASS)
         for x in np.arange(x0 + 8, x1 - 7, 9.6):                               # 外傾斜柱（上寬下窄）
             beam(T, (float(x), yy + d * 1.0, 0.0), (float(x), yy + d * 15.5, 24.2), (1.1, 1.8), (1.5, 3.6), CONC)
-        landside_deck(T, N1, x0 - 6, x1 + 6, yy + d * 17.0, d)
+        landside_deck(T, N1, x0 - 6, x1 + 6, yy + d * 17.0, d); over.append(sbox(x0 - 6, min(yy + d * 17.0, yy + d * 37.0), x1 + 6, max(yy + d * 17.0, yy + d * 37.0)))
     for yy in np.linspace(y0 + 26, y1 - 26, 5):                                # 屋頂採光帶
         t = 2 * (yy - (y0 - 9)) / (y1 - y0 + 18) - 1
         T.box(((x0 + x1) / 2, float(yy), zf1(t) + 0.35), (x1 - x0 - 36, 3.6, 0.7), GLASS)
@@ -133,7 +118,7 @@ def build(K, C, rng):
             T.quad(pts if sx < 0 else pts[::-1], GLASS)
     for yy, d in ((y0, -1), (y1, 1)):
         for x in np.arange(x0 + 10, x1 - 9, 18.0): T.box((float(x), yy + d * 1.1, 11.6), (1.4, 1.6, 23.2), CONC)
-        landside_deck(T, N1, x0 + 4, x1 - 4, yy + d * 2.0, d)
+        landside_deck(T, N1, x0 + 4, x1 - 4, yy + d * 2.0, d); over.append(sbox(x0 + 4, min(yy + d * 2.0, yy + d * 22.0), x1 - 4, max(yy + d * 2.0, yy + d * 22.0)))
     for nm in ('五樓北', '五樓南'):
         P = clean(by_name[nm]['poly'])
         building(T, P, [(0, 0.9, CONC), (0.9, 5.6, GLASS), (5.6, 7.4, CONC), (7.4, 14.2, GLASS), (14.2, 15.4, CONC), (15.4, 20.0, GLASS), (20.0, 21.4, CONC)], 20.4, 1, canopy=False, fin_step=12.0)
@@ -186,7 +171,9 @@ def build(K, C, rng):
         for q in (0.25, 0.75): T.box((532 + (X0 - 532) * q, yy, 3.6), (1.4, 8.0, 7.2), CONC)
     # 南側高架聯外道（OSM 標示為橋）：橋面、護欄、橋墩
     for r in D['roads']:
-        if r['bridge']: C.elevated_road(T, LineString(r['line']), r['w'] + 3.0)
+        if r['bridge']: C.elevated_road(T, LineString(r['line']), r['w'] + 3.0, gap=(1, D['decks'][0][2] + 4, D['decks'][0][3] - 4) if LineString(r['line']).length > 600 else None)
+    for x0, x1, y0, y1, z in D['decks']: C.platform(T, N1, x0, x1, y0, y1, z)
+    for r in D['ramps']: C.ramp(T, r['line'], r['w'])
 
     # ------------------------------------------------------------------ 登機廊廳
     BAND_C = [(0, 0.9, CONC), (0.9, 4.6, GLASS), (4.6, 6.2, CONC), (6.2, 11.0, GLASS), (11.0, 11.6, ACCENT), (11.6, 15.0, GLASS), (15.0, 16.4, CONC)]
@@ -219,6 +206,20 @@ def build(K, C, rng):
                 ux, uy = (bx - ax) / L, (by - ay) / L
                 for t in np.arange(6.0, L - 3, 12.0):
                     N1.box((ax + ux * t + uy * 0.25, ay + uy * t - ux * 0.25, 9.6), (0.35, 0.5, 13.0), STEEL, rotz=math.atan2(uy, ux))
+    # ------------------------------------------------------------------ 航廈前方：車道、人行鋪面、入口、穿越道、植栽與車格
+    term = unary_union([Polygon(p).buffer(0) for p in airport_layout.terminals('main', D)])
+    b1_, b2_ = polys[1].bounds, polys[2].bounds                                  # 外牆範圍：第一、第三航廈的屋頂大幅外挑
+    core = unary_union([sbox(b1_[0] + 3, b1_[1] + 11.0, b1_[2] - 3, b1_[3] - 11.0), polys[2].intersection(sbox(b2_[0], -1e4, b2_[2], 1e4)), sbox(X0, Y0, X1, Y1), *[Polygon(by_name[nm]['poly']).buffer(0) for nm in ('五樓北', '五樓南')]])
+    land, near_extra = airport_landside.build(k, C, 'main', D, term, conc, pave, N1, mk, core=core, over=unary_union(over))
+    add(pave.obj('Collider_APT_main_Pavement'))
+    for x, y, nx, ny in airport_landside.SITES['main']['entrances']: C.entrance(T, N1, x, y, (nx, ny))
+    for x, y, n in ((572, -341, -1), (572, -235, 1), (828, -335, -1), (828, -235, 1)): C.portal(T, x, y, (0, n))
+    zt = lambda u, v: zr(u, v) + 0.2
+    for text, en, size, at, n in (('第一航廈', 'TERMINAL 1', 10.0, (701.5, polys[1].bounds[1] - 9.3, 27.2), (0, -1)), ('第一航廈', 'TERMINAL 1', 10.0, (701.5, polys[1].bounds[3] + 9.3, 27.2), (0, 1)),
+                                  ('第二航廈', 'TERMINAL 2', 7.5, (700.5, -345.8, 24.2), (0, -1)), ('第二航廈', 'TERMINAL 2', 7.5, (700.5, polys[2].bounds[3] + 0.8, 24.2), (0, 1)),
+                                  ('第三航廈', 'TERMINAL 3', 9.0, (xc + HX + 0.2, yc, zt(0, 1)), (1, 0)), ('第三航廈', 'TERMINAL 3', 9.0, (xc, yc + HY + 0.2, zt(1, 0)), (0, 1))):
+        w = 2.3 * size; side = (-n[1], n[0])
+        C.sign(N1, text, size, (at[0] - side[0] * w, at[1] - side[1] * w, at[2]), n); C.sign(N1, en, size * 0.62, (at[0] + side[0] * w, at[1] + side[1] * w, at[2] + 0.4), n)
     add(T.obj('Collider_APT_main_Terminals'))
 
     # ------------------------------------------------------------------ 塔台、棚廠、貨運站與其他建物
@@ -230,6 +231,7 @@ def build(K, C, rng):
         if i in done or nm in ('五樓北', '五樓南', '新塔台') or '觀景台' in nm: continue
         P = clean(b['poly'])
         if len(P) < 3: continue
+        if b['overhead']: C.link(oth, polys[i]); continue
         if cls == 'hangar': k.fitted_hangar(hg, P, +1); continue
         if '倉儲' in nm or '華儲' in nm:                                        # 貨運站：卸貨碼頭門、採光帶、浪板外牆
             building(oth, P, [(0, 1.2, CONC), (1.2, 5.4, DARK), (5.4, 6.0, WARN), (6.0, 11.0, BRIDGE), (11.0, 12.4, GLASS), (12.4, 14.0, BRIDGE)], 13.2, 1, canopy=False, fin_step=14.0)
@@ -307,19 +309,6 @@ def build(K, C, rng):
     green, mark_info = airport_markings.draw(C, mk, (C.PYEL, C.PBLK), lines, leads, conc, bld_all, 1, 22.5, exits)
     add(fb.obj('APT_main_Near_JetBridges')); add(mk.obj('APT_main_Near_Markings')); add(N1.obj('APT_main_Near_Facade'))
 
-    # ------------------------------------------------------------------ 車輛（停車場與車道）
-    cars = MB()
-    slots = []                                                                 # 全部停車格先列出再抽樣，各停車場占用率一致
-    for a in D['parking']:
-        P = Polygon(a).buffer(-3).difference(bld_all.buffer(3))
-        if P.is_empty: continue
-        x0, y0, x1, y1 = P.bounds
-        slots += [(float(xx), float(yy + s)) for yy in np.arange(y0 + 5, y1 - 4, 16.0) for s in (-2.8, 2.8)
-                  for xx in np.arange(x0 + 2, x1 - 1, 2.7) if P.contains(Point(xx, yy + s))]
-    ncar = min(900, int(len(slots) * 0.6))
-    for i in rng.permutation(len(slots))[:ncar]: C.car(cars, rng, *slots[i], math.pi / 2 + (math.pi if rng.random() < 0.5 else 0))
-    add(cars.obj('APT_main_Near_Cars'))
-
     # ------------------------------------------------------------------ 照明桿（滑行道燈只輸出座標）
     lt = MB(); nm_ = 0
     for a in aprons:
@@ -339,5 +328,6 @@ def build(K, C, rng):
     root['rect'] = json.dumps([24, -1500, 1284, 1500], separators=(',', ':'))
     root['taxi_edge'] = json.dumps(blue, separators=(',', ':')); root['taxi_centre'] = json.dumps(green, separators=(',', ':'))
 
-    info = {'gates': nbr, 'stands': len(stands), 'stands_W': sum(s[3] == 'W' for s in stands), 'cars': ncar, 'masts': nm_, 'taxi_lights': len(blue) // 2, **mark_info, 'exits': exits}
+    for key, v in near_extra.items(): root[key] = json.dumps(v, separators=(',', ':'))
+    info = {'gates': nbr, 'stands': len(stands), 'stands_W': sum(s[3] == 'W' for s in stands), 'landside': land['stats'], 'masts': nm_, 'taxi_lights': len(blue) // 2, **mark_info, 'exits': exits}
     return root, objs, info

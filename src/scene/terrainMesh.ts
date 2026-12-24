@@ -15,6 +15,7 @@ import { buildAirportLights } from './airportLights';
 import { applyPavementDetail, createDesignatorTexture, pavementPlane } from './pavementDetail';
 import { buildSecondaryAirports, type SecondaryAirportsBundle } from './secondaryAirports';
 import { buildMainAirport, type MainAirportBundle } from './mainAirport';
+import type { LandsideSink } from './airportSite';
 import { buildKinmenScenery } from './kinmenScenery';
 import { kinmenWindbreaks } from './vegetation/windbreaks';
 import { PortKits, type PortKitStats } from './port/portKits';
@@ -234,8 +235,13 @@ export function buildIslandWorld(
   runwayMesh.receiveShadow = true;
   group.add(runwayMesh);
 
-  // 滑行道、停機坪、航廈、塔台、棚廠由機場套件 v09 的 APT_Site_main 提供（mainAirport.ts）
-  const mainAirport = buildMainAirport();
+  // 滑行道、停機坪、航廈、塔台、棚廠由機場套件 v10 的 APT_Site_main 提供（mainAirport.ts）
+  // 場站的停放車輛與陸側樹木：下載完成後才會呼叫，此時街道與植被系統都已建立
+  const onLandside: LandsideSink = ({ cars, trees }) => {
+    streets.park(cars);
+    vegetation.plant(trees);
+  };
+  const mainAirport = buildMainAirport(onLandside);
   group.add(mainAirport.group);
 
   // 4. Animated Windsock on West Side of Runway 36 Threshold
@@ -274,7 +280,7 @@ export function buildIslandWorld(
   // 其他機場：實際配置場站靠近才下載；機場套件只載入一次，載入後同時掛上主機場場站
   const secondaryAirports = buildSecondaryAirports((kit) => {
     if (!mainAirport.mount(kit)) console.warn('[mainAirport] 機場套件缺少 APT_Site_main');
-  });
+  }, onLandside);
   group.add(secondaryAirports.group);
 
   // 跨海大橋（附加區域未載入時為空群組）

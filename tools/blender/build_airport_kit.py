@@ -130,7 +130,7 @@ def mat(name, rgb=(1, 1, 1), metal=0.0, rough=0.5, base=None, orm=None, nrm=None
     return m
 MATS = [mat('M_APT_Glass', base=I['gc'], orm=I['go'], nrm=I['gn'], emi=I['ge']),            # 0
         mat('M_APT_Concrete', rough=0.85, base=I['cc'], nrm=I['cn']),                         # 1
-        mat('M_APT_Roof', metal=0.7, rough=0.35, base=I['mc'], nrm=I['mn']),                   # 2
+        mat('M_APT_Roof', metal=0.1, rough=0.88, base=I['mc'], nrm=I['mn']),                   # 2（烤漆鋼板：以漆面反射為主，避免逆光整片反白）
         mat('M_APT_Steel', (0.42, 0.45, 0.48), 0.6, 0.45),                                     # 3
         mat('M_APT_Accent', (0.12, 0.33, 0.60), 0.2, 0.45),                                    # 4
         mat('M_APT_Dark', (0.10, 0.11, 0.12), 0.2, 0.6),                                       # 5

@@ -1,12 +1,15 @@
 import * as THREE from 'three';
+import { prepareAirportGlass } from './airportGlass';
 import { registerAirportLamps } from './airportLights';
+import { createLandside, setLandsideNight, type Landside } from './airportLandside';
 import { createApronFleet, type ApronFleet } from './apronFleet';
 import { PARKED_LIVERIES } from './apronLivery';
 import { createLampField, type Lamp } from './lampField';
 import { mergeByMaterial } from './mergeByMaterial';
+import { nightUniforms } from './night/nightLights';
 
 /**
- * 機場場站（機場套件 v09 的 APT_Site_<代碼>）：主機場與松山、花蓮、金門、高雄、澎湖共用。
+ * 機場場站（機場套件 v10 的 APT_Site_<代碼>）：主機場與松山、花蓮、金門、高雄、澎湖共用。
  * 配置取自 OpenStreetMap（資料與取捨見 docs/airport-main-v06.md、docs/airports-regional-v07.md）。
  *
  * 遠近分層：建物與鋪面在 AIRPORT_FAR_M 內顯示；空橋、車輛、標線、燈具與立面細部（節點名稱含 _Near_）
@@ -92,9 +95,13 @@ export interface AirportSiteOptions {
   parent: THREE.Object3D;
   /** 塔頂場面監視雷達：雷達中心低於塔頂的高度（公尺）；未提供則不建立 */
   radarDropM?: number;
+  /** 掛上場站時呼叫：停車場的車輛與陸側樹木交給街道與植被系統 */
+  onLandside?: LandsideSink;
 }
 
-export function createAirportSite({ id, parent, radarDropM }: AirportSiteOptions): AirportSite {
+export type LandsideSink = (l: Pick<Landside, 'cars' | 'trees'>) => void;
+
+export function createAirportSite({ id, parent, radarDropM, onLandside }: AirportSiteOptions): AirportSite {
   const disposables: Array<{ dispose: () => void }> = [];
   const group = new THREE.Group();
   group.name = `APT_${id}_Site`;
@@ -109,6 +116,7 @@ export function createAirportSite({ id, parent, radarDropM }: AirportSiteOptions
   /** 場站矩形 [cross0, along0, cross1, along1]；場站掛上後改用 GLB 的 extras.rect */
   let rect: readonly [number, number, number, number] = [-600, -1500, 600, 1500];
   let radar: THREE.Group | null = null;
+  let landside: Landside | null = null;
   // 塔頂航空障礙燈
   const beaconMat = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 2.2, roughness: 0.25 });
   disposables.push(beaconMat);
@@ -122,7 +130,9 @@ export function createAirportSite({ id, parent, radarDropM }: AirportSiteOptions
       const g = new THREE.Group();
       g.name = name;
       for (const c of site.children) if (c.name.includes('_Near_') === wantNear) g.add(c.clone(true));
-      return mergeByMaterial(g, disposables);
+      const merged = mergeByMaterial(g, disposables);
+      prepareAirportGlass(merged);
+      return merged;
     };
     far = split(false, `APT_${id}_Far`);
     near = split(true, `APT_${id}_Near`);
@@ -187,6 +197,9 @@ export function createAirportSite({ id, parent, radarDropM }: AirportSiteOptions
       group.add(lampMesh);
     }
     parent.add(group);
+    landside = createLandside(id, site.userData, parent, disposables);
+    near.add(landside.group);
+    onLandside?.(landside);
     return true;
   };
 
@@ -207,6 +220,7 @@ export function createAirportSite({ id, parent, radarDropM }: AirportSiteOptions
       const d = distanceTo(cam);
       group.visible = d < AIRPORT_FAR_M;
       near.visible = d < detailM;
+      if (landside && near.visible) setLandsideNight(landside.group, nightUniforms.uNight.value > 0.001);
       parkedGroup.visible = d < detailM * 1.6;
       // distanceTo 已把相機換算到機場群組座標（local）
       if (parkedGroup.visible) fleet?.update(local, detailM, t);

@@ -11,6 +11,8 @@ import { SIGN_COLS, SIGN_ROWS } from './signAtlas';
 export const PARKED_TYPES = [VEHICLE.sedan, VEHICLE.suv, VEHICLE.van, VEHICLE.scooter] as const;
 export const CAR_LODS = [42, 150] as const;
 export const BIKE_LODS = [26, 90] as const;
+/** 停放汽車的顯示距離（公尺）：StreetSystem 依畫質寫入；機場停車場的簡化車輛從這裡接手（airportLandside.ts） */
+export const parkedCarReach = { value: 620 };
 
 const DARK = [0.02, 0.02, 0.022] as const;
 const GLASS = [0.014, 0.017, 0.02] as const;

@@ -6,7 +6,7 @@ import { parkedMatrix, planParkedAircraft, type ParkedStand } from './airportSit
 import { PARKED_LIVERIES } from './apronLivery';
 import { AIRPORT_SITES } from '../sim/terrainData';
 
-// 主機場場站（機場套件 v09 的 APT_Site_main）：GLB 與程式端約定的節點、extras、停放位置
+// 主機場場站（機場套件 v10 的 APT_Site_main）：GLB 與程式端約定的節點、extras、停放位置
 interface GltfNode {
   name?: string;
   extras?: Record<string, unknown>;
@@ -23,10 +23,10 @@ const root = nodes.find((n) => n.name === 'APT_Site_main')!;
 const stands = JSON.parse(root.extras!.stands as string) as ParkedStand[];
 
 test('主機場場站：節點齊全，近景細部以 _Near_ 命名與遠景分開', () => {
-  assert.equal(root.extras!.version, 'v09');
+  assert.equal(root.extras!.version, 'v10');
   const kids = (root.children ?? []).map((i) => nodes[i].name ?? '');
   for (const n of ['Pavement', 'Terminals', 'Tower', 'Buildings', 'Hangars']) assert.ok(kids.includes(`Collider_APT_main_${n}`), `缺少 ${n}`);
-  for (const n of ['JetBridges', 'Markings', 'Facade', 'Cars', 'Lights']) assert.ok(kids.includes(`APT_main_Near_${n}`), `缺少近景 ${n}`);
+  for (const n of ['JetBridges', 'Markings', 'Facade', 'Lights']) assert.ok(kids.includes(`APT_main_Near_${n}`), `缺少近景 ${n}`);
   for (const k of ['N', 'W']) assert.ok(nodes.some((n) => n.name === `APT_acft_${k}`), `缺少停放客機 ${k}`);
 });
 

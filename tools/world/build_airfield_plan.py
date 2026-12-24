@@ -7,6 +7,7 @@
 輸入都在 repo 內：
   public/world/world_layout_v17.json                 機場位置、航向、跑道長寬
   tools/blender/data/airport_layout_*_osm.json       場站配置（OpenStreetMap，ODbL-1.0）
+  tools/blender/data/airport_landside.json           整理過的場內道路與停車場（先執行 build_airport_landside.py）
   public/world/roads/v06/、roads/islands_v02/        水面多邊形（圍籬避開河道、外環道路過河改為橋）
 
 做法：
@@ -24,9 +25,8 @@ from shapely.ops import linemerge, unary_union
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 LAYOUT = json.load(open(os.path.join(ROOT, 'public/world/world_layout_v17.json'), encoding='utf-8'))
-DATA = os.path.join(ROOT, 'tools/blender/data')
-SITES = {'main': json.load(open(os.path.join(DATA, 'airport_layout_main_osm.json'), encoding='utf-8'))['main'],
-         **{k: v for k, v in json.load(open(os.path.join(DATA, 'airport_layout_regional_osm.json'), encoding='utf-8')).items() if isinstance(v, dict)}}
+sys.path.insert(0, os.path.join(ROOT, 'tools/blender'))
+import airport_layout
 ROADS = [os.path.join(ROOT, 'public/world/roads', d) for d in ('v06', 'islands_v02')]
 
 # strip＝圍界離跑道中心線的最小距離（m）；around＝圍界外、資料標為機場的土地改成什麼
@@ -101,9 +101,10 @@ def water_near(ap, to_local, reach=3200):
     return unary_union(out) if out else Polygon(), unary_union(lines) if lines else Polygon()
 
 
-def plan(apt):
+def plan(apt, D=None):
+    D = D or airport_layout.load(apt)
     ap = next(a for a in LAYOUT['airports'] if a['id'] == apt)
-    cfg, D = AIRPORTS[apt], SITES[apt]
+    cfg = AIRPORTS[apt]
     h = math.radians(ap['heading_deg'])
     fx, fz, rx, rz = math.sin(h), -math.cos(h), math.cos(h), math.sin(h)
     to_local = lambda x, z: ((x - ap['x']) * rx + (z - ap['z']) * rz, (x - ap['x']) * fx + (z - ap['z']) * fz)
