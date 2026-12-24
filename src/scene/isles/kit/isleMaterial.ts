@@ -349,7 +349,8 @@ if (uNight > 0.001) {
   // 街燈照到的牆面：越靠近地面越亮，沿街明暗交錯；屋頂只有微弱的反光（強度為遊戲設定）
   float isUp = 1.0 - smoothstep(0.25, 0.8, abs(vIsNor.y));
   float isPool = 0.45 + 0.55 * smoothstep(0.30, 0.70, tdNoise(vec2(vIsPos.x + vIsPos.z, vIsSeed * 90.0) / 7.0));
-  totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.70, 0.42) * (isUp * isPool * 0.20 * exp(-max(vIsOwn.y, 0.0) / 4.5) + 0.010) * uNight;
+  float isPave = (1.0 - isUp) * step(abs(vIsSurf.x - ${M.cobble.toFixed(1)}), 0.5);
+  totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.70, 0.42) * (isUp * isPool * 0.20 * exp(-max(vIsOwn.y, 0.0) / 4.5) + isPave * isPool * 0.17 + 0.010) * uNight;
 }`
       );
   };

@@ -51,7 +51,7 @@ export function isleDensity(theme: number, s: SiteSample, noise: number): number
       d = forest ? 0.92 : farm ? 0.012 + 0.03 * smooth(0.72, 0.85, noise) : town ? 0.05 : 0.16 * clump;
       break;
     case T.JP:
-      d = forest ? 0.58 * (1 - smooth(200, 262, y)) : farm ? 0.012 + 0.03 * clump : town ? 0.045 : 0.3 * clump;
+      d = forest ? 0.53 * (1 - smooth(200, 262, y)) : farm ? 0.012 + 0.03 * clump : town ? 0.045 : 0.3 * clump;
       break;
     case T.NO:
       d = (forest ? 0.85 : farm ? 0.012 : town ? 0.02 : 0.02 + 0.16 * clump) * (1 - smooth(200, 285, y));

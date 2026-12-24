@@ -313,7 +313,7 @@ export class Build {
         if (i === n - 1) this.quad(dn(A), dn(B), B, A, edge);
       }
     }
-    if (opt.ridge && this.lod < 2) this.bar([x - w / 2 - side, y1 + thick + 0.06, z], [x + w / 2 + side, y1 + thick + 0.06, z], 0.3, 0.26, opt.ridge, true);
+    if (opt.ridge && this.lod < 2) this.bar([x - w / 2 - side, y1 + thick + 0.06, z], [x + w / 2 + side, y1 + thick + 0.06, z], 0.3, 0.26, opt.ridge, this.lod === 0);
     if (opt.wall) {
       // 山牆三角形
       for (const s of [1, -1]) {

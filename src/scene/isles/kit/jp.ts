@@ -95,7 +95,7 @@ function ryokan(b: Build, w: number, d: number, floors: number): void {
 function machiya(b: Build, w: number, d: number, wall: Skin, noren: number): void {
   b.box(0, 0, w + 0.2, d + 0.2, -2, 0.25, BASE);
   const n = Math.max(3, Math.round(w / 1.6));
-  const side = (y0: number, y1: number, k: number): Opening[] => panes(4, d, y0, y1).filter((_, i) => i % 2 === k).map((o) => ({ ...o, w: 1.1, upTo: 1 }));
+  const side = (y0: number, y1: number, k: number): Opening[] => panes(4, d, y0, y1).filter((_, i) => i % 2 === k).map((o) => ({ ...o, w: 1.1, upTo: 0 }));
   b.walls(0, 0, w, d, 0.25, 3, CEDAR, [panel(n, w, 0.35, 2.4), side(1, 2.2, 0), panel(n - 1, w, 0.9, 2.3), side(1, 2.2, 1)]);
   skirt(b, w, d, 2.75, 0.95, 0.5);
   b.walls(0, 0, w, d, 3, 5.5, wall, [panel(n, w, 3.55, 5.05), side(3.9, 4.9, 1), panel(n - 1, w, 3.8, 5), side(3.9, 4.9, 0)]);

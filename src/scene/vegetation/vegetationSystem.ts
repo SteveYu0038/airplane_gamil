@@ -146,6 +146,8 @@ interface Cell {
   shade: number[] | null;
   midLevel: number;
   heightDirty: boolean;
+  /** 產生時的地形網格太粗，把陸地畫到水面下而少種了樹；網格變細後重新產生 */
+  sunk: boolean;
   regen: boolean;
 }
 
@@ -773,7 +775,8 @@ export class VegetationSystem {
     });
     terrain.onSurfaceChanged((r) => {
       this.forCellsIn(r.minX, r.minZ, r.maxX, r.maxZ, (c) => {
-        if (c.state === 'ready') {
+        if (c.sunk && c.state !== 'new') c.regen = true;
+        else if (c.state === 'ready') {
           c.heightDirty = true;
           this.heightQueue.add(c);
         }
@@ -1043,6 +1046,7 @@ export class VegetationSystem {
       shade: null,
       midLevel: -1,
       heightDirty: false,
+      sunk: false,
       regen: false,
       hadTown: false,
       hadWater: false,
@@ -1094,6 +1098,7 @@ export class VegetationSystem {
     let maskLevel = 3;
     let any = false;
     let excludedSome = false;
+    c.sunk = false;
     for (let j = 0; j < SUB_N; j++) {
       for (let i = 0; i < SUB_N; i++) {
         const x = x0 + i * SUB_M;
@@ -1105,6 +1110,7 @@ export class VegetationSystem {
         }
         const k = j * SUB_N + i;
         h[k] = y;
+        if (y < TREE_FLOOR_M && !c.sunk) c.sunk = sampleTerrainHeight(x, z) > TREE_FLOOR_M;
         cover[k] = sampleGroundCover(x, z);
         const m = this.mask.sample(x, z, tkey);
         veg[k] = m ? m.veg : -1;
