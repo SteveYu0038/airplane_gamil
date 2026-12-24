@@ -31,7 +31,7 @@ export const DETAIL_REGIONS: readonly DetailRegion[] = [
   { rect: [1364, 520, 320, 320], ppm: [1600, 1600], leather: 0.35, paint: 0 }, // 座椅打孔嵌片
   { rect: [1840, 520, 176, 176], ppm: [1000, 1000], leather: 0, paint: 0.1 }, // 中央台與側台烤漆
   { rect: [1032, 848, 792, 136], ppm: [1600, 1600], leather: 0.4, paint: 0 }, // 遮光罩軟質面材
-  { rect: [764, 872, 256, 256], ppm: [800, 800], leather: 0.35, paint: 0 }, // 內壁上半皮革紋
+  { rect: [764, 872, 256, 256], ppm: [800, 800], leather: 0.6, paint: 0 }, // 內壁上半皮革紋
   { rect: [0, 0, 1024, 512], ppm: [522, 708], leather: 0, paint: 0.09 }, // 主儀表板烤漆
 ];
 
