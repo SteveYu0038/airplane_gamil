@@ -228,10 +228,10 @@ export class BridgeSystem {
       const bench = t.bench.of(line);
       if (bench) t.decks.add(leveled(line, bench), id);
       else if (line.bridge || t.approaches.has(line)) t.decks.add(line, id, this.surface);
-      if (!line.airfield && (!line.bridge || line.open)) {
+      if (!line.airfield && !line.great && (!line.bridge || line.open)) {
         for (const c of this.cellsAlong(t, line)) c.roads.push(id);
       }
-      for (const part of line.bridge ? splitLine(line, MAX_LINE_M) : []) {
+      for (const part of line.bridge && !line.great ? splitLine(line, MAX_LINE_M) : []) {
         const n = part.y!.length;
         const m = Math.floor(n / 2);
         const x = n > 2 ? part.pts[m * 2] : (part.pts[0] + part.pts[2]) / 2;

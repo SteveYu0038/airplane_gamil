@@ -1,6 +1,7 @@
 import { getAirports, getWorldBaseUrl, loadTilesAround, sampleTerrainHeight, type WorldRect } from '../../sim/terrainData';
 import { airfieldPlan } from '../../sim/airfield';
 import { airfieldLines, clearPonds } from './airfieldRoads';
+import { addGreatBridges } from './greatBridgeRoads';
 import { areaMask, parseRoadTile, parseSignals, type RoadLine, type RoadTile } from './roadTiles';
 
 /**
@@ -122,7 +123,8 @@ export function loadRoadTile(m: RoadManifest, key: string): Promise<RoadTile | n
       const tile = parseRoadTile(buf, cx, cz, m.unit_m);
       const at = signals?.get(key);
       if (at) tile.signals = Float32Array.from(at, (v, i) => (i % 2 ? cz : cx) + v * m.unit_m);
-      return withAirfield(tile, { minX: cx - h, maxX: cx + h, minZ: cz - h, maxZ: cz + h }, true);
+      const rect = { minX: cx - h, maxX: cx + h, minZ: cz - h, maxZ: cz + h };
+      return withAirfield(addGreatBridges(tile, rect), rect, true);
     })
     .catch(() => {
       cache.delete(key);

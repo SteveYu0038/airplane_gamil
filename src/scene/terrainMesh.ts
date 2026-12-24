@@ -16,7 +16,6 @@ import { applyPavementDetail, createDesignatorTexture, pavementPlane } from './p
 import { buildSecondaryAirports, type SecondaryAirportsBundle } from './secondaryAirports';
 import { buildMainAirport, type MainAirportBundle } from './mainAirport';
 import type { LandsideSink } from './airportSite';
-import { buildKinmenScenery } from './kinmenScenery';
 import { kinmenWindbreaks } from './vegetation/windbreaks';
 import { PortKits, type PortKitStats } from './port/portKits';
 import { defineShipLoads } from './port/portTerminal';
@@ -46,6 +45,7 @@ import { createShadeResolve } from './atmosphere/shadeUnion';
 import { BuildingField, type BuildingFieldStats } from './buildings/buildingField';
 import { SuburbSystem, type SuburbSettings, type SuburbStats } from './suburb/suburbSystem';
 import { StreetSystem, type StreetSettings, type StreetStats } from './street/streetSystem';
+import { GreatBridgeSystem, type GreatBridgeSettings, type GreatBridgeStats } from './bridges/greatBridgeSystem';
 import { CliffSystem, type CliffSettings, type CliffStats } from './cliffs/cliffSystem';
 import { disposeMountainTextures, loadMountainTextures, setMountainTreeDistance } from './terrainMountain';
 import { VegetationSystem, type VegetationSettings, type VegetationStats } from './vegetation/vegetationSystem';
@@ -75,6 +75,8 @@ export interface IslandWorldBundle {
   /** 山區與海崖的立體岩石：畫質設定與統計 */
   setCliffs: (settings: CliffSettings) => void;
   getCliffStats: () => CliffStats;
+  setGreatBridges: (settings: GreatBridgeSettings) => void;
+  getGreatBridgeStats: () => GreatBridgeStats;
   setStreets: (settings: StreetSettings) => void;
   getStreetStats: () => StreetStats;
   getHarborStats: () => HarborStats;
@@ -302,9 +304,6 @@ export function buildIslandWorld(
   }, onLandside);
   group.add(secondaryAirports.group);
 
-  // 跨海大橋（附加區域未載入時為空群組）
-  const kinmenScenery = buildKinmenScenery();
-  group.add(kinmenScenery.group);
   // 中南部地標（85 大樓、鵝鑾鼻燈塔、高雄港、日月潭）：相機接近時才載入分塊並建立
   const southLandmarks = buildSouthLandmarks(portKits);
   group.add(southLandmarks.group);
@@ -373,6 +372,10 @@ export function buildIslandWorld(
   // 水庫大壩、攔河堰與低堰；壩址的地形保持最細格線
   const dams = new DamSystem((sites, farM) => terrain.setDetailSites(sites, farM));
   group.add(dams.group);
+  // 大型橋梁：金門大橋、澎湖跨海大橋與高屏溪斜張橋
+  const greatBridges = new GreatBridgeSystem((x, z) => terrain.surfaceHeight(x, z) ?? sampleTerrainHeight(x, z), sampleTerrainHeight);
+  terrain.onSurfaceChanged((rect) => greatBridges.markDirty(rect));
+  group.add(greatBridges.group);
   // 崖面突岩、崖腳落石與岸邊巨礫
   const cliffs = new CliffSystem(terrain);
   group.add(cliffs.group);
@@ -417,6 +420,7 @@ export function buildIslandWorld(
     facilities.update(seaCam);
     zones.update(seaCam);
     cliffs.update(seaCam, dt);
+    if (isWorldDataLoaded()) greatBridges.update(seaCam, elapsedTime, dt);
     suburbs.update(seaCam, dt);
     buildings.update(seaCam);
     streets.update(seaCam, dt);
@@ -440,7 +444,7 @@ export function buildIslandWorld(
     metropolis.setTimeOfDay(mode);
     buildings.setTimeOfDay(mode);
     secondaryAirports.setTimeOfDay(mode);
-    kinmenScenery.setTimeOfDay(mode);
+    greatBridges.setTimeOfDay(mode);
     southLandmarks.setTimeOfDay(mode);
     landmarks.setTimeOfDay(mode);
     seaScenery.setTimeOfDay(mode);
@@ -496,6 +500,8 @@ export function buildIslandWorld(
     invalidateZones: () => zones.invalidate(),
     setCliffs: (settings) => cliffs.apply(settings),
     getCliffStats: () => cliffs.getStats(),
+    setGreatBridges: (settings) => greatBridges.apply(settings),
+    getGreatBridgeStats: () => greatBridges.getStats(),
     setStreets: (settings) => streets.apply(settings),
     getStreetStats: () => streets.getStats(),
     setAirportDetail: (m) => {
@@ -534,11 +540,11 @@ export function buildIslandWorld(
       facilities.dispose();
       zones.dispose();
       cliffs.dispose();
+      greatBridges.dispose();
       streets.dispose();
       metropolis.dispose();
       buildings.dispose();
       secondaryAirports.dispose();
-      kinmenScenery.dispose();
       southLandmarks.dispose();
       landmarks.dispose();
       seaScenery.dispose();
