@@ -126,6 +126,11 @@ export function createOceanMaterial(near: CoastField, far: CoastField): OceanMat
           w = info.w * smoothstep(0.0, 0.08, min(e.x, e.y));
           return texture2D(t, clamp(uv, 0.0, 1.0));
         }
+        // 這個方向 250 m 處離岸夠遠才算水路相通；窄水道與隔著陸地的外海不算
+        float seaReach(vec2 q) {
+          float w; float b = coastSample(uCoastNear, uCoastNearInfo, q, w).b;
+          return mix(1.0, smoothstep(0.08, 0.22, b), w);
+        }
         vec2 rot2(vec2 v, float a) { float c = cos(a); float s = sin(a); return vec2(c * v.x - s * v.y, s * v.x + c * v.y); }`
       )
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directSpecular *= uSunGlint;')
@@ -170,10 +175,10 @@ export function createOceanMaterial(near: CoastField, far: CoastField): OceanMat
           float calm = 0.0;
           if (wN > 0.0 && shore < 420.0) {
             float o1 = 1.0 - wF; float o2 = o1; float w0;
-            vec4 e1 = coastSample(uCoastFar, uCoastFarInfo, p + vec2(800.0, 0.0), w0); o1 = max(o1, e1.b);
-            vec4 e2 = coastSample(uCoastFar, uCoastFarInfo, p - vec2(800.0, 0.0), w0); o1 = max(o1, e2.b);
-            vec4 e3 = coastSample(uCoastFar, uCoastFarInfo, p + vec2(0.0, 800.0), w0); o2 = max(o2, e3.b);
-            vec4 e4 = coastSample(uCoastFar, uCoastFarInfo, p - vec2(0.0, 800.0), w0); o2 = max(o2, e4.b);
+            vec4 e1 = coastSample(uCoastFar, uCoastFarInfo, p + vec2(800.0, 0.0), w0); o1 = max(o1, e1.b * seaReach(p + vec2(250.0, 0.0)));
+            vec4 e2 = coastSample(uCoastFar, uCoastFarInfo, p - vec2(800.0, 0.0), w0); o1 = max(o1, e2.b * seaReach(p - vec2(250.0, 0.0)));
+            vec4 e3 = coastSample(uCoastFar, uCoastFarInfo, p + vec2(0.0, 800.0), w0); o2 = max(o2, e3.b * seaReach(p + vec2(0.0, 250.0)));
+            vec4 e4 = coastSample(uCoastFar, uCoastFarInfo, p - vec2(0.0, 800.0), w0); o2 = max(o2, e4.b * seaReach(p - vec2(0.0, 250.0)));
             open = smoothstep(0.35, 0.95, max(o1, o2));
             calm = (1.0 - open) * wN * (1.0 - smoothstep(260.0, 420.0, shore));
           }
@@ -194,26 +199,32 @@ export function createOceanMaterial(near: CoastField, far: CoastField): OceanMat
           float coral = uReef.z > 0.0 ? 1.0 - smoothstep(1.10, 1.42, length((p - uReef.xy) * uReef.zw)) : 0.0;
           if (coral > 0.0) {
             vec3 lagoon = mix(vec3(0.150, 0.420, 0.370), vec3(0.018, 0.200, 0.250), 1.0 - exp(-depth / 6.5)) * (0.30 + 0.70 * smoothstep(0.02, 0.12, deepCol.b));
-            // 塊礁：每 46 m 一格、位置與大小不一，邊緣參差而清楚；周圍一圈是魚群啃光海草的白沙
+            // 塊礁：每 46 m 一格、位置與大小不一，密集處連成大片礁盤；中央珊瑚密而深，往外漸疏成一叢一叢，周圍一圈是魚群啃光海草的白沙
             vec2 rc = p / 46.0, ri = floor(rc);
-            float rd = 1e3, rs = 0.0;
+            float rd = 1e3;
             for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
               vec2 cell = ri + vec2(float(i), float(j));
               float r0 = oceanHash(cell + 7.0);
-              if (r0 > 0.16 + 0.62 * smoothstep(0.42, 0.66, oceanNoise(cell / 5.0 + 3.0))) continue;
+              float flock = smoothstep(0.42, 0.66, oceanNoise(cell / 5.0 + 3.0));
+              if (r0 > 0.16 + 0.62 * flock) continue;
               vec2 at = (cell + 0.5 + (vec2(oceanHash(cell + 19.0), oceanHash(cell + 41.0)) - 0.5) * 0.8 - rc) * 46.0;
               float r1 = oceanHash(cell + 63.0);
-              float e = length(at) - (4.0 + 17.0 * r1 * r1);
-              if (e < rd) { rd = e; rs = r1; }
+              float e = length(at) - (3.0 + 13.0 * r1 * r1 + 15.0 * flock * r1);
+              rd = min(rd, e);
             }
             rd += (oceanNoise(p / 8.3 + 5.0) - 0.5) * 11.0 + (oceanNoise(p / 2.7) - 0.5) * 4.5;
-            float rw = max(0.7, px * 0.7);
-            float head = 1.0 - smoothstep(-rw, rw, rd);
-            float halo = (1.0 - smoothstep(1.5, 7.0 + rw, rd)) * (1.0 - head);
-            float seen = detail * exp(-depth / 11.0);
-            float rough = mix(0.5, oceanNoise(p / 1.9 + 13.0) * 0.6 + oceanNoise(p / 5.2) * 0.4, 1.0 - smoothstep(0.6, 2.4, px));
-            lagoon *= 1.0 + 0.10 * halo * seen;
-            lagoon = mix(lagoon, lagoon * mix(vec3(0.30, 0.34, 0.36), vec3(0.62, 0.56, 0.46), rough), head * seen);
+            float fine = 1.0 - smoothstep(0.6, 2.4, px);
+            float clump = mix(0.5, oceanNoise(p / 2.3 + 13.0) * 0.55 + oceanNoise(p / 5.7) * 0.45, fine);
+            // 珊瑚的疏密：由外緣往內 9 m 漸密；外緣只剩零星幾叢
+            float dense = 1.0 - smoothstep(-9.0, 1.5 + px, rd);
+            float edge = 0.05 + px * 0.05; // 叢緣約 1 m；遠處隨像素放寬
+            float head = smoothstep(0.40 - edge, 0.40 + edge, dense + (clump - 0.5) * 1.1 * (1.0 - dense * 0.55)) * smoothstep(0.0, 0.12, dense);
+            float halo = (1.0 - smoothstep(2.0, 11.0 + px, rd)) * (1.0 - head);
+            float seen = detail * exp(-depth / 10.0);
+            lagoon *= 1.0 + 0.13 * halo * seen;
+            // 叢與叢之間露出沙底；頂部較淺處偏褐黃
+            vec3 reefTone = mix(vec3(0.30, 0.44, 0.52), vec3(0.88, 0.80, 0.66), smoothstep(0.36, 0.66, clump));
+            lagoon = mix(lagoon, lagoon * reefTone, head * (0.55 + 0.45 * dense) * seen);
             water = mix(water, lagoon, coral * (1.0 - smoothstep(9.0, 22.0, depth)));
           }
           water = mix(water, siltCol, silt * 0.88);

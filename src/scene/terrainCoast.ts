@@ -14,9 +14,9 @@ export const COAST_ALBEDO_GLSL = /* glsl */ `
 {
   // 花蓮海岸是礫灘：大理岩與片岩磨圓的灰白卵石，崖腳較陡處也是（mountainRules.ts 的 MARBLE_ZONE）
   float tdShingle = uMtnReady * mtnMarble(vTDWorld.xz);
-  // 環礁的珊瑚沙：粒徑粗、含水仍偏白，濕沙帶也窄（沙洲只高出海面一兩公尺，否則整片都是灰褐色）
+  // 環礁的珊瑚沙：粒徑粗、濕沙仍偏暖而不發灰，濕沙帶也窄（沙洲只高出海面一兩公尺，否則整片都是灰褐色）
   float tdCoral = step(abs(vTDLand.w * 42.5 - 6.0), 0.5);
-  vec3 tdWetK = mix(vec3(0.50, 0.49, 0.50), vec3(0.82, 0.78, 0.70), tdCoral);
+  vec3 tdWetK = mix(vec3(0.50, 0.49, 0.50), vec3(0.62, 0.575, 0.50), tdCoral);
   float tdSandN = tdNoise(vTDWorld.xz / 17.0 + 131.0) - 0.5;
   float tdSandW = smoothstep(0.30, 0.70, tdLand.z + tdSandN * 0.55) * (1.0 - tdAir) * smoothstep(0.80, 0.94, vTDNormal.y + 0.30 * tdShingle);
   if (tdSandW > 0.003 && vTDWorld.y <= -3.0) {
@@ -43,7 +43,7 @@ export const COAST_ALBEDO_GLSL = /* glsl */ `
     float rp = (1.0 - tdShingle) * sin((q.x + (n1 - 0.5) * 6.0 + (n2 - 0.5) * 0.9) / 0.35 * 6.2831853) * tdLod(0.55, fw) * smoothstep(1.2, 1.9, lv);
     dry *= 1.0 + rp * 0.05;
     // 濕沙：反照率約為乾沙一半
-    float wet = 1.0 - smoothstep(mix(0.35, 0.05, tdCoral), mix(0.95, 0.50, tdCoral), lv);
+    float wet = 1.0 - smoothstep(mix(0.35, 0.16, tdCoral), mix(0.95, 0.64, tdCoral), lv);
     vec3 c = mix(dry, dry * tdWetK, wet);
     // 高潮線：約 1.1～1.5 m 處的漂流物
     float wrack = smoothstep(0.95, 1.15, lv) * (1.0 - smoothstep(1.25, 1.60, lv));

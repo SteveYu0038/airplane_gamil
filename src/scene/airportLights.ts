@@ -150,7 +150,7 @@ export function buildAirportLights(): AirportLightsBundle {
         posts.push(new THREE.Matrix4().makeScale(thick, h, thick).setPosition(x, ground, z));
       }
     }
-    const bulbs = createLampField(`APT_${a.id}_RunwayLights_Bulbs`, lamps, a.heading_deg, bulbGeo);
+    const bulbs = createLampField(`APT_${a.id}_RunwayLights_Bulbs`, lamps, a.heading_deg, bulbGeo, true);
     disposables.push(bulbs.material, bulbs.mesh.geometry, bulbs.mesh);
     registerAirportLamps(a.id, bulbs.material);
     const postMesh = new THREE.InstancedMesh(postGeo, postMat, posts.length);
