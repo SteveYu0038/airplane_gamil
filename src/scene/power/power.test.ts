@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { TOWER_FLAG, parsePower } from './powerData';
-import { PowerCorridors, WIRE_STRIDE, spanOf, wiresOf } from './powerLines';
+import { PowerCorridors, WIRE_STRIDE, spanOf, spanOverhang, wiresOf } from './powerLines';
 import { PART, createTowerRibbon, createTowerSolid } from './towerMesh';
 import { TOWER, TOWER_SPECS, TOWER_TYPES, bodyHalf, sagOf, wireAt } from './towerSpec';
 
@@ -32,6 +32,29 @@ test('電力線資料：檔距過短的塔已抽掉', () => {
   const short = Array.from({ length: spans }, (_, n) => spanOf(set, n)).filter((s) => set.type[s.a] === TOWER.lattice345 && s.length < 60).length;
   const all = Array.from({ length: spans }, (_, n) => spanOf(set, n)).filter((s) => set.type[s.a] === TOWER.lattice345).length;
   assert.ok(short / all < 0.05, `${short}／${all}`);
+});
+
+test('跨方格的檔：以方格距離加上伸出長度篩選，不會漏掉靠近相機的電線', () => {
+  const HALF = 2500;
+  let crossing = 0;
+  for (let n = 0; n < spans; n++) {
+    const { a, b } = spanOf(set, n);
+    const [ax, az, bx, bz] = [set.at[a * 2], set.at[a * 2 + 1], set.at[b * 2], set.at[b * 2 + 1]];
+    const cell = (v: number) => (Math.floor(v / (HALF * 2)) + 0.5) * HALF * 2;
+    const [cx, cz] = [cell(ax), cell(az)];
+    const over = spanOverhang(set, n, cx, cz, HALF);
+    if (cell(bx) === cx && cell(bz) === cz) {
+      assert.equal(over, 0);
+      continue;
+    }
+    crossing++;
+    // 相機在檔的終點外側：到方格的距離不可超過「到電線的距離＋伸出長度」
+    const l = Math.hypot(bx - ax, bz - az);
+    const [px, pz] = [bx + ((bx - ax) / l) * 1000, bz + ((bz - az) / l) * 1000];
+    const d = Math.hypot(Math.max(0, Math.abs(px - cx) - HALF), Math.max(0, Math.abs(pz - cz) - HALF));
+    assert.ok(d <= 1000 + over + 1e-3, `第 ${n} 檔 ${d}`);
+  }
+  assert.ok(crossing > 100, `跨格 ${crossing} 檔`);
 });
 
 test('塔型規格：導線高於地面、橫擔在塔身範圍內', () => {

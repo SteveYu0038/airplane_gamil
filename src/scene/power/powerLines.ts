@@ -37,6 +37,12 @@ export function spanOf(set: PowerSet, n: number): Span {
   return { a, b, circuits, scale: scale / 2, length: Math.hypot(set.at[b * 2] - set.at[a * 2], set.at[b * 2 + 1] - set.at[a * 2 + 1]) };
 }
 
+/** 一檔超出方格（中心 x、z，半邊長 half）的最遠距離；跨格的檔只記在起點所在的方格，篩選距離時要加上這段 */
+export function spanOverhang(set: PowerSet, n: number, x: number, z: number, half: number): number {
+  const { a, b } = spanOf(set, n);
+  return Math.max(...[a, b].map((i) => Math.hypot(Math.max(0, Math.abs(set.at[i * 2] - x) - half), Math.max(0, Math.abs(set.at[i * 2 + 1] - z) - half))));
+}
+
 /** 一檔的全部電線；ground 為塔基高度。回傳 WIRE_STRIDE 個數一組 */
 export function wiresOf(set: PowerSet, n: number, groundA: number, groundB: number): Float32Array {
   const { a, b, circuits, scale, length } = spanOf(set, n);

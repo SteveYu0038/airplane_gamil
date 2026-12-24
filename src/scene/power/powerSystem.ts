@@ -5,7 +5,7 @@ import { pixelAngle } from '../engine/pixelAngle';
 import { createGlowPoints, type GlowPoints } from '../port/glowPoints';
 import type { Rect } from '../suburb/rectPlacer';
 import { TOWER_FLAG, loadPower, type PowerSet } from './powerData';
-import { PowerCorridors, WIRE_STRIDE, spanOf, wiresOf } from './powerLines';
+import { PowerCorridors, WIRE_STRIDE, spanOf, spanOverhang, wiresOf } from './powerLines';
 import { createRibbonMaterial, createSolidMaterial, createTowerDepthMaterial, createWireMaterial, type PowerUniforms } from './powerMaterials';
 import { createTowerRibbon, createTowerSolid, createWireStrip } from './towerMesh';
 import { TOWER, TOWER_SPECS, TOWER_TYPES } from './towerSpec';
@@ -62,6 +62,8 @@ interface Cell {
   z: number;
   towers: number[];
   spans: number[];
+  /** 電線伸出方格的最遠距離（m） */
+  overhang: number;
   /** 塔基高度已計算 */
   built: boolean;
   dirty: boolean;
@@ -149,13 +151,15 @@ export class PowerSystem {
       const [ix, iz] = [Math.floor(set.at[i * 2] / CELL_M), Math.floor(set.at[i * 2 + 1] / CELL_M)];
       const k = `${ix}_${iz}`;
       let c = byKey.get(k);
-      if (!c) byKey.set(k, (c = { x: (ix + 0.5) * CELL_M, z: (iz + 0.5) * CELL_M, towers: [], spans: [], built: false, dirty: false, lights: null }));
+      if (!c) byKey.set(k, (c = { x: (ix + 0.5) * CELL_M, z: (iz + 0.5) * CELL_M, towers: [], spans: [], overhang: 0, built: false, dirty: false, lights: null }));
       return c;
     };
     for (let i = 0; i < set.count; i++) cellOf(i).towers.push(i);
     for (let n = 0; n < spans; n++) {
       const [a, b] = [set.spans[n * 4], set.spans[n * 4 + 1]];
-      cellOf(a).spans.push(n);
+      const c = cellOf(a);
+      c.spans.push(n);
+      c.overhang = Math.max(c.overhang, spanOverhang(set, n, c.x, c.z, CELL_M / 2));
       this.spansAt[a].push(n);
       this.spansAt[b].push(n);
     }
@@ -341,7 +345,8 @@ export class PowerSystem {
     for (const c of this.cells) {
       if (!c.built) continue;
       const d0 = this.distance(c, cam);
-      if (d0 > this.farM) continue;
+      const wired = d0 <= wireM + c.overhang;
+      if (d0 > this.farM && !wired) continue;
       for (const i of c.towers) {
         const type = set.type[i];
         const [x, y, z] = [set.at[i * 2], this.ground[i], set.at[i * 2 + 1]];
@@ -359,7 +364,7 @@ export class PowerSystem {
         mesh.setMatrixAt(n, _m);
         (mesh.geometry.getAttribute('aTower') as THREE.InstancedBufferAttribute).setXYZW(n, set.extra[i], set.flags[i] & TOWER_FLAG.tension ? 1 : 0, set.flags[i] & TOWER_FLAG.marked ? 1 : 0, 0.82 + 0.3 * ((i * 0.7548) % 1));
       }
-      if (d0 > wireM) continue;
+      if (!wired) continue;
       for (const n of c.spans) {
         const [a, b] = [set.spans[n * 4], set.spans[n * 4 + 1]];
         const [ga, gb] = [this.ground[a], this.ground[b]];
