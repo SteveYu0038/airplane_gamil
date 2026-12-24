@@ -232,6 +232,8 @@ export class Town implements TownPlan {
   readonly lanes: Lane[] = [];
   /** 後院與菜園種的樹 */
   yardTree: (() => Omit<PlanTree, 'x' | 'z'>) | null = null;
+  /** 選屋型時避開對街與屋後的同型房屋（預設只避開同一排的前一棟） */
+  varied = false;
   readonly wallSkin: Finish;
   private readonly solids = new Map<string, Solid[]>();
   private readonly laneCells = new Map<string, Lane[]>();
@@ -374,6 +376,10 @@ export class Town implements TownPlan {
     for (let i = 0; i < tries; i++) {
       const part = this.pick(mix, used);
       const { x, z, yaw } = at();
+      if (this.varied && this.sameNear(part, x, z)) {
+        used.set(part, used.get(part)! - 1);
+        continue;
+      }
       if (!this.tryPut(part, x, z, yaw, { ...o, tint: o.tints ? this.any(o.tints) : undefined, pad: o.pad ?? 0.1 })) used.set(part, used.get(part)! - 1);
     }
   }
@@ -391,6 +397,11 @@ export class Town implements TownPlan {
     return best;
   }
 
+  /** 20 m 內已有同型房屋 */
+  private sameNear(part: string, x: number, z: number): boolean {
+    return this.items.some((i) => i.part === part && (i.x - x) ** 2 + (i.z - z) ** 2 < 400);
+  }
+
   /** 沿街道排列房屋，正面朝街 */
   row(street: Line, width: number, o: RowOptions): PlanItem[] {
     const out: PlanItem[] = [];
@@ -401,7 +412,14 @@ export class Town implements TownPlan {
       let left = o.run ? Math.round(this.between(...o.run)) : Infinity;
       while (s < end) {
         if (o.limit !== undefined && out.length >= o.limit) break;
-        const part = this.pick(o.mix, used);
+        let part = this.pick(o.mix, used);
+        for (let k = 0; this.varied && k < 3; k++) {
+          const e = street.at(s + this.kit[part].w / 2);
+          const reach = width / 2 + 5;
+          if (!this.sameNear(part, e.x - e.tz * side * reach, e.z + e.tx * side * reach)) break;
+          used.set(part, used.get(part)! - 1);
+          part = this.pick(o.mix, used);
+        }
         const p = this.kit[part];
         const w = p.w;
         if (s + w > end + 2) break;
@@ -438,14 +456,24 @@ export class Town implements TownPlan {
     let s = o.from ?? 0;
     const end = line.len - (o.to ?? 0);
     while (s < end && out.length < (o.limit ?? Infinity)) {
-      const part = this.pick(o.mix, used);
+      const at = (name: string) => {
+        const { w, d: deep } = this.kit[name];
+        const q = line.at(s + w / 2);
+        const [nx, nz] = [-q.tz * side, q.tx * side];
+        let d = 0;
+        while (d < reach && this.surface(q.x + nx * d, q.z + nz * d) < 0.5) d += 1.5;
+        const off = d - over + deep / 2;
+        return { nx, nz, d, x: q.x + nx * off, z: q.z + nz * off };
+      };
+      let part = this.pick(o.mix, used);
+      let spot = at(part);
+      for (let k = 0; this.varied && k < 3 && this.sameNear(part, spot.x, spot.z); k++) {
+        used.set(part, used.get(part)! - 1);
+        part = this.pick(o.mix, used);
+        spot = at(part);
+      }
       const p = this.kit[part];
-      const q = line.at(s + p.w / 2);
-      const [nx, nz] = [-q.tz * side, q.tx * side];
-      let d = 0;
-      while (d < reach && this.surface(q.x + nx * d, q.z + nz * d) < 0.5) d += 1.5;
-      const off = d - over + p.d / 2;
-      const [x, z] = [q.x + nx * off, q.z + nz * off];
+      const { nx, nz, d, x, z } = spot;
       const it = d < reach && d > 3 ? this.tryPut(part, x, z, facing(-nx, -nz) + (o.back ? Math.PI : 0), { pad: 0, ...o, y, tint: o.tints ? this.any(o.tints) : undefined }) : null;
       if (it) out.push(it);
       s += it ? p.w + this.between(...(o.gap ?? [0.3, 0.3])) : 3;
@@ -477,6 +505,57 @@ export class Town implements TownPlan {
       const [p, q] = [pts[0], pts[n]];
       const y = Math.max(this.surface(...p), this.surface(...q), 1.4) + 0.08;
       this.works.push({ kind: 'deck', pts, w: w + 0.6, y, bottom: o.bottom ?? -5, skin: o.skin ?? 'ashlar', rail: o.rail ?? 1, arch: (o.arch ?? 0.035) * (s1 - s0) });
+    }
+  }
+
+  /**
+   * 街廓內部的園地：在 ring 範圍內找空地，順著最近的街道排成菜圃、果園與牧草地，四周圍籬、留一處出入口。
+   * sizes 由大到小嘗試，先放得下的先用；shed 為園地裡的小屋零件。
+   */
+  plots(ring: readonly P2[], tries: number, o: { sizes: readonly P2[]; tree: () => Omit<PlanTree, 'x' | 'z'>; fences: readonly ('hedge' | 'fence' | 'wall')[]; shed?: string }): void {
+    const [xs, zs] = [ring.map((p) => p[0]), ring.map((p) => p[1])];
+    const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+    for (const [w, d] of o.sizes) for (let i = 0; i < tries; i++) {
+      const [x, z] = [this.between(x0, x1), this.between(z0, z1)];
+      if (!insidePoly(ring, x, z) || this.onLane(x, z, 3)) continue;
+      let [lane, near] = [this.lanes[0], Infinity];
+      for (const l of this.lanes) {
+        const r = segDistance(l, x, z);
+        if (r < near) [lane, near] = [l, r];
+      }
+      const yaw = Math.atan2(-(lane.bz - lane.az), lane.bx - lane.ax);
+      if (!this.free(x, z, yaw, w + 1.6, d + 1.6)) continue;
+      const g = this.level(x, z, yaw, w, d);
+      if (g.lo < 1.6 || g.hi - g.lo > d * 0.3) continue;
+      const [s, c] = [Math.sin(yaw), Math.cos(yaw)];
+      const at = (u: number, v: number): P2 => [x + u * c + v * s, z - u * s + v * c];
+      const kind = this.rnd();
+      if (kind < 0.5) {
+        // 菜圃：中間留走道，分成兩到四塊
+        const n = w > 16 ? 2 : 1;
+        for (let a = 0; a < n; a++) for (const b of [-1, 1]) {
+          const [bw, bd] = [w / n - 1.4, d / 2 - 1.3];
+          const [bx, bz] = at((a + 0.5) * (w / n) - w / 2, b * (bd / 2 + 0.6));
+          this.rect(GROUND.garden, bx, bz, yaw, bw, bd);
+        }
+        if (o.shed && this.rnd() < 0.6) {
+          const [hx, hz] = at(w / 2 - 2.2, -d / 2 + 1.9);
+          this.put(o.shed, hx, hz, yaw, { bare: true });
+        }
+      } else {
+        this.rect(GROUND.lawn, x, z, yaw, w, d);
+        // 果園：約 5.5 m 一株；牧草地只在角落留一兩株
+        const orchard = kind < 0.85;
+        for (let u = -w / 2 + 2.8; u < w / 2 - 1.6; u += 5.4) for (let v = -d / 2 + 2.8; v < d / 2 - 1.6; v += 5.4) {
+          if (orchard ? this.rnd() > 0.9 : this.rnd() > 0.12) continue;
+          this.plant(...at(u + this.between(-0.4, 0.4), v + this.between(-0.4, 0.4)), o.tree(), true);
+        }
+      }
+      this.block(x, z, yaw, w, d);
+      const f = this.any(o.fences);
+      const gate = this.between(-0.25, 0.25) * w;
+      const pts = [at(gate - 1.3, d / 2), at(-w / 2, d / 2), at(-w / 2, -d / 2), at(w / 2, -d / 2), at(w / 2, d / 2), at(gate + 1.3, d / 2)];
+      this.fence(pts, f, f === 'hedge' ? 1.3 : 1.05, f === 'hedge' ? 0.7 : f === 'wall' ? 0.4 : 0.1, f === 'hedge' ? 'hedge' : f === 'fence' ? 'plank' : this.wallSkin);
     }
   }
 

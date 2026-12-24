@@ -9,6 +9,9 @@ import * as THREE from 'three';
  *
  * 顏色依觀看方向切換：同一盞燈沿航向與反航向可為不同顏色
  *（跑道末段 600 m 邊燈轉黃、末端 900 m 中心線燈轉紅白、跑道頭綠色與末端紅色）。
+ *
+ * 跑道燈有方向性：嵌入式的中心線燈與著陸區燈是沿跑道的窄光束，側看明顯較暗；
+ * 邊燈四面可見，但主光束也沿著跑道。照度分布為視覺調校值（需驗證）。
  */
 export interface Lamp {
   /** 群組座標 */
@@ -34,13 +37,16 @@ export interface LampField {
 export const LAMP_MIN_PX: readonly [number, number] = [0.55, 1.15];
 /** 夜間亮度倍率：超過 1 的部分由泛光產生光暈 */
 const NIGHT_GAIN = 1.7;
+/** 側看時的亮度比例：[嵌入式, 立式] */
+export const LAMP_SIDE: readonly [number, number] = [0.22, 0.65];
 
 const _size = new THREE.Vector2();
 
 /**
  * @param headingDeg 跑道航向（世界座標）；決定哪一側看到 forward 顏色
+ * @param beam 光束沿航向集中（跑道與進場燈）；滑行道燈四面同亮
  */
-export function createLampField(name: string, lamps: readonly Lamp[], headingDeg: number, geometry: THREE.BufferGeometry): LampField {
+export function createLampField(name: string, lamps: readonly Lamp[], headingDeg: number, geometry: THREE.BufferGeometry, beam = false): LampField {
   const t = (headingDeg * Math.PI) / 180;
   const uniforms = {
     uLampFwd: { value: new THREE.Vector3(Math.sin(t), 0, -Math.cos(t)) },
@@ -50,6 +56,7 @@ export function createLampField(name: string, lamps: readonly Lamp[], headingDeg
     uLampNight: { value: 0 },
     /** 0＝關閉：燈體維持實際尺寸，遠處看不到 */
     uLampOn: { value: 1 },
+    uLampBeam: { value: beam ? 1 : 0 },
   };
   const material = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
   material.name = `${name}_Mat`;
@@ -64,7 +71,8 @@ attribute vec2 aLamp;
 uniform vec3 uLampFwd;
 uniform float uLampPx;
 uniform float uLampNight;
-uniform float uLampOn;`
+uniform float uLampOn;
+uniform float uLampBeam;`
       )
       .replace(
         '#include <color_vertex>',
@@ -73,6 +81,8 @@ vec3 lampPos = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 vec3 lampRay = lampPos - cameraPosition;
 #ifdef USE_INSTANCING_COLOR
 vColor.xyz = mix(aBackward, instanceColor.xyz, step(0.0, dot(lampRay, uLampFwd)));
+float lampAlong = abs(dot(lampRay.xz, uLampFwd.xz)) / max(length(lampRay.xz), 1e-3);
+vColor.xyz *= mix(1.0, mix(aLamp.y < 0.5 ? ${LAMP_SIDE[0].toFixed(2)} : ${LAMP_SIDE[1].toFixed(2)}, 1.0, smoothstep(0.55, 0.90, lampAlong)), uLampBeam);
 #endif`
       )
       .replace(
@@ -84,7 +94,7 @@ float lampMin = lampLit * length(lampRay) * uLampPx * mix(${LAMP_MIN_PX[0].toFix
 transformed *= max(vec3(aLamp.x, aLamp.x * aLamp.y, aLamp.x), vec3(lampMin));`
       );
   };
-  material.customProgramCacheKey = () => 'lamp-field-v2';
+  material.customProgramCacheKey = () => 'lamp-field-v3';
 
   const mesh = new THREE.InstancedMesh(geometry.clone(), material, lamps.length);
   mesh.name = name;

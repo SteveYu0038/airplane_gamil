@@ -52,7 +52,11 @@ export function windowLightChunk(frame: boolean, litRatio: number): string {
     shape = inWin.x * inWin.y;
     // 頂面與底面沒有窗戶
     shape *= 1.0 - smoothstep(0.6, 0.8, abs(wn.y));`
-        : ''
+        : `// 相鄰的亮窗之間留出窗框與樓板的暗線，不連成一大塊
+    vec2 f = abs(fract(g) - 0.5) * 2.0;
+    vec2 fw = fwidth(g) * 2.0;
+    vec2 rim = 1.0 - smoothstep(vec2(0.84, 0.72) - fw, vec2(0.84, 0.72) + fw, f);
+    shape = mix(0.22, 1.0, rim.x * rim.y);`
     }
     vec3 lit = tint * level * on * shape;
     // 平均：點燈比例 × 平均亮度 × 平均色溫 ×（窗洞面積）
@@ -62,7 +66,8 @@ export function windowLightChunk(frame: boolean, litRatio: number): string {
     vec3 avgCol = vec3(1.0, 0.82, 0.62) * ${(litRatio * FAR_DIM).toFixed(3)} * bandK * 0.9 * ${frame ? '0.3 * (1.0 - smoothstep(0.6, 0.8, abs(wn.y)))' : '1.0'};
     float lodW = smoothstep(0.35, 1.0, max(fwidth(g.x), fwidth(g.y)));
     vec3 winK = mix(lit, avgCol, lodW);
-    totalEmissiveRadiance *= mix(vec3(1.0), winK * 1.6, uWinNight);
+    // 黃昏就套用完整的亮暗分布，只讓亮著的窗暗一些；依時段比例混合會讓熄燈的窗戶也發亮
+    totalEmissiveRadiance *= mix(vec3(1.0), winK * 1.6 * mix(0.7, 1.0, uWinNight), smoothstep(0.0, 0.3, uWinNight));
   }`;
 }
 
@@ -99,7 +104,7 @@ export function applyWindowLights(mat: THREE.MeshStandardMaterial, opts: WindowL
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${windowLightChunk(opts.frame, litRatio)}`);
   };
   const prevKey = mat.customProgramCacheKey?.bind(mat);
-  mat.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|win2${opts.frame ? 1 : 0}${litRatio}`;
+  mat.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|win3${opts.frame ? 1 : 0}${litRatio}`;
   mat.needsUpdate = true;
 }
 

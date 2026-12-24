@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { WorldRect } from '../../sim/terrainData';
+import { spinRatio, turnToward, YAW_RATE, yawFacing } from './turbineMotion';
 import { pixelAngle } from '../engine/pixelAngle';
 import { createGlowPoints, type GlowPoints } from '../port/glowPoints';
 import type { Rect } from '../suburb/rectPlacer';
@@ -38,12 +39,6 @@ const BUILD_MS = 1.2;
 const REBUILD_S = 2;
 const FINE_M = 900;
 const REFILL_M = 60;
-/** 風速（節）低於切入或高於切出時停止 */
-const CUT_IN_KT = 6;
-const CUT_OUT_KT = 48;
-const RATED_KT = 23;
-/** 機艙轉向速度（弧度／秒） */
-const YAW_RATE = 0.02;
 const LIGHT_REACH = 1.3;
 
 /** 一格內的光電場；x、z 為範圍中心，r 為涵蓋半徑 */
@@ -57,9 +52,6 @@ interface FieldItem {
   dirty: boolean;
   builtAt: number;
 }
-
-/** 依風速決定轉速比例 0～1 */
-export const spinRatio = (kt: number): number => (kt < CUT_IN_KT || kt > CUT_OUT_KT ? 0 : 0.55 + 0.45 * Math.min(1, (kt - CUT_IN_KT) / (RATED_KT - CUT_IN_KT)));
 
 const HEAD_GLSL = /* glsl */ `
 attribute vec3 aCore;
@@ -165,8 +157,7 @@ export class EnergySystem {
   /** 風速（節）與風的來向（度）：轉子朝向來風 */
   setWind(kt: number, fromDeg: number): void {
     this.spin = spinRatio(kt);
-    // 轉子朝 −Z（北）；繞 Y 軸轉 −fromDeg 後朝向來風
-    this.yawGoal = (-fromDeg * Math.PI) / 180;
+    this.yawGoal = yawFacing(fromDeg);
   }
 
   load(): void {
@@ -272,8 +263,7 @@ export class EnergySystem {
     if (!this.enabled) return;
     this.time += dt;
     const w = this.uWind.value;
-    const turn = Math.atan2(Math.sin(this.yawGoal - w.x), Math.cos(this.yawGoal - w.x));
-    w.x += Math.max(-YAW_RATE * dt, Math.min(YAW_RATE * dt, turn));
+    w.x = turnToward(w.x, this.yawGoal, YAW_RATE * dt);
     w.y += this.spin * dt;
     this.scanTimer -= dt;
     if (this.scanTimer <= 0) {

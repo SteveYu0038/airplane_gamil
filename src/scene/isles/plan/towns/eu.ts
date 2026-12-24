@@ -10,6 +10,7 @@ const PAINT = [0xf2e7cf, 0xe8cfa2, 0xd9b48c, 0xdfe0cf, 0xe6b9a0, 0xc9d2c0, 0xf5e
 
 /** 古堡鎮：岩山城堡、鐘樓廣場、石橋與小港 */
 export function* planEU(t: Town): Generator<void> {
+  t.varied = true;
   const [sx, sz] = EU_TOWN.square;
   const oak = () => ({ species: Species.Broadleaf, h: t.between(6, 11) });
   const fruit = () => ({ species: Species.Broadleaf, h: t.between(3.4, 5) });
@@ -96,6 +97,8 @@ export function* planEU(t: Town): Generator<void> {
     t.avenue(l, 24, 5.4, oak, { from: l === east ? 260 : 24 });
     t.along(l, 'eu_hay', 46, 14, { alternate: true, from: 70 });
   }
+  // 街廓內部：菜圃、果園與牧草地
+  t.plots([[-126, 960], [-156, 860], [-146, 720], [-64, 626], [60, 584], [192, 586], [304, 636], [358, 740], [346, 854], [284, 954], [222, 1010], [-30, 1010]], 2400, { sizes: [[34, 22], [26, 18], [22, 15], [15, 12], [11, 8.5]], tree: fruit, fences: ['hedge', 'hedge', 'fence', 'wall'], shed: 'eu_shed' });
   // 街區內院的果樹、果園
   for (const [x, z, a, b] of [[-60, 720, 60, 45], [-70, 870, 50, 45], [60, 640, 50, 30], [215, 640, 50, 40], [290, 830, 30, 60], [60, 930, 40, 50], [190, 950, 30, 40], [0, 780, 30, 30]]) t.grove([x, z], [a, b], 26, () => (t.rnd() < 0.6 ? fruit() : oak()));
   for (let i = 0; i < 7; i++) for (let j = 0; j < 6; j++) t.plant(400 + i * 9, 770 + j * 9 + (i % 2) * 2, fruit());

@@ -20,6 +20,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { sampleTerrainHeight } from '../sim/terrainData';
 import { isNearHarborWork } from './harbor/harborData';
+import { spinRatio, turnToward, YAW_RATE, yawFacing } from './energy/turbineMotion';
 import { advanceShip, isOpenWater, isShipWater, type ShipHandling, type ShipMotion } from './port/shipCourse';
 import { LIGHTHOUSES, taiwanLonLatToGame } from './lighthouseSites';
 import { createGlowPoints, type GlowPoint } from './port/glowPoints';
@@ -32,6 +33,8 @@ export interface SeaSceneryBundle {
   group: THREE.Group;
   update: (camera: THREE.Vector3, elapsed: number, dt: number) => void;
   setTimeOfDay: (mode: 'day' | 'dusk') => void;
+  /** 風速（節）與風的來向（度） */
+  setWind: (kt: number, fromDeg: number) => void;
   dispose: () => void;
 }
 
@@ -323,7 +326,9 @@ export function buildSeaScenery(kits: PortKits): SeaSceneryBundle {
   const lastCam = new THREE.Vector3(Infinity, 0, Infinity);
   let checkShip = 0;
 
-  const turbines: Array<{ x: number; z: number; yaw: number; towerId: number; rotorId: number; phase: number; rpm: number; scale: number; base: string; tower: KitItem | null; rotor: KitItem | null }> = [];
+  /** 離岸風機：機艙隨風向緩慢轉向，轉速隨風速；yaw 為共同方位，skew 為各機的偏差 */
+  const wind = { yaw: yawFacing(30), goal: yawFacing(30), applied: NaN, spin: 1, turns: 0, known: false };
+  const turbines: Array<{ x: number; z: number; skew: number; towerId: number; rotorId: number; phase: number; rpm: number; scale: number; base: string; tower: KitItem | null; rotor: KitItem | null }> = [];
   for (const farm of WIND_FARMS) {
     const c = taiwanLonLatToGame(farm.lon, farm.lat);
     const h = (farm.headingDeg * Math.PI) / 180;
@@ -336,8 +341,7 @@ export function buildSeaScenery(kits: PortKits): SeaSceneryBundle {
         const x = c.x + u * ax - v * az;
         const z = c.z + u * az + v * ax;
         if (!isOpenWater(x, z, 5)) continue;
-        // 東北季風為主：轉子面朝東北（約 30°）
-        turbines.push({ x, z, yaw: (30 * Math.PI) / 180, towerId: -1, rotorId: -1, scale: farm.rotorM / 167, base: farm.base, tower: null, rotor: null, phase: rand() * Math.PI * 2, rpm: 9 + rand() * 2 });
+        turbines.push({ x, z, skew: (rand() - 0.5) * 0.1, towerId: -1, rotorId: -1, scale: farm.rotorM / 167, base: farm.base, tower: null, rotor: null, phase: rand() * Math.PI * 2, rpm: 9 + rand() * 2 });
       }
     }
   }
@@ -402,7 +406,7 @@ export function buildSeaScenery(kits: PortKits): SeaSceneryBundle {
   }
   for (const t of turbines) {
     t.towerId = batch.addInstance(geoId.turbine);
-    const m = setTRS(t.towerId, t.x, 0, t.z, t.yaw);
+    const m = setTRS(t.towerId, t.x, 0, t.z, wind.yaw + t.skew);
     t.tower = kits.sea.add('SEA_TurbineTower', m);
     kits.sea.add(t.base, m);
     t.rotorId = batch.addInstance(geoId.rotor);
@@ -473,17 +477,23 @@ export function buildSeaScenery(kits: PortKits): SeaSceneryBundle {
       pPos[f.idx * 3 + 2] = f.ship.z;
     }
     // 風機轉子
+    wind.yaw = turnToward(wind.yaw, wind.goal, YAW_RATE * step);
+    wind.turns += (wind.spin * step) / 60;
+    const turned = Math.abs(wind.yaw - wind.applied) > 0.002 || Number.isNaN(wind.applied);
+    if (turned) wind.applied = wind.yaw;
     for (const t of turbines) {
       const near = Math.hypot(cam.x - t.x, cam.z - t.z) < 60000;
       const detailed = t.tower!.shown;
       batch.setVisibleAt(t.towerId, !detailed);
       batch.setVisibleAt(t.rotorId, near && !detailed);
       if (!near) continue;
-      const ang = t.phase + elapsed * ((t.rpm * 2 * Math.PI) / 60);
-      // 轉子位於機艙前方（朝東北）
-      const hx = t.x - Math.sin(t.yaw) * HUB.forward;
-      const hz = t.z - Math.cos(t.yaw) * HUB.forward;
-      kits.sea.move(t.rotor!, setTRS(t.rotorId, hx, HUB.y, hz, t.yaw, 0, ang, rotorScale.setScalar(t.scale)));
+      const yaw = wind.yaw + t.skew;
+      const ang = t.phase + wind.turns * t.rpm * 2 * Math.PI;
+      if (turned) kits.sea.move(t.tower!, setTRS(t.towerId, t.x, 0, t.z, yaw));
+      // 轉子位於機艙前方（迎風側）
+      const hx = t.x - Math.sin(yaw) * HUB.forward;
+      const hz = t.z - Math.cos(yaw) * HUB.forward;
+      kits.sea.move(t.rotor!, setTRS(t.rotorId, hx, HUB.y, hz, yaw, 0, ang, rotorScale.setScalar(t.scale)));
     }
     lighthouseModels.forEach(({ id, item }, i) => {
       batch.setVisibleAt(id, !item.shown);
@@ -547,6 +557,13 @@ export function buildSeaScenery(kits: PortKits): SeaSceneryBundle {
     group,
     update,
     setTimeOfDay,
+    setWind: (kt, fromDeg) => {
+      wind.spin = spinRatio(kt);
+      wind.goal = yawFacing(fromDeg);
+      // 第一次收到風向時直接對準，之後才緩慢轉向
+      if (!wind.known) wind.yaw = wind.goal;
+      wind.known = true;
+    },
     dispose: () => {
       batch.dispose();
       Object.values(geos).forEach((g) => g.dispose());

@@ -3,7 +3,7 @@ import { CYPRESS, OLIVE } from '../../isleFlora';
 import { Species } from '../../../vegetation/vegetationRules';
 import { arc, DEG, facing, GROUND, Line, polar, type Town } from '../town';
 
-const HOUSES = { gr_house: 0.8, gr_house2: 0.9, gr_house3: 0.45, gr_vault: 0.8, gr_stack: 0.8, gr_cell: 0.35 };
+const HOUSES = { gr_house: 0.8, gr_house2: 0.9, gr_house3: 0.45, gr_vault: 0.6, gr_stack: 0.8, gr_cell: 0.35, gr_twin: 0.8, gr_neo: 0.5, gr_court: 0.7 };
 /** 多為白牆，少數刷成赭黃、粉紅與淡藍 */
 const DOOR = [0xffffff, 0xffffff, 0xfbf7ee, 0xf6efe0, 0xf3ece2, 0xe8ecf0, 0xecc894, 0xe3b09a, 0xc9d6e2];
 const BOATS = [0x2f6ea8, 0xf0ece0, 0xc8452f, 0x3a8a8a, 0xe6b23c];
@@ -12,6 +12,7 @@ const BOATS = [0x2f6ea8, 0xf0ece0, 0xc8452f, 0x3a8a8a, 0xe6b23c];
 export function* planGR(t: Town): Generator<void> {
   const c = GR_TOWN.bay;
   const olive = () => ({ species: Species.Broadleaf, h: t.between(2.6, 4), tint: t.any(OLIVE) });
+  t.varied = true;
   t.yardTree = olive;
   yield;
 
@@ -36,7 +37,7 @@ export function* planGR(t: Town): Generator<void> {
   const [dx, dz] = polar(c, -4, 1094);
   t.plaza([[dx - 24, dz + 4], [dx + 24, dz + 4], [dx + 24, dz + 34], [dx - 24, dz + 34]], 0, 1);
   t.near('gr_dome', dx, dz - 14, 0, 30, { step: 4 });
-  t.row(terraces[0], 3, { mix: { gr_taverna: 1, gr_house2: 0.8, gr_house3: 0.6 }, side: 1, back: true, setback: 0.4, gap: [0.6, 3], step: 6, bury: 2.8, floor: 1.4, tints: DOOR });
+  t.row(terraces[0], 3, { mix: { gr_taverna: 1, gr_house2: 0.6, gr_house3: 0.6, gr_neo: 0.8 }, side: 1, back: true, setback: 0.4, gap: [0.6, 3], step: 6, bury: 2.8, floor: 1.4, tints: DOOR });
   // 散布在街巷間的藍頂小屋與鐘牆：先占位，房屋再圍著它們排
   for (const [az, r] of [[-11, 826], [-3.5, 868], [6, 846], [11.5, 900], [2, 934], [-9, 956], [-15.5, 890], [9, 980], [15, 948], [-4.5, 996]] as const) {
     const p = polar(c, az, r);
@@ -55,7 +56,7 @@ export function* planGR(t: Town): Generator<void> {
     if (k % 2) t.along(l, 'planter', 23, 1.9, { alternate: false });
   });
   // 大屋之間補一室小屋，街巷才會密實而不成排
-  t.infill({ gr_cell: 1, gr_house: 0.12, gr_vault: 0.2, gr_stack: 0.12 }, 9000, () => {
+  t.infill({ gr_cell: 1, gr_house: 0.12, gr_vault: 0.14, gr_twin: 0.14, gr_stack: 0.12 }, 15000, () => {
     const [az, r] = [t.between(-18.5, 17), t.between(784, 1006)];
     const [x, z] = polar(c, az, r);
     return { x, z, yaw: -az * DEG + t.between(-0.35, 0.35) + (t.rnd() < 0.2 ? Math.PI / 2 : 0) };

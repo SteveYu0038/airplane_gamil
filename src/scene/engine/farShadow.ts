@@ -41,7 +41,20 @@ export const farShadowUniforms = {
   uFSTexel: { value: new THREE.Vector2(3, 1e-4) },
   /** 1＝陰影圖以反向深度繪製（近 1、遠 0） */
   uFSReversed: { value: 0 },
+  /** 山影裡地面與樹林接收的天空光倍率（setNaturalShade） */
+  uFSShade: { value: new THREE.Color(SKY_OCCLUSION_IN_SHADOW, SKY_OCCLUSION_IN_SHADOW, SKY_OCCLUSION_IN_SHADOW) },
 };
+
+/**
+ * 黃昏時太陽直射減弱、天空仍亮，整片山坡落在影子裡時以藍色的天空光為主。環境貼圖以夕陽的暖色為主，
+ * 照不出這一層，背光山坡會變成死黑，因此另給倍率（視覺調校值，需驗證）。
+ */
+const DUSK_SHADE = new THREE.Color(1.45, 1.3, 1.55);
+
+/** dusk：0 白天與夜間、1 黃昏；overcast：0～1，陰天沒有明顯影子 */
+export function setNaturalShade(dusk: number, overcast: number): void {
+  farShadowUniforms.uFSShade.value.setScalar(SKY_OCCLUSION_IN_SHADOW).lerp(DUSK_SHADE, dusk * (1 - overcast));
+}
 
 export const FAR_SHADOW_FRAGMENT_PARS = /* glsl */ `
 uniform sampler2D uFSMap;
@@ -57,16 +70,22 @@ float farShadowFactor() {
   vec4 sc = uFSMatrix * vec4(p, 1.0);
   vec3 c = sc.xyz * 0.5 + 0.5;
   if (c.x <= 0.0 || c.x >= 1.0 || c.y <= 0.0 || c.y >= 1.0 || c.z >= 1.0) return 1.0;
-  vec2 ts = vec2(1.0) / vec2(textureSize(uFSMap, 0));
+  // 陰影圖一個像素約 3 m：各取樣依像素內的小數位置加權，亮度才會連續變化；
+  // 等權重平均每跨一格就跳 1/9，近看地面會留下一塊塊硬邊的淡影
+  vec2 size = vec2(textureSize(uFSMap, 0));
+  vec2 f = fract(c.xy * size);
+  vec2 at = (floor(c.xy * size) + 0.5) / size;
   float lit = 0.0;
   for (int y = -1; y <= 1; y++) {
+    float wy = y < 0 ? 1.0 - f.y : y > 0 ? f.y : 1.0;
     for (int x = -1; x <= 1; x++) {
-      float d = texture2D(uFSMap, c.xy + vec2(float(x), float(y)) * ts).r;
+      float wx = x < 0 ? 1.0 - f.x : x > 0 ? f.x : 1.0;
+      float d = texture2D(uFSMap, at + vec2(float(x), float(y)) / size).r;
       d = uFSReversed > 0.5 ? 1.0 - d : d;
-      lit += (c.z - uFSTexel.y > d) ? 0.0 : 1.0;
+      lit += (c.z - uFSTexel.y > d) ? 0.0 : wx * wy;
     }
   }
-  lit /= 9.0;
+  lit /= 4.0;
   // 涵蓋範圍邊緣 10% 淡出，避免看到陰影圖的方框
   vec2 e = abs(c.xy - 0.5) * 2.0;
   float edge = smoothstep(0.8, 1.0, max(e.x, e.y));
@@ -87,20 +106,28 @@ export function farShadowLightsChunk(): string {
   return chunk.slice(0, start) + patched + chunk.slice(end);
 }
 
-/** 接到地形材質的 onBeforeCompile（須在 V3 細節之後：用到 vTDWorld／vTDNormal） */
-export function applyFarShadow(shader: THREE.WebGLProgramParametersWithUniforms): void {
+const OCCLUDED = `vec3(${SKY_OCCLUSION_IN_SHADOW.toFixed(2)})`;
+/** 深色的林地與岩壁才補天空光；沙地、鋪面等淺色地面原本就看得清楚，補了反而看不出影子 */
+const NATURAL_SHADE = `mix(uFSShade, ${OCCLUDED}, smoothstep(0.14, 0.32, dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))))`;
+
+/**
+ * 接到地形材質的 onBeforeCompile（須在 V3 細節之後：用到 vTDWorld／vTDNormal）。
+ * natural：地面、樹林與岩石，影子裡的天空光隨時段與地表明度改變；建物等維持固定比例，與沒有接遠距陰影的近景模型一致。
+ */
+export function applyFarShadow(shader: THREE.WebGLProgramParametersWithUniforms, natural = false): void {
   shader.uniforms.uFSMap = farShadowUniforms.uFSMap;
   shader.uniforms.uFSMatrix = farShadowUniforms.uFSMatrix;
   shader.uniforms.uFSOn = farShadowUniforms.uFSOn;
   shader.uniforms.uFSTexel = farShadowUniforms.uFSTexel;
   shader.uniforms.uFSReversed = farShadowUniforms.uFSReversed;
+  if (natural) shader.uniforms.uFSShade = farShadowUniforms.uFSShade;
   shader.fragmentShader = shader.fragmentShader
-    .replace('varying vec3 vTDNormal;', `varying vec3 vTDNormal;\n${FAR_SHADOW_FRAGMENT_PARS}`)
+    .replace('varying vec3 vTDNormal;', `varying vec3 vTDNormal;\n${natural ? 'uniform vec3 uFSShade;\n' : ''}${FAR_SHADOW_FRAGMENT_PARS}`)
     .replace('#include <lights_fragment_begin>', `float tdFarShadow = farShadowFactor();\n${farShadowLightsChunk()}`)
     // 陰影區也被建築或山遮去部分天空光；只扣約 28% 間接漫射，陰影才讀得出來，又不會變成死黑
     .replace(
       '#include <lights_fragment_end>',
-      `#include <lights_fragment_end>\nreflectedLight.indirectDiffuse *= mix(${SKY_OCCLUSION_IN_SHADOW.toFixed(2)}, 1.0, tdFarShadow);`
+      `#include <lights_fragment_end>\nreflectedLight.indirectDiffuse *= mix(${natural ? NATURAL_SHADE : OCCLUDED}, vec3(1.0), tdFarShadow);`
     );
 }
 

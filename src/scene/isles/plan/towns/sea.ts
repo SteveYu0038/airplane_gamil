@@ -8,6 +8,7 @@ const BOATS = [0xffffff, 0xd05a38, 0x3a8a6a, 0xe0b040, 0x35607c];
 
 /** 石林水鄉：護城河環繞的金頂宮殿、水道兩岸的高腳屋與水上市集 */
 export function* planSEA(t: Town): Generator<void> {
+  t.varied = true;
   const palm = () => (t.rnd() < 0.6 ? { species: Species.Coconut, h: t.between(7, 12) } : { species: Species.Palm, h: t.between(5, 8) });
   const broad = () => ({ species: Species.Broadleaf, h: t.between(6, 11) });
   t.yardTree = palm;

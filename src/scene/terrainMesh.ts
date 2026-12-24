@@ -296,6 +296,10 @@ export function buildIslandWorld(
   // 廟宇、佛寺、祠堂與教堂：避讓方式與大型建物相同
   const temples = createTempleSystem((trees) => vegetation.plant(trees));
   group.add(temples.group);
+  // 輸電鐵塔與電力線；房屋與樹木要讓出塔腳與線下空間
+  const power = new PowerSystem((x, z) => terrain.surfaceHeight(x, z) ?? sampleTerrainHeight(x, z), sampleTerrainHeight);
+  terrain.onSurfaceChanged((rect) => power.markDirty(rect));
+  group.add(power.group);
   // 運動場館、球場器材、司令台、校園圍牆與校門（第六輪補修三十）
   const sports = createSportsSystem();
   group.add(sports.group);
@@ -306,7 +310,7 @@ export function buildIslandWorld(
   const stations = new StationSites();
   const metropolis = buildUrbanMetropolis(textures, buildings, {
     ensure: async (x0, z0, x1, z1) => {
-      await Promise.all([facilities.ensure(x0, z0, x1, z1), temples.ensure(x0, z0, x1, z1), sports.ensure(x0, z0, x1, z1), towers.ensure(x0, z0, x1, z1), zones.ensure(x0, z0, x1, z1), stations.ensure()]);
+      await Promise.all([power.ensure(), facilities.ensure(x0, z0, x1, z1), temples.ensure(x0, z0, x1, z1), sports.ensure(x0, z0, x1, z1), towers.ensure(x0, z0, x1, z1), zones.ensure(x0, z0, x1, z1), stations.ensure()]);
     },
     occupancy: (x0, z0, x1, z1) => {
       const large = facilities.occupancy(x0, z0, x1, z1);
@@ -315,7 +319,8 @@ export function buildIslandWorld(
       const tall = towers.occupancy(x0, z0, x1, z1);
       const lots = zones.occupancy(x0, z0, x1, z1);
       const rail = stations.occupancy(x0, z0, x1, z1);
-      return large && holy && venues && tall && lots && rail && [...large, ...holy, ...venues, ...tall, ...lots, ...rail];
+      const lines = power.occupancy(x0, z0, x1, z1);
+      return large && holy && venues && tall && lots && rail && lines && [...large, ...holy, ...venues, ...tall, ...lots, ...rail, ...lines];
     },
   });
   group.add(metropolis.group);
@@ -343,10 +348,6 @@ export function buildIslandWorld(
   const fences = new AirfieldFences(terrain);
   group.add(fences.group);
 
-  // 輸電鐵塔與電力線；房屋與樹木要讓出塔腳與線下空間
-  const power = new PowerSystem((x, z) => terrain.surfaceHeight(x, z) ?? sampleTerrainHeight(x, z), sampleTerrainHeight);
-  terrain.onSurfaceChanged((rect) => power.markDirty(rect));
-  group.add(power.group);
   // 太陽光電場與陸上風機
   const energy = new EnergySystem((x, z) => terrain.surfaceHeight(x, z) ?? sampleTerrainHeight(x, z));
   terrain.onSurfaceChanged((rect) => energy.markDirty(rect));
@@ -563,6 +564,7 @@ export function buildIslandWorld(
     setSeaWind: (kt, fromDeg) => {
       Object.assign(seaTarget, seaLookFromWind(kt, fromDeg));
       energy.setWind(kt, fromDeg);
+      seaScenery.setWind(kt, fromDeg);
     },
     getWaterStats: () => ({ coastReady: coastNear.ready, coastBuilds: coastNear.buildCount }),
     getTerrainStats: () => {

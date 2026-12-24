@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { getAirports, sampleTerrainHeight, type WorldAirport } from '../sim/terrainData';
 import { REGIONAL_AIRPORTS } from './airportSite';
+import { approachRows } from '../sim/approachLights';
 
 /**
  * 機場地面細節（Q2 機場升級，全部機場共用、依世界資料自動產生）：
@@ -100,7 +101,7 @@ export function buildAirfieldDetails(): AirfieldDetailsBundle {
     }
     for (const s of [-1, 1] as const) {
       // 進場燈架：中心線每 60 m 一支 4.5 m 橫桿；300 m 處 30 m 橫排。燈架高度與 airportLights.ts 的燈座一致（燈泡在跑道標高 +0.75 m）
-      for (let k = 1; k <= 15; k++) {
+      for (let k = 1; k <= approachRows(a.id, s); k++) {
         const along = s * (L / 2 + k * 60);
         frames.push(place(a, along, 0, 4.5, 0.18, 0.18, 0, 0.5));
       }

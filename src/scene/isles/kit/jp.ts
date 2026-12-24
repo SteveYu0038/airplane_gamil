@@ -4,6 +4,9 @@ import { M, shaded, skin, type Skin } from './skins';
 
 /** 櫻嶼：溫泉街木造旅館、町屋、五重塔、海上門、紅拱橋與庭園小件 */
 const TILE = skin(M.kawara, 0x596069);
+/** 民家的屋瓦：每棟不同，燻銀、深灰、青灰或赤褐釉瓦（isleMaterial.ts 依棟的亂數選） */
+const HOUSE_TILE = skin(M.kawara, 0x596069, { param: 1 });
+const SHINGLE = skin(M.slate, 0x6f5a45);
 const CEDAR = skin(M.plank, 0x5a4334);
 const POST = skin(M.timber, 0x4a372b);
 const SHIKKUI = skin(M.plaster, 0xeeeadd);
@@ -97,7 +100,7 @@ function machiya(b: Build, w: number, d: number, wall: Skin, noren: number): voi
   const n = Math.max(3, Math.round(w / 1.6));
   const side = (y0: number, y1: number, k: number): Opening[] => panes(4, d, y0, y1).filter((_, i) => i % 2 === k).map((o) => ({ ...o, w: 1.1, upTo: 0 }));
   b.walls(0, 0, w, d, 0.25, 3, CEDAR, [panel(n, w, 0.35, 2.4), side(1, 2.2, 0), panel(n - 1, w, 0.9, 2.3), side(1, 2.2, 1)]);
-  skirt(b, w, d, 2.75, 0.95, 0.5);
+  skirt(b, w, d, 2.75, 0.95, 0.5, HOUSE_TILE);
   b.walls(0, 0, w, d, 3, 5.5, wall, [panel(n, w, 3.55, 5.05), side(3.9, 4.9, 1), panel(n - 1, w, 3.8, 5), side(3.9, 4.9, 0)]);
   if (b.lod === 0) {
     // 露明的柱、梁與簷下的燈籠
@@ -108,7 +111,7 @@ function machiya(b: Build, w: number, d: number, wall: Skin, noren: number): voi
     }
     b.box(0, d / 2 + 1.0, w * 0.7, 0.4, -0.3, 0.42, POST);
   }
-  b.gable(0, 0, w, d, 5.5, 5.5 + d * 0.27, TILE, { wall, eave: 0.8, side: 0.25, edge: POST, ridge: shaded(TILE, 0.85), under: shaded(POST, 0.7) });
+  b.gable(0, 0, w, d, 5.5, 5.5 + d * 0.27, HOUSE_TILE, { wall, eave: 0.8, side: 0.25, edge: POST, ridge: shaded(HOUSE_TILE, 0.85), under: shaded(POST, 0.7) });
   if (b.lod < 2) b.quad([-w * 0.22, 1.75, d / 2 + 0.35], [w * 0.22, 1.75, d / 2 + 0.35], [w * 0.22, 2.55, d / 2 + 0.35], [-w * 0.22, 2.55, d / 2 + 0.35], skin(M.cloth, noren));
 }
 
@@ -147,6 +150,52 @@ export const JP_KIT: IsleKit = {
   jp_machiya: { ...HOUSE, house: true, w: 7.4, d: 11, draw: (b) => machiya(b, 7, 9, SHIKKUI, 0x2b4a6e) },
   jp_machiya2: { ...HOUSE, house: true, w: 6, d: 12, draw: (b) => machiya(b, 5.6, 10, CEDAR, 0x7d2f2a) },
   jp_machiya3: { ...HOUSE, house: true, w: 9.4, d: 11, draw: (b) => machiya(b, 9, 9, skin(M.plaster, 0xd8c39a), 0x5a6e46) },
+  /** 妻入町屋：山牆朝街，兩層格子窗與屋號布簾 */
+  jp_tsuma: {
+    ...HOUSE, house: true, w: 7.2, d: 12,
+    draw: (b) => {
+      const [w, d] = [6.6, 10.4];
+      b.box(0, 0, w + 0.2, d + 0.2, -2, 0.25, BASE);
+      b.walls(0, 0, w, d, 0.25, 5.3, CEDAR, [[...panel(4, w, 0.35, 2.4), ...panel(4, w, 3.5, 4.9)], panes(4, d, 3.7, 4.8, 0), panel(3, w, 3.7, 4.9), panes(4, d, 3.7, 4.8, 0)]);
+      b.at(0, 0, 0, 90, () => b.gable(0, 0, d, w, 5.3, 7.9, HOUSE_TILE, { wall: SHIKKUI, eave: 0.7, side: 0.8, edge: POST, ridge: shaded(HOUSE_TILE, 0.85), under: shaded(POST, 0.7) }));
+      // 正面腰簷與簷下布簾
+      b.quad([-w / 2 - 0.3, 2.75, d / 2 + 1.1], [w / 2 + 0.3, 2.75, d / 2 + 1.1], [w / 2 + 0.3, 3.3, d / 2], [-w / 2 - 0.3, 3.3, d / 2], HOUSE_TILE);
+      b.quad([w / 2 + 0.3, 2.62, d / 2 + 1.1], [-w / 2 - 0.3, 2.62, d / 2 + 1.1], [-w / 2 - 0.3, 3.1, d / 2], [w / 2 + 0.3, 3.1, d / 2], shaded(POST, 0.7));
+      if (b.lod === 2) return;
+      b.quad([-w / 2 + 0.3, 1.7, d / 2 + 0.7], [w / 2 - 0.3, 1.7, d / 2 + 0.7], [w / 2 - 0.3, 2.6, d / 2 + 0.7], [-w / 2 + 0.3, 2.6, d / 2 + 0.7], skin(M.cloth, 0x6a2f3a));
+      for (const u of [-1, 0, 1]) b.box(u * (w / 2 - 0.1), d / 2 + 0.03, 0.16, 0.12, 5.25, u ? 5.7 : 7.6, POST);
+      b.box(0, d / 2 + 0.04, w, 0.12, 5.2, 5.4, POST);
+    },
+  },
+  /** 長屋：一層連棟的小店，木瓦屋頂壓石 */
+  jp_nagaya: {
+    ...HOUSE, house: true, w: 13.4, d: 8,
+    draw: (b) => {
+      const [w, d] = [12.8, 6.4];
+      b.box(0, 0, w + 0.2, d + 0.2, -2, 0.25, BASE);
+      b.walls(0, 0, w, d, 0.25, 3, CEDAR, [panel(8, w, 0.35, 2.35), panel(2, d, 1.2, 2.3), panel(5, w, 1, 2.3), panel(2, d, 1.2, 2.3)]);
+      b.gable(0, 0, w, d, 3, 4.9, SHINGLE, { wall: SHIKKUI, eave: 1, side: 0.4, edge: POST, ridge: shaded(SHINGLE, 0.7), under: shaded(POST, 0.7) });
+      if (b.lod === 2) return;
+      for (const [x, c] of [[-4.3, 0x2b4a6e], [0, 0x7d2f2a], [4.3, 0x5a6e46]]) b.quad([x - 1.2, 1.7, d / 2 + 0.4], [x + 1.2, 1.7, d / 2 + 0.4], [x + 1.2, 2.5, d / 2 + 0.4], [x - 1.2, 2.5, d / 2 + 0.4], skin(M.cloth, c));
+      if (b.lod === 0) for (const s of [-1, 1]) for (let i = 0; i < 7; i++) b.box(-5.6 + i * 1.86, s * 2.3, 0.34, 0.26, 3.6, 3.84, BASE);
+    },
+  },
+  /** 三層樓的望樓町屋：上層內縮，四坡頂 */
+  jp_yagura: {
+    ...HOUSE, house: true, farM: 11000, w: 8.6, d: 10.6,
+    draw: (b) => {
+      const [w, d] = [7.8, 9];
+      b.box(0, 0, w + 0.2, d + 0.2, -2, 0.25, BASE);
+      b.walls(0, 0, w, d, 0.25, 3, CEDAR, [panel(5, w, 0.35, 2.4), panel(3, d, 1, 2.3), panel(4, w, 0.9, 2.3), panel(3, d, 1, 2.3)]);
+      skirt(b, w, d, 2.75, 0.95, 0.5, HOUSE_TILE);
+      b.walls(0, 0, w - 0.4, d - 0.4, 3, 5.6, SHIKKUI, [panel(5, w - 0.4, 3.55, 5.05), panel(2, d - 0.4, 3.8, 5), panel(3, w - 0.4, 3.8, 5), panel(2, d - 0.4, 3.8, 5)]);
+      skirt(b, w - 0.4, d - 0.4, 5.4, 0.85, 0.75, HOUSE_TILE);
+      b.walls(0, -0.4, w * 0.62, d * 0.55, 5.8, 8.2, CEDAR, [panel(3, w * 0.62, 6.5, 7.8), panel(3, d * 0.55, 6.5, 7.8), panel(3, w * 0.62, 6.5, 7.8), panel(3, d * 0.55, 6.5, 7.8)]);
+      b.box(0, 0, w - 0.4, d - 0.4, 5.6, 6.15, HOUSE_TILE);
+      b.hip(0, -0.4, w * 0.62, d * 0.55, 8.2, 9.8, 1.2, HOUSE_TILE, { eave: 0.8, thick: 0.18, edge: POST, under: shaded(POST, 0.7) });
+      if (b.lod < 2) b.quad([-w * 0.22, 1.75, d / 2 + 0.35], [w * 0.22, 1.75, d / 2 + 0.35], [w * 0.22, 2.55, d / 2 + 0.35], [-w * 0.22, 2.55, d / 2 + 0.35], skin(M.cloth, 0xd8ccb0));
+    },
+  },
   /** 土藏：厚牆倉庫，腰部為菱格瓦 */
   jp_kura: {
     ...HOUSE, house: true, w: 7, d: 9,
@@ -154,7 +203,7 @@ export const JP_KIT: IsleKit = {
       b.box(0, 0, 6.4, 8.2, -2, 0.4, BASE);
       b.walls(0, 0, 6, 7.8, 0.4, 2.2, skin(M.tile, 0x4a4e54), [[{ u: 3, w: 1.6, y0: 0.42, y1: 2.15, fill: skin(M.plank, 0x3b2d22), deep: 0.35 }]]);
       b.walls(0, 0, 5.9, 7.7, 2.2, 5.4, SHIKKUI, [[{ u: 2.95, w: 0.9, y0: 3.4, y1: 4.4, fill: DARK, trim: SHIKKUI }], undefined, [{ u: 2.95, w: 0.8, y0: 3.4, y1: 4.3, fill: DARK }]]);
-      b.at(0, 0, 0, 90, () => b.gable(0, 0, 7.7, 5.9, 5.4, 7.8, TILE, { wall: SHIKKUI, eave: 0.5, side: 0.5, ridge: shaded(TILE, 0.85) }));
+      b.at(0, 0, 0, 90, () => b.gable(0, 0, 7.7, 5.9, 5.4, 7.8, HOUSE_TILE, { wall: SHIKKUI, eave: 0.5, side: 0.5, ridge: shaded(HOUSE_TILE, 0.85) }));
     },
   },
   /** 茅草民家 */

@@ -5,7 +5,8 @@ import { arc, DEG, facing, Line, polar, type Town } from '../town';
 const TOP = 1.8;
 const BED = -7;
 const HOUSES = { nl_step: 1, nl_step2: 1, nl_bell: 1, nl_bell2: 1, nl_neck: 0.9, nl_neck2: 1, nl_spout: 0.5 };
-const PAINT = [0xffffff, 0xe9d9bf, 0xd8b59a, 0xc99a80, 0xf0e6d2, 0xb8886f];
+/** 每棟磚牆與灰泥的深淺（乘在牆面原色上，只取接近中性的色） */
+const PAINT = [0xffffff, 0xfff4e6, 0xf6e6da, 0xe9d8cc, 0xfff0dc, 0xe4dcd6];
 
 /** 運河城：港池中的環狀街區、放射水道與拱橋；沿運河的風車與農莊 */
 export function* planNL(t: Town): Generator<void> {
@@ -130,7 +131,7 @@ export function* planNL(t: Town): Generator<void> {
   mills(nw, -1, 260, 190, 'nl_mill');
   mills(nwb, 1, 420, 230, 'nl_mill2');
   mills(ne, 1, 380, 260, 'nl_mill2');
-  const farms = (l: Line, side: 1 | -1, from: number) => t.row(l, 4, { mix: { nl_farm: 1 }, side, from, setback: 9, gap: [70, 130], yard: 34, fence: 'hedge', tints: [0xffffff, 0xd8b59a] });
+  const farms = (l: Line, side: 1 | -1, from: number) => t.row(l, 4, { mix: { nl_farm: 1 }, side, from, setback: 9, gap: [70, 130], yard: 34, fence: 'hedge', tints: [0xffffff, 0xf6e6da] });
   farms(nw, 1, 330);
   farms(nwb, -1, 300);
   farms(ne, -1, 260);

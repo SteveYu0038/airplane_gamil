@@ -70,11 +70,24 @@ function canalHouse(b: Build, w: number, d: number, floors: number, kind: 'step'
     b.stairs((w / (n + 1)) * 0.72 - w / 2, 1.7, d / 2, d / 2 + 0.95, 0.5, 0, STONE);
   }
   const side = [undefined, undefined, [...spread(n, w, window(1.1, 1.4, 3, frame, PANES.six)), ...spread(n, w, window(1.1, eave - 2.4, eave - 0.9, frame, PANES.six))]] as const;
-  // 側牆：樓上的小窗與鐵錨片
-  const flank = (k: number): Opening[] => Array.from({ length: floors - 1 }, (_, f) => spread(3, d, window(0.75, fh[0] + 1.3 + f * 3.2, fh[0] + 2.5 + f * 3.2, frame, PANES.four, { upTo: 1 }), 1.2).filter((_o, i) => (i + f + k) % 3 > 0)).flat();
-  b.facade([w / 2, d / 2], [w / 2, -d / 2], -1.2, eave, shaded(wall, 0.96), { open: flank(0) });
+  // 側牆：各樓層的窗（少數封成磚龕）與鐵錨片；獨立或街角的房屋才看得到整面側牆
+  const lots = d > 13 ? 4 : 3;
+  const flank = (k: number): Opening[] => Array.from({ length: floors }, (_, f) => {
+    const y0 = f ? 0.5 + fh[0] + (f - 1) * 3.2 + 0.75 : 1.35;
+    return spread(lots, d, window(0.95, y0, y0 + (f ? 1.55 : 1.45), frame, PANES.six, { deep: 0.12 }), 1).filter((_o, i) => (i * 2 + f + k) % 5 > 0).map((o, i) => ((i + f * 3 + k) % 6 === 5 ? { ...o, fill: shaded(wall, 0.82) } : o));
+  }).flat();
+  // 第 1 級以貼面的窗代替挖洞，面數少、遠看相同
+  const decal = (s: 1 | -1): void => {
+    for (const o of flank(s > 0 ? 0 : 1)) {
+      const x = s * (w / 2 + 0.03);
+      const [z0, z1] = s > 0 ? [d / 2 - o.u + o.w / 2, d / 2 - o.u - o.w / 2] : [-d / 2 + o.u - o.w / 2, -d / 2 + o.u + o.w / 2];
+      b.quad([x, o.y0, z0], [x, o.y0, z1], [x, o.y1, z1], [x, o.y1, z0], o.fill!, [0, 0, 1, 1]);
+    }
+  };
+  if (b.lod === 1) for (const s of [1, -1] as const) decal(s);
+  b.facade([w / 2, d / 2], [w / 2, -d / 2], -1.2, eave, shaded(wall, 0.96), { open: b.lod ? [] : flank(0) });
   b.facade([w / 2, -d / 2], [-w / 2, -d / 2], -1.2, eave, shaded(wall, 0.96), { open: side[2] });
-  b.facade([-w / 2, -d / 2], [-w / 2, d / 2], -1.2, eave, shaded(wall, 0.96), { open: flank(1) });
+  b.facade([-w / 2, -d / 2], [-w / 2, d / 2], -1.2, eave, shaded(wall, 0.96), { open: b.lod ? [] : flank(1) });
   if (b.lod === 0) for (const s of [-1, 1]) for (let f = 1; f < floors; f++) for (let i = 0; i < 4; i++) b.box(s * (w / 2 + 0.03), d * (0.36 - i * 0.24), 0.05, 0.09, 0.5 + fh[0] + (f - 1) * 3.2 - 0.35, 0.5 + fh[0] + (f - 1) * 3.2 + 0.35, IRON);
   // 屋脊沿深度方向
   b.at(0, 0, -0.18, 90, () => b.gable(0, 0, d - 0.36, w, eave, top - 0.35, roof, { eave: 0.12, side: 0, wall: shaded(wall, 0.96) }));
@@ -146,7 +159,8 @@ function sails(b: Build, r: number): void {
   }
 }
 
-const P = (tint: number, m: number = M.brick): Skin => skin(m, tint);
+/** 住宅牆面：磚色或灰泥色，再乘上每棟的深淺 */
+const P = (tint: number, m: number = M.brick): Skin => skin(m, tint, { paint: true });
 
 export const NL_KIT: IsleKit = {
   nl_step: { ...HOUSE, house: true, w: 7.6, d: 14, draw: (b) => canalHouse(b, 7.5, 14, 3, 'step', P(0xb25f43), GREEN) },

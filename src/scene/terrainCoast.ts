@@ -14,11 +14,14 @@ export const COAST_ALBEDO_GLSL = /* glsl */ `
 {
   // 花蓮海岸是礫灘：大理岩與片岩磨圓的灰白卵石，崖腳較陡處也是（mountainRules.ts 的 MARBLE_ZONE）
   float tdShingle = uMtnReady * mtnMarble(vTDWorld.xz);
+  // 環礁的珊瑚沙：粒徑粗、濕沙仍偏暖而不發灰，濕沙帶也窄（沙洲只高出海面一兩公尺，否則整片都是灰褐色）
+  float tdCoral = step(abs(vTDLand.w * 42.5 - 6.0), 0.5);
+  vec3 tdWetK = mix(vec3(0.50, 0.49, 0.50), vec3(0.56, 0.52, 0.45), tdCoral);
   float tdSandN = tdNoise(vTDWorld.xz / 17.0 + 131.0) - 0.5;
   float tdSandW = smoothstep(0.30, 0.70, tdLand.z + tdSandN * 0.55) * (1.0 - tdAir) * smoothstep(0.80, 0.94, vTDNormal.y + 0.30 * tdShingle);
   if (tdSandW > 0.003 && vTDWorld.y <= -3.0) {
     // 海床：與濕沙同樣深一階；否則 −3 m 等深線會透過淺水露出一條明顯的色階
-    diffuseColor.rgb *= mix(vec3(1.0), vec3(0.50, 0.49, 0.50), tdSandW);
+    diffuseColor.rgb *= mix(vec3(1.0), tdWetK, tdSandW);
   } else if (tdSandW > 0.003) {
     // 雜訊座標轉向，避免與地形格線平行
     vec2 q = mat2(0.829, 0.559, -0.559, 0.829) * vTDWorld.xz;
@@ -40,12 +43,12 @@ export const COAST_ALBEDO_GLSL = /* glsl */ `
     float rp = (1.0 - tdShingle) * sin((q.x + (n1 - 0.5) * 6.0 + (n2 - 0.5) * 0.9) / 0.35 * 6.2831853) * tdLod(0.55, fw) * smoothstep(1.2, 1.9, lv);
     dry *= 1.0 + rp * 0.05;
     // 濕沙：反照率約為乾沙一半
-    float wet = 1.0 - smoothstep(0.35, 0.95, lv);
-    vec3 c = mix(dry, dry * vec3(0.50, 0.49, 0.50), wet);
+    float wet = 1.0 - smoothstep(mix(0.35, 0.28, tdCoral), mix(0.95, 0.76, tdCoral), lv);
+    vec3 c = mix(dry, dry * tdWetK, wet);
     // 高潮線：約 1.1～1.5 m 處的漂流物
     float wrack = smoothstep(0.95, 1.15, lv) * (1.0 - smoothstep(1.25, 1.60, lv));
     float bits = smoothstep(0.62, 0.86, n2 * 0.45 * l2 + 0.225 * (1.0 - l2) + n3 * 0.55 * l3 + 0.275 * (1.0 - l3));
-    c = mix(c, vec3(0.070, 0.058, 0.040), wrack * mix(0.16, bits, l3) * 0.8);
+    c = mix(c, vec3(0.070, 0.058, 0.040), wrack * mix(0.16, bits, l3) * mix(0.8, 0.4, tdCoral));
     // 灘後植物：離海越高越密，與後方草地自然相接
     float back = smoothstep(1.7, 3.4, lv + tdSandN * 1.6);
     float vine = 1.0 - smoothstep(0.40, 0.62, tdNoise(q / 5.3 + 55.0) * 0.6 + n2 * 0.4 + 0.42 - back * 0.55);

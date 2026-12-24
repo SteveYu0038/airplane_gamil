@@ -2,13 +2,15 @@ import { ME_TOWN, type P2 } from '../../../../sim/isles/sites';
 import { Species } from '../../../vegetation/vegetationRules';
 import { facing, Line, type Town } from '../town';
 
-const HOMES = { me_house: 0.85, me_house2: 0.8, me_house3: 0.7, me_house4: 0.8, me_wind: 0.45 };
+const HOMES = { me_house: 0.85, me_house2: 0.8, me_house3: 0.7, me_house4: 0.6, me_wind: 0.4, me_vault: 0.75, me_awning: 0.75, me_tower: 0.45 };
 const BOATS = [0xe8dcc0, 0x7a5a3a, 0x35607c, 0xa8563a];
-const EARTH = [0xffffff, 0xf0dcc0, 0xe6c8a4, 0xf6ead6, 0xd9b890];
+/** 每棟土牆的深淺（乘在牆面原色上，只取接近中性的色） */
+const EARTH = [0xffffff, 0xf4ead9, 0xe8dcc8, 0xfaf3e6, 0xdccfbb];
 
 /** 沙海城：城牆老城、圓頂大廳、商隊驛站、綠洲與營帳 */
 export function* planME(t: Town): Generator<void> {
   const palm = () => ({ species: Species.Palm, h: t.between(6, 11) });
+  t.varied = true;
   t.yardTree = palm;
   const [cx, cz] = ME_TOWN.c;
   const [hw, hd] = ME_TOWN.half;
@@ -85,7 +87,7 @@ export function* planME(t: Town): Generator<void> {
   // 巷弄後方：補滿土屋，只留零星棗椰園子
   const spot = () => ({ x: t.between(x0 + 12, x1 - 12), z: t.between(z0 + 12, z1 - 12), yaw: Math.floor(t.rnd() * 4) * (Math.PI / 2) + t.between(-0.08, 0.08) });
   const near = (x: number, z: number) => Math.abs(x - ax) < 60 && z > az - 62;
-  t.infill({ me_house: 0.8, me_house2: 0.8, me_house3: 0.55, me_house4: 1, me_wind: 0.35 }, 5200, () => {
+  t.infill({ me_house: 0.65, me_house2: 0.6, me_house3: 0.5, me_house4: 0.8, me_wind: 0.3, me_vault: 0.7, me_awning: 0.65, me_tower: 0.4 }, 5200, () => {
     let s = spot();
     while (near(s.x, s.z)) s = spot();
     return s;
@@ -110,16 +112,16 @@ export function* planME(t: Town): Generator<void> {
   // 港口
   t.slab([[gx - 130, 896], [gx + 130, 900], [gx + 130, 938], [gx - 130, 934]], 2.4, -7, 'ashlar', 'ashlar');
   const quay = t.street([[gx - 126, 910], [gx + 126, 914]], 7, { curve: false, skin: 'sand' });
-  t.row(quay, 7, { mix: { me_house: 1, me_house4: 1, me_house3: 0.6 }, side: -1, setback: 5, gap: [1, 9], tints: EARTH, floor: 1 });
+  t.row(quay, 7, { mix: { me_house: 1, me_house4: 0.7, me_house3: 0.6, me_vault: 0.8, me_awning: 0.7 }, side: -1, setback: 5, gap: [1, 9], tints: EARTH, floor: 1 });
   for (const x of [-100, -44, 44, 100]) {
     t.deck([[gx + x, 935], [gx + x, 976]], 3.4, 1.5, { bottom: -8 });
     for (const s of [-1, 1]) for (const z of [951, 967]) t.boat(t.any(['fishing', 'sailboat', 'sailboat']), gx + x + s * 4.6, z, 0, t.any(BOATS));
   }
   // 碼頭貨棧與城外的商街
-  t.row(new Line([[gx - 126, 931], [gx + 126, 935]]), 8, { mix: { me_house: 0.7, me_house4: 1, me_house2: 0.6 }, side: -1, setback: 0, gap: [0.4, 2], run: [2, 4], breakM: 24, back: true, tints: EARTH });
+  t.row(new Line([[gx - 126, 931], [gx + 126, 935]]), 8, { mix: { me_house: 0.7, me_house4: 0.6, me_house2: 0.6, me_vault: 0.8 }, side: -1, setback: 0, gap: [0.4, 2], run: [2, 4], breakM: 24, back: true, tints: EARTH });
   const outer = [t.street([[gx - 150, 872], [gx - 60, 868], [gx - 6, 868]], 5), t.street([[gx + 6, 868], [gx + 70, 870], [gx + 170, 874]], 5)];
   for (const l of outer) {
-    t.row(l, 5, { mix: { me_house: 0.8, me_house2: 0.8, me_house4: 0.9, me_house3: 0.6, me_wind: 0.2 }, setback: 0.8, gap: [0.2, 3], run: [2, 5], breakM: 11, tints: EARTH });
+    t.row(l, 5, { mix: { me_house: 0.8, me_house2: 0.8, me_house4: 0.6, me_house3: 0.6, me_wind: 0.2, me_vault: 0.7, me_awning: 0.7, me_tower: 0.4 }, setback: 0.8, gap: [0.2, 3], run: [2, 5], breakM: 11, tints: EARTH });
     t.avenue(l, 17, 3.6, palm);
     t.lamps(l, 5, 28, 'me_lamp');
   }
@@ -139,7 +141,7 @@ export function* planME(t: Town): Generator<void> {
     return [ox + Math.cos(a) * 118, oz + Math.sin(a) * 96];
   });
   const oasis = t.street(loop, 4, { kind: 'track' });
-  t.row(oasis, 4, { mix: { me_house4: 1.2, me_house: 1, me_house3: 0.6, me_wind: 0.2 }, setback: 3, gap: [8, 26], yard: 16, fence: 'wall', tints: EARTH });
+  t.row(oasis, 4, { mix: { me_house4: 0.9, me_house: 1, me_house3: 0.6, me_wind: 0.2, me_vault: 0.8, me_awning: 0.6 }, setback: 3, gap: [8, 26], yard: 16, fence: 'wall', tints: EARTH });
   t.fenceAlong(oasis, 3, 'wall', 1.6, 0.5, 'adobe', { min: 8 });
   t.fenceAlong(oasis, -3, 'wall', 1.6, 0.5, 'adobe', { min: 8 });
   t.avenue(oasis, 11, 5.4, palm);
@@ -153,7 +155,7 @@ export function* planME(t: Town): Generator<void> {
   for (const l of [west, north, east]) {
     t.avenue(l, 17, 5, palm, { from: 40, to: l === west ? 0 : 120 });
     t.lamps(l, 6, 34, 'me_lamp');
-    t.row(l, 6, { mix: { me_house4: 0.7, me_house: 1, me_house3: 0.5 }, setback: 6, gap: [14, 40], from: 36, to: 60, yard: 14, fence: 'wall', tints: EARTH });
+    t.row(l, 6, { mix: { me_house4: 0.7, me_house: 1, me_house3: 0.5, me_vault: 0.6 }, setback: 6, gap: [14, 40], from: 36, to: 60, yard: 14, fence: 'wall', tints: EARTH });
   }
   yield;
 

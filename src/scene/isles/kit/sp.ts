@@ -6,6 +6,9 @@ import { M, shaded, skin, type Skin } from './skins';
 const PALM = skin(M.thatch, 0xa08a62);
 const PALM_NEW = skin(M.thatch, 0xb79c68);
 const BAMBOO = skin(M.weave, 0xc7ab74);
+const WOVEN = { ...BAMBOO, paint: true };
+/** 漆成鮮豔顏色的木板：門板、吧台 */
+const BRIGHT = skin(M.plank, 0xffffff, { paint: true });
 const POLE = skin(M.timber, 0x7d6448);
 const PALE = skin(M.plank, 0xa8916d);
 const SCREEN = skin(M.shoji, 0x6b5238, { param: 5 });
@@ -25,12 +28,12 @@ function overwater(b: Build, w: number, d: number, round: boolean): void {
   b.box(0, 1.6, w + 2.4, d + 6, y, y + 0.22, PALE, { bottom: DARKWOOD });
   const f = y + 0.22;
   if (round) {
-    b.lathe(0, -0.6, [[w / 2, f], [w / 2, f + 2.5]], b.seg(14), BAMBOO);
+    b.lathe(0, -0.6, [[w / 2, f], [w / 2, f + 2.5]], b.seg(14), WOVEN);
     if (b.lod < 2) for (let k = 0; k < 6; k++) b.at(0, 0, -0.6, -75 + k * 30, () => b.quad([-0.8, f + 0.25, w / 2 + 0.05], [0.8, f + 0.25, w / 2 + 0.05], [0.8, f + 2.1, w / 2 + 0.05], [-0.8, f + 2.1, w / 2 + 0.05], SCREEN, [0, 0, 1, 1]));
     b.lathe(0, -0.6, [[w / 2 + 1.4, f + 2.0], [w / 2 + 1.3, f + 2.35], [w * 0.36, f + 4.2], [w * 0.12, f + 6.2], [0.3, f + 7], [0, f + 7.2]], b.seg(16), PALM);
     b.lathe(0, -0.6, [[0, f + 2.5], [w / 2 + 1.4, f + 2.0]], b.seg(16), shaded(PALM, 0.45));
   } else {
-    b.walls(0, -0.6, w, d, f, f + 2.5, BAMBOO, [[...spread(3, w, { w: w / 3 - 0.3, y0: f + 0.1, y1: f + 2.15, fill: SCREEN, deep: 0.15 })], spread(2, d, { w: 1.4, y0: f + 0.7, y1: f + 2, fill: SCREEN }), spread(2, w, { w: 1.1, y0: f + 0.9, y1: f + 2, fill: SCREEN }), spread(2, d, { w: 1.4, y0: f + 0.7, y1: f + 2, fill: SCREEN })]);
+    b.walls(0, -0.6, w, d, f, f + 2.5, WOVEN, [[...spread(3, w, { w: w / 3 - 0.3, y0: f + 0.1, y1: f + 2.15, fill: SCREEN, deep: 0.15 })], spread(2, d, { w: 1.4, y0: f + 0.7, y1: f + 2, fill: SCREEN }), spread(2, w, { w: 1.1, y0: f + 0.9, y1: f + 2, fill: SCREEN }), spread(2, d, { w: 1.4, y0: f + 0.7, y1: f + 2, fill: SCREEN })]);
     for (const x of [-w / 2, w / 2]) for (const z of [-d / 2 - 0.6, d / 2 - 0.6]) b.lathe(x, z, [[0.14, f], [0.14, f + 2.6]], 6, POLE);
     b.hip(0, -0.6, w, d, f + 2.5, f + 6.4, w * 0.3, PALM, { eave: 1.4, thick: 0.35, bend: 0.25, edge: shaded(PALM, 0.7) });
     b.gable(0, -0.6, w * 0.42, 0.9, f + 6.4, f + 7.1, shaded(PALM, 0.85), { eave: 0.15 });
@@ -95,7 +98,7 @@ export const SP_KIT: IsleKit = {
       if (b.lod === 2) b.box(0, 0, 5.4, 6, -2, 1.1, DARKWOOD, { top: null });
       else for (const x of [-2.6, 2.6]) for (const z of [-2.8, 0, 2.8]) b.lathe(x, z, [[0.2, -2], [0.17, 1.1]], legs(b), POLE);
       b.box(0, 0.5, 6.4, 7.4, 1.1, 1.32, PALE, { bottom: DARKWOOD });
-      b.walls(0, -0.6, 5.6, 4.8, 1.32, 3.5, BAMBOO, [[{ u: 2.8, w: 1.1, y0: 1.34, y1: 3.2, fill: DARK, deep: 0.2 }, ...[1, 4.6].map((u): Opening => ({ u, w: 1, y0: 2, y1: 3, fill: SCREEN }))], spread(1, 4.8, { w: 1.6, y0: 2, y1: 3, fill: SCREEN }), spread(2, 5.6, { w: 1.1, y0: 2, y1: 3, fill: SCREEN }), spread(1, 4.8, { w: 1.6, y0: 2, y1: 3, fill: SCREEN })]);
+      b.walls(0, -0.6, 5.6, 4.8, 1.32, 3.5, BAMBOO, [[{ u: 2.8, w: 1.1, y0: 1.34, y1: 3.2, fill: BRIGHT, trim: BRIGHT, deep: 0.12 }, ...[1, 4.6].map((u): Opening => ({ u, w: 1, y0: 2, y1: 3, fill: SCREEN }))], spread(1, 4.8, { w: 1.6, y0: 2, y1: 3, fill: SCREEN }), spread(2, 5.6, { w: 1.1, y0: 2, y1: 3, fill: SCREEN }), spread(1, 4.8, { w: 1.6, y0: 2, y1: 3, fill: SCREEN })]);
       b.at(0, 0, 0, 90, () => b.gable(0, 0, 7.2, 5.6, 3.5, 6.9, PALM_NEW, { wall: BAMBOO, eave: 0.9, side: 0.7, thick: 0.35, bend: 0.2 }));
       b.stairs(0, 1.2, 4.2, 5.6, 1.32, 0, PALE);
     },
@@ -105,7 +108,7 @@ export const SP_KIT: IsleKit = {
     ...HOUSE, house: true, w: 13, d: 10, lamps: [[-3.4, 2.5, 3.9], [3.4, 2.5, 3.9]],
     draw: (b) => {
       b.box(0, 0, 11.6, 8.8, -2, 0.5, skin(M.rubble, 0xb9ad96), { top: PALE });
-      b.walls(0, -1, 9.6, 5.2, 0.5, 2.9, BAMBOO, [[{ u: 4.8, w: 1.3, y0: 0.52, y1: 2.5, fill: DARK, deep: 0.2 }, ...[1.5, 3.2, 6.4, 8.1].map((u): Opening => ({ u, w: 1.1, y0: 1.2, y1: 2.3, fill: SCREEN }))], spread(2, 5.2, { w: 1.2, y0: 1.2, y1: 2.3, fill: SCREEN }), spread(4, 9.6, { w: 1.1, y0: 1.2, y1: 2.3, fill: SCREEN }), spread(2, 5.2, { w: 1.2, y0: 1.2, y1: 2.3, fill: SCREEN })]);
+      b.walls(0, -1, 9.6, 5.2, 0.5, 2.9, BAMBOO, [[{ u: 4.8, w: 1.3, y0: 0.52, y1: 2.5, fill: BRIGHT, trim: BRIGHT, deep: 0.12 }, ...[1.5, 3.2, 6.4, 8.1].map((u): Opening => ({ u, w: 1.1, y0: 1.2, y1: 2.3, fill: SCREEN }))], spread(2, 5.2, { w: 1.2, y0: 1.2, y1: 2.3, fill: SCREEN }), spread(4, 9.6, { w: 1.1, y0: 1.2, y1: 2.3, fill: SCREEN }), spread(2, 5.2, { w: 1.2, y0: 1.2, y1: 2.3, fill: SCREEN })]);
       for (let i = 0; i < 5; i++) b.lathe(-4.8 + i * 2.4, 3.7, [[0.17, 0.5], [0.15, 2.9]], legs(b), POLE);
       b.hip(0, 0, 9.8, 7.6, 2.9, 7.4, 3.6, PALM, { eave: 1.1, thick: 0.35, bend: 0.22, edge: shaded(PALM, 0.7) });
       b.gable(0, 0, 4.4, 0.9, 7.35, 8, shaded(PALM, 0.85), { eave: 0.15 });
@@ -135,7 +138,7 @@ export const SP_KIT: IsleKit = {
       for (let k = 0; k < [10, 8, 4][b.lod]; k++) { const a = (k / [10, 8, 4][b.lod]) * 6.2832; b.lathe(Math.sin(a) * 3.4, Math.cos(a) * 3.4, [[0.15, 0.4], [0.14, 2.9]], legs(b), POLE); }
       b.lathe(0, 0, [[4.7, 2.45], [4.6, 2.85], [2.6, 4.9], [0.9, 6.2], [0, 6.5]], b.seg(18), PALM);
       b.lathe(0, 0, [[0, 3.2], [4.7, 2.45]], b.seg(18), shaded(PALM, 0.45));
-      if (b.lod < 2) b.lathe(0, 0, [[0.9, 0.45], [0.9, 1.15], [0, 1.15]], 10, PALE);
+      if (b.lod < 2) b.lathe(0, 0, [[0.9, 0.45], [0.9, 1.15], [0, 1.15]], 10, BRIGHT);
     },
   },
   sp_hall: { ...LARGE, house: true, farM: 22000, w: 42, d: 20, lamps: [[-6, 2.9, 8], [6, 2.9, 8], [0, 2.9, 8]], draw: longhouse },

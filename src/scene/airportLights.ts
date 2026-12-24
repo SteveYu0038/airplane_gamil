@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { getAirports, getPapi, sampleTerrainHeight, type WorldAirport, type WorldPapi } from '../sim/terrainData';
 import { createLampField, setLampLevel, type Lamp } from './lampField';
+import { approachRows } from '../sim/approachLights';
 
 /**
  * 跑道燈與 PAPI：
@@ -118,11 +119,11 @@ export function buildAirportLights(): AirportLightsBundle {
     for (let c = -hw + 1; c <= hw - 1; c += 3) {
       spots.push({ a: -hl - 1.5, c, fwd: GREEN, back: RED, kind: 'inset' }, { a: hl + 1.5, c, fwd: RED, back: GREEN, kind: 'inset' });
     }
-    // 進場燈：兩端外 900 m，每 60 m 一排 5 盞；距跑道頭 300 m 處有橫排
+    // 進場燈：兩端外 900 m（場外有鐵路時較短），每 60 m 一排 5 盞；距跑道頭 300 m 處有橫排
     for (const s of [-1, 1]) {
       const fwd = s < 0 ? WHITE : UNLIT;
       const back = s < 0 ? UNLIT : WHITE;
-      for (let k = 1; k <= 15; k++) {
+      for (let k = 1; k <= approachRows(a.id, s); k++) {
         for (let c = -2; c <= 2; c++) spots.push({ a: s * (hl + k * 60), c, fwd, back, kind: 'approach' });
       }
       for (let c = -15; c <= 15; c += 2.5) if (Math.abs(c) > 3) spots.push({ a: s * (hl + 300), c, fwd, back, kind: 'approach' });
@@ -149,7 +150,7 @@ export function buildAirportLights(): AirportLightsBundle {
         posts.push(new THREE.Matrix4().makeScale(thick, h, thick).setPosition(x, ground, z));
       }
     }
-    const bulbs = createLampField(`APT_${a.id}_RunwayLights_Bulbs`, lamps, a.heading_deg, bulbGeo);
+    const bulbs = createLampField(`APT_${a.id}_RunwayLights_Bulbs`, lamps, a.heading_deg, bulbGeo, true);
     disposables.push(bulbs.material, bulbs.mesh.geometry, bulbs.mesh);
     registerAirportLamps(a.id, bulbs.material);
     const postMesh = new THREE.InstancedMesh(postGeo, postMat, posts.length);
