@@ -11,8 +11,10 @@ const LATTICE = skin(M.shoji, 0x4a3527, { glow: 1 });
 const RED = skin(M.timber, 0xb5402b);
 const BASE = skin(M.rubble, 0x9a958a);
 
-/** 一整面格子門窗 */
-const panel = (n: number, l: number, y0: number, y1: number, fill: Skin = LATTICE): Opening[] => spread(n, l, { w: l / n - 0.22, y0, y1, fill, deep: 0.12 });
+/** 一片一片的格子門窗 */
+const panes = (n: number, l: number, y0: number, y1: number, upTo = 2): Opening[] => spread(n, l, { w: l / n - 0.22, y0, y1, fill: LATTICE, deep: 0.12, upTo });
+/** 一整面格子門窗：近處分片，遠處併成一片（格子數相同） */
+const panel = (n: number, l: number, y0: number, y1: number): Opening[] => [...panes(n, l, y0, y1, 0), { u: l / 2, w: l - 0.3, y0, y1, fill: { ...LATTICE, param: Math.min(n * 4, 120) }, from: 1 }];
 
 /** 腰簷：樓層間往外斜的一圈小屋頂 */
 function skirt(b: Build, w: number, d: number, y: number, out: number, drop: number, m: Skin = TILE): void {
@@ -22,7 +24,7 @@ function skirt(b: Build, w: number, d: number, y: number, out: number, drop: num
     const j = (k + 1) % 4;
     b.quad([o[k][0], y, o[k][1]], [o[j][0], y, o[j][1]], [i[j][0], y + drop, i[j][1]], [i[k][0], y + drop, i[k][1]], m);
     b.quad([o[k][0], y - 0.14, o[k][1]], [o[j][0], y - 0.14, o[j][1]], [o[j][0], y, o[j][1]], [o[k][0], y, o[k][1]], POST);
-    if (b.lod < 2) b.quad([o[j][0], y - 0.14, o[j][1]], [o[k][0], y - 0.14, o[k][1]], [i[k][0], y + 0.05, i[k][1]], [i[j][0], y + 0.05, i[j][1]], shaded(POST, 0.7));
+    if (!b.lod) b.quad([o[j][0], y - 0.14, o[j][1]], [o[k][0], y - 0.14, o[k][1]], [i[k][0], y + 0.05, i[k][1]], [i[j][0], y + 0.05, i[j][1]], shaded(POST, 0.7));
   }
 }
 
@@ -65,7 +67,7 @@ function ryokan(b: Build, w: number, d: number, floors: number): void {
   b.box(0, 0, w + 0.6, d + 0.6, -2.5, 0.45, BASE);
   const g = 3.2;
   const n = Math.round(w / 1.9);
-  b.walls(0, 0, w, d, 0.45, 0.45 + g, CEDAR, [[...panel(n, w, 0.75, 2.75).filter((_, i) => i !== Math.floor(n / 2)), { u: (w / n) * (Math.floor(n / 2) + 0.5), w: w / n - 0.15, y0: 0.46, y1: 2.75, fill: skin(M.shoji, 0x3a2a20, { param: 6, glow: 1 }), deep: 0.5 }], panel(3, d, 0.9, 2.6), panel(n - 2, w, 1.1, 2.6), panel(3, d, 0.9, 2.6)]);
+  b.walls(0, 0, w, d, 0.45, 0.45 + g, CEDAR, [[...panes(n, w, 0.75, 2.75).filter((_, i) => i !== Math.floor(n / 2)), { u: (w / n) * (Math.floor(n / 2) + 0.5), w: w / n - 0.15, y0: 0.46, y1: 2.75, fill: skin(M.shoji, 0x3a2a20, { param: 6, glow: 1 }), deep: 0.5 }], panel(3, d, 0.9, 2.6), panel(n - 2, w, 1.1, 2.6), panel(3, d, 0.9, 2.6)]);
   let y = 0.45 + g;
   let [cw, cd] = [w, d];
   for (let f = 1; f < floors; f++) {
@@ -93,7 +95,7 @@ function ryokan(b: Build, w: number, d: number, floors: number): void {
 function machiya(b: Build, w: number, d: number, wall: Skin, noren: number): void {
   b.box(0, 0, w + 0.2, d + 0.2, -2, 0.25, BASE);
   const n = Math.max(3, Math.round(w / 1.6));
-  const side = (y0: number, y1: number, k: number): Opening[] => panel(4, d, y0, y1).filter((_, i) => i % 2 === k).map((o) => ({ ...o, w: 1.1, upTo: 1 }));
+  const side = (y0: number, y1: number, k: number): Opening[] => panes(4, d, y0, y1).filter((_, i) => i % 2 === k).map((o) => ({ ...o, w: 1.1, upTo: 1 }));
   b.walls(0, 0, w, d, 0.25, 3, CEDAR, [panel(n, w, 0.35, 2.4), side(1, 2.2, 0), panel(n - 1, w, 0.9, 2.3), side(1, 2.2, 1)]);
   skirt(b, w, d, 2.75, 0.95, 0.5);
   b.walls(0, 0, w, d, 3, 5.5, wall, [panel(n, w, 3.55, 5.05), side(3.9, 4.9, 1), panel(n - 1, w, 3.8, 5), side(3.9, 4.9, 0)]);

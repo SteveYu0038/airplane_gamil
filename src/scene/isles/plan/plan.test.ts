@@ -63,7 +63,7 @@ each('聚落完整度 12 項', ({ plan, theme, info }) => {
   const list: Record<string, boolean> = {
     街道: zone(GROUND.street, 30),
     廣場: zone(GROUND.plaza, 1) || plan.works.some((w) => w.kind === 'slab'),
-    主建築: has(/^(nl_town|nl_hall|nl_weigh|gr_dome|eu_castle|jp_pagoda|no_church|no_hall|no_stave|sp_hall|sea_palace|sea_stupa|me_hall)/, 1),
+    主建築: has(/^(nl_town|nl_hall|nl_weigh|gr_dome|eu_castle|jp_pagoda|no_church|no_hall|no_stave|sp_hall|sea_spires|me_hall)/, 1),
     水岸設施: plan.works.some((w) => w.kind === 'deck' || w.kind === 'slab'),
     棟數: houses(plan).length >= 40,
     屋型: new Set(houses(plan).map((i) => i.part)).size >= 6,

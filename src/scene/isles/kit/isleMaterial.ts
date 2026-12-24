@@ -15,7 +15,8 @@ varying vec4 vIsSurf; // 材質、明暗、夜間發光、參數
 varying vec3 vIsTint;
 centroid varying vec3 vIsPos; // 世界座標
 varying vec3 vIsNor;
-varying float vIsSeed; // 每棟不同的亂數
+varying vec4 vIsOwn; // 該棟自身座標（y 為離地高度）與每棟不同的亂數
+#define vIsSeed vIsOwn.w
 uniform float uNight;
 ${DETAIL_NOISE_GLSL}
 // 每隔 period 一道、半寬 w 的線；解析不到時依覆蓋比例變淡
@@ -218,9 +219,11 @@ const COLOR = /* glsl */ `#include <color_fragment>
     bar = max(bar, max(isEdge(e.x - 0.05, fw.x), isEdge(e.y - 0.04, fw.y)));
     float seen = 1.0 - smoothstep(0.10, 0.30, max(fw.x * n.x, fw.y * n.y));
     bar = mix(0.32, bar, seen);
-    float r = tdHash(floor(vIsPos.xy * 0.9 + vIsPos.z * 0.61) + floor(vIsSeed * 300.0));
+    // 夜間逐間亮燈：約 2.4 m 一間、每層分開，部分整棟熄燈
+    vec2 room = floor(vec2((vIsOwn.x + vIsOwn.z) / 2.4, vIsOwn.y / 2.9)) + floor(vIsSeed * 300.0);
+    float r = tdHash(room), lit = step(0.52, r) * step(0.18, tdHash(vec2(floor(vIsSeed * 300.0), 5.0)));
     c = mix(vec3(0.60, 0.56, 0.46), base, bar);
-    isPhys = vec3(0.85, 0.0, (1.0 - bar) * glow * (0.35 + 0.65 * step(0.22, r)));
+    isPhys = vec3(0.85, 0.0, (1.0 - bar) * glow * (0.03 + lit * (0.10 + 0.55 * r)));
   } else if ${is(M.cloth)} {
     if (param > 0.5) {
       float w = param * 0.1;
@@ -297,7 +300,7 @@ varying vec4 vIsSurf;
 varying vec3 vIsTint;
 centroid varying vec3 vIsPos;
 varying vec3 vIsNor;
-varying float vIsSeed;`
+varying vec4 vIsOwn;`
       )
       .replace(
         '#include <begin_vertex>',
@@ -316,7 +319,7 @@ vec3 isO = vec3(0.0);
 vIsPos = (modelMatrix * isAt).xyz;
 vIsNor = isN;
 vec3 isW = modelMatrix[3].xyz + isO;
-vIsSeed = fract(sin(dot(floor(isW.xz * 2.0), vec2(12.9898, 78.233))) * 4375.85453);`
+vIsOwn = vec4(position, fract(sin(dot(floor(isW.xz * 2.0), vec2(12.9898, 78.233))) * 4375.85453));`
       );
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>\n${PARS}`)
@@ -341,7 +344,13 @@ vIsSeed = fract(sin(dot(floor(isW.xz * 2.0), vec2(12.9898, 78.233))) * 4375.8545
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
-if (uNight > 0.001) totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * isPhys.z * 0.95 * uNight;`
+if (uNight > 0.001) {
+  totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * isPhys.z * 0.95 * uNight;
+  // 街燈照到的牆面：越靠近地面越亮，沿街明暗交錯；屋頂只有微弱的反光（強度為遊戲設定）
+  float isUp = 1.0 - smoothstep(0.25, 0.8, abs(vIsNor.y));
+  float isPool = 0.45 + 0.55 * smoothstep(0.30, 0.70, tdNoise(vec2(vIsPos.x + vIsPos.z, vIsSeed * 90.0) / 7.0));
+  totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.70, 0.42) * (isUp * isPool * 0.20 * exp(-max(vIsOwn.y, 0.0) / 4.5) + 0.010) * uNight;
+}`
       );
   };
   mat.customProgramCacheKey = () => 'isle-kit-r7';

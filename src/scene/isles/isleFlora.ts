@@ -51,7 +51,7 @@ export function isleDensity(theme: number, s: SiteSample, noise: number): number
       d = forest ? 0.92 : farm ? 0.012 + 0.03 * smooth(0.72, 0.85, noise) : town ? 0.05 : 0.16 * clump;
       break;
     case T.JP:
-      d = forest ? 0.72 * (1 - smooth(200, 262, y)) : farm ? 0.012 + 0.03 * clump : town ? 0.045 : 0.3 * clump;
+      d = forest ? 0.58 * (1 - smooth(200, 262, y)) : farm ? 0.012 + 0.03 * clump : town ? 0.045 : 0.3 * clump;
       break;
     case T.NO:
       d = (forest ? 0.85 : farm ? 0.012 : town ? 0.02 : 0.02 + 0.16 * clump) * (1 - smooth(200, 285, y));
@@ -103,10 +103,10 @@ export function islePick(theme: number, s: SiteSample, r: number, r2: number, no
       const blossom = s.cover === LANDCOVER.forest ? 0.10 + 0.55 * smooth(0.60, 0.78, noise) * (1 - smooth(110, 190, y)) : 0.8;
       if (r < blossom) return { species: Species.Broadleaf, scale: 0.72 * size, tint: pick(BLOSSOM) };
       const k = (r - blossom) / Math.max(1e-3, 1 - blossom);
-      if (k < 0.45) return { species: Species.Conifer, scale: 1.15 * size };
-      if (k < 0.58) return { species: Species.Bamboo, scale: 1.05 * size };
+      if (k < 0.45) return { species: Species.Conifer, scale: 1.24 * size };
+      if (k < 0.58) return { species: Species.Bamboo, scale: 1.12 * size };
       if (k < 0.68) return { species: Species.Pine, scale: 0.8 * size };
-      return { species: Species.Broadleaf, scale: 1.08 * size };
+      return { species: Species.Broadleaf, scale: 1.18 * size };
     }
     case T.NO:
       if (r < 0.74 - 0.35 * smooth(0.6, 0.8, noise)) return { species: Species.Conifer, scale: 0.95 * size * (1 - 0.45 * smooth(120, 270, y)), tint: SPRUCE };

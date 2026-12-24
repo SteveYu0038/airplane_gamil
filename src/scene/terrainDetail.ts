@@ -357,7 +357,12 @@ if (uNight > 0.001) {
   float street = clamp(vTDLand.y, 0.0, 1.0) * (1.0 - tdAir) * (1.0 - 0.5 * tdZone);
   if (street > 0.01) {
     float reach = max(uTDTown, 900.0);
-    totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.79, 0.56) * street * 0.12 * (1.0 - smoothstep(reach * 0.45, reach * 0.95, tdDist)) * uNight;
+    float lampLit = 0.12;
+    #ifndef USE_MAP
+    // 主題島的街道不屬於道路系統，沒有路面燈光：改由地坪畫出路燈照亮的光斑
+    if (vTDLand.w > 0.015 && vTDLand.w < 0.21) lampLit = 0.10 + 0.34 * smoothstep(0.42, 0.74, tdNoise(vTDWorld.xz / 15.0 + 5.0)) * (0.35 + 0.65 * clamp(tdZone, 0.0, 1.0)) * (1.0 + tdZone);
+    #endif
+    totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.79, 0.56) * street * lampLit * (1.0 - smoothstep(reach * 0.45, reach * 0.95, tdDist)) * uNight;
   }
 }
 `;

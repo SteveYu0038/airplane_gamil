@@ -40,6 +40,8 @@ export interface Opening {
   shutter?: Skin;
   /** 只在 lod 不大於此值時才畫；預設 2 */
   upTo?: number;
+  /** 從這一級才有（遠處以一大片取代一排小開口） */
+  from?: number;
 }
 
 const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -175,7 +177,7 @@ export class Build {
     const [nx, nz] = [-dz, dx];
     const at = (u: number, y: number, out = 0): V3 => [p0[0] + dx * u + nx * out, y, p0[1] + dz * u + nz * out];
     const n: V3 = [nx, 0, nz];
-    const open = (opt.open ?? []).filter((o) => this.lod <= (o.upTo ?? 2));
+    const open = (opt.open ?? []).filter((o) => this.lod >= (o.from ?? 0) && this.lod <= (o.upTo ?? 2));
     const outline = opt.outline ?? [[0, y0], [l, y0], [l, y1], [0, y1]];
     // 貼地的開口（門）：洞的下緣稍微離開牆腳，三角化才不會退化
     const holes = open.filter((o) => this.lod === 0 || o.fill === null).map((o) => this.hole(o, Math.min(...outline.map((q) => q[1])) + 0.01));
@@ -196,7 +198,8 @@ export class Build {
     const [a, b] = [o.u - o.w / 2, o.u + o.w / 2];
     const lo = Math.max(o.y0, floor);
     if (!o.arch) return [[a, lo], [b, lo], [b, o.y1], [a, o.y1]];
-    const k = this.lod === 0 ? 8 : this.lod === 1 ? 6 : 4;
+    // 分段取偶數，尖拱的頂點才會落在節點上；一公尺左右的小窗用較少的分段
+    const k = (o.w < 1.1 ? [6, 4, 2] : [8, 6, 4])[this.lod];
     const top: V2[] = [];
     for (let i = 0; i <= k; i++) {
       const t = (i / k) * Math.PI;

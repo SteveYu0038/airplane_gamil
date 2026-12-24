@@ -24,7 +24,7 @@ export interface IslePart {
 export type IsleKit = Record<string, IslePart>;
 
 export const SMALL: Pick<IslePart, 'lods' | 'farM'> = { lods: [130, 420], farM: 1500 };
-export const HOUSE: Pick<IslePart, 'lods' | 'farM'> = { lods: [215, 820], farM: 9000 };
+export const HOUSE: Pick<IslePart, 'lods' | 'farM'> = { lods: [180, 700], farM: 9000 };
 export const LARGE: Pick<IslePart, 'lods' | 'farM'> = { lods: [700, 2600], farM: 26000 };
 
 export const WHITE = skin(M.plaster, 0xf0ede4);

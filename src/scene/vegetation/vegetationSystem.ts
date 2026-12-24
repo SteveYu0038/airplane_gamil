@@ -32,7 +32,7 @@ import { isInPortYard } from '../portLayout';
 import { cliffFoot, grassCover, marbleWeight, mountainCover, tdNoise } from '../mountainRules';
 import { fieldTrees } from '../fieldGrid';
 import { FarTreeChunks } from './farChunks';
-import { NEAR_STEP_M, nearTileHeights, nearTileMask, nearTileOf } from './nearTiles';
+import { fillNear, NEAR_STEP_M, NearList } from './nearList';
 import { SatelliteVegMask } from './satelliteVegMask';
 import { keepShadeAlpha, registerShade, SHADE_ORDER, SHADE_OUTPUT } from '../atmosphere/shadeUnion';
 import { sunState } from '../atmosphere/sunState';
@@ -97,8 +97,6 @@ const CAND_PER_SIDE = CELL_M / CAND_M; // 24
 const SUB_M = 24;
 const SUB_N = CELL_M / SUB_M + 1; // 9×9 取樣
 const BLOCK = 64;
-/** 近景每棵樹數百個三角面，區塊尾端的空位也要算頂點；草地與停車場的樹稀疏，每格每種只有幾棵，用最小的區塊 */
-const NEAR_BLOCK = 4;
 const GEN_BUDGET_MS = 2.5;
 /** 植被在不透明物件之後繪製（透明物件 renderOrder 另行排序，不受影響） */
 export const VEGETATION_RENDER_ORDER = 1;
@@ -143,13 +141,6 @@ interface Cell {
   model: Uint8Array;
   rank: Float32Array;
   maskLevel: number;
-  near: number[][] | null;
-  /** 已放進近景緩衝的小塊（nearTiles.ts）；−1＝尚未判斷 */
-  nearMask: number;
-  /** 選到的小塊是否整塊都在近景範圍內（是的話，相機移動時不必重新挑選） */
-  nearWhole: boolean;
-  /** 各小塊樹根的高度範圍 */
-  tileY: Float32Array;
   /** 已放進遠景分塊 */
   mid: boolean;
   shade: number[] | null;
@@ -158,7 +149,7 @@ interface Cell {
   regen: boolean;
 }
 
-/** 固定容量的實例緩衝；以固定數量（block）為一塊配置給格子，用不到的位置縮放為 0 */
+/** 固定容量的實例緩衝；以固定數量（BLOCK）為一塊配置給格子，用不到的位置縮放為 0 */
 class InstancePool {
   readonly geo: THREE.InstancedBufferGeometry;
   private readonly aPos: THREE.InstancedBufferAttribute;
@@ -168,7 +159,7 @@ class InstancePool {
   private high = 0;
   private dirty = false;
 
-  constructor(base: THREE.BufferGeometry, readonly capacity: number, private readonly block = BLOCK) {
+  constructor(base: THREE.BufferGeometry, readonly capacity: number) {
     this.geo = new THREE.InstancedBufferGeometry();
     this.geo.index = base.index;
     for (const [name, attr] of Object.entries(base.attributes)) this.geo.setAttribute(name, attr);
@@ -179,17 +170,17 @@ class InstancePool {
     this.geo.setAttribute('iPos', this.aPos);
     this.geo.setAttribute('iAux', this.aAux);
     this.geo.instanceCount = 0;
-    const blocks = Math.floor(capacity / this.block);
+    const blocks = Math.floor(capacity / BLOCK);
     this.used = new Uint8Array(blocks);
     for (let b = blocks - 1; b >= 0; b--) this.free.push(b);
   }
 
   get count(): number {
-    return this.high * this.block;
+    return this.high * BLOCK;
   }
 
   alloc(n: number): number[] | null {
-    const need = Math.ceil(n / this.block);
+    const need = Math.ceil(n / BLOCK);
     if (need === 0) return [];
     if (need > this.free.length) return null;
     const out: number[] = [];
@@ -207,8 +198,8 @@ class InstancePool {
     for (const b of blocks) {
       this.used[b] = 0;
       this.insertFree(b);
-      const off = b * this.block * 4;
-      this.aPos.array.fill(0, off, off + this.block * 4);
+      const off = b * BLOCK * 4;
+      this.aPos.array.fill(0, off, off + BLOCK * 4);
     }
     while (this.high > 0 && !this.used[this.high - 1]) this.high--;
     this.dirty = true;
@@ -229,7 +220,7 @@ class InstancePool {
 
   /** 寫入第 i 個實例（i 為該格子區塊串列中的序號） */
   write(blocks: number[], i: number, x: number, y: number, z: number, s: number, a0: number, a1: number, a2: number, a3: number): void {
-    const slot = blocks[(i / this.block) | 0] * this.block + (i % this.block);
+    const slot = blocks[(i / BLOCK) | 0] * BLOCK + (i % BLOCK);
     const p = this.aPos.array as Float32Array;
     const a = this.aAux.array as Float32Array;
     const k = slot * 4;
@@ -246,8 +237,8 @@ class InstancePool {
   /** 把格子區塊中第 n 個之後的位置清空（縮放 0） */
   clearTail(blocks: number[], n: number): void {
     const p = this.aPos.array as Float32Array;
-    for (let i = n; i < blocks.length * this.block; i++) {
-      const slot = blocks[(i / this.block) | 0] * this.block + (i % this.block);
+    for (let i = n; i < blocks.length * BLOCK; i++) {
+      const slot = blocks[(i / BLOCK) | 0] * BLOCK + (i % BLOCK);
       p[slot * 4 + 3] = 0;
     }
     this.dirty = true;
@@ -684,11 +675,13 @@ export class VegetationSystem {
   private readonly shared = vegUniforms();
   private readonly midShared = vegUniforms();
   private readonly midExtra: Record<string, THREE.IUniform>;
-  private readonly nearPools: InstancePool[];
+  private readonly nearLists: NearList[];
   private readonly far: FarTreeChunks;
   private readonly nearMeshes: THREE.Mesh[] = [];
   /** 上次判斷近景範圍時的相機位置 */
+  /** 上次挑選近景樹時的相機位置；附近的樹有變動時設 nearDirty */
   private readonly nearAt = new THREE.Vector3(Infinity, 0, 0);
+  private nearDirty = true;
   private readonly shadePool: InstancePool;
   private readonly shadeFar = { value: SHADE_FAR_M };
   /** 指定位置的樹，以格子編號分組 */
@@ -728,13 +721,13 @@ export class VegetationSystem {
     this.group.name = 'Vegetation';
     this.group.userData.noFarShadow = true;
     this.models = buildTreeModels();
-    this.nearPools = this.models.map((m) => new InstancePool(m.geometry, nearCapacity, NEAR_BLOCK));
+    this.nearLists = this.models.map((m) => new NearList(m.geometry, nearCapacity));
     const leafUniform = { value: this.models.map((m) => new THREE.Vector3(m.foliage.r, m.foliage.g, m.foliage.b)) };
     this.foliageUniforms = { uFoliage: { value: null }, uFoliageN: { value: null }, uVegLeaf: leafUniform };
     const nearMat = nearMaterial(this.shared, this.foliageUniforms);
     this.materials.push(nearMat);
     this.models.forEach((_, s) => {
-      const mesh = new THREE.Mesh(this.nearPools[s].geo, nearMat);
+      const mesh = new THREE.Mesh(this.nearLists[s].geo, nearMat);
       mesh.name = `Vegetation_Near_${s}`;
       mesh.frustumCulled = false;
       // S5：樹葉片段著色器有 discard，Apple 等分塊式 GPU 無法提前剔除；排在地形與建築之後畫，
@@ -874,7 +867,8 @@ export class VegetationSystem {
   private clearAll(): void {
     this.cells.clear();
     this.heightQueue.clear();
-    for (const p of this.nearPools) p.clearAll();
+    fillNear(this.nearLists, [], this.nearAt, 0);
+    this.nearDirty = true;
     this.far.clear();
     this.shadePool.clearAll();
     this.anchor.set(Infinity, 0, Infinity);
@@ -905,7 +899,7 @@ export class VegetationSystem {
     return {
       cells: this.cells.size,
       pending,
-      nearInstances: this.nearPools.reduce((s, p) => s + p.count, 0),
+      nearInstances: this.nearLists.reduce((s, p) => s + p.count, 0),
       midInstances: this.far.count,
       genMsPerCell: Math.round(this.genMs * 100) / 100,
     };
@@ -998,7 +992,6 @@ export class VegetationSystem {
       if (c.state !== 'ready') continue;
       const dMin = Math.max(0, c.dist - CELL_M * 0.71);
       const dMax = c.dist + CELL_M * 0.71;
-      if (nearMoved || c.nearMask < 0) this.updateNear(c, nearM);
       const wantMid = dMax > nearM * 0.85 && dMin < farM;
       if (wantMid) {
         const keep = Math.min(1, Math.max(KEEP_MIN, Math.pow(keepRef / Math.max(dMin, 1), KEEP_EXP)));
@@ -1011,7 +1004,12 @@ export class VegetationSystem {
       else if (!wantShade && c.shade) this.releaseShade(c);
     }
 
-    for (const p of this.nearPools) p.flush();
+    if (nearM > 0 && (nearMoved || this.nearDirty)) {
+      this.nearDirty = false;
+      const near: Cell[] = [];
+      for (const c of this.cells.values()) if (c.state === 'ready' && this.isNear(c)) near.push(c);
+      fillNear(this.nearLists, near, { x: this.nearAt.x - this.anchor.x, y: this.nearAt.y, z: this.nearAt.z - this.anchor.z }, nearM + NEAR_STEP_M);
+    }
     this.far.flush();
     this.shadePool.flush();
   }
@@ -1041,10 +1039,6 @@ export class VegetationSystem {
       open: new Uint8Array(0),
       rank: new Float32Array(0),
       maskLevel: -1,
-      near: null,
-      nearMask: -1,
-      nearWhole: false,
-      tileY: new Float32Array(0),
       mid: false,
       shade: null,
       midLevel: -1,
@@ -1317,15 +1311,16 @@ export class VegetationSystem {
     c.rank = rank.slice(0, n);
     c.state = n > 0 ? 'ready' : 'empty';
     c.heightDirty = false;
-    this.measureTiles(c);
+    this.touchNear(c);
   }
 
-  private tileOf(c: Cell, i: number): number {
-    return nearTileOf(c.px[i] + this.anchor.x - c.cx * CELL_M, c.pz[i] + this.anchor.z - c.cz * CELL_M, CELL_M);
+  /** 格子是否可能有樹在近景範圍內（以水平距離判斷，陡坡上下的樹才不會漏掉） */
+  private isNear(c: Cell): boolean {
+    return Math.hypot((c.cx + 0.5) * CELL_M - this.nearAt.x, (c.cz + 0.5) * CELL_M - this.nearAt.z) < this.settings.nearM + NEAR_STEP_M + CELL_M * 0.71;
   }
 
-  private measureTiles(c: Cell): void {
-    c.tileY = nearTileHeights(c.n, (i) => this.tileOf(c, i), c.py);
+  private touchNear(c: Cell): void {
+    if (this.isNear(c)) this.nearDirty = true;
   }
 
   private refreshHeights(c: Cell): void {
@@ -1334,60 +1329,9 @@ export class VegetationSystem {
       const y = this.terrain.surfaceHeight(c.px[i] + this.anchor.x, c.pz[i] + this.anchor.z);
       if (y !== null) c.py[i] = y - 0.25 - (c.open[i] ? 0 : rootDrop(c.slope[i * 2], c.slope[i * 2 + 1], this.models[c.model[i]].height * c.scale[i]));
     }
-    this.measureTiles(c);
-    this.releaseNear(c); // 同一次 update 稍後依新高度重新放入
+    this.touchNear(c); // 同一次 update 稍後依新高度重新放入
     if (c.mid) this.fillMid(c, c.midLevel);
     this.releaseShade(c);
-  }
-
-  /** 相機附近的小塊放進近景緩衝；範圍沒變就不動 */
-  private updateNear(c: Cell, nearM: number): void {
-    const at = this.nearAt;
-    const mask = nearM > 0 ? nearTileMask(at.x, at.y, at.z, c.cx * CELL_M, c.cz * CELL_M, CELL_M, c.tileY, nearM + NEAR_STEP_M) : 0;
-    const reach = nearM + NEAR_STEP_M;
-    const inTile = (i: number): boolean => ((mask >> this.tileOf(c, i)) & 1) === 1;
-    const inReach = (i: number): boolean => (c.px[i] + this.anchor.x - at.x) ** 2 + (c.py[i] - at.y) ** 2 + (c.pz[i] + this.anchor.z - at.z) ** 2 < reach * reach;
-    let whole = true;
-    if (mask) for (let i = 0; i < c.n && whole; i++) whole = !inTile(i) || inReach(i);
-    if (mask === c.nearMask && (mask === 0 || (whole && c.nearWhole))) return;
-    this.releaseNear(c);
-    // 範圍邊緣的小塊逐棵挑選：近景模型每棵數百個三角面，範圍外的樹在著色器裡縮成一點，放進來只是白算
-    if (mask === 0 || this.fillNear(c, (i) => inTile(i) && inReach(i))) {
-      c.nearMask = mask;
-      c.nearWhole = whole;
-    }
-  }
-
-  private fillNear(c: Cell, inside: (i: number) => boolean): boolean {
-    const counts = new Array(MODEL_COUNT).fill(0);
-    for (let i = 0; i < c.n; i++) if (inside(i)) counts[c.model[i]]++;
-    const blocks: number[][] = [];
-    for (let s = 0; s < MODEL_COUNT; s++) {
-      const b = this.nearPools[s].alloc(counts[s]);
-      if (!b) {
-        // 緩衝已滿：放棄這格的近景（遠景仍顯示），下一幀再試
-        blocks.forEach((bb, ss) => this.nearPools[ss].release(bb));
-        return false;
-      }
-      blocks.push(b);
-    }
-    const idx = new Array(MODEL_COUNT).fill(0);
-    for (let i = 0; i < c.n; i++) {
-      if (!inside(i)) continue;
-      const s = c.model[i];
-      const a = i * 4;
-      this.nearPools[s].write(blocks[s], idx[s]++, c.px[i], c.py[i], c.pz[i], c.scale[i], c.aux[a], c.aux[a + 1], c.aux[a + 2], c.aux[a + 3]);
-    }
-    for (let s = 0; s < MODEL_COUNT; s++) this.nearPools[s].clearTail(blocks[s], idx[s]);
-    c.near = blocks;
-    return true;
-  }
-
-  private releaseNear(c: Cell): void {
-    c.nearMask = -1;
-    if (!c.near) return;
-    c.near.forEach((b, s) => this.nearPools[s].release(b));
-    c.near = null;
   }
 
   private fillMid(c: Cell, level: number): void {
@@ -1426,14 +1370,14 @@ export class VegetationSystem {
 
   private releaseCell(c: Cell): void {
     this.releaseShade(c);
-    this.releaseNear(c);
+    this.touchNear(c);
     this.releaseMid(c);
     c.state = 'new';
     c.retryAt = 0;
   }
 
   dispose(): void {
-    for (const p of this.nearPools) p.dispose();
+    for (const l of this.nearLists) l.dispose();
     this.far.clear();
     this.shadePool.dispose();
     for (const m of this.materials) m.dispose();
