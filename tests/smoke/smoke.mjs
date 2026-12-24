@@ -32,6 +32,13 @@ const MIN_AIRSPEED_KT = 10;
  */
 const UI_TIMEOUT_MS = 20_000;
 
+/**
+ * 等待無線電通話的上限（ms）。
+ * 塔台要等本機請求播完（約 4 秒通話時間）才回答，而每幀最多推進 5 秒，因此按下按鍵後要到第 2～3 幀才出現字幕；
+ * CI 單幀可達 7 秒，加上可能正在播放其他航機的通話，以 6 幀估算。
+ */
+const RADIO_TIMEOUT_MS = 6 * 7_000;
+
 /** 執行範圍：all＝全部、game＝遊戲流程、bench＝後處理與效能基準（各自獨立的頁面） */
 const PART = process.env.SMOKE_PART ?? 'all';
 if (!['all', 'game', 'bench'].includes(PART)) throw new Error(`SMOKE_PART 只能是 all、game 或 bench，目前為 ${PART}`);
@@ -369,7 +376,7 @@ try {
     .catch(() => false);
   await page.keyboard.press('Digit1');
   const towerShown = await page
-    .waitForSelector('[data-testid="guidance-subtitles"] [data-channel="tower"]', { timeout: 15_000 })
+    .waitForSelector('[data-testid="guidance-subtitles"] [data-channel="tower"]', { timeout: RADIO_TIMEOUT_MS })
     .then(() => true)
     .catch(() => false);
   const towerText = towerShown
@@ -377,12 +384,12 @@ try {
     : null;
   // 塔台許可後出現複誦選項；按 1 由本機複誦
   const readbackShown = await page
-    .waitForSelector('[data-testid="radio-readback"]', { timeout: 15_000 })
+    .waitForSelector('[data-testid="radio-readback"]', { timeout: RADIO_TIMEOUT_MS })
     .then(() => true)
     .catch(() => false);
   await page.keyboard.press('Digit1');
   const readbackDone = await page
-    .waitForSelector('[data-testid="radio-readback"]', { state: 'detached', timeout: 15_000 })
+    .waitForSelector('[data-testid="radio-readback"]', { state: 'detached', timeout: RADIO_TIMEOUT_MS })
     .then(() => true)
     .catch(() => false);
   if (nextStepShown && menuShown && towerShown && readbackShown && readbackDone) {
@@ -736,11 +743,13 @@ try {
       .catch(() => 0);
     if (roadState === 'on' && meshes > 0) pass(`道路：已啟用，網格 ${meshes} 個`);
     else fail(`道路異常：狀態 ${roadState}、網格 ${meshes}`);
+    // 橋梁排在路面之後分幀建立；CI 單幀可達 7 秒，以 12 幀估算
+    const bridgeStart = Date.now();
     const bridges = await page
-      .waitForFunction(() => Number(document.body.dataset.bridges ?? 0) > 0, null, { timeout: 60_000, polling: 500 })
+      .waitForFunction(() => Number(document.body.dataset.bridges ?? 0) > 0, null, { timeout: 12 * 7_000, polling: 500 })
       .then(() => page.evaluate(() => Number(document.body.dataset.bridges)))
       .catch(() => 0);
-    if (bridges > 0) pass(`橋梁與高架：已建立 ${bridges} 格`);
+    if (bridges > 0) pass(`橋梁與高架：已建立 ${bridges} 格（等待 ${Math.round((Date.now() - bridgeStart) / 1000)} 秒）`);
     else fail('橋梁與高架未建立');
   }
 

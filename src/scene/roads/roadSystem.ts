@@ -18,12 +18,14 @@ import { DETAIL_NOISE_GLSL } from '../terrainDetail';
 import { useWaterSkyLight } from '../atmosphere/skyLight';
 import type { TreeObstacles } from '../vegetation/vegetationSystem';
 import { BridgeSystem } from './bridgeSystem';
+import { CarriagewayFinder, EDGE_LEFT_M, EDGE_U, laneCount, leftHalf } from './carriageway';
 import { LAMP_WARM_GLSL, LAMP_WHITE_GLSL, LANE_LAMPS_M, RoadLampSystem } from './roadLampSystem';
 import { BenchPlanner, STREAM_MAX, steepWater } from './roadBench';
 import { LAMP_AT_GLSL } from './roadLamps';
 import { DARK_LIT, DARK_SPARSE, DarkGrid, JUNCTION_LAMP_M, SPARSE_EVERY, SPARSE_PHASE, hasLamps, lampWhite, roadDark } from './roadLight';
 import { deckProfile, lineDistances } from './bridgeMesh';
 import { JunctionPlanner, TRIMS } from './roadJunctions';
+import { TrafficSystem } from './trafficSystem';
 import { RING_OFFSET_M } from '../../sim/airfield';
 import { airfieldTiles, loadRoadManifest, loadRoadTile, tileWaterMask, type RoadManifest } from './roadData';
 import type { WorldRect } from '../../sim/terrainData';
@@ -61,11 +63,13 @@ export interface RoadSettings {
   bridgesM: number;
   /** 夜間逐盞路燈的顯示距離（m）；更遠處由路面著色器畫成連續的光帶。0 = 只有光帶，也不畫燈桿 */
   lampsM: number;
+  /** 行駛車輛的顯示距離（m）；夜間車燈最遠到 lampsM。0 = 沒有車流 */
+  trafficM: number;
 }
 
-export const ROADS_OFF: Readonly<RoadSettings> = { enabled: false, nearM: 0, farM: 0, bridgesM: 0, lampsM: 0 };
+export const ROADS_OFF: Readonly<RoadSettings> = { enabled: false, nearM: 0, farM: 0, bridgesM: 0, lampsM: 0, trafficM: 0 };
 /** 軟體繪製（煙霧測試）：縮小範圍 */
-export const ROADS_SOFTWARE_GL: Readonly<RoadSettings> = { enabled: true, nearM: 1500, farM: 4000, bridgesM: 2000, lampsM: 2000 };
+export const ROADS_SOFTWARE_GL: Readonly<RoadSettings> = { enabled: true, nearM: 1500, farM: 4000, bridgesM: 2000, lampsM: 2000, trafficM: 900 };
 
 export interface RoadStats {
   tilesLoaded: number;
@@ -77,6 +81,9 @@ export interface RoadStats {
   /** 已建立的路燈盞數、目前顯示的燈桿數 */
   lamps: number;
   lampPoles: number;
+  /** 已安排的車輛數、目前以實體模型顯示的數量 */
+  cars: number;
+  carModels: number;
   /** 累計建置耗時（ms） */
   buildMs: number;
 }
@@ -100,6 +107,8 @@ interface TileState {
   status: 'idle' | 'loading' | 'planning' | 'ready' | 'error';
   data: RoadTile | null;
   junctions: JunctionPlanner | null;
+  /** 中央分隔道路的判斷 */
+  ways: CarriagewayFinder | null;
   /** 夜間道路的明暗分區 */
   dark: DarkGrid | null;
   /** 坡地道路的路基 */
@@ -127,7 +136,7 @@ interface BuildJob {
   banks: number[][];
   road: RibbonSink;
   water: RibbonSink;
-  /** 路面每個頂點的標線範圍：起點側 3 個、終點側 3 個（補到 8 個位元組），與全長 */
+  /** 路面每個頂點 8 個位元組：起點側的標線範圍 3 個、單向車道數、終點側的標線範圍 3 個、左緣位置（255＝路面半寬）；另有全長 */
   trims: number[];
   totals: number[];
 }
@@ -152,6 +161,7 @@ const MAX_CONCURRENT_LOADS = 2;
 const BUILD_BUDGET_MS = 2;
 const BRIDGE_BUDGET_MS = 1;
 const LAMP_BUDGET_MS = 1;
+const TRAFFIC_BUDGET_MS = 1;
 const REBUILD_MIN_INTERVAL_S = 4;
 
 const _cam = new THREE.Vector3();
@@ -194,8 +204,8 @@ function createRoadMaterial(uniforms: RoadUniforms): THREE.MeshStandardMaterial 
   });
   const v = COMMON_VERTEX('0.18 + vCamDist * 0.0007');
   const marks = {
-    head: '\nattribute vec4 aTrimA;\nattribute vec4 aTrimB;\nattribute float aTotal;\nvarying vec4 vTrimA;\nvarying vec3 vTrimB;',
-    body: '\nvTrimA = vec4(aTrimA.xyz, aTotal);\nvTrimB = aTrimB.xyz;',
+    head: '\nattribute vec4 aTrimA;\nattribute vec4 aTrimB;\nattribute float aTotal;\nvarying vec4 vTrimA;\nvarying vec4 vTrimB;\nvarying float vLeft;',
+    body: '\nvTrimA = vec4(aTrimA.xyz, aTotal);\nvTrimB = vec4(aTrimB.xyz, aTrimA.w);\nvLeft = aTotal > 0.0 ? aTrimB.w / 255.0 : 1.0;',
   };
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uNearM = uniforms.uNearM;
@@ -219,7 +229,8 @@ function createRoadMaterial(uniforms: RoadUniforms): THREE.MeshStandardMaterial 
         varying vec2 vKindW;
         varying float vCamDist;
         varying vec4 vTrimA; // 起點側不畫標線的長度（左、中、右）與全長（公尺）
-        varying vec3 vTrimB; // 終點側
+        varying vec4 vTrimB; // 終點側；w＝單向路面的車道數，0 為雙向
+        varying float vLeft; // 左緣的位置（u），小於 1 時左側與對向路面切齊
         // 標線在路口與匯入處中斷
         float rdShow(float a, float b, float v, float fw) {
           float s = a > 0.5 ? smoothstep(a - fw, a + fw, v) : 1.0;
@@ -268,16 +279,22 @@ function createRoadMaterial(uniforms: RoadUniforms): THREE.MeshStandardMaterial 
           float edgeVis = u < 0.0 ? rdShow(vTrimA.x, vTrimB.x, v, fwV) : rdShow(vTrimA.z, vTrimB.z, v, fwV);
           float markVis = rdShow(vTrimA.y, vTrimB.y, v, fwV);
           vec3 white = vec3(0.62);
+          float lanes = floor(vTrimB.w + 0.5);
+          // 左右路面邊線之間等分車道；左側邊線沿著中央分隔帶
+          float edgeL = min(${EDGE_U.toFixed(2)}, vLeft - ${EDGE_LEFT_M.toFixed(2)} / rdLampAt(kind).x);
           if (kind < 4.5) {
-            col = mix(col, white, rdLine(au, 0.88, 0.025) * edgeVis);
+            col = mix(col, white, max(rdLine(u, -${EDGE_U.toFixed(2)}, 0.025), rdLine(u, edgeL, 0.025)) * edgeVis);
           }
-          if (kind < 2.5) {
-            // 雙向分隔的快速道路：OSM 每個方向一條，畫車道虛線
-            col = mix(col, white, rdLine(au, 0.31, 0.02) * rdDash(v, 12.0, 0.35) * markVis);
+          if (kind < 5.5 && lanes > 0.5) {
+            // 單一行車方向：車道線為白虛線，線段 4 m、間距 6 m
+            float lane = rdLine(u, mix(edgeL, -${EDGE_U.toFixed(2)}, 1.0 / lanes), 0.02) * step(1.5, lanes) + rdLine(u, mix(edgeL, -${EDGE_U.toFixed(2)}, 2.0 / lanes), 0.02) * step(2.5, lanes);
+            col = mix(col, white, lane * rdDash(v, 10.0, 0.4) * markVis);
           } else if (kind < 3.5) {
+            // 分向限制線：雙黃實線
             col = mix(col, vec3(0.62, 0.45, 0.05), rdLine(au, 0.025, 0.02) * markVis);
           } else if (kind < 5.5) {
-            col = mix(col, white, rdLine(u, 0.0, 0.03) * rdDash(v, 10.0, 0.4) * markVis);
+            // 行車分向線：黃虛線，線段 4 m、間距 6 m
+            col = mix(col, vec3(0.62, 0.45, 0.05), rdLine(u, 0.0, 0.03) * rdDash(v, 10.0, 0.4) * markVis);
           } else if (kind > 9.5 && kind < 11.5) {
             // 兩條鋼軌與枕木
             float rails = max(rdLine(u, -0.28, 0.035), rdLine(u, 0.28, 0.035));
@@ -288,7 +305,7 @@ function createRoadMaterial(uniforms: RoadUniforms): THREE.MeshStandardMaterial 
           diffuseColor.rgb = col;
           // 邊緣反鋸齒、依層級淡出
           float aaU = fwidth(u) * 1.5 + 1e-4;
-          float edge = 1.0 - smoothstep(1.0 - aaU, 1.0, au);
+          float edge = 1.0 - smoothstep(1.0 - aaU, 1.0, max(au, u + 1.0 - vLeft));
           float limit = (kind > 5.5 && kind < 7.5) ? uNearM : (kind > 3.5 && kind < 5.5) ? uMidM : uFarM;
           float fade = 1.0 - smoothstep(limit * 0.75, limit, vCamDist);
           diffuseColor.a = edge * fade * 0.95;
@@ -297,7 +314,7 @@ function createRoadMaterial(uniforms: RoadUniforms): THREE.MeshStandardMaterial 
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
-        // V9 路燈：沿路每 30 m（國道、快速道路 40 m）一盞，位置與 roadLamps.ts 的燈桿一致：國道與快速道路在右側，其餘左右交錯。
+        // V9 路燈：沿路每 30 m（國道、快速道路 40 m）一盞，位置與 roadLamps.ts 的燈桿一致：單向路面在右側，其餘左右交錯。
         // 市區全線設燈，相鄰燈具的照明範圍重疊；最暗處約為平均的一半（設計規範的下限：快速道路 1：3、其他市區道路 1：4）。
         // 農地每四盞亮一盞，山區不設燈，路口與匯入處各有一盞（分區見 roadLight.ts）。
         // 亮度依路面反照率決定：瀝青暗、標線亮。解析不到單盞時改為平均亮度；比逐盞光點更遠的地方
@@ -309,6 +326,7 @@ function createRoadMaterial(uniforms: RoadUniforms): THREE.MeshStandardMaterial 
             float full = 1.0 - smoothstep(${(DARK_LIT - 0.06).toFixed(2)}, ${(DARK_LIT + 0.06).toFixed(2)}, dark);
             float sparse = (1.0 - full) * (1.0 - smoothstep(${(DARK_SPARSE - 0.06).toFixed(2)}, ${(DARK_SPARSE + 0.06).toFixed(2)}, dark));
             bool big = kindN < 2.5;
+            bool rightOnly = big || vTrimB.w > 0.5; // 單向路面只在右側設燈
             float period = big ? 40.0 : 30.0;
             float along = vRoadUv.y;
             float ph = along / period;
@@ -316,14 +334,14 @@ function createRoadMaterial(uniforms: RoadUniforms): THREE.MeshStandardMaterial 
             vec2 at = rdLampAt(kindN);
             float right = -vRoadUv.x * at.x; // 離中心線的距離，行進方向右側為正
             float da = (fract(ph) - 0.5) * period;
-            float side = big || mod(floor(ph), 2.0) < 0.5 ? at.y : -at.y;
-            float next = big ? side : -side;
+            float side = rightOnly || mod(floor(ph), 2.0) < 0.5 ? at.y : -at.y;
+            float next = rightOnly ? side : -side;
             float pools = rdPool(vec2(da, right - side), big) + rdPool(vec2(period - abs(da), right - next), big);
             float lit = full * mix(0.14 + (big ? 0.95 : 1.15) * pools, 0.77, smoothstep(0.05, 0.30, fwPh));
             if (full < 0.999) {
               float span = period * ${SPARSE_EVERY.toFixed(1)};
               float phS = (along - period * ${(SPARSE_PHASE + 0.5).toFixed(1)}) / span + 0.5;
-              float sideS = big || mod(floor(phS), 2.0) < 0.5 ? at.y : -at.y;
+              float sideS = rightOnly || mod(floor(phS), 2.0) < 0.5 ? at.y : -at.y;
               lit += sparse * mix(rdPool(vec2((fract(phS) - 0.5) * span, right - sideS), big), (big ? 22.6 : 17.5) / span, smoothstep(0.05, 0.30, fwPh * 0.25));
               float ja = vTrimA.y > 0.5 ? along - vTrimA.y - ${JUNCTION_LAMP_M.toFixed(1)} : 1e3;
               float jb = vTrimB.y > 0.5 ? vTrimA.w - along - vTrimB.y - ${JUNCTION_LAMP_M.toFixed(1)} : 1e3;
@@ -577,6 +595,7 @@ export class RoadSystem implements TreeObstacles {
   private readonly waterMat: THREE.MeshStandardMaterial;
   private readonly bridges: BridgeSystem;
   private readonly lamps: RoadLampSystem;
+  private readonly traffic: TrafficSystem;
   private disposed = false;
 
   constructor(private readonly terrain: TerrainStreamer) {
@@ -585,10 +604,12 @@ export class RoadSystem implements TreeObstacles {
     this.waterMat = createWaterMaterial(this.uniforms);
     this.bridges = new BridgeSystem((x, z) => this.groundAt(x, z));
     this.lamps = new RoadLampSystem((x, z) => this.groundAt(x, z));
-    this.group.add(this.bridges.group, this.lamps.group);
+    this.traffic = new TrafficSystem((x, z) => this.groundAt(x, z));
+    this.group.add(this.bridges.group, this.lamps.group, this.traffic.group);
     terrain.onSurfaceChanged((r) => {
       this.bridges.markDirty(r);
       this.lamps.markDirty(r);
+      this.traffic.markDirty(r);
       for (const t of this.tiles.values()) {
         if (r.maxX < t.rect.minX || r.minX > t.rect.maxX || r.maxZ < t.rect.minZ || r.minZ > t.rect.maxZ) continue;
         t.bench?.reset(r);
@@ -627,6 +648,7 @@ export class RoadSystem implements TreeObstacles {
     this.uniforms.uLampM.value = settings.lampsM;
     this.bridges.setDistance(settings.enabled ? settings.bridgesM : 0);
     this.lamps.setDistance(settings.enabled ? settings.lampsM : 0);
+    this.traffic.setDistance(settings.enabled ? settings.trafficM : 0, settings.lampsM);
     this.scanTimer = 0;
   }
 
@@ -645,7 +667,8 @@ export class RoadSystem implements TreeObstacles {
     }
     const b = this.bridges.getStats();
     const l = this.lamps.getStats();
-    return { tilesLoaded: loaded, meshes, pendingBuilds: planning + this.jobs.length + b.pending + l.pending, bridgeCells: b.cells, bridgeTriangles: b.triangles, lamps: l.lamps, lampPoles: l.poles, buildMs: Math.round(this.buildMs) };
+    const c = this.traffic.getStats();
+    return { tilesLoaded: loaded, meshes, pendingBuilds: planning + this.jobs.length + b.pending + l.pending + c.pending, bridgeCells: b.cells, bridgeTriangles: b.triangles, lamps: l.lamps, lampPoles: l.poles, cars: c.cars, carModels: c.near, buildMs: Math.round(this.buildMs) };
   }
 
   private tileAt(x: number, z: number): TileState | undefined {
@@ -691,6 +714,8 @@ export class RoadSystem implements TreeObstacles {
     this.bridges.update(cam, dt, Math.max(BRIDGE_BUDGET_MS, frameMs * 0.03));
     // 路燈排在路面與橋梁之後，載入期間不增加每幀的工作量
     this.lamps.update(cam, dt, this.jobs.length ? 0 : Math.max(LAMP_BUDGET_MS, frameMs * 0.03));
+    // 車流最後：路燈排好後才計算行車路線
+    this.traffic.update(cam, dt, this.jobs.length || this.lamps.getStats().pending ? 0 : Math.max(TRAFFIC_BUDGET_MS, frameMs * 0.03));
   }
 
   private loadManifest(): void {
@@ -719,6 +744,7 @@ export class RoadSystem implements TreeObstacles {
           status: 'idle',
           data: null,
           junctions: null,
+          ways: null,
           dark: null,
           bench: null,
           meshes: { a: null, b: null, c: null },
@@ -750,6 +776,7 @@ export class RoadSystem implements TreeObstacles {
         t.dark = new DarkGrid(t.rect);
         t.bench = new BenchPlanner(t.rect, (x, z) => this.groundAt(x, z));
         t.junctions = new JunctionPlanner(data.lines);
+        t.ways = new CarriagewayFinder(data.lines);
         t.status = 'planning';
         // 機場場站與主機場平台不鋪路：分塊 6 km 內有機場才逐點檢查（省下大部分呼叫）
         t.nearAirport = rectDistance(t.rect, 0, RUNWAY_CONFIG.centerZ) < 6000 || getAirports().some((a) => rectDistance(t.rect, a.x, a.z) < 6000);
@@ -771,11 +798,13 @@ export class RoadSystem implements TreeObstacles {
         if (t.status === 'ready' || t.status === 'planning') {
           t.data = null;
           t.junctions = null;
+          t.ways = null;
           t.dark = null;
           t.bench = null;
           t.status = 'idle';
           this.bridges.removeTile(t.key);
           this.lamps.removeTile(t.key);
+          this.traffic.removeTile(t.key);
         }
         continue;
       }
@@ -824,9 +853,10 @@ export class RoadSystem implements TreeObstacles {
 
   /** 剛下載的分塊：分幀算出節點銜接後才開始鋪路與建橋；全部完成回傳 true */
   private planTiles(late: () => boolean): boolean {
-    for (const t of this.tiles.values()) {
-      if (t.status !== 'planning') continue;
-      if (!t.junctions!.step(late)) return false;
+    const planning = [...this.tiles.values()].filter((t) => t.status === 'planning');
+    if (planning.length > 1) planning.sort((a, b) => rectDistance(a.rect, _cam.x, _cam.z) - rectDistance(b.rect, _cam.x, _cam.z));
+    for (const t of planning) {
+      if (!t.ways!.step(late) || !t.junctions!.step(late)) return false;
       const { lines } = t.data!;
       t.status = 'ready';
       this.scanTimer = 0;
@@ -834,6 +864,8 @@ export class RoadSystem implements TreeObstacles {
       const skip = this.skipOf(t).road;
       this.bridges.addTile(t.key, t.rect, t.data!, approaches.map((i) => lines[i]), t.bench!, skip);
       this.lamps.addTile(t.key, t.rect, lines, trims, t.dark!, skip, t.bench!);
+      const planner = t.junctions!;
+      this.traffic.addTile(t.key, t.rect, lines, (id, atEnd) => planner.onward(id, atEnd), t.dark!, skip, t.bench!);
     }
     return true;
   }
@@ -900,9 +932,13 @@ export class RoadSystem implements TreeObstacles {
       if (style.group !== 'water' && job.tier !== 'c') {
         const d = lineDistances(ln.pts);
         const o = id * TRIMS;
+        const lanes = laneCount(ln);
+        const bench = ln.bridge ? null : job.tile.bench!.of(ln);
         for (let i = job.totals.length; i < job.road.pos.length / 3; i++) {
+          const s = job.road.uv[i * 2 + 1];
+          const half = (bench?.width(s) ?? style.widthM) * 0.5;
           job.totals.push(d[d.length - 1]);
-          job.trims.push(trims[o], trims[o + 1], trims[o + 2], 0, trims[o + 3], trims[o + 4], trims[o + 5], 0);
+          job.trims.push(trims[o], trims[o + 1], trims[o + 2], lanes, trims[o + 3], trims[o + 4], trims[o + 5], Math.round((leftHalf(ln, s, half) / half) * 255));
         }
       }
       if ((job.line & 15) === 0 && performance.now() - t0 > budgetMs) return false;
@@ -1006,6 +1042,7 @@ export class RoadSystem implements TreeObstacles {
     for (const t of this.tiles.values()) for (const tier of TIERS) this.release(t, tier);
     this.bridges.dispose();
     this.lamps.dispose();
+    this.traffic.dispose();
     this.roadMat.dispose();
     this.waterMat.dispose();
   }
