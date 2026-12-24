@@ -1,7 +1,7 @@
 import { GR_TOWN, type P2 } from '../../../../sim/isles/sites';
 import { CYPRESS, OLIVE } from '../../isleFlora';
 import { Species } from '../../../vegetation/vegetationRules';
-import { arc, DEG, facing, Line, polar, type Town } from '../town';
+import { arc, DEG, facing, GROUND, Line, polar, type Town } from '../town';
 
 const HOUSES = { gr_house: 0.9, gr_house2: 0.95, gr_house3: 0.55, gr_vault: 0.9 };
 const DOOR = [0xffffff, 0xf6efe0, 0xf3e3cf, 0xf0d6c4, 0xe8ecf0];
@@ -22,6 +22,9 @@ export function* planGR(t: Town): Generator<void> {
   // 等高線街道：上下兩條相距 22 m、落差約 10 m
   const spans: P2[] = [[-15, 14], [-17, 15], [-19, 16], [-18, 18], [-20, 18], [-18, 16], [-17, 17], [-19, 15], [-16, 14], [-14, 15]];
   const terraces = spans.map(([a, b], k) => t.street(arc(c, 790 + k * 22, a, b, 9), 3, { curve: false }));
+  // 街道之間鋪上淺色石板與踏腳小徑，範圍跟著每層街道的兩端
+  const rim = (k: 0 | 1): P2[] => spans.map((v, i) => polar(c, v[k] + (k ? -0.6 : 0.6), 790 + i * 22));
+  t.zone(GROUND.yard, [...rim(0), ...rim(1).reverse()], 0);
   const crest = t.street(arc(c, 1016, -21, 24, 9), 5, { curve: false });
   const back = t.street(arc(c, 1052, -15, 12, 9), 4, { curve: false });
   yield;
@@ -32,7 +35,9 @@ export function* planGR(t: Town): Generator<void> {
   t.near('gr_dome', dx, dz - 14, 0, 30, { step: 4 });
   t.row(terraces[0], 3, { mix: { gr_taverna: 1, gr_house2: 0.8, gr_house3: 0.6 }, side: 1, back: true, setback: 0.4, gap: [0.6, 3], step: 6, bury: 2.8, floor: 1.4, tints: DOOR });
   terraces.forEach((l, k) => {
-    t.row(l, 3, { mix: HOUSES, side: -1, setback: 0.5, gap: [0.2, 2.2], run: [3, 7], breakM: 8, step: 7, bury: 3.3, tints: DOOR, floor: 1.4 });
+    t.row(l, 3, { mix: HOUSES, side: -1, setback: 0.5, gap: [0.1, 1.2], run: [5, 11], breakM: 5, step: 7, bury: 3.3, tints: DOOR, floor: 1.4 });
+    // 下坡側：正面朝海，後半埋進坡裡
+    t.row(l, 3, { mix: HOUSES, side: 1, back: true, setback: 0.4, gap: [0.1, 1.6], run: [4, 9], breakM: 9, step: 7, bury: 3.3, tints: DOOR, floor: 1.4 });
     t.fenceAlong(l, 1.95, 'wall', 0.9, 0.4, 'white', { min: 5 });
     t.lamps(l, 3, 46);
     if (k % 2) t.along(l, 'planter', 23, 1.9, { alternate: false });

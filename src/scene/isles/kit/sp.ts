@@ -10,8 +10,12 @@ const POLE = skin(M.timber, 0x7d6448);
 const PALE = skin(M.plank, 0xa8916d);
 const SCREEN = skin(M.shoji, 0x6b5238, { param: 5 });
 
+/** 圓柱的邊數 */
+const legs = (b: Build): number => [6, 4, 3][b.lod];
+
 function piles(b: Build, w: number, d: number, nx: number, nz: number, top: number): void {
-  for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) b.lathe(-w / 2 + (w * i) / Math.max(1, nx - 1), -d / 2 + (d * j) / Math.max(1, nz - 1), [[0.17, -6], [0.15, top]], b.lod ? 4 : 7, DARKWOOD);
+  if (b.lod === 2) [nx, nz] = [2, 2];
+  for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) b.lathe(-w / 2 + (w * i) / Math.max(1, nx - 1), -d / 2 + (d * j) / Math.max(1, nz - 1), [[0.17, -6], [0.15, top]], [7, 4, 3][b.lod], DARKWOOD);
 }
 
 /** 水上屋：樁柱平台、草編牆、高聳茅草頂、戶外露台與下水梯 */
@@ -88,7 +92,8 @@ export const SP_KIT: IsleKit = {
   sp_hut: {
     ...HOUSE, house: true, w: 8, d: 9,
     draw: (b) => {
-      for (const x of [-2.6, 2.6]) for (const z of [-2.8, 0, 2.8]) b.lathe(x, z, [[0.2, -2], [0.17, 1.1]], 6, POLE);
+      if (b.lod === 2) b.box(0, 0, 5.4, 6, -2, 1.1, DARKWOOD, { top: null });
+      else for (const x of [-2.6, 2.6]) for (const z of [-2.8, 0, 2.8]) b.lathe(x, z, [[0.2, -2], [0.17, 1.1]], legs(b), POLE);
       b.box(0, 0.5, 6.4, 7.4, 1.1, 1.32, PALE, { bottom: DARKWOOD });
       b.walls(0, -0.6, 5.6, 4.8, 1.32, 3.5, BAMBOO, [[{ u: 2.8, w: 1.1, y0: 1.34, y1: 3.2, fill: DARK, deep: 0.2 }, ...[1, 4.6].map((u): Opening => ({ u, w: 1, y0: 2, y1: 3, fill: SCREEN }))], spread(1, 4.8, { w: 1.6, y0: 2, y1: 3, fill: SCREEN }), spread(2, 5.6, { w: 1.1, y0: 2, y1: 3, fill: SCREEN }), spread(1, 4.8, { w: 1.6, y0: 2, y1: 3, fill: SCREEN })]);
       b.at(0, 0, 0, 90, () => b.gable(0, 0, 7.2, 5.6, 3.5, 6.9, PALM_NEW, { wall: BAMBOO, eave: 0.9, side: 0.7, thick: 0.35, bend: 0.2 }));
@@ -101,7 +106,7 @@ export const SP_KIT: IsleKit = {
     draw: (b) => {
       b.box(0, 0, 11.6, 8.8, -2, 0.5, skin(M.rubble, 0xb9ad96), { top: PALE });
       b.walls(0, -1, 9.6, 5.2, 0.5, 2.9, BAMBOO, [[{ u: 4.8, w: 1.3, y0: 0.52, y1: 2.5, fill: DARK, deep: 0.2 }, ...[1.5, 3.2, 6.4, 8.1].map((u): Opening => ({ u, w: 1.1, y0: 1.2, y1: 2.3, fill: SCREEN }))], spread(2, 5.2, { w: 1.2, y0: 1.2, y1: 2.3, fill: SCREEN }), spread(4, 9.6, { w: 1.1, y0: 1.2, y1: 2.3, fill: SCREEN }), spread(2, 5.2, { w: 1.2, y0: 1.2, y1: 2.3, fill: SCREEN })]);
-      for (let i = 0; i < 5; i++) b.lathe(-4.8 + i * 2.4, 3.7, [[0.17, 0.5], [0.15, 2.9]], 6, POLE);
+      for (let i = 0; i < 5; i++) b.lathe(-4.8 + i * 2.4, 3.7, [[0.17, 0.5], [0.15, 2.9]], legs(b), POLE);
       b.hip(0, 0, 9.8, 7.6, 2.9, 7.4, 3.6, PALM, { eave: 1.1, thick: 0.35, bend: 0.22, edge: shaded(PALM, 0.7) });
       b.gable(0, 0, 4.4, 0.9, 7.35, 8, shaded(PALM, 0.85), { eave: 0.15 });
       b.stairs(0, 2.2, 4.4, 5.2, 0.5, 0, skin(M.rubble, 0xb9ad96));
@@ -127,7 +132,7 @@ export const SP_KIT: IsleKit = {
     draw: (b) => {
       b.lathe(0, 0, [[4, -1.5], [4, 0.45]], b.seg(16), skin(M.rubble, 0xb9ad96));
       b.disc(0, 0, 0.45, 4, b.seg(16), PALE);
-      for (let k = 0; k < (b.lod === 2 ? 6 : 10); k++) { const a = (k / (b.lod === 2 ? 6 : 10)) * 6.2832; b.lathe(Math.sin(a) * 3.4, Math.cos(a) * 3.4, [[0.15, 0.4], [0.14, 2.9]], 6, POLE); }
+      for (let k = 0; k < [10, 8, 4][b.lod]; k++) { const a = (k / [10, 8, 4][b.lod]) * 6.2832; b.lathe(Math.sin(a) * 3.4, Math.cos(a) * 3.4, [[0.15, 0.4], [0.14, 2.9]], legs(b), POLE); }
       b.lathe(0, 0, [[4.7, 2.45], [4.6, 2.85], [2.6, 4.9], [0.9, 6.2], [0, 6.5]], b.seg(18), PALM);
       b.lathe(0, 0, [[0, 3.2], [4.7, 2.45]], b.seg(18), shaded(PALM, 0.45));
       if (b.lod < 2) b.lathe(0, 0, [[0.9, 0.45], [0.9, 1.15], [0, 1.15]], 10, PALE);
@@ -149,7 +154,7 @@ export const SP_KIT: IsleKit = {
   sp_canoe: { ...SMALL, farM: 2600, lods: [160, 520], w: 5, d: 9, draw: (b) => outrigger(b, false) },
   sp_canoe_sail: { ...HOUSE, farM: 5000, lods: [200, 700], w: 5, d: 9, draw: (b) => outrigger(b, true) },
   /** 火炬 */
-  sp_torch: { ...SMALL, w: 0.4, d: 0.4, lamps: [[0, 2.3, 0]], draw: (b) => { b.box(0, 0, 0.1, 0.1, -0.5, 2, POLE); b.lathe(0, 0, [[0.09, 1.95], [0.17, 2.3], [0, 2.3]], 7, BAMBOO); b.lathe(0, 0, [[0.08, 2.3], [0.11, 2.45], [0, 2.72]], 6, skin(M.lamp, 0xffc27a)); } },
+  sp_torch: { ...SMALL, w: 0.4, d: 0.4, lamps: [[0, 2.3, 0]], draw: (b) => { b.box(0, 0, 0.1, 0.1, -0.5, 2, POLE); b.lathe(0, 0, [[0.09, 1.95], [0.17, 2.3], [0, 2.3]], legs(b), BAMBOO); if (b.lod < 2) b.lathe(0, 0, [[0.08, 2.3], [0.11, 2.45], [0, 2.72]], b.lod ? 3 : 6, skin(M.lamp, 0xffc27a)); } },
   /** 沙灘躺椅與草傘 */
   sp_umbrella: {
     ...SMALL, farM: 1200, w: 3.4, d: 3,

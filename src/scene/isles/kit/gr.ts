@@ -43,8 +43,12 @@ function pergola(b: Build, x: number, z: number, w: number, d: number, y: number
 
 function bougainvillea(b: Build, x: number, z: number, h: number): void {
   if (b.lod === 2) return;
-  const n = b.seg(8);
-  b.lathe(x, z, [[0.5, -0.1], [0.85, h * 0.2], [0.9, h * 0.55], [0.62, h * 0.86], [0, h + 0.1]], n, skin(M.leaf, 0x4f7a38, { param: 1 }));
+  const n = b.seg(7);
+  const green = skin(M.leaf, 0x55803a);
+  // 綠葉底叢與沿牆攀高的花簇
+  b.lathe(x, z, [[0.4, -0.1], [0.7, h * 0.16], [0.6, h * 0.42], [0, h * 0.56]], n, green);
+  const blobs: ReadonlyArray<readonly [number, number, number, number, number]> = [[-0.45, 0.5, 0.05, 0.62, 0xc04488], [0.42, 0.62, -0.05, 0.6, 0xd15a9a], [-0.1, 0.86, -0.1, 0.66, 0xb43a7c], [0.75, 0.94, -0.2, 0.45, 0xcc5292]];
+  for (const [dx, k, dz, r, tint] of b.lod ? blobs.slice(0, 3) : blobs) b.lathe(x + dx, z + dz, [[0, h * k - r * 0.75], [r * 0.85, h * k - r * 0.3], [r, h * k + r * 0.15], [r * 0.6, h * k + r * 0.6], [0, h * k + r * 0.75]], n, skin(M.leaf, tint));
 }
 
 export const GR_KIT: IsleKit = {

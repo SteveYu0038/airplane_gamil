@@ -93,7 +93,9 @@ function hall(b: Build): void {
 /** 高腳屋：陡頂、前廊與樓梯；over＝建在水上 */
 function stilt(b: Build, w: number, d: number, wall: Skin, roof: Skin, over: boolean, wing = false): void {
   const y = over ? 1.6 : 2.2;
-  for (const x of [-w / 2 + 0.2, 0, w / 2 - 0.2]) for (const z of [-d / 2 + 0.2, 0, d / 2 - 0.2, d / 2 + 2.2]) b.lathe(x, z, [[0.17, over ? -6 : -2], [0.15, y]], b.lod ? 4 : 7, POST);
+  // 遠處只留四隻角柱
+  const far = b.lod === 2;
+  for (const x of far ? [-w / 2 + 0.2, w / 2 - 0.2] : [-w / 2 + 0.2, 0, w / 2 - 0.2]) for (const z of far ? [-d / 2 + 0.2, d / 2 + 2.2] : [-d / 2 + 0.2, 0, d / 2 - 0.2, d / 2 + 2.2]) b.lathe(x, z, [[0.17, over ? -6 : -2], [0.15, y]], b.lod ? 3 : 7, POST);
   b.box(0, 1.2, w + 0.5, d + 2.9, y, y + 0.2, TEAK2, { bottom: DARKWOOD });
   const f = y + 0.2;
   const win = (n: number, l: number): Opening[] => spread(n, l, { w: 0.9, y0: f + 0.9, y1: f + 2, fill: glass(0x6b4a30, PANES.four), shutter: TEAK2, trim: POST });

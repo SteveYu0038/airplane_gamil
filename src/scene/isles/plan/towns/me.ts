@@ -1,8 +1,8 @@
 import { ME_TOWN, type P2 } from '../../../../sim/isles/sites';
 import { Species } from '../../../vegetation/vegetationRules';
-import { facing, type Town } from '../town';
+import { facing, Line, type Town } from '../town';
 
-const HOMES = { me_house: 1, me_house2: 0.8, me_house3: 0.7, me_house4: 0.8, me_wind: 0.45 };
+const HOMES = { me_house: 0.85, me_house2: 0.8, me_house3: 0.7, me_house4: 0.8, me_wind: 0.45 };
 const BOATS = [0xe8dcc0, 0x7a5a3a, 0x35607c, 0xa8563a];
 const EARTH = [0xffffff, 0xf0dcc0, 0xe6c8a4, 0xf6ead6, 0xd9b890];
 
@@ -96,7 +96,15 @@ export function* planME(t: Town): Generator<void> {
     t.deck([[gx + x, 935], [gx + x, 976]], 3.4, 1.5, { bottom: -8 });
     for (const s of [-1, 1]) for (const z of [951, 967]) t.boat(t.any(['fishing', 'sailboat', 'sailboat']), gx + x + s * 4.6, z, 0, t.any(BOATS));
   }
-  t.along(quay, 'crates', 19, 5.4, { alternate: true });
+  // 碼頭貨棧與城外的商街
+  t.row(new Line([[gx - 126, 931], [gx + 126, 935]]), 8, { mix: { me_house: 0.7, me_house4: 1, me_house2: 0.6 }, side: -1, setback: 0, gap: [0.4, 2], run: [2, 4], breakM: 24, back: true, tints: EARTH });
+  const outer = [t.street([[gx - 150, 872], [gx - 60, 868], [gx - 6, 868]], 5), t.street([[gx + 6, 868], [gx + 70, 870], [gx + 170, 874]], 5)];
+  for (const l of outer) {
+    t.row(l, 5, { mix: { me_house: 0.8, me_house2: 0.8, me_house4: 0.9, me_house3: 0.6, me_wind: 0.2 }, setback: 0.8, gap: [0.2, 3], run: [2, 5], breakM: 11, tints: EARTH });
+    t.avenue(l, 17, 3.6, palm);
+    t.lamps(l, 5, 28, 'me_lamp');
+  }
+  t.along(quay, 'crates', 14, 5.4, { alternate: true });
   t.along(quay, 'me_jars', 23, 4.8, { alternate: true, from: 6 });
   t.fleet(['sailboat', 'fishing'], [gx, 1120], [220, 80], 9, () => t.between(-3, 3), BOATS, 3);
   t.lamps(coast, 9, 16, 'me_lamp');

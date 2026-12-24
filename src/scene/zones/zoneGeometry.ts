@@ -23,8 +23,9 @@ const APRON_M = 2.6;
 /** 種類代碼的上限，次序換算用 */
 const RANKS = 40;
 
-/** 建物鋪面畫在大範圍的底之上、球道與球場之下 */
-const rankOf = (kind: number): number => (kind === ZoneKind.apron ? 12.5 : kind);
+/** 建物鋪面畫在大範圍的底之上、球道與球場之下；聚落的院落與菜園在街緣與街面之下 */
+const RANK: Partial<Record<number, number>> = { [ZoneKind.apron]: 12.5, [ZoneKind.isleYard]: 26, [ZoneKind.isleLawn]: 26.5, [ZoneKind.isleGarden]: 26.5, [ZoneKind.isleTrack]: 27.5 };
+const rankOf = (kind: number): number => RANK[kind] ?? kind;
 
 export function orderOf(kind: number, areaM2: number): number {
   const small = 1 - Math.min(1, Math.log2(1 + areaM2) / 24);

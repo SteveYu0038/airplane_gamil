@@ -108,6 +108,8 @@ function flat(b: Build, pts: readonly P2[], y: number, m: Skin): void {
 const STEP = [6, 12, 25];
 
 function drawWall(b: Build, w: Strip, ground: Ground, m: Skin): void {
+  // 院落的矮籬在一公里外不到一個像素
+  if (b.lod === 2 && w.h < 2 && w.pts.length <= 4) return;
   const pts = dense(w.pts, STEP[b.lod]);
   const top = (p: P2): number => w.top ?? ground(p[0], p[1]) + w.h;
   extrude(b, pts, w.w, (p) => [ground(p[0], p[1]) - 0.8, top(p)], m, w.kind === 'hedge' ? m : shaded(m, 1));

@@ -78,8 +78,11 @@ export function* planJP(t: Town): Generator<void> {
     for (const s of [-1, 1]) for (const z of [966, 981]) t.boat(t.any(['fishing', 'fishing', 'rowboat']), x + s * 4.2, z, 0, t.any(BOATS));
   }
   const quay = new Line([[-738, 940], [-482, 940]]);
-  t.along(quay, 'crates', 23, 6, { alternate: true });
-  t.along(quay, 'nets', 41, 11, { from: 12 });
+  // 岸邊土藏與魚市
+  t.row(new Line([[-738, 953], [-482, 953]]), 8, { mix: { jp_kura: 1, jp_machiya3: 0.5, jp_machiya: 0.4 }, side: -1, setback: 0, gap: [0.6, 2], run: [2, 5], breakM: 22, back: true });
+  t.along(new Line([[-738, 955], [-482, 955]]), 'crane', 86, 0, { from: 42 });
+  t.along(quay, 'crates', 17, 11.5, { alternate: true });
+  t.along(quay, 'nets', 29, 13, { from: 12 });
   t.fleet(['fishing', 'sailboat', 'rowboat'], [-560, 1150], [180, 50], 8, () => t.between(-3, 3), BOATS, 2);
   yield;
 

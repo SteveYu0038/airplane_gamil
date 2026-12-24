@@ -34,7 +34,7 @@ export function* planNO(t: Town): Generator<void> {
   // 臨水倉屋：背街面海，前方木造步道
   const shore = new Line([[1080, -660], [1150, -690], [1200, -740], [1250, -800], [1300, -850], [1360, -910], [1440, -960]]);
   const wharves = t.waterfront(shore, -1, 130, 2.1, 7.5, { mix: WHARF, gap: [0.4, 1.6], tints: RED, from: 30, to: 20 });
-  const walk = wharves.map((w): P2 => [w.x + Math.sin(w.yaw) * 11, w.z + Math.cos(w.yaw) * 11]);
+  const walk = wharves.map((w): P2 => [w.x + Math.sin(w.yaw) * 11.9, w.z + Math.cos(w.yaw) * 11.9]);
   for (let i = 0; i < walk.length; i += 9) {
     const part = walk.slice(i, i + 10);
     if (part.length > 1) t.deck(part, 3.2, 1.7, { bottom: -8 });
@@ -42,7 +42,7 @@ export function* planNO(t: Town): Generator<void> {
   wharves.forEach((w, i) => {
     if (i % 4 !== 1) return;
     const at = (d: number, u = 0): P2 => [w.x + Math.sin(w.yaw) * d + Math.cos(w.yaw) * u, w.z + Math.cos(w.yaw) * d - Math.sin(w.yaw) * u];
-    t.deck([at(12), at(37)], 3, 1.6, { bottom: -10 });
+    t.deck([at(13), at(38)], 3, 1.6, { bottom: -10 });
     for (const [d, u] of [[21, 4.2], [21, -4.2], [34, 4.2], [34, -4.2]]) t.boat(t.any(['fishing', 'fishing', 'rowboat', 'sailboat']), ...at(d, u), w.yaw, t.any(BOATS), 1.2);
   });
   yield;

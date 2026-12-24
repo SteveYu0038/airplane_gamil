@@ -74,7 +74,12 @@ export function* planEU(t: Town): Generator<void> {
     t.deck([[x, 1049], [x, 1084]], 3.2, 1.5, { bottom: -7 });
     for (const z of [1060, 1076]) for (const s of [-1, 1]) t.boat(t.any(['fishing', 'fishing', 'sailboat']), x + s * 4.4, z, 0, t.any([0x35607c, 0x8c3a2c, 0xe6e0d2, 0x4c7a5a]));
   }
-  t.along(quay, 'crates', 26, 6, { alternate: true, from: 9 });
+  // 碼頭倉庫朝海，前方堆貨與吊臂
+  const wharf = new Line([[-34, 1047], [246, 1047]]);
+  t.row(wharf, 8, { mix: { eu_barn: 1, eu_house2: 0.6, eu_shop: 0.5 }, side: -1, setback: 0, gap: [0.4, 1.4], run: [2, 3], breakM: 26, back: true, tints: PAINT });
+  t.along(wharf, 'crane', 58, 3, { from: 30, turn: 0 });
+  t.along(wharf, 'crates', 13, -4.6, { from: 6 });
+  t.along(quay, 'crates', 21, 5.6, { alternate: true, from: 9 });
   t.along(quay, 'bollard', 11, 29, {});
   t.fleet(['sailboat', 'fishing', 'rowboat'], [110, 1180], [150, 60], 9, () => t.between(-1, 1), PAINT, 2);
   t.near('lighthouse', 330, 1190, -0.6, 60, { step: 5 });

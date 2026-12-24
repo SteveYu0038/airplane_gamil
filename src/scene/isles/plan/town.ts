@@ -80,6 +80,8 @@ export interface Lane {
   bx: number;
   bz: number;
   half: number;
+  /** 街道、棧橋或保留的廣場 */
+  kind: 'street' | 'deck' | 'open';
 }
 interface Solid {
   x: number;
@@ -220,8 +222,8 @@ export interface RowOptions extends PutOptions {
 }
 
 export class Town implements TownPlan {
-  readonly items: PlanItem[] = [];
-  readonly works: Work[] = [];
+  items: PlanItem[] = [];
+  works: Work[] = [];
   readonly zones: PlanZone[] = [];
   readonly trees: PlanTree[] = [];
   readonly lanes: Lane[] = [];
@@ -522,13 +524,13 @@ export class Town implements TownPlan {
   /** 棧橋或橋；登記為街道，房屋不會蓋在上面 */
   deck(pts: readonly P2[], w: number, y: number, o: { skin?: Finish; rail?: number; bottom?: number; arch?: number } = {}): Line {
     this.works.push({ kind: 'deck', pts: [...pts], w, y, bottom: o.bottom ?? -5, skin: o.skin ?? 'plank', rail: o.rail ?? 0, arch: o.arch ?? 0 });
-    this.lane(pts, w / 2 + 0.2);
+    this.lane(pts, w / 2 + 0.2, 'deck');
     return new Line(pts);
   }
 
-  lane(pts: readonly P2[], half: number): void {
+  lane(pts: readonly P2[], half: number, kind: Lane['kind'] = 'open'): void {
     for (let i = 0; i + 1 < pts.length; i++) {
-      const l: Lane = { ax: pts[i][0], az: pts[i][1], bx: pts[i + 1][0], bz: pts[i + 1][1], half };
+      const l: Lane = { ax: pts[i][0], az: pts[i][1], bx: pts[i + 1][0], bz: pts[i + 1][1], half, kind };
       this.lanes.push(l);
       this.cellsOf((l.ax + l.bx) / 2, (l.az + l.bz) / 2, Math.hypot(l.bx - l.ax, l.bz - l.az) / 2 + half, (k) => {
         const c = this.laneCells.get(k);
@@ -539,9 +541,26 @@ export class Town implements TownPlan {
   }
 
   /** 街道：登記通道並畫出鋪面；在平台上的路段改為貼片 */
+  /** 後來才開的路：移除壓在路上的房屋與院落圍籬 */
+  private clear(lanes: readonly Lane[]): void {
+    const near = (x: number, z: number, r: number) => lanes.filter((l) => segDistance(l, x, z) < r + l.half);
+    this.items = this.items.filter((i) => {
+      const p = this.kit[i.part];
+      if (!near(i.x, i.z, Math.hypot(p.w, p.d) / 2).some((l) => this.laneHits(l, solid(i.x, i.z, i.yaw, p.w, p.d)))) return true;
+      this.works = this.works.filter((w) => w.kind !== 'plinth' || w.x !== i.x || w.z !== i.z);
+      return false;
+    });
+    this.works = this.works.filter((w) => !(w.kind === 'hedge' || w.kind === 'fence' || w.kind === 'wall') || w.pts.length > 4 || !w.pts.some((q, i) => {
+      const e = w.pts[Math.min(i + 1, w.pts.length - 1)];
+      return near(q[0], q[1], 0.3).length > 0 || near((q[0] + e[0]) / 2, (q[1] + e[1]) / 2, 0.3).length > 0;
+    }));
+  }
+
   street(raw: readonly P2[], w: number, o: { kind?: 'street' | 'track'; curve?: boolean; skin?: Finish } = {}): Line {
     const line = new Line(o.curve === false ? raw : smooth(raw));
-    this.lane(line.pts, w / 2 + 0.15);
+    const first = this.lanes.length;
+    this.lane(line.pts, w / 2 + 0.15, 'street');
+    this.clear(this.lanes.slice(first));
     const edge = [line.offset(w / 2 + 0.6), line.offset(-w / 2 - 0.6)];
     const face = [line.offset(w / 2), line.offset(-w / 2)];
     const track = o.kind === 'track';

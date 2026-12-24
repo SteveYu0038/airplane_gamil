@@ -69,6 +69,13 @@ vec4 zpIsle(float kind, float t, float style, float seed, vec2 q, vec2 dim, vec2
     float green = t < 0.5 ? 0.55 : t < 1.5 ? 0.06 : t < 2.5 ? 0.30 : t < 3.5 ? 0.15 : t < 4.5 ? 0.45 : t < 5.5 ? 0.12 : t < 6.5 ? 0.40 : 0.0;
     c = mix(zpCourt(t) * grain, zpGreen(p, t), green * smoothstep(0.35, 0.65, zpN(p + seed * 60.0, 3.3)) * 1.6);
     a = 0.92 * smoothstep(-0.2, 1.1, min(e.x, e.y) + (zpN(p, 1.7) - 0.5) * 0.8);
+    // 大面積（山城街道之間）：石板、踏平的泥地與零星草叢
+    if (dim.y > 60.0) {
+      float n = zpN(p + 13.0, 9.0) * 0.6 + zpN(p + 57.0, 2.6) * 0.4;
+      c = mix(vec3(0.360, 0.330, 0.270) * grain, zpKerb(t) * grain * 0.92, smoothstep(0.42, 0.60, n));
+      c = mix(c, zpGreen(p, t), 0.7 * smoothstep(0.60, 0.72, zpN(p + 101.0, 5.5) * 0.6 + zpN(p + 9.0, 1.7) * 0.4));
+      a = 0.95;
+    }
   } else if ${is(K.isleLawn)} {
     c = zpGreen(p, t) * (1.0 + 0.10 * clamp(sin(q.x / 1.4 * 3.14159265) * 3.0, -1.0, 1.0) * tdLod(1.4, uTexel) * step(t, 2.5));
     // 果樹或矮灌木
