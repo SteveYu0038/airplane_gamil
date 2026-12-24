@@ -1,9 +1,5 @@
-import * as THREE from 'three';
-import { applyWindowLights } from './night/windowLights';
-import { loadCityKit, type CityKit } from './buildings/kitStore';
-
 /**
- * 主要城市的建築選型，以及廟宇與校園（數量少，直接以實例化網格常駐）。
+ * 主要城市的建築選型。廟宇見 scene/temple/，校園見 scene/facility/。
  * 一般建築的近景細模、遠景立面與影子由 buildings/buildingField.ts 處理。
  */
 export type CityStyle = 'north' | 'south' | 'island';
@@ -18,90 +14,6 @@ export interface CityBuildingSpec {
   floors: number;
   /** 地區風格：north＝北部與中部、south＝嘉義以南、island＝金門、澎湖等離島；未給時視為 north */
   style?: CityStyle;
-}
-
-export interface CitySpecialSite {
-  type: 'temple' | 'school';
-  x: number;
-  y: number;
-  z: number;
-  rot: number;
-}
-
-export interface CitySpecials {
-  group: THREE.Group;
-  setTimeOfDay: (mode: 'day' | 'dusk') => void;
-  /** 追加廟宇與校園（中南部城市在分塊載入後才建立） */
-  add: (sites: CitySpecialSite[]) => void;
-  dispose: () => void;
-}
-
-export function createCitySpecials(): CitySpecials {
-  const group = new THREE.Group();
-  group.name = 'CitySpecials';
-  let kit: CityKit | null = null;
-  let material: THREE.MeshStandardMaterial | null = null;
-  let timeOfDay: 'day' | 'dusk' = 'day';
-  let pending: CitySpecialSite[] = [];
-  const disposables: Array<{ dispose: () => void }> = [];
-  const applyEmissive = () => {
-    if (material) material.emissiveIntensity = timeOfDay === 'day' ? 0 : 1.0;
-  };
-
-  const build = (all: CitySpecialSite[]) => {
-    if (!kit || !material) return;
-    const dummy = new THREE.Object3D();
-    for (const type of ['temple', 'school'] as const) {
-      const sites = all.filter((s) => s.type === type);
-      const src = type === 'temple' ? kit.geos.TW_Temple : kit.geos.TW_School;
-      if (!sites.length || !src) continue;
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.BufferAttribute(src.pos, 3));
-      geo.setAttribute('normal', new THREE.BufferAttribute(src.nor, 3));
-      geo.setAttribute('uv', new THREE.BufferAttribute(src.uv, 2));
-      geo.setIndex(new THREE.BufferAttribute(src.index, 1));
-      disposables.push(geo);
-      const inst = new THREE.InstancedMesh(geo, material, sites.length);
-      inst.name = type === 'temple' ? 'City_Temples' : 'City_Schools';
-      sites.forEach((s, i) => {
-        dummy.position.set(s.x, s.y, s.z);
-        dummy.rotation.set(0, s.rot, 0);
-        dummy.updateMatrix();
-        inst.setMatrixAt(i, dummy.matrix);
-      });
-      inst.instanceMatrix.needsUpdate = true;
-      inst.computeBoundingSphere();
-      inst.receiveShadow = true;
-      group.add(inst);
-    }
-  };
-
-  loadCityKit()
-    .then((shared) => {
-      kit = shared;
-      material = shared.material.clone();
-      disposables.push(material);
-      // V9 窗光：套件立面已有窗戶發光貼圖，只加上逐窗亮暗與色溫變化
-      applyWindowLights(material, { frame: false, litRatio: 0.58 });
-      applyEmissive();
-      build(pending);
-      pending = [];
-    })
-    .catch((err) => console.warn('[cityDetail] 城市套件載入失敗，不顯示廟宇與校園：', err));
-
-  return {
-    group,
-    add: (sites) => {
-      if (!sites.length) return;
-      if (kit) build(sites);
-      else pending.push(...sites);
-    },
-    setTimeOfDay: (mode) => {
-      timeOfDay = mode;
-      applyEmissive();
-    },
-    dispose: () => disposables.forEach((d) => d.dispose()),
-  };
 }
 
 const hash01 = (x: number, z: number, salt: number) => {

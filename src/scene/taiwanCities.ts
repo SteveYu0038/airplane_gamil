@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { createGltfLoader } from './loaders/gltf';
 import { loadRoadsInRect, waterMaskOf } from './roads/roadData';
 import type { RoadLine } from './roads/roadTiles';
-import { createCitySpecials, pickKitName, type CitySpecialSite, type CityStyle } from './cityDetail';
+import { pickKitName, type CityStyle } from './cityDetail';
 import { STRIDE, type BuildingField } from './buildings/buildingField';
 import { FOOTPRINT, TINTS, TOWER_HEIGHT_M, TOWER_TINTS } from './buildings/catalog';
 import type { FacadeType } from './buildings/facadeAtlas';
@@ -118,14 +118,6 @@ export function buildTaiwanCities(field: BuildingField, facilities?: CityNeighbo
   const pick = <T,>(arr: T[]) => arr[Math.floor(rand() * arr.length) % arr.length];
 
   const tower101 = layout.landmarks.find((l) => l.id === 'taipei_101');
-  /** 每座城市的廟宇、校園數量（需實機驗證） */
-  const SPECIAL_COUNT: Record<string, { temple: number; school: number }> = {
-    台北盆地: { temple: 10, school: 8 },
-    板橋新莊: { temple: 4, school: 4 },
-    桃園: { temple: 3, school: 3 },
-    中壢: { temple: 3, school: 3 },
-  };
-
   const cities = layout.sound_zones.filter((z) => z.type === 'city');
   const SPACING = 70;
   type CityZone = (typeof cities)[number];
@@ -133,18 +125,14 @@ export function buildTaiwanCities(field: BuildingField, facilities?: CityNeighbo
   const occupied = new Map<string, Rect[]>();
   /** 商業區大樓前的廣場 */
   const plazaList: Plaza[] = [];
-  const special = createCitySpecials();
-  group.add(special.group);
-  disposables.push(special);
   /** 建立一座城市的建築，交給共用的繪製系統；沒有道路資料時（讀取失敗、舊版世界資料）以網格散布。每隔一段工作 yield 一次，由 runJobs 分幀執行 */
   const buildCity = function* (city: CityZone, roads?: readonly RoadLine[], onWater: (x: number, z: number) => boolean = () => false): Generator<void> {
     seedFor(city.id);
-    const citySpecials: CitySpecialSite[] = [];
     const name = city.name ?? city.id;
     const cap = CITY_CAP[name] ?? DEFAULT_CAP;
     const r = city.radius_m * 1.4;
     const rects: Rect[] = [];
-    /** 大型建物與廠區平台：街廓、廟宇與校園都要讓開 */
+    /** 大型建物、廠區平台、廟宇與車站：街廓都要讓開 */
     const taken = facilities?.occupancy(city.x - r, city.z - r, city.x + r, city.z + r) ?? [];
     const chunks = new Map<string, { x: number; z: number; data: number[]; topM: number }>();
     // 離島（金門、澎湖）：區域內為 1:1 比例，閩南合院與 2–4 層街屋
@@ -163,29 +151,6 @@ export function buildTaiwanCities(field: BuildingField, facilities?: CityNeighbo
         const dc = Math.hypot(gx - city.x, gz - city.z) / r;
         if (dc > 1) continue;
         cells.push({ x: gx, z: gz, dc });
-      }
-    }
-    // 廟宇與校園：先選址並保留空間（彼此相距 300 m 以上）
-    const sc = SPECIAL_COUNT[name] ?? { temple: 1, school: 1 };
-    const reserved: Array<{ x: number; z: number; r: number }> = [];
-    for (const type of ['temple', 'school'] as const) {
-      const want = type === 'temple' ? sc.temple : sc.school;
-      let got = 0;
-      for (let tries = 0; tries < want * 40 && got < want; tries++) {
-        const c = cells[Math.floor(rand() * cells.length)];
-        if (!c) break;
-        const sx = c.x;
-        const sz = c.z;
-        const rr = type === 'temple' ? 40 : 95;
-        if (sampleLandcover(sx, sz) !== LANDCOVER.urban || sampleTerrainHeight(sx, sz) < MIN_LAND_HEIGHT_M) continue;
-        if (getAirportBlendFactor(sx, sz) < 0.95 || isInAnyRunwayCorridor(sx, sz) || isInAirfield(sx, sz, 100) || isInLandmarkSite(sx, sz, rr) || isInPortYard(sx, sz, rr) || isNearLighthouse(sx, sz, rr)) continue;
-        if (sampleTerrainSlope(sx, sz) > 0.08) continue;
-        if (tower101 && Math.hypot(sx - tower101.x, sz - tower101.z) < 300) continue;
-        if (reserved.some((q) => Math.hypot(q.x - sx, q.z - sz) < 300)) continue;
-        if (taken.some((q) => rectsOverlap(q, { x: sx, z: sz, ux: 1, uz: 0, hw: rr, hd: rr }))) continue;
-        reserved.push({ x: sx, z: sz, r: rr });
-        citySpecials.push({ type, x: sx, y: sampleTerrainHeight(sx, sz) - 0.2, z: sz, rot: (Math.floor(rand() * 4) * Math.PI) / 2 });
-        got++;
       }
     }
     /** 地面層高度：四角高差過大的位置不蓋（回傳 null） */
@@ -221,7 +186,7 @@ export function buildTaiwanCities(field: BuildingField, facilities?: CityNeighbo
       addPlaced({ type, rect: q, y, rot, sx: (q.hw * 2) / f.w, sy, sz: (q.hd * 2) / f.d, tint: [t[0] * v, t[1] * v, t[2] * v], rnd: rand() });
       rects.push(q);
     };
-    /** 位置是否可蓋（地表分類、海面、機場、坡度、101、保留地） */
+    /** 位置是否可蓋（地表分類、海面、機場、坡度、101） */
     const siteOk = (jx: number, jz: number, slopeMax: number, topM: number) => {
       if (sampleLandcover(jx, jz) !== LANDCOVER.urban) return false;
       // 地表分類的都市格可能延伸到港區海面（分塊 50 m 取樣），低於海面的位置不蓋建築
@@ -232,7 +197,6 @@ export function buildTaiwanCities(field: BuildingField, facilities?: CityNeighbo
       if (isInLandmarkSite(jx, jz, 20) || isInPortYard(jx, jz, 20) || isNearLighthouse(jx, jz, 20)) return false;
       if (sampleTerrainSlope(jx, jz) > slopeMax) return false;
       if (tower101 && Math.hypot(jx - tower101.x, jz - tower101.z) < 120) return false;
-      if (reserved.some((q) => Math.hypot(q.x - jx, q.z - jz) < q.r)) return false;
       return true;
     };
     /** 判斷進場面用的建物高度（公尺）：高樓取目標高度加屋頂設施，其餘以 7 層樓估計 */
@@ -253,8 +217,7 @@ export function buildTaiwanCities(field: BuildingField, facilities?: CityNeighbo
       };
       const KINDS: SiteKind[] = [null, 'town', 'low'];
       const grid = new SiteGrid(city.x - r, city.z - r, r * 2, kindOf);
-      const keep: Rect[] = reserved.map((q) => ({ x: q.x, z: q.z, ux: 1, uz: 0, hw: q.r, hd: q.r }));
-      if (tower101) keep.push(...siteOf101(tower101));
+      const keep: Rect[] = tower101 ? [...siteOf101(tower101)] : [];
       keep.push(...taken);
       const { placed, areas, plazas } = yield* layoutCity(
         {
@@ -317,9 +280,7 @@ export function buildTaiwanCities(field: BuildingField, facilities?: CityNeighbo
     for (const c of chunks.values()) {
       field.add({ x: c.x, z: c.z, size: CHUNK_M, count: c.data.length / STRIDE, data: new Float32Array(c.data), farM: CITY_HIDE_DISTANCE_M, topM: c.topM });
     }
-    for (const q of citySpecials) rects.push({ x: q.x, z: q.z, ux: 1, uz: 0, hw: q.type === 'temple' ? 40 : 95, hd: q.type === 'temple' ? 40 : 95 });
     occupied.set(city.id, rects);
-    special.add(citySpecials);
   };
 
   /** 由近到遠建立城市：一次只處理一座（亂數序列共用），每幀最多用 CITY_BUILD_MS */
@@ -479,7 +440,6 @@ export function buildTaiwanCities(field: BuildingField, facilities?: CityNeighbo
     },
     setTimeOfDay: (mode) => {
       timeOfDay = mode;
-      special.setTimeOfDay(mode);
       applyEmissive();
       lm101Mat.emissiveIntensity = mode === 'day' ? 0.0 : 0.45;
     },
