@@ -137,6 +137,26 @@ export class Timetable {
     this.total = t;
   }
 
+  /** 車頭第一次到達 s 處的時間（秒） */
+  reach(s: number): number {
+    const { runs } = this;
+    let [a, b] = [0, runs.length - 1];
+    while (a < b) {
+      const m = (a + b + 1) >> 1;
+      if (runs[m].from < s) a = m;
+      else b = m - 1;
+    }
+    const r = runs[a];
+    const { accel } = this.spec;
+    const d = Math.max(0, Math.min(r.length, s - r.from));
+    // 加速或減速所走的距離
+    const ramp = r.peak ** 2 / (2 * accel);
+    if (r.stopA && d < ramp) return r.at + Math.sqrt((2 * d) / accel);
+    const left = r.length - d;
+    if (r.stopB && left < ramp) return r.at + r.time - Math.sqrt((2 * left) / accel);
+    return r.at + d / r.peak + (r.stopA ? r.peak / (2 * accel) : 0);
+  }
+
   /** 出發後 t 秒的車頭位置（m） */
   at(t: number): number {
     const { runs } = this;

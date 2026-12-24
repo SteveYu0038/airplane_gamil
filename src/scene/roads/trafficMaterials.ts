@@ -45,6 +45,7 @@ attribute vec4 aRoute; // 第一點編號、段數、全長、起始相位
 attribute vec4 aCar;   // 車速、橫向位置、出現門檻、半軸距
 attribute vec4 aBody;  // 長、寬、高、車種
 attribute vec4 aTint;  // 車色、沿線是否全線設路燈
+attribute float aLag;  // 在平交道停等而落後的距離；負值表示正在煞車
 uniform highp sampler2D uPath;
 uniform highp sampler2D uTable; // 號誌車道的時間 → 位置表格（signalFlow.ts）
 uniform float uTime;
@@ -89,9 +90,10 @@ void tfPose(vec3 eye) {
   float s;
   tfBrake = 0.0;
   if (abs(aCar.x) >= ${FLOW_CODE.toFixed(1)}) {
-    s = tfFlow(abs(aCar.x) - ${FLOW_CODE.toFixed(1)});
+    s = tfFlow(abs(aCar.x) - ${FLOW_CODE.toFixed(1)}) - abs(aLag);
     if (aCar.x < 0.0) s = total - s;
-  } else s = mod(aRoute.w + aCar.x * uTime, total);
+  } else s = mod(aRoute.w + aCar.x * uTime - sign(aCar.x) * abs(aLag), total);
+  if (aLag != 0.0) tfBrake = step(aLag, 0.0);
   float inner = min(s, total - s);
   s = clamp(s, 0.0, total);
   vec3 a = tfAt(max(0.0, s - aCar.w), st);
