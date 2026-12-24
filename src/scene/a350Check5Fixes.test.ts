@@ -32,8 +32,9 @@ test('右側尾翼標誌不是左側的鏡像：上半部的弧背偏向機尾',
 
 test('遮光罩四個顯示窗各為一片，間隔 0.28 m', async () => {
   const quads = (await model)('SLX_A350_Cockpit_FCU_Display');
-  assert.equal(quads.length, 16);
-  const centres = [0, 1, 2, 3].map((k) => mean(quads.slice(k * 4, k * 4 + 4).map((p) => p[0]))).sort((a, b) => a - b);
+  assert.equal(quads.length, 24, '四個顯示窗加左右氣壓窗（v46）');
+  const centres = [0, 1, 2, 3, 4, 5].map((k) => mean(quads.slice(k * 4, k * 4 + 4).map((p) => p[0]))).filter((x) => Math.abs(x) < 0.56).sort((a, b) => a - b);
+  assert.equal(centres.length, 4);
   for (let k = 1; k < 4; k++) assert.ok(Math.abs(centres[k] - centres[k - 1] - 0.28) < 0.001);
 });
 

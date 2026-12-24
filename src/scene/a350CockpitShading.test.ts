@@ -30,7 +30,7 @@ test('A350-1000 v25：座艙固定零件有環境遮蔽頂點色，螢幕、風�
 test('A350-1000 v25：大面細分後面數仍受控，且不增加 primitive', () => {
   const tris = (part: string) => primitives(part).reduce((sum, p) => sum + json.accessors[p.indices].count / 3, 0);
   assert.ok(tris('Floor_Walls') > 10_000 && tris('Floor_Walls') < 25_000, `地板與隔艙壁 ${tris('Floor_Walls')}`);
-  assert.ok(tris('Glareshield') < 3_000, `遮光罩 ${tris('Glareshield')}`);
+  assert.ok(tris('Glareshield') < 5_500, `遮光罩 ${tris('Glareshield')}`);
   for (const part of ['Shell', 'Floor_Walls', 'MainPanel', 'Glareshield', 'Pedestal']) {
     assert.equal(primitives(part).length, 1, `${part} 為單一 primitive`);
   }

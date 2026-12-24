@@ -4,6 +4,7 @@
  * 畫布 512 × 384，第一列為螢幕上緣。畫面為遊戲用簡化示意，配置參考長程廣體客機座艙常見的資訊分區
  * （主飛行、導航、發動機與警示、系統、資訊），非 Airbus 實機顯示格式。
  */
+import { ISA } from '../sim/atmosphere';
 import type { AutopilotStatus } from '../sim/autopilot';
 import { getFlapLabel, type AircraftPhysicsState, type FlightTelemetry } from '../sim/flightPhysics';
 import {
@@ -26,9 +27,12 @@ import { ecamAlerts } from './cockpitAnnunciators';
 export const WIDE_W = 512;
 export const WIDE_H = 384;
 
-/** 遮光罩顯示窗畫布：四個窗各 256 × 48 */
+/** 遮光罩顯示窗畫布：上半列四個窗各 256 × 48，下半列第一格為左右 EFIS 共用的氣壓窗（v46） */
 export const FCU_W = 1024;
-export const FCU_H = 48;
+export const FCU_H = 96;
+
+/** 氣壓窗：遊戲大氣的海平面氣壓固定，換算為百帕 */
+export const BARO_TEXT = String(Math.round(ISA.seaLevelPressure / 100)).padStart(4, '0');
 
 const KT_PER_MS = 1.943844;
 
@@ -45,7 +49,8 @@ export function fcuTexts(ap: AutopilotStatus | null): [string, string, string, s
 }
 
 export function drawFcu(ctx: CanvasRenderingContext2D, ap: AutopilotStatus | null): void {
-  fcuTexts(ap).forEach((s, i) => text(ctx, s, (i + 0.5) * (FCU_W / 4), FCU_H / 2 + 1, AMBER, 42));
+  fcuTexts(ap).forEach((s, i) => text(ctx, s, (i + 0.5) * (FCU_W / 4), FCU_H / 4 + 1, AMBER, 42));
+  text(ctx, BARO_TEXT, FCU_W / 8, (FCU_H * 3) / 4 + 1, AMBER, 42);
 }
 
 /** 飛航模式列（畫面頂端）：推力、襟翼、飛控律、起落架 */
