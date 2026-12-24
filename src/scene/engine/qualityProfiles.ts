@@ -11,6 +11,7 @@ import type { RoadSettings } from '../roads/roadSystem';
 import type { CliffSettings } from '../cliffs/cliffSystem';
 import type { HarborSettings } from '../harbor/harborSystem';
 import type { DamSettings } from '../dams/damSystem';
+import type { EnergySettings } from '../energy/energySystem';
 import type { PowerSettings } from '../power/powerSystem';
 import type { SatelliteRange } from '../terrainSatellite';
 import type { CloudSettings } from '../clouds/cloudField';
@@ -53,6 +54,8 @@ export interface QualityProfile {
   dams: DamSettings;
   /** 輸電鐵塔與電力線 */
   power: PowerSettings;
+  /** 太陽光電場與陸上風機 */
+  energy: EnergySettings;
   /** 崖面突岩、落石與巨礫：顯示距離倍率 */
   cliffs: CliffSettings;
   /** 衛星分塊影像載入／釋放距離（公尺）與開關（資源預算 R6；低畫質只用總覽影像） */
@@ -77,6 +80,7 @@ export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> =
     harbors: { farM: 16000, armorM: 1000 },
     dams: { farM: 14000 },
     power: { farM: 9000 },
+    energy: { farM: 22000 },
     cliffs: { enabled: true, scale: 1.4 },
     clouds: { enabled: true, radiusM: 42000, maxPuffs: 9000 },
     airportDetailM: 9000,
@@ -92,6 +96,7 @@ export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> =
     harbors: { farM: 13000, armorM: 750 },
     dams: { farM: 11000 },
     power: { farM: 7000 },
+    energy: { farM: 17000 },
     cliffs: { enabled: true, scale: 1 },
     clouds: { enabled: true, radiusM: 34000, maxPuffs: 7000 },
     airportDetailM: 6500,
@@ -106,6 +111,7 @@ export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> =
     harbors: { farM: 9000, armorM: 450 },
     dams: { farM: 8000 },
     power: { farM: 5000 },
+    energy: { farM: 12000 },
     cliffs: { enabled: true, scale: 0.65 },
     clouds: { enabled: true, radiusM: 24000, maxPuffs: 4500 },
     airportDetailM: 4000,
@@ -120,6 +126,7 @@ export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> =
     harbors: { farM: 6000, armorM: 220 },
     dams: { farM: 5500 },
     power: { farM: 3000 },
+    energy: { farM: 8000 },
     cliffs: { enabled: true, scale: 0.4 },
     clouds: { enabled: true, radiusM: 16000, maxPuffs: 2500 },
     airportDetailM: 2500,
