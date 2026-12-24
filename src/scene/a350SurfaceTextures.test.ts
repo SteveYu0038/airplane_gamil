@@ -28,11 +28,11 @@ const imageName = (ref?: TexRef) => {
   return json.images[(t.extensions?.KHR_texture_basisu?.source ?? t.source) as number].name;
 };
 
-test('A350-1000 v34：碳纖、翼尖小翼、機翼使用新貼圖', () => {
+test('A350-1000：碳纖與翼尖小翼使用 v34 貼圖，機翼使用 v59 淺灰漆', () => {
   for (const [mat, prefix] of [
     ['M_SLX_CarbonObsidian', 'T_SLX_Carbon_v34'],
     ['M_SLX_Winglet_Master', 'T_SLX_Winglet_v34'],
-    ['M_SLX_Wing_v02', 'T_SLX_Wing_v34'],
+    ['M_SLX_Wing_v02', 'T_SLX_Wing_v59'],
   ]) {
     const pbr = material(mat).pbrMetallicRoughness;
     assert.equal(imageName(pbr.baseColorTexture), `${prefix}_BaseColor`);

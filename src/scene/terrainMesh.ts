@@ -35,6 +35,7 @@ import { HarborSystem, type HarborSettings, type HarborStats } from './harbor/ha
 import { DamSystem, type DamSettings, type DamStats } from './dams/damSystem';
 import { EnergySystem, type EnergySettings, type EnergyStats } from './energy/energySystem';
 import { FacilitySystem, type FacilitySettings, type FacilityStats } from './facility/facilitySystem';
+import { StationSites } from './rail/stationData';
 import { ZoneSystem, type ZoneSettings, type ZoneStats } from './zones/zoneSystem';
 import { PowerSiteSystem, type SiteSettings, type SiteStats } from './power/siteSystem';
 import { PowerSystem, type PowerSettings, type PowerStats } from './power/powerSystem';
@@ -285,14 +286,17 @@ export function buildIslandWorld(
   const zones = new ZoneSystem();
   const facilities = new FacilitySystem((items) => zones.addBuildings(items));
   group.add(facilities.group);
+  // 車站的月台、站房與高架大廳
+  const stations = new StationSites();
   const metropolis = buildUrbanMetropolis(textures, buildings, {
     ensure: async (x0, z0, x1, z1) => {
-      await Promise.all([facilities.ensure(x0, z0, x1, z1), zones.ensure(x0, z0, x1, z1)]);
+      await Promise.all([facilities.ensure(x0, z0, x1, z1), zones.ensure(x0, z0, x1, z1), stations.ensure()]);
     },
     occupancy: (x0, z0, x1, z1) => {
       const large = facilities.occupancy(x0, z0, x1, z1);
       const lots = zones.occupancy(x0, z0, x1, z1);
-      return large && lots && [...large, ...lots];
+      const rail = stations.occupancy(x0, z0, x1, z1);
+      return large && lots && rail && [...large, ...lots, ...rail];
     },
   });
   group.add(metropolis.group);
@@ -340,21 +344,22 @@ export function buildIslandWorld(
     const sites = powerSites.occupancy(minX, minZ, maxX, maxZ);
     const large = facilities.occupancy(minX, minZ, maxX, maxZ);
     const lots = zones.occupancy(minX, minZ, maxX, maxZ);
-    return city && lines && plants && sites && large && lots && [...city, ...lines, ...plants, ...sites, ...large, ...lots];
+    const rail = stations.occupancy(minX, minZ, maxX, maxZ);
+    return city && lines && plants && sites && large && lots && rail && [...city, ...lines, ...plants, ...sites, ...large, ...lots, ...rail];
   });
 
   // ---------------------------------------------------------------------------
   // 7. V4 全島植被：依相機位置串流的樹木（取代原本主機場周邊兩區的圓錐樹）
   // ---------------------------------------------------------------------------
   // V5 道路、鐵路、河川（OpenStreetMap 向量分塊，靠近才載入）；樹木要避開其中的水面
-  const roads = new RoadSystem(terrain);
+  const roads = new RoadSystem(terrain, stations);
   const vegetation = new VegetationSystem(terrain, suburbs, {
     state: (x0, z0, x1, z1) => {
       const water = roads.state(x0, z0, x1, z1);
       if (power.waiting || energy.waiting || powerSites.waiting || !facilities.ready(x0, z0, x1, z1) || !zones.ready(x0, z0, x1, z1) || !isles.ready(x0, z0, x1, z1)) return 'wait';
       return water === 'none' && (power.enabled || energy.enabled || powerSites.enabled || facilities.enabled) ? 'ok' : water;
     },
-    covers: (x, z) => roads.covers(x, z) || power.covers(x, z) || energy.covers(x, z) || powerSites.covers(x, z) || facilities.covers(x, z) || zones.trees(x, z) === 0 || isles.covers(x, z),
+    covers: (x, z) => roads.covers(x, z) || power.covers(x, z) || energy.covers(x, z) || powerSites.covers(x, z) || facilities.covers(x, z) || stations.covers(x, z) || zones.trees(x, z) === 0 || isles.covers(x, z),
     density: (x, z) => zones.trees(x, z),
   });
   group.add(vegetation.group);

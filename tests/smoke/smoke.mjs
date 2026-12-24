@@ -2,7 +2,7 @@
 // 另涵蓋首次遊玩、主選單、暫停、起飛前設定、全景地圖、自動駕駛、機型切換（A350）、起飛情境與全部任務（資料驅動）。
 // 軟體繪製（無 GPU）時幀率很低，各項檢查以「等到條件成立或逾時」判定，不依賴固定秒數。
 // 用法：先執行 `npm run build`，再執行 `npm run test:smoke`。
-// 預設執行全部項目；本機可用 SMOKE_PART=game 與 SMOKE_PART=bench（搭配不同的 SMOKE_PORT）分兩個程序同時跑，縮短等待。
+// 預設執行全部項目；本機可用 SMOKE_PART=game 與 SMOKE_PART=bench（搭配不同的 SMOKE_PORT）分兩個程序同時跑，縮短等待。 CI 也是分兩段平行執行。
 // 截圖輸出到 test-results/smoke.png，CI 會上傳為成品供檢視。
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';

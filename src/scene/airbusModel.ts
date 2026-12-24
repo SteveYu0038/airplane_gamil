@@ -30,6 +30,7 @@ import { applyCockpitFlood, applyGrazingEmissiveFade, type CockpitLamp } from '.
 import { createControlSurfaceRig, type ControlSurfaceNames } from './controlSurfaceRig';
 import { createWheelSet, gearSequence } from './gearRig';
 import { A350_WING_FLEX, createWingFlexRig, wingLoadRatio } from './wingFlex';
+import { applyCabinReflection } from './cabinReflection';
 import { applyCockpitDetail } from './cockpitDetail';
 import { applyLetteringSwitch, applySeamFade } from './seamFade';
 import { createShadowHull } from './shadowHull';
@@ -522,6 +523,7 @@ function bindStarluxA350Model(scene: THREE.Group, config: AircraftConfig): Airbu
   });
   const cockpitFlood = applyCockpitFlood(floodMats, A350_COCKPIT_LAMPS, cockpitRoot ?? undefined, cockpitMeshes);
   useCockpitSkyLight(floodMats);
+  applyCabinReflection(floodMats);
   const cockpitDetail = applyCockpitDetail(floodMats, 'M_SLX_Cockpit_v05');
   // 門縫、短艙接縫（v20 起）與機腹面板縫（v27 起）拉遠後不到一個像素，依像素大小淡出，避免斷續黑點
   ownedMaterials.push(

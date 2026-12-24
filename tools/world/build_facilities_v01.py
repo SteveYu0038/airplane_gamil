@@ -6,7 +6,7 @@
 #       Shi 等人（2023）「A first high-quality vector data of buildings in East Asian countries based on a comprehensive
 #       large-scale mapping framework」，Zenodo，doi:10.5281/zenodo.8174931（CC BY 4.0）。
 #
-# 用法（在 repo 根目錄執行，需先安裝 node 套件；須在 build_power_plants_v01.py、build_power_v01.py、build_energy_v01.py 之後執行）：
+# 用法（在 repo 根目錄執行，需先安裝 node 套件；須在 build_power_plants_v01.py、build_power_v01.py、build_energy_v01.py、build_stations_v01.py 之後執行）：
 #   python3 -I tools/world/build_facilities_v01.py <buildings.parquet> <land_use.parquet> <public/world> <roads.parquet>…
 #   buildings.parquet：欄位 class, geometry, height, num_floors, names；全台占地 700 平方公尺以上或有名稱的建物
 #
@@ -14,7 +14,7 @@
 #   1. 位置與平面輪廓取自來源，依遊戲比例縮放（本島 0.5、離島 1:1），扣除道路。接近矩形的以外接矩形表示，其餘保留多邊形。
 #   2. 類別依來源標示、名稱與所在的土地使用判斷；高度取來源標示，沒有標示的依類別與面積推估（需驗證）。
 #   3. 不在市街上的廠區另有整地平台與圍牆（範圍為建物外擴，非實際地界）。
-#   住宅、廟宇、車站、體育場、軍事與機場用地不在此處理；港區、發電廠、變電所、地標場地內不放。
+#   住宅、廟宇、車站、體育場、軍事與機場用地不在此處理；港區、發電廠、變電所、車站、地標場地內不放。
 import ast, json, math, os, re, struct, subprocess, sys, tempfile
 import numpy as np
 import pyarrow.parquet as pq
@@ -93,6 +93,17 @@ def site_rings(name):
         x, z, _, _, n, _ = struct.unpack_from('<ffffHH', b, o)
         yield Polygon(np.frombuffer(b, '<i2', n * 2, o + 20).reshape(-1, 2) / 10 + [x, z]).buffer(6)
         o += 20 + n * 4 + n + (-n % 4)
+
+
+def station_rings():
+    """車站的月台、高架大廳與站房範圍（build_stations_v01.py 的輸出）"""
+    for st in json.load(open(os.path.join(OUT, 'stations_v01.json'), encoding='utf-8'))['stations']:
+        o = np.array([st['x'], st['z']])
+        for v in [q[1:] for q in st['p']] + ([st['h']] if 'h' in st else []):
+            e = np.array(v).reshape(-1, 4) / 10
+            yield Polygon(np.concatenate((e[:, :2], e[::-1, 2:])) + o).buffer(3)
+        for _, *v in st.get('b', []):
+            yield Polygon(np.array(v).reshape(-1, 2) / 10 + o).buffer(4)
 
 
 
@@ -191,7 +202,7 @@ def height_of(i, k, real):
     return 5.0
 
 
-site = [g for f in ('power_sites_v02.bin', 'power_plants_v01.bin') for g in site_rings(f)]
+site = [g for f in ('power_sites_v02.bin', 'power_plants_v01.bin') for g in site_rings(f)] + list(station_rings())
 site_tree = STRtree(site)
 roads_raw = []
 for f in ROADS:
