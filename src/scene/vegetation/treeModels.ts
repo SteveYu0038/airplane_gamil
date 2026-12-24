@@ -38,8 +38,10 @@ export const SPECIES_MODELS: Readonly<Record<Species, readonly number[]>> = {
   [Species.Acacia]: [9],
   [Species.Pandanus]: [10],
   [Species.Coconut]: [11],
+  [Species.Scrub]: [12],
+  [Species.Grass]: [13],
 };
-export const MODEL_COUNT = 12;
+export const MODEL_COUNT = 14;
 
 /** 可重現的亂數（mulberry32） */
 function random(seed: number): () => number {
@@ -77,11 +79,11 @@ class Builder {
     return a + (b - a) * this.rand();
   }
 
-  private vert(p: THREE.Vector3, n: THREE.Vector3, tile: number, u: number, v: number, c: THREE.Color, shade: number, leaf: number): number {
+  private vert(p: THREE.Vector3, n: THREE.Vector3, tile: number, u: number, v: number, c: THREE.Color, shade: number, leaf: number, inset = 3): number {
     this.pos.push(p.x, p.y, p.z);
     this.nor.push(n.x, n.y, n.z);
-    // 內縮 3 個像素，避免 mipmap 取到相鄰格
-    const m = 3 / FOLIAGE_TILE_PX;
+    // 內縮幾個像素，避免 mipmap 取到相鄰格；小卡片在畫面上縮得多，要內縮更多
+    const m = inset / FOLIAGE_TILE_PX;
     this.uv.push(((tile % FOLIAGE_COLS) + m + (1 - 2 * m) * u) / FOLIAGE_COLS, 1 - (Math.floor(tile / FOLIAGE_COLS) + 1 - m - (1 - 2 * m) * v) / FOLIAGE_ROWS);
     this.col.push(c.r * shade, c.g * shade, c.b * shade);
     this.leaf.push(leaf);
@@ -120,7 +122,7 @@ class Builder {
    * 枝葉卡片：o＝卡片中心、x／y＝半寬與半高向量。
    * shadeAt 回傳某點的遮蔽，normalAt 回傳樹冠法線（與卡片法線混合）。
    */
-  card(o: THREE.Vector3, x: THREE.Vector3, y: THREE.Vector3, tile: number, color: THREE.Color, normalAt: (p: THREE.Vector3) => THREE.Vector3, shadeAt: (p: THREE.Vector3) => number, own = 0.35): void {
+  card(o: THREE.Vector3, x: THREE.Vector3, y: THREE.Vector3, tile: number, color: THREE.Color, normalAt: (p: THREE.Vector3) => THREE.Vector3, shadeAt: (p: THREE.Vector3) => number, own = 0.35, inset = 3): void {
     const face = V().crossVectors(x, y).normalize();
     const base = this.pos.length / 3;
     for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
@@ -128,7 +130,7 @@ class Builder {
       const n = normalAt(p);
       if (face.dot(n) < 0) face.negate();
       const s = shadeAt(p);
-      this.vert(p, V().copy(n).addScaledVector(face, own).normalize(), tile, u, v, color, s, Math.max(0.01, s));
+      this.vert(p, V().copy(n).addScaledVector(face, own).normalize(), tile, u, v, color, s, Math.max(0.01, s), inset);
     }
     this.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
   }
@@ -520,8 +522,50 @@ function coconut(): TreeModel {
   return b.build(9.4, leaf);
 }
 
+/** 低矮雜木叢：幾團貼地的枝葉，外圍有草；高約 2.6 m */
+function scrub(): TreeModel {
+  const b = new Builder(random(127));
+  const leaf = srgb(0x4b6a30);
+  const blobs: Blob[] = [
+    { c: V(0.2, 1.25, 0.1), r: 1.25, ry: 1.0 },
+    { c: V(1.7, 0.85, -0.5), r: 1.0, ry: 0.75 },
+    { c: V(-1.5, 0.95, 0.7), r: 1.1, ry: 0.8 },
+    { c: V(-0.4, 0.7, -1.7), r: 0.95, ry: 0.65 },
+  ];
+  foliageOnBlobs(b, blobs, 9, [1.0, 1.5], [TILE.broadB, TILE.acacia], leaf, V(0, 0.2, 0), 2.6);
+  for (let i = 0; i < 9; i++) {
+    const a = i * 2.39996;
+    const r = 2.0 + 0.9 * b.rand();
+    const w = b.between(0.7, 1.1);
+    const h = b.between(0.45, 0.8);
+    const dir = a + b.between(-0.7, 0.7);
+    b.card(V(Math.cos(a) * r, h - 0.05, Math.sin(a) * r), V(-Math.sin(dir) * w, 0, Math.cos(dir) * w), V(0, h, 0), TILE.shrub, leaf, (p) => V(p.x * 0.3, 1.6, p.z * 0.3).normalize(), (p) => 0.5 + 0.45 * THREE.MathUtils.clamp(p.y / 1.4, 0, 1), 0.2, 16);
+  }
+  return b.build(1.1, leaf);
+}
+
+/** 高草叢：十餘簇拱形下垂的細長葉，高約 1.3 m，草色偏黃綠；葉基的根部埋在地下 */
+function grassClump(): TreeModel {
+  const b = new Builder(random(131));
+  const leaf = srgb(0x737c46);
+  const N = 12;
+  for (let i = 0; i < N; i++) {
+    const a = i * 2.39996;
+    const r = 2.5 * Math.sqrt((i + 0.3) / N);
+    const h = b.between(0.72, 1.0) * (1.08 - 0.1 * r);
+    const turn = b.rand() * Math.PI;
+    const o = V(Math.cos(a) * r, h * 0.52, Math.sin(a) * r);
+    for (let j = 0; j < 3; j++) {
+      const w = turn + (j * Math.PI) / 3 + b.between(-0.15, 0.15);
+      const lean = b.between(-0.12, 0.12);
+      b.card(o, V(-Math.sin(w) * h * 1.15, 0, Math.cos(w) * h * 1.15), V(Math.cos(w) * lean, h, Math.sin(w) * lean), TILE.pandanus, leaf, (p) => V((p.x - o.x) * 0.5, 1.5, (p.z - o.z) * 0.5).normalize(), (p) => 0.42 + 0.58 * THREE.MathUtils.clamp(p.y / 1.2, 0, 1), 0.2, 24);
+    }
+  }
+  return b.build(0.7, leaf);
+}
+
 export function buildTreeModels(): TreeModel[] {
-  return [broadleafRound(), broadleafWide(), broadleafTall(), coniferCone(), coniferLayered(), palm(), bamboo(), casuarina(), casuarinaWind(), acacia(), pandanus(), coconut()];
+  return [broadleafRound(), broadleafWide(), broadleafTall(), coniferCone(), coniferLayered(), palm(), bamboo(), casuarina(), casuarinaWind(), acacia(), pandanus(), coconut(), scrub(), grassClump()];
 }
 
 /** 遠景圖集：列＝模型，欄＝仰角 × 方位 */

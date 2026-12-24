@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { COAST_ALBEDO_GLSL } from './terrainCoast';
 import { LAND_ALBEDO_GLSL, LAND_PARS_GLSL } from './terrainLand';
 import { sunState } from './atmosphere/sunState';
-import { MOUNTAIN_ALBEDO_GLSL, MOUNTAIN_NORMAL_GLSL, MOUNTAIN_PARS_GLSL, MOUNTAIN_WEIGHT_GLSL, mountainUniforms } from './terrainMountain';
+import { MOUNTAIN_ALBEDO_GLSL, MOUNTAIN_NORMAL_GLSL, MOUNTAIN_PARS_GLSL, MOUNTAIN_WEIGHT_GLSL, WASTELAND_GLSL, mountainUniforms } from './terrainMountain';
 
 /**
  * V3 地表近景細節材質（第三輪世界寫實化）。
@@ -142,6 +142,7 @@ varying vec3 vTDNormal;
 ${DETAIL_NOISE_GLSL}
 ${LAND_PARS_GLSL}
 ${MOUNTAIN_PARS_GLSL}
+${WASTELAND_GLSL}
 // 機場草皮：回傳底色，h 為草束高度（公尺，給法線擾動）
 vec3 tdAirfieldGrass(vec2 pos, float fw, out float h) {
   // 雜訊座標轉 34°：避免斑塊沿格線（與多數跑道、割草方向平行）排成馬賽克

@@ -11,7 +11,9 @@ import {
   hash2,
   heightFactor,
   packRgb,
+  pickScrub,
   pickSpecies,
+  scrubDensity,
   townTreeDensity,
   treeDensity,
   type SiteSample,
@@ -155,4 +157,22 @@ test('風剪樹：模型的下風側（+X）轉到西南，即東北季風的下
   // 與著色器的 vegRot 相同：(1, 0, 0) → (cos, 0, −sin)
   assert.ok(Math.cos(WIND_LEAN_ROT) < -0.5, '朝西');
   assert.ok(-Math.sin(WIND_LEAN_ROT) > 0.5, '朝南');
+});
+
+test('灌草叢：只長在低處平緩的海岸草地與荒地，草被越多越密', () => {
+  const at = (s: Partial<SiteSample>, grass = 1) => scrubDensity(site(s), grass);
+  const coast = { cover: LANDCOVER.coastal, elevation: 6 };
+  assert.ok(at(coast) > 0.3 && at(coast) < 0.6);
+  assert.ok(at(coast, 0) < 0.05, '裸土上只零星生長');
+  const waste = { cover: LANDCOVER.forest, elevation: 12, bare: 0.6 };
+  assert.ok(at(waste) > 0.3);
+  assert.equal(at({ ...waste, bare: 0 }), 0, '影像是林地處不種');
+  assert.equal(at({ ...waste, bare: undefined }), 0);
+  assert.equal(at({ ...waste, elevation: 400 }), 0);
+  assert.equal(at({ ...waste, slope: 0.8 }), 0);
+  assert.equal(at({ ...coast, elevation: 1 }), 0, '潮間帶不種');
+  for (const cover of [LANDCOVER.farmland, LANDCOVER.urban, LANDCOVER.beach, LANDCOVER.airport, LANDCOVER.sea]) assert.equal(at({ cover, elevation: 6 }), 0);
+  // 迎風的前緣高草較多
+  const share = (e: number) => Array.from({ length: 200 }, (_, i) => pickScrub(site({ cover: LANDCOVER.coastal, elevation: e }), i / 200)).filter((v) => v === Species.Grass).length;
+  assert.ok(share(2) > share(12) && share(12) > 60);
 });

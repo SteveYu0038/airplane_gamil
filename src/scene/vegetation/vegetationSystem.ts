@@ -28,7 +28,7 @@ import { applyFarShadow } from '../engine/farShadow';
 import type { TerrainStreamer } from '../terrainStreamer';
 import { isNearLighthouse } from '../lighthouseSites';
 import { isInPortYard } from '../portLayout';
-import { cliffFoot, mountainCover, tdNoise } from '../mountainRules';
+import { cliffFoot, grassCover, marbleWeight, mountainCover, tdNoise } from '../mountainRules';
 import { FarTreeChunks } from './farChunks';
 import { NEAR_STEP_M, nearTileHeights, nearTileMask, nearTileOf } from './nearTiles';
 import { SatelliteVegMask } from './satelliteVegMask';
@@ -49,7 +49,7 @@ import {
   type ImpostorAtlas,
   type TreeModel,
 } from './treeModels';
-import { hash2, heightFactor, packRgb, pickSpecies, townTreeDensity, treeDensity, Species, WIND_LEAN_ROT, type SiteSample } from './vegetationRules';
+import { hash2, heightFactor, packRgb, pickScrub, pickSpecies, scrubDensity, townTreeDensity, treeDensity, Species, WIND_LEAN_ROT, type SiteSample } from './vegetationRules';
 
 export interface VegetationSettings {
   enabled: boolean;
@@ -700,6 +700,7 @@ export class VegetationSystem {
     g: new Float32Array(SUB_N * SUB_N),
     b: new Float32Array(SUB_N * SUB_N),
     rock: new Float32Array(SUB_N * SUB_N),
+    scrub: new Float32Array(SUB_N * SUB_N),
   };
 
   constructor(private readonly terrain: TerrainStreamer, private readonly obstacles?: TreeObstacles, private readonly water?: TreeObstacles, nearCapacity = 16384) {
@@ -1072,7 +1073,7 @@ export class VegetationSystem {
       if (wet === 'wait') wet = 'none';
     }
     const town = blocked === 'ok';
-    const { h, d, cover, veg, canopy, r: sr, g: sg, b: sb, rock } = this.sub;
+    const { h, d, cover, veg, canopy, r: sr, g: sg, b: sb, rock, scrub } = this.sub;
     const tkey = this.tileKey(x0 + CELL_M / 2, z0 + CELL_M / 2);
     let maskLevel = 3;
     let any = false;
@@ -1137,14 +1138,17 @@ export class VegetationSystem {
         site.z = z;
         site.dryland = dryland;
         let dens = (town && site.cover === LANDCOVER.urban ? townTreeDensity(x, z, site.veg) : treeDensity(site)) * this.settings.density;
-        if (dens > 0 && (getAirportBlendFactor(x, z) < 0.98 || isInAirfield(x, z, AIRFIELD_GAP_M) || isInAnyRunwayCorridor(x, z) || isInLandmarkSite(x, z, 5) || isInPortYard(x, z, 5) || isNearLighthouse(x, z, 5))) {
-          dens = 0;
+        // 低地荒地與海岸草地的灌草叢（花蓮礫灘除外）
+        let low = mainland && (cover[k] === LANDCOVER.forest || cover[k] === LANDCOVER.coastal) ? scrubDensity(site, grassCover(x, z, cover[k] === LANDCOVER.coastal ? null : (site.bare ?? 0))) * (1 - marbleWeight(x, z)) * this.settings.density : 0;
+        if (dens + low > 0 && (getAirportBlendFactor(x, z) < 0.98 || isInAirfield(x, z, AIRFIELD_GAP_M) || isInAnyRunwayCorridor(x, z) || isInLandmarkSite(x, z, 5) || isInPortYard(x, z, 5) || isNearLighthouse(x, z, 5))) {
+          dens = low = 0;
           excludedSome = true;
         }
         // 臨海崖腳是礫灘與落石，只零星長樹
         if (dens > 0 && mainland) dens *= 1 - 0.94 * cliffFoot(x, z, h[k], sampleTerrainHeight);
         d[k] = dens;
-        if (dens > 0) any = true;
+        scrub[k] = low;
+        if (dens + low > 0) any = true;
       }
     }
     c.maskLevel = maskLevel === 3 ? -1 : maskLevel;
@@ -1184,15 +1188,16 @@ export class VegetationSystem {
         const tj = fj - j0;
         const k = j0 * SUB_N + i0;
         const p = (d[k] * (1 - ti) + d[k + 1] * ti) * (1 - tj) + (d[k + SUB_N] * (1 - ti) + d[k + SUB_N + 1] * ti) * tj;
-        if (hash2(gx, gz, 1) >= p) continue;
+        // 樹種依最近的取樣點（地表分類不內插），高度用實際樹根高度
+        const kn = Math.round(fj) * SUB_N + Math.round(fi);
+        const herb = hash2(gx, gz, 1) >= p;
+        if (herb && hash2(gx, gz, 13) >= scrub[kn]) continue;
         if (excludedSome && (getAirportBlendFactor(x, z) < 0.98 || isInAirfield(x, z, AIRFIELD_GAP_M) || isInAnyRunwayCorridor(x, z) || isInLandmarkSite(x, z, 5) || isInPortYard(x, z, 5) || isNearLighthouse(x, z, 5))) continue;
         const y = this.terrain.surfaceHeight(x, z);
         if (y === null || y < (town ? 0.8 : 1.5)) continue;
         if (town && this.obstacles!.covers(x, z)) continue;
         if (wet === 'ok' && this.water!.covers(x, z)) continue;
         if (isAtLakeLevel(x, z, y)) continue;
-        // 樹種依最近的取樣點（地表分類不內插），高度用實際樹根高度
-        const kn = Math.round(fj) * SUB_N + Math.round(fi);
         const inTown = town && cover[kn] === LANDCOVER.urban;
         if (!inTown && cover[kn] !== LANDCOVER.forest && cover[kn] !== LANDCOVER.alpine && cover[kn] !== LANDCOVER.farmland && cover[kn] !== LANDCOVER.coastal) continue;
         site.cover = cover[kn];
@@ -1200,7 +1205,7 @@ export class VegetationSystem {
         site.canopy = canopy[kn];
         site.elevation = y;
         site.z = z;
-        const sp = pickSpecies(site, hash2(gx, gz, 2));
+        const sp = herb ? pickScrub(site, hash2(gx, gz, 2)) : pickSpecies(site, hash2(gx, gz, 2));
         px[n] = x - this.anchor.x;
         py[n] = y - 0.25;
         pz[n] = z - this.anchor.z;
@@ -1210,14 +1215,15 @@ export class VegetationSystem {
         model[n] = mi;
         slope[n * 2] = ((h[k + 1] - h[k]) * (1 - tj) + (h[k + SUB_N + 1] - h[k + SUB_N]) * tj) / SUB_M;
         slope[n * 2 + 1] = ((h[k + SUB_N] - h[k]) * (1 - ti) + (h[k + SUB_N + 1] - h[k + 1]) * ti) / SUB_M;
-        open[n] = p < SHADE_MAX_DENSITY ? 1 : 0;
+        open[n] = !herb && p < SHADE_MAX_DENSITY ? 1 : 0;
         if (!open[n]) py[n] -= rootDrop(slope[n * 2], slope[n * 2 + 1], this.models[mi].height * scale[n]);
-        rank[n] = hash2(gx, gz, 7);
+        // 灌草叢低矮，遠處先疏化
+        rank[n] = herb ? 0.45 + 0.55 * hash2(gx, gz, 7) : hash2(gx, gz, 7);
         // 風剪樹朝同一個下風側傾斜（±20°），其餘隨機旋轉
         aux[n * 4] = sp === Species.CasuarinaWind ? WIND_LEAN_ROT + (hash2(gx, gz, 4) - 0.5) * 0.7 : hash2(gx, gz, 4) * Math.PI * 2;
         // 只有影像本身是植被時才取它的顏色（灰白的路面、屋頂、裸地不拿來染樹冠）
         const vegHere = (veg[k] * (1 - ti) + veg[k + 1] * ti) * (1 - tj) + (veg[k + SUB_N] * (1 - ti) + veg[k + SUB_N + 1] * ti) * tj;
-        if (vegHere > 0.35 && sr[k] >= 0 && sr[k + 1] >= 0 && sr[k + SUB_N] >= 0 && sr[k + SUB_N + 1] >= 0) {
+        if (!herb && vegHere > 0.35 && sr[k] >= 0 && sr[k + 1] >= 0 && sr[k + SUB_N] >= 0 && sr[k + SUB_N + 1] >= 0) {
           const bil = (a: Float32Array) => (a[k] * (1 - ti) + a[k + 1] * ti) * (1 - tj) + (a[k + SUB_N] * (1 - ti) + a[k + SUB_N + 1] * ti) * tj;
           // 每棵樹的色調略有不同（紅、藍約 ±8%），避免整片同色
           const hj = hash2(gx, gz, 5) * 2 - 1;

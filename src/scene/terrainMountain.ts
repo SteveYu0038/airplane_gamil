@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { loadKtx2Texture, trackTexture } from './loaders/gltf';
-import { LEAF, MARBLE_ZONE, ROCK } from './mountainRules';
+import { LEAF, MARBLE_ZONE, ROCK, SCRUB } from './mountainRules';
 
 /**
  * 第七輪第二批：山區與海崖的地面（地形片段著色器的一部分，由 terrainDetail.ts 併入）。
@@ -120,6 +120,33 @@ vec2 mtnCanopy(vec2 p, vec2 dx, vec2 dy, out vec2 t) {
 `;
 
 /**
+ * 低地荒地（第六輪補修二十）：海岸平原、河口、廠區外圍等平緩低處的裸露地是裸土與雜草，不是巨礫坡。
+ * 裸土取影像的色調；草被依影像的裸露程度成片分布，邊緣以小尺度雜訊打散。
+ * 立體的灌叢與草叢由植被系統種植（vegetationRules.ts 的 scrubDensity 使用同一組草被公式）。
+ * h 為草叢的高低（公尺），供法線擾動。
+ */
+export const WASTELAND_GLSL = /* glsl */ `
+vec3 mtnWaste(vec2 pos, vec3 tint, float bare, float n1, float n2, float fw, out float h) {
+  vec2 xz = mat2(0.829, 0.559, -0.559, 0.829) * pos;
+  float a = mix(0.5, tdNoise(xz / 11.0 + 17.0), tdLod(11.0, fw));
+  float b = mix(0.5, tdNoise(xz / 3.7 + 5.0), tdLod(3.7, fw));
+  float c = mix(0.5, tdNoise(xz / 1.1 + 29.0), tdLod(1.1, fw));
+  float d = mix(0.5, tdNoise(xz / 0.33 + 43.0), tdLod(0.33, fw));
+  vec3 soil = mix(vec3(0.172, 0.142, 0.098), vec3(0.226, 0.200, 0.156), n1) * mix(vec3(1.0), tint, 0.6);
+  soil *= 1.0 + (a - 0.5) * 0.16 + (b - 0.5) * 0.20 + (c - 0.5) * 0.20 + (d - 0.5) * 0.24;
+  float cover = smoothstep(0.36, 0.64, ${f(SCRUB.cover)} - bare * ${f(SCRUB.bare)} + (n2 - 0.5) * ${f(SCRUB.patch)} + (a - 0.5) * 0.60 + (b - 0.5) * 0.34 + (c - 0.5) * 0.16);
+  float dry = smoothstep(0.30, 0.74, n1 * 0.45 + a * 0.55);
+  vec3 grass = mix(vec3(0.074, 0.108, 0.034), vec3(0.160, 0.152, 0.068), dry);
+  // 較高的草叢與低矮雜木：顏色較深，邊緣不規則
+  float tall = smoothstep(0.50, 0.80, b * 0.52 + n2 * 0.28 + c * 0.20);
+  grass = mix(grass, vec3(0.052, 0.080, 0.027), tall * 0.55);
+  grass *= 1.0 + (b - 0.5) * 0.20 + (c - 0.5) * 0.42 + (d - 0.5) * 0.36;
+  h = (tall * 0.55 + (c - 0.5) * 0.20 + (d - 0.5) * 0.05) * cover;
+  return mix(soil, grass, cover);
+}
+`;
+
+/**
  * 坡度與權重：接在 tdSat0、tdAir 之後。產生
  * tdLand（依坡度修正後的地表分類權重）、tdMtn（山區地面的權重）、mtnG（坡度）。
  */
@@ -145,6 +172,7 @@ float tdMtn = 0.0;
 /** 山區地面本體：接在農地、市街、沙灘之後，覆寫 diffuseColor、tdH、tdRough，並輸出世界法線 mtnN */
 export const MOUNTAIN_ALBEDO_GLSL = /* glsl */ `
 vec3 mtnN = vTDNormal;
+float tdWaste = 0.0; // 低地荒地的權重：法線用一般的細節凹凸
 vec3 mtnDx = dFdx(vTDWorld), mtnDy = dFdy(vTDWorld);
 #if defined( USE_MAP )
 vec2 mtnUx = dFdx(vMapUv), mtnUy = dFdy(vMapUv);
@@ -184,6 +212,7 @@ if (tdMtn > 0.003) {
   nc = normalize(vec3(nc.x + t.x, nc.y, nc.z - t.y));
   vec3 col = canopy;
   vec3 nrm = nc;
+  float wasteH = 0.0;
 
   // 岩壁：越陡越多；沿坡向下的條狀雜訊讓交界像溝槽與崩塌痕，不是圓斑
   vec2 pw = pow(abs(ng.xz) / mtnNy + 1e-3, vec2(3.0));
@@ -205,7 +234,9 @@ if (tdMtn > 0.003) {
     nrm = normalize(mix(nrm, nr, w));
     // 崩塌地、河床、高山碎石坡：同一張岩石圖磚由上往下投影，兩種比例
     float sw = scree * (1.0 - w);
-    if (sw > 0.004) {
+    // 平緩低地的裸露地是荒地；大理岩區的河床與海岸維持礫石
+    float waste = (1.0 - marble) * (1.0 - smoothstep(0.20, 0.48, mtnG)) * (1.0 - smoothstep(110.0, 260.0, p.y + (n1 - 0.5) * 80.0));
+    if (sw * (1.0 - waste) > 0.004) {
       vec4 g1 = textureGrad(uMtnRock, p.xz / 31.0, mtnDx.xz / 31.0, mtnDy.xz / 31.0);
       vec4 g2 = textureGrad(uMtnRock, p.zx / 190.0 + 0.31, mtnDx.zx / 190.0, mtnDy.zx / 190.0);
       vec3 sc = mix(vec3(0.158, 0.150, 0.132), vec3(0.205, 0.201, 0.186), marble) * mix(vec3(1.0), clamp(s / sl, vec3(0.75), vec3(1.30)), 0.55);
@@ -213,22 +244,40 @@ if (tdMtn > 0.003) {
       // 零星草叢
       float tuft = smoothstep(0.50, 0.72, n2 * 0.45 + (1.0 - g2.a) * 0.55) * (1.0 - smoothstep(0.80, 1.0, bare));
       sc = mix(sc, leaf * 1.1, tuft * 0.75);
-      col = mix(col, sc, sw);
-      nrm = normalize(mix(nrm, normalize(ng + vec3(g1.x - 0.5 + (g2.y - 0.5) * 0.8, 0.0, 0.5 - g1.y + (g2.x - 0.5) * 0.8) * 1.3), sw));
+      col = mix(col, sc, sw * (1.0 - waste));
+      nrm = normalize(mix(nrm, normalize(ng + vec3(g1.x - 0.5 + (g2.y - 0.5) * 0.8, 0.0, 0.5 - g1.y + (g2.x - 0.5) * 0.8) * 1.3), sw * (1.0 - waste)));
+    }
+    if (sw * waste > 0.004) {
+      vec3 wc = mtnWaste(p.xz, clamp(s / sl, vec3(0.80), vec3(1.22)), bare, n1, n2, tdFwGrass, wasteH);
+      col = mix(col, wc, sw * waste);
+      tdWaste = sw * waste;
     }
   }
   diffuseColor.rgb = mix(diffuseColor.rgb, col, tdMtn);
   mtnN = nrm;
-  tdH *= 1.0 - tdMtn;
+  tdH = mix(tdH, wasteH * tdWaste * uTDStrength, tdMtn);
   tdRough = mix(tdRough, 0.05, tdMtn);
 }
+#if defined( USE_COLOR_ALPHA )
+// 海岸草地（頂點 alpha 0.7、沙灘權重 0）：原本是一片均勻的綠色，近看沒有草叢與裸土
+float tdMeadow = uMtnReady * clamp((vColor.a - tdLand.z) / 0.7, 0.0, 1.0) * (1.0 - clamp(max(tdLand.x, tdLand.y), 0.0, 1.0)) * (1.0 - tdAir)
+  * (1.0 - step(0.2, vTDLand.w)) * (1.0 - tdMtn) * smoothstep(0.9, 1.8, vTDWorld.y);
+if (tdMeadow > 0.004) {
+  float n1 = tdNoise(vTDWorld.xz / 131.0 + 7.0), n2 = tdNoise(vTDWorld.xz / 37.0 + 19.0);
+  float h;
+  // 此處影像多為潮間帶與魚塭，色調不可靠：裸露程度改由雜訊決定
+  vec3 wc = mtnWaste(vTDWorld.xz, vec3(1.0), ${f(SCRUB.coast0)} + ${f(SCRUB.coast1)} * n1, n1, n2, tdFwGrass, h);
+  diffuseColor.rgb = mix(diffuseColor.rgb, wc, tdMeadow * 0.85);
+  tdH = mix(tdH, h * uTDStrength, tdMeadow);
+}
+#endif
 #endif
 `;
 
 /** 接在 TERRAIN_DETAIL_NORMAL 之後 */
 export const MOUNTAIN_NORMAL_GLSL = /* glsl */ `
 if (tdMtn > 0.003) {
-  normal = normalize(mix(normal, normalize((viewMatrix * vec4(mtnN, 0.0)).xyz), tdMtn));
+  normal = normalize(mix(normal, normalize((viewMatrix * vec4(mtnN, 0.0)).xyz), tdMtn * (1.0 - tdWaste)));
 }
 `;
 

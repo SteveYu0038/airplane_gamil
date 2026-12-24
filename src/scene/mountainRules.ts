@@ -38,6 +38,12 @@ export const LEAF = {
   alpine: [0.098, 0.102, 0.048],
 } as const;
 
+/**
+ * 低地荒地的草被（第六輪補修二十）：地面著色（terrainMountain.ts）與灌草叢的種植（vegetation/）共用。
+ * 草被 = smoothstep(0.36, 0.64, cover − bare × 裸露程度 ＋ patch × 雜訊)；海岸草地的裸露程度為 coast0 ＋ coast1 × 雜訊。
+ */
+export const SCRUB = { cover: 0.96, bare: 0.58, patch: 0.8, coast0: 0.08, coast1: 0.5 } as const;
+
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 export const smooth = (a: number, b: number, x: number) => {
   const t = clamp01((x - a) / (b - a));
@@ -161,4 +167,10 @@ export function mountainCover(x: number, y: number, z: number, gx: number, gz: n
     return sr ? mix(v, sr[i], 0.25 * c.green) : v;
   }) as [number, number, number];
   return { rock, bare: c.bare, leaf };
+}
+
+/** 某點的草被程度 0～1（不含小尺度雜訊）；bare 為影像的裸露程度，海岸草地傳 null */
+export function grassCover(x: number, z: number, bare: number | null): number {
+  const b = bare ?? SCRUB.coast0 + SCRUB.coast1 * tdNoise(x / 131 + 7, z / 131 + 7);
+  return smooth(0.36, 0.64, SCRUB.cover - SCRUB.bare * b + SCRUB.patch * (tdNoise(x / 37 + 19, z / 37 + 19) - 0.5));
 }

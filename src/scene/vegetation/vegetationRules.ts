@@ -31,9 +31,13 @@ export const enum Species {
   Acacia = 7,
   Pandanus = 8,
   Coconut = 9,
+  /** 低矮雜木叢（銀合歡、構樹幼株、海桐等的概括外形） */
+  Scrub = 10,
+  /** 高草叢（芒草、甜根子草等的概括外形） */
+  Grass = 11,
 }
-export const SPECIES_COUNT = 10;
-export const SPECIES_NAMES = ['broadleaf', 'conifer', 'palm', 'bamboo', 'pine', 'casuarina', 'casuarinaWind', 'acacia', 'pandanus', 'coconut'] as const;
+export const SPECIES_COUNT = 12;
+export const SPECIES_NAMES = ['broadleaf', 'conifer', 'palm', 'bamboo', 'pine', 'casuarina', 'casuarinaWind', 'acacia', 'pandanus', 'coconut', 'scrub', 'grass'] as const;
 
 /** 風剪樹的旋轉角：模型的下風側為 +X，東北季風把樹冠推向西南（世界 −X、+Z） */
 export const WIND_LEAN_ROT = (-3 * Math.PI) / 4;
@@ -114,6 +118,25 @@ export function treeDensity(s: SiteSample): number {
   if (s.rock !== undefined) d *= (1 - 0.95 * smoothstep(0.28, 0.92, s.rock)) * (1 - 0.5 * smoothstep(2.2, 3.4, s.slope));
   else d *= 1 - 0.7 * smoothstep(1.1, 1.6, s.slope);
   return clamp01(d * treeline);
+}
+
+/**
+ * 灌草叢的密度 0～1（沒有長樹的候選點才用）：海岸草地與低地荒地。
+ * grass 為草被程度（mountainRules.ts 的 grassCover），裸土上只零星生長；影像愈綠的林地愈少（已有樹木）。
+ * 海拔約 300 m 以上、坡度較陡處逐漸減少。比例為視覺調校值。
+ */
+export function scrubDensity(s: SiteSample, grass: number): number {
+  if (s.elevation < 1.8) return 0;
+  const low = (1 - smoothstep(130, 320, realElevation(s.elevation))) * (1 - smoothstep(0.3, 0.6, s.slope));
+  if (s.cover === LANDCOVER.coastal) return low * mix(0.03, 0.42, grass);
+  if (s.cover === LANDCOVER.forest && s.bare !== undefined) return low * smoothstep(0.08, 0.35, s.bare) * mix(0.03, 0.48, grass);
+  return 0;
+}
+
+/** 灌草叢的種類：背海與較濕處雜木多，迎風的海邊與裸地邊緣以高草為主 */
+export function pickScrub(s: SiteSample, r: number): Species {
+  const bushy = s.cover === LANDCOVER.coastal ? 0.22 + 0.2 * smoothstep(3, 9, realElevation(s.elevation)) : 0.45;
+  return r < bushy ? Species.Scrub : Species.Grass;
 }
 
 /**
