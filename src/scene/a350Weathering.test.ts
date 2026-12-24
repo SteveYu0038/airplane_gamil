@@ -33,3 +33,22 @@ test('A350-1000 使用痕跡以頂點色呈現，起落架艙門與機腹同材�
   // 貼圖顯示記憶體已達 89%，使用痕跡不得以新貼圖實作
   assert.equal(json.images.length, 16);
 });
+
+test('A350-1000 v65：進氣道內壁為霧面襯裡，輪胎以頂點色分深淺', () => {
+  const buf = readFileSync('public/models/airbus_a350_1000.glb');
+  const json = JSON.parse(buf.subarray(20, 20 + buf.readUInt32LE(12)).toString('utf8')) as Gltf;
+  const find = (node: string, material: string) => {
+    const mesh = json.nodes.find((n) => n.name === node)?.mesh;
+    assert.ok(mesh !== undefined, `缺少節點 ${node}`);
+    const p = json.meshes[mesh].primitives.find((q) => json.materials[q.material].name === material);
+    assert.ok(p, `${node} 使用 ${material}`);
+    assert.ok(p.attributes.COLOR_0 !== undefined, `${node} 的 ${material} 有頂點色`);
+  };
+  for (const side of ['L', 'R']) {
+    find(`SLX_A350_Engine6_Cowl_${side}`, 'M_SLX_InletLiner');
+    find(`SLX_A350_NoseWheel_${side}`, 'M_SLX_Tire');
+    for (const axle of ['F', 'M', 'A']) {
+      for (const pos of ['In', 'Out']) find(`SLX_A350_MainWheel_${axle}_${pos}_${side}`, 'M_SLX_Tire');
+    }
+  }
+});
