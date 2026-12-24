@@ -81,9 +81,11 @@ export const SP_TOWN = {
 
 /** 石林與金頂宮殿 */
 export const SEA_TOWN = {
-  palace: [-640, -640] as P2,
+  palace: [-650, -650] as P2,
   palaceY: 5,
-  moat: 74,
+  /** 護城河中心線離宮殿中心的距離與半寬 */
+  moat: 100,
+  moatHalf: 25,
   /** 高腳屋沿著的水道 */
   river: [[-1150, 120], [-900, -120], [-760, -330], [-520, -380], [-250, -300], [60, -420], [330, -340]] as readonly P2[],
   market: [-420, -330] as P2,

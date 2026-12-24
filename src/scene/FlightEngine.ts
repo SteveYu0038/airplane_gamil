@@ -463,6 +463,7 @@ export class FlightEngine {
     this.world.setDams(this.isSoftwareGl && !this.postFxOnSoftwareGl ? DAMS_SOFTWARE_GL : p.dams);
     this.world.setPower(this.isSoftwareGl && !this.postFxOnSoftwareGl ? POWER_SOFTWARE_GL : p.power);
     this.world.setEnergy(this.isSoftwareGl && !this.postFxOnSoftwareGl ? ENERGY_SOFTWARE_GL : p.energy);
+    this.world.setIsles(p.isles);
     this.world.setPowerSites(this.isSoftwareGl && !this.postFxOnSoftwareGl ? SITE_SOFTWARE_GL : p.powerSites);
     this.world.setFacilities(this.isSoftwareGl && !this.postFxOnSoftwareGl ? FACILITIES_SOFTWARE_GL : p.facilities);
     this.world.setZones(this.isSoftwareGl && !this.postFxOnSoftwareGl ? ZONES_OFF : p.zones);

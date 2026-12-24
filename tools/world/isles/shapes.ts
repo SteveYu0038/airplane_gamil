@@ -252,7 +252,7 @@ const spire: IsleShape = {
   cuts: [
     { path: SEA_TOWN.river.map((p, i) => [p[0], p[1], [70, 48, 40, 36, 32, 28, 22][i]] as const), kind: 'm', rough: 0 },
     // 宮殿外的方形護城河（四邊各一段，以膠囊折線構成環）
-    { path: [[-86, -86], [86, -86], [86, 86], [-86, 86], [-86, -86]].map(([x, z]) => [SEA_TOWN.palace[0] + x, SEA_TOWN.palace[1] + z] as P2), half: 24, kind: 'q', rough: 0 },
+    { path: [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]].map(([x, z]) => [SEA_TOWN.palace[0] + x * SEA_TOWN.moat, SEA_TOWN.palace[1] + z * SEA_TOWN.moat] as P2), half: SEA_TOWN.moatHalf, kind: 'q', rough: 0 },
   ],
   features: [
     { hill: [750, 250], r: [900, 760], h: 105, p: 1.1, rough: 0.3 },

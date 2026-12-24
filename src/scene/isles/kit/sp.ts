@@ -95,6 +95,32 @@ export const SP_KIT: IsleKit = {
       b.stairs(0, 1.2, 4.2, 5.6, 1.32, 0, PALE);
     },
   },
+  /** 大家庭的長屋：石砌矮台、前廊與四坡草頂 */
+  sp_family: {
+    ...HOUSE, house: true, w: 13, d: 10, lamps: [[-3.4, 2.5, 3.9], [3.4, 2.5, 3.9]],
+    draw: (b) => {
+      b.box(0, 0, 11.6, 8.8, -2, 0.5, skin(M.rubble, 0xb9ad96), { top: PALE });
+      b.walls(0, -1, 9.6, 5.2, 0.5, 2.9, BAMBOO, [[{ u: 4.8, w: 1.3, y0: 0.52, y1: 2.5, fill: DARK, deep: 0.2 }, ...[1.5, 3.2, 6.4, 8.1].map((u): Opening => ({ u, w: 1.1, y0: 1.2, y1: 2.3, fill: SCREEN }))], spread(2, 5.2, { w: 1.2, y0: 1.2, y1: 2.3, fill: SCREEN }), spread(4, 9.6, { w: 1.1, y0: 1.2, y1: 2.3, fill: SCREEN }), spread(2, 5.2, { w: 1.2, y0: 1.2, y1: 2.3, fill: SCREEN })]);
+      for (let i = 0; i < 5; i++) b.lathe(-4.8 + i * 2.4, 3.7, [[0.17, 0.5], [0.15, 2.9]], 6, POLE);
+      b.hip(0, 0, 9.8, 7.6, 2.9, 7.4, 3.6, PALM, { eave: 1.1, thick: 0.35, bend: 0.22, edge: shaded(PALM, 0.7) });
+      b.gable(0, 0, 4.4, 0.9, 7.35, 8, shaded(PALM, 0.85), { eave: 0.15 });
+      b.stairs(0, 2.2, 4.4, 5.2, 0.5, 0, skin(M.rubble, 0xb9ad96));
+    },
+  },
+  /** 雜貨鋪與果汁攤：木板牆漆成鮮豔顏色、前方布棚 */
+  sp_store: {
+    ...HOUSE, house: true, w: 8, d: 8, lamps: [[0, 2.7, 3.2]],
+    draw: (b) => {
+      const wall = { ...skin(M.plank, 0xffffff), paint: true };
+      b.box(0, -0.4, 6.8, 6, -2, 0.35, PALE);
+      b.walls(0, -0.8, 6, 4.4, 0.35, 3, wall, [[{ u: 2.2, w: 3, y0: 1.2, y1: 2.5, fill: DARK, deep: 0.5 }, { u: 5, w: 1, y0: 0.37, y1: 2.4, fill: DARK, deep: 0.2 }], spread(1, 4.4, { w: 1.2, y0: 1.2, y1: 2.3, fill: SCREEN }), spread(2, 6, { w: 1, y0: 1.4, y1: 2.3, fill: SCREEN }), spread(1, 4.4, { w: 1.2, y0: 1.2, y1: 2.3, fill: SCREEN })]);
+      b.at(0, 0, -0.8, 90, () => b.gable(0, 0, 4.4, 6, 3, 5.1, PALM_NEW, { wall, eave: 0.6, side: 0.5, thick: 0.3 }));
+      b.box(-0.8, 1.55, 3.2, 0.5, 0.35, 1.2, PALE);
+      b.quad([-3.1, 2.35, 3.4], [3.1, 2.35, 3.4], [3.1, 2.95, 1.4], [-3.1, 2.95, 1.4], skin(M.cloth, 0xe8d8b0, { param: 7 }));
+      b.quad([3.1, 2.33, 3.4], [-3.1, 2.33, 3.4], [-3.1, 2.93, 1.4], [3.1, 2.93, 1.4], shaded(skin(M.cloth, 0xe8d8b0), 0.6));
+      for (const x of [-3, 3]) b.box(x, 3.3, 0.1, 0.1, -0.5, 2.36, POLE);
+    },
+  },
   /** 開放式海灘亭 */
   sp_fale: {
     ...HOUSE, house: true, w: 9, d: 9, lamps: [[0, 2.7, 0]],

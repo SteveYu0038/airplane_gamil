@@ -1,4 +1,5 @@
 import { DETAIL_NOISE_GLSL } from '../detailNoise';
+import { ISLE_PAINT_GLSL } from './islePaint';
 import { ZoneKind } from './zoneData';
 import { BAY, yardOf } from './zoneYards';
 
@@ -118,6 +119,7 @@ vec3 zpSoccer(vec2 q, vec2 p, vec2 h, float seed, float lines) {
   return mix(c, vec3(0.42, 0.44, 0.38), l * lines);
 }
 
+${ISLE_PAINT_GLSL}
 vec4 zpPaint(float kind, float param, float seed, vec2 q, vec2 dim, vec2 p) {
   float a = 1.0;
   vec3 c = vec3(0.1);
@@ -282,6 +284,10 @@ vec4 zpPaint(float kind, float param, float seed, vec2 q, vec2 dim, vec2 p) {
   } else if ${is(K.play)} {
     c = mix(vec3(0.210, 0.090, 0.060), vec3(0.060, 0.130, 0.190), step(0.5, tdHash(floor(p / 5.0) + seed * 9.0)));
     c = mix(vec3(0.150, 0.130, 0.120), mix(c, vec3(0.330, 0.290, 0.200), step(0.62, seed)), tdLod(5.0, uTexel)) * (0.9 + 0.2 * zpN(p, 1.5));
+  } else if (kind > ${(K.isleEdge - 0.5).toFixed(1)}) {
+    vec4 isle = zpIsle(kind, floor(param + 0.05), floor(fract(param + 0.05) * 10.0), seed, q, dim, p);
+    c = isle.rgb;
+    a = isle.a;
   } else {
     // 建物周圍的鋪面
     c = zpConcrete(p, seed);

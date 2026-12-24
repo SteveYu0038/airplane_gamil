@@ -1,6 +1,6 @@
 // 產生八座主題島的地形高度與地表分類（虛構地形，無外部資料）。
 //
-//   npx tsx tools/world/build_isles_v02.ts            產生 region_isl_*_v02.bin 與 world_layout_v18.json
+//   npx tsx tools/world/build_isles_v02.ts            更新 region_isl_*_v02.bin 與 world_layout_v18.json 的區域檔名
 //   npx tsx tools/world/build_isles_v02.ts --only isl_castle --out /tmp/x   只算一座、寫到別處（調整用）
 //
 // 作法：手繪岸線（tools/world/isles/shapes.ts）→ 平滑與碎形起伏 → 有號距離（陸正海負）→ 依岸型決定岸邊剖面
@@ -13,8 +13,7 @@ import type { P2 } from '../../src/sim/isles/sites';
 import { ISLE_SHAPES, type Feature, type IsleShape, type Shape, type ShoreKind } from './isles/shapes';
 
 const WORLD = 'public/world/';
-const LAYOUT_IN = 'world_layout_v17.json';
-const LAYOUT_OUT = 'world_layout_v18.json';
+const LAYOUT = 'world_layout_v18.json';
 const COVER = { sea: 0, beach: 1, farmland: 2, urban: 3, forest: 4, alpine: 5, airport: 7 } as const;
 /** 分類位元組的最高位元：細部起伏與「森林、高山才有」的原則相反（terrainData.ts 的 RELIEF_FLIP） */
 const RELIEF_FLIP = 0x80;
@@ -334,7 +333,7 @@ if (process.argv[1]?.endsWith('build_isles_v02.ts')) {
   const out = arg('--out');
   const dir = out ? `${out}/` : WORLD;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const layout = JSON.parse(readFileSync(WORLD + LAYOUT_IN, 'utf8')) as any;
+  const layout = JSON.parse(readFileSync(WORLD + LAYOUT, 'utf8')) as any;
   for (const shape of ISLE_SHAPES) {
     if (only && shape.id !== only) continue;
     const region = layout.regions.find((r: { id: string }) => r.id === shape.id);
@@ -355,13 +354,8 @@ if (process.argv[1]?.endsWith('build_isles_v02.ts')) {
     region.landcover_file = files.c;
     region.version = `region_${shape.id}_v02`;
     region.projection.note = '虛構島嶼：地形由 tools/world/build_isles_v02.ts 程序化產生，非真實地理';
-    delete isle.placements;
-    delete isle.kit;
     const top = heights.reduce((m, v) => Math.max(m, v), -99);
     console.log(shape.id, 'max', top.toFixed(1));
   }
-  if (!only) {
-    writeFileSync(dir + LAYOUT_OUT, JSON.stringify(layout));
-    if (!out) rmSync(WORLD + LAYOUT_IN);
-  }
+  if (!only) writeFileSync(dir + LAYOUT, JSON.stringify(layout));
 }

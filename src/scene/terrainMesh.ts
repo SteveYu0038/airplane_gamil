@@ -20,7 +20,7 @@ import { kinmenWindbreaks } from './vegetation/windbreaks';
 import { PortKits, type PortKitStats } from './port/portKits';
 import { defineShipLoads } from './port/portTerminal';
 import { buildSeaScenery } from './seaScenery';
-import { IsleSystem } from './isles/isleSystem';
+import { IsleSystem, type IsleSettings } from './isles/isleSystem';
 import { buildFantasyRealm, type FantasyRealmBundle } from './fantasy/fantasyRealm';
 import { buildSouthLandmarks } from './southLandmarks';
 import { buildLandmarkSystem, type LandmarkRange, type LandmarkStats } from './landmarks/landmarkSystem';
@@ -90,6 +90,9 @@ export interface IslandWorldBundle {
   getEnergyStats: () => EnergyStats;
   /** 變電所：顯示距離依畫質 */
   setPowerSites: (settings: SiteSettings) => void;
+  /** 主題島聚落：顯示距離依畫質 */
+  setIsles: (settings: IsleSettings) => void;
+  getIsleStats: IsleSystem['getStats'];
   getPowerSiteStats: () => SiteStats;
   /** 各地大型建物（工業區、學校、醫院等）：顯示距離依畫質 */
   setFacilities: (settings: FacilitySettings) => void;
@@ -211,7 +214,7 @@ export function buildIslandWorld(
   const seaScenery = buildSeaScenery(portKits);
   group.add(seaScenery.group);
   // 虛構主題島（8 座）的聚落、地標與水岸景物：靠近時才下載程式並產生
-  const isles = new IsleSystem();
+  const isles = new IsleSystem({ plant: (trees) => vegetation.plant(trees), addZones: (list) => zones.addLocal(list) });
   group.add(isles.group);
   const fantasy = buildFantasyRealm();
   group.add(fantasy.group);
@@ -348,10 +351,10 @@ export function buildIslandWorld(
   const vegetation = new VegetationSystem(terrain, suburbs, {
     state: (x0, z0, x1, z1) => {
       const water = roads.state(x0, z0, x1, z1);
-      if (power.waiting || energy.waiting || powerSites.waiting || !facilities.ready(x0, z0, x1, z1) || !zones.ready(x0, z0, x1, z1)) return 'wait';
+      if (power.waiting || energy.waiting || powerSites.waiting || !facilities.ready(x0, z0, x1, z1) || !zones.ready(x0, z0, x1, z1) || !isles.ready(x0, z0, x1, z1)) return 'wait';
       return water === 'none' && (power.enabled || energy.enabled || powerSites.enabled || facilities.enabled) ? 'ok' : water;
     },
-    covers: (x, z) => roads.covers(x, z) || power.covers(x, z) || energy.covers(x, z) || powerSites.covers(x, z) || facilities.covers(x, z) || zones.trees(x, z) === 0,
+    covers: (x, z) => roads.covers(x, z) || power.covers(x, z) || energy.covers(x, z) || powerSites.covers(x, z) || facilities.covers(x, z) || zones.trees(x, z) === 0 || isles.covers(x, z),
     density: (x, z) => zones.trees(x, z),
   });
   group.add(vegetation.group);
@@ -491,6 +494,8 @@ export function buildIslandWorld(
     getEnergyStats: () => energy.getStats(),
     setPowerSites: (settings) => powerSites.apply(settings),
     getPowerSiteStats: () => powerSites.getStats(),
+    setIsles: (settings) => isles.apply(settings),
+    getIsleStats: () => isles.getStats(),
     setFacilities: (settings) => facilities.apply(settings),
     getFacilityStats: () => facilities.getStats(),
     setZones: (settings) => zones.apply(settings),

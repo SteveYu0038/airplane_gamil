@@ -18,6 +18,7 @@ import type { SiteSettings } from '../power/siteSystem';
 import type { FacilitySettings } from '../facility/facilitySystem';
 import type { ZoneSettings } from '../zones/zoneSystem';
 import type { PowerSettings } from '../power/powerSystem';
+import type { IsleSettings } from '../isles/isleSystem';
 import type { SatelliteRange } from '../terrainSatellite';
 import type { CloudSettings } from '../clouds/cloudField';
 
@@ -63,6 +64,8 @@ export interface QualityProfile {
   energy: EnergySettings;
   /** 變電所與發電廠：平台與建物的顯示距離（設備為其四成），以及煙囪與大型廠房的顯示距離 */
   powerSites: SiteSettings;
+  /** 主題島聚落的層級切換與顯示距離倍率 */
+  isles: IsleSettings;
   /** 大型建物（工業區、學校、醫院等）的顯示距離（m） */
   facilities: FacilitySettings;
   /** 用地地面圖：每層邊長（像素）與最近一層的像素大小 */
@@ -97,6 +100,7 @@ export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> =
     power: { farM: 9000 },
     energy: { farM: 22000 },
     powerSites: { farM: 9000, skylineM: 28000 },
+    isles: { lod: 1.6, far: 1.3 },
     facilities: { farM: 12000, smallM: 6500 },
     zones: { sizePx: 1280, texelM: 0.35 },
     cliffs: { enabled: true, scale: 1.4 },
@@ -118,6 +122,7 @@ export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> =
     power: { farM: 7000 },
     energy: { farM: 17000 },
     powerSites: { farM: 8000, skylineM: 24000 },
+    isles: { lod: 1, far: 1 },
     facilities: { farM: 9500, smallM: 5000 },
     zones: { sizePx: 1024, texelM: 0.4 },
     cliffs: { enabled: true, scale: 1 },
@@ -138,6 +143,7 @@ export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> =
     power: { farM: 5000 },
     energy: { farM: 12000 },
     powerSites: { farM: 6000, skylineM: 18000 },
+    isles: { lod: 0.6, far: 0.75 },
     facilities: { farM: 6500, smallM: 3400 },
     zones: { sizePx: 768, texelM: 0.5 },
     cliffs: { enabled: true, scale: 0.65 },
@@ -158,6 +164,7 @@ export const QUALITY_PROFILES: Readonly<Record<QualityPreset, QualityProfile>> =
     power: { farM: 3000 },
     energy: { farM: 8000 },
     powerSites: { farM: 4000, skylineM: 12000 },
+    isles: { lod: 0.35, far: 0.5 },
     facilities: { farM: 4000, smallM: 2000 },
     zones: { sizePx: 512, texelM: 0.7 },
     cliffs: { enabled: true, scale: 0.4 },

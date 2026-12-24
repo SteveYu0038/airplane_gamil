@@ -21,7 +21,7 @@ export const createFlatMesh = (): FlatMesh => ({ pos: [], frame: [], zone: [], i
 /** 建物周圍鋪面的寬度（m） */
 const APRON_M = 2.6;
 /** 種類代碼的上限，次序換算用 */
-const RANKS = 30;
+const RANKS = 40;
 
 /** 建物鋪面畫在大範圍的底之上、球道與球場之下 */
 const rankOf = (kind: number): number => (kind === ZoneKind.apron ? 12.5 : kind);
