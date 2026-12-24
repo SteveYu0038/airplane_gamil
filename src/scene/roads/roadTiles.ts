@@ -81,6 +81,13 @@ export interface RoadLine {
   nodeWide?: number;
   /** 沒有接到其他道路的一端：1＝起點、2＝終點，由 roadJunctions.ts 填入；資料切除的隧道在此處進洞 */
   open?: number;
+  /** 中央分隔道路的其中一個方向（沿線前進就是行車方向），由 carriageway.ts 填入；國道與快速道路一律單向，不需標示 */
+  oneway?: boolean;
+  /** 沿線等距（leftStep，約 16 m）的路面左緣離中心線的距離（m）：與對向路面在中央分隔帶切齊，由 carriageway.ts 填入 */
+  left?: Float32Array;
+  leftStep?: number;
+  /** 單向路面的車道數，由 carriageway.ts 填入 */
+  lanes?: number;
   /** 機場外環、巡場與聯外道路（airfieldRoads.ts）：可以鋪在機場範圍內 */
   airfield?: boolean;
 }

@@ -1,10 +1,11 @@
 import type { WorldRect } from '../../sim/terrainData';
 import { DARK_LIT, DARK_SPARSE, JUNCTION_LAMP_M, SPARSE_EVERY, SPARSE_PHASE, hasLamps, isLaneKind, lampHeight, lampPeriod, lampWhite, roadDark, type DarkGrid } from './roadLight';
+import { isOneWay } from './carriageway';
 import { KIND_STYLE, RoadKind, type RoadLine } from './roadTiles';
 
 /**
  * 路燈的位置（純函式，可單元測試）：沿道路每隔固定距離一盞，與路面著色器的光斑對齊。
- * 國道與快速道路在行進方向右側（外側路肩），其餘道路兩側交錯；該側是別條道路時改到對側，兩側都是道路則不設。
+ * 單向路面（國道、快速道路與中央分隔的道路）在行進方向右側，其餘道路兩側交錯；該側是別條道路時改到對側，兩側都是道路則不設。
  */
 
 /** 燈桿離路緣（平面道路）與離橋面邊緣（立在護欄上）的距離（m） */
@@ -139,6 +140,7 @@ export function placeLamps(sink: LampSink, ln: RoadLine, id: number, ctx: LampCo
   for (let i = 1; i < n; i++) total += Math.hypot(p[i * 2] - p[i * 2 - 2], p[i * 2 + 1] - p[i * 2 - 1]);
   const period = lampPeriod(kind);
   const half = halfWidth(kind);
+  const oneWay = isOneWay(ln);
   const height = lampHeight(kind);
   const off = half + (ln.bridge ? PARAPET_M : VERGE_M);
   const white = lampWhite(kind, p[0], p[1]);
@@ -183,7 +185,7 @@ export function placeLamps(sink: LampSink, ln: RoadLine, id: number, ctx: LampCo
         if (d >= DARK_SPARSE || (d >= DARK_LIT && k % SPARSE_EVERY !== SPARSE_PHASE)) continue;
         // 稀疏路段每四盞才亮一盞，仍要左右交錯
         const odd = d >= DARK_LIT ? Math.floor(k / SPARSE_EVERY) % 2 : k % 2;
-        put(x, z, dx, dz, v, kind <= RoadKind.trunk || odd === 0 ? 1 : -1);
+        put(x, z, dx, dz, v, oneWay || odd === 0 ? 1 : -1);
       }
       for (const v of ends) {
         if (v <= 0 || v >= total || v < from || v >= to) continue;

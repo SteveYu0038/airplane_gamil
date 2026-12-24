@@ -35,8 +35,10 @@ test('市區道路：等距、左右交錯，燈桿在路緣外、燈臂朝向�
   });
 });
 
-test('國道的燈都在行進方向右側；巷道的燈分開存放', () => {
+test('國道與中央分隔道路的燈都在行進方向右側；巷道的燈分開存放', () => {
   assert.ok(place([road(RoadKind.motorway, [-150, 0, 150, 0])]).rows.every((r) => r[2] > 0));
+  // 中央分隔道路的每個方向各一條線：燈桿都在外側，不立在分隔帶
+  assert.ok(place([road(RoadKind.primary, [-150, 0, 150, 0], { oneway: true })]).rows.every((r) => r[2] > 0));
   const { sink } = place([road(RoadKind.residential, [-150, 0, 150, 0])]);
   assert.ok(sink.main.length === 0 && sink.lane.length > 0);
 });

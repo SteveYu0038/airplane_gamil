@@ -743,11 +743,13 @@ try {
       .catch(() => 0);
     if (roadState === 'on' && meshes > 0) pass(`道路：已啟用，網格 ${meshes} 個`);
     else fail(`道路異常：狀態 ${roadState}、網格 ${meshes}`);
+    // 橋梁排在路面之後分幀建立；CI 單幀可達 7 秒，以 12 幀估算
+    const bridgeStart = Date.now();
     const bridges = await page
-      .waitForFunction(() => Number(document.body.dataset.bridges ?? 0) > 0, null, { timeout: 60_000, polling: 500 })
+      .waitForFunction(() => Number(document.body.dataset.bridges ?? 0) > 0, null, { timeout: 12 * 7_000, polling: 500 })
       .then(() => page.evaluate(() => Number(document.body.dataset.bridges)))
       .catch(() => 0);
-    if (bridges > 0) pass(`橋梁與高架：已建立 ${bridges} 格`);
+    if (bridges > 0) pass(`橋梁與高架：已建立 ${bridges} 格（等待 ${Math.round((Date.now() - bridgeStart) / 1000)} 秒）`);
     else fail('橋梁與高架未建立');
   }
 
