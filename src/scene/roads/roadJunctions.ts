@@ -127,6 +127,10 @@ function firstDir(l: RoadLine, atEnd: boolean): [number, number] {
   return [1, 0];
 }
 
+/** 夾角的餘弦超過此值視為同一走向；斜交時路口範圍的放大上限 */
+const PAD_COS = 0.9;
+const PAD_SIN = 0.5;
+
 /** 分幀計算一個分塊的節點銜接：step() 每次處理到時限為止，完成後取 plan */
 export class JunctionPlanner {
   plan: JunctionPlan | null = null;
@@ -259,6 +263,7 @@ export class JunctionPlanner {
     for (const a of every) (this.lines[a.line].nodeHalf ??= [0, 0])[a.atEnd ? 1 : 0] = half;
     const wide = every.some((a) => this.lines[a.line].bridge) || !every.some((a) => halfOf(this.lines[a.line]) === half && canNarrow(this.lines[a.line].kind));
     if (wide) for (const a of every) this.lines[a.line].nodeWide = (this.lines[a.line].nodeWide ?? 0) | (a.atEnd ? 2 : 1);
+    if (arms.length + lanes.length > 2) this.pads([...arms, ...lanes]);
     if (every.length === 1) this.lines[every[0].line].open = (this.lines[every[0].line].open ?? 0) | (every[0].atEnd ? 2 : 1);
     const road = arms.length + lanes.length;
     // 道路等級在此改變時（一條有標線、一條巷道）視為同一條路
@@ -266,6 +271,21 @@ export class JunctionPlanner {
     for (const pair of pairs) if (pair) this.miter(pair[0], pair[1]);
     const all = [...arms, ...lanes];
     if (all.some((a) => this.lines[a.line].bridge)) for (const a of all) if (!this.lines[a.line].bridge) this.approaches.add(a.line);
+  }
+
+  /** 三條以上的路相接：每條路在其他方向的路面範圍內與節點同高 */
+  private pads(every: readonly Arm[]): void {
+    for (const a of every) {
+      let pad = 0;
+      for (const b of every) {
+        const cos = a.dx * b.dx + a.dz * b.dz;
+        const sin = Math.sqrt(Math.max(0, 1 - cos * cos));
+        // 延續的同一條路與順著匯入的匝道不算（後者由 roadMerge.ts 處理）
+        if (b === a || Math.abs(cos) > PAD_COS) continue;
+        pad = Math.max(pad, halfOf(this.lines[b.line]) / Math.max(PAD_SIN, sin));
+      }
+      if (pad > 0) (this.lines[a.line].nodePad ??= [0, 0])[a.atEnd ? 1 : 0] = pad;
+    }
   }
 
   private miter(a: Arm, b: Arm): void {

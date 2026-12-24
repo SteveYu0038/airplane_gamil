@@ -18,6 +18,10 @@ const RAIL_H_M = 0.8;
 const RAIL_W_M = 0.3;
 /** 牆面收分（每公尺高往外伸出的距離）與埋入地面的深度（m） */
 const BATTER = 0.12;
+/** 路肩外緣到同高的另一條路面不超過此距離時鋪平（分隔島，m；由近而遠試探） */
+const MEDIAN_M = [1.2, 2.6];
+/** 牆藏到其他路面之下的深度（m） */
+const SUNK_M = 0.16;
 const FOOT_M = 1;
 const STEP_M = 16;
 /** 合併測站後的最大間距（m）：太長的一段會整段歸到同一個串流格 */
@@ -106,6 +110,7 @@ function between(st: readonly Station[], a: number, b: number): Station[] {
 /**
  * 一條坡地道路兩側的擋土牆與護欄。
  * open(x, z, y) 為 true 的位置是別條道路的路面（路口），護欄在該處中斷；cut 為 true 的位置不砌牆。
+ * flush(x, z, y) 為 true 的位置是同高的其他路面：兩條路相疊，不需要牆。
  * keep 依每一段的中點決定是否輸出：長路跨越多個串流格時，各格只輸出自己範圍內的部分，相鄰兩格的端面完全重合。
  */
 export function emitWalls(
@@ -115,7 +120,8 @@ export function emitWalls(
   surface: Surface,
   open: (x: number, z: number, y: number) => boolean,
   cut?: (x: number, z: number) => boolean,
-  keep: (x: number, z: number) => boolean = () => true
+  keep: (x: number, z: number) => boolean = () => true,
+  flush: (x: number, z: number, y: number) => boolean = () => false
 ): void {
   const st = stations(ln, bench);
   if (st.length < 2) return;
@@ -131,7 +137,7 @@ export function emitWalls(
     const part = between(st, a, b);
     for (const side of [1, -1]) {
       // 每個測站：路肩外緣的地面、落差
-      const rows = part.map((t) => {
+      const rows = part.map((t): Row => {
         const o = (t.half + SHOULDER_M) * side;
         const [x, z] = [t.x + t.nx * o, t.z + t.nz * o];
         const top = bench.edge(t.s, surface(x, z));
@@ -139,30 +145,47 @@ export function emitWalls(
         // 護欄設在臨谷側；靠山側只有落差也大時才設
         const across = top - surface(t.x - t.nx * o, t.z - t.nz * o);
         const least = bench.raised(t.s) > WALL_MIN_RAISED_M ? WALL_MIN_RAISED_M : WALL_MIN_M;
-        return { t, top, gap, low: gap < least, out: cut?.(x, z) ?? false, rail: gap > railMin && (gap > across || gap > 3) && !open(x, z, top) };
+        const small = gap < least;
+        const hit = (d: number): boolean => flush(t.x + t.nx * side * d, t.z + t.nz * side * d, top);
+        // 路面邊緣就在同高的其他路面上：不砌牆；只隔一條窄縫時鋪平到對面
+        const inside = !small && hit(t.half + 0.1);
+        const over = small ? -1 : inside || hit(t.half + SHOULDER_M) ? 0 : (MEDIAN_M.find((d) => hit(t.half + SHOULDER_M + d)) ?? -1);
+        return { t, top, gap, over, sunk: over === 0, low: small || inside, out: cut?.(x, z) ?? false, rail: over < 0 && gap > railMin && (gap > across || gap > 3) && !open(x, z, top) };
       });
       for (let i = 0; i < rows.length; ) {
-        if (rows[i].out || rows[i].low) {
-          i++;
-          continue;
-        }
+        const kind = kindOf(rows[i]);
         let j = i;
-        while (j + 1 < rows.length && !rows[j + 1].out && !rows[j + 1].low) j++;
-        // 兩端各多取一站，牆頂才會漸收到地面
-        const lo = i > 0 && !rows[i - 1].out ? i - 1 : i;
-        const hi = j < rows.length - 1 && !rows[j + 1].out ? j + 1 : j;
-        if (hi > lo) wallRun(sink, thin(rows.slice(lo, hi + 1)), side, surface, keep);
+        while (j + 1 < rows.length && kindOf(rows[j + 1]) === kind) j++;
+        if (kind !== 'none') {
+          // 兩端各多取一站：牆頂漸收到地面；接到同高的路面時，牆維持全高並藏到路面之下
+          const next = (k: number): Row[] => {
+            const r = rows[k];
+            if (!r || r.out || (kind === 'flat' && kindOf(r) === 'wall')) return [];
+            return [kind === 'flat' ? { ...r, over: Math.max(0, r.over) } : { ...r, sunk: r.over >= 0, over: -1 }];
+          };
+          const run = [...next(i - 1), ...rows.slice(i, j + 1), ...next(j + 1)];
+          if (run.length > 1) wallRun(sink, thin(run), side, surface, keep);
+        }
         i = j + 1;
       }
     }
   }
 }
 
+/** 測站的做法：不做（地面齊平、別條路的路面上）、鋪平到同高的路面、砌牆 */
+const kindOf = (r: Row): 'none' | 'flat' | 'wall' => (r.out || r.low ? 'none' : r.over >= 0 ? 'flat' : 'wall');
+
 interface Row {
   t: Station;
   top: number;
   gap: number;
   rail: boolean;
+  low: boolean;
+  out: boolean;
+  /** 牆頂藏到其他路面之下 */
+  sunk: boolean;
+  /** 不砌牆，路肩向外鋪平的寬度（m）；0＝外緣就在同高的其他路面上，−1＝照常砌牆 */
+  over: number;
 }
 
 /** 去掉落在前後兩站連線上的測站（誤差 0.5 m 內）：地形是平面三角形，長直路段只需要少數幾站 */
@@ -171,7 +194,8 @@ function thin(rows: readonly Row[]): Row[] {
   let from = 0;
   for (let i = 1; i < rows.length - 1; i++) {
     const [a, b] = [rows[from], rows[i + 1]];
-    let skip = rows[i].rail === a.rail && rows[i].rail === b.rail && b.t.s - a.t.s < SPAN_MAX_M;
+    const same = (k: 'rail' | 'over' | 'sunk') => rows[i][k] === a[k] && rows[i][k] === b[k];
+    let skip = same('rail') && same('over') && same('sunk') && b.t.s - a.t.s < SPAN_MAX_M;
     for (let k = from + 1; skip && k <= i; k++) {
       const c = rows[k];
       const f = (c.t.s - a.t.s) / (b.t.s - a.t.s || 1);
@@ -193,7 +217,7 @@ function wallRun(sink: SolidSink, rows: readonly Row[], side: number, surface: S
   /** 第 k 站到第 k + 1 站是否輸出 */
   const shown = rows.map(({ t }, k) => k + 1 < rows.length && keep((t.x + rows[k + 1].t.x) / 2, (t.z + rows[k + 1].t.z) / 2));
   let prev = -1;
-  rows.forEach(({ t, top, gap, rail }, row) => {
+  rows.forEach(({ t, top: level, gap, rail, over, sunk }, row) => {
     if (!shown[row] && !(row > 0 && shown[row - 1])) return;
     const base = sink.pos.length / 3;
     const put = (o: number, y: number, shade: number) => {
@@ -202,6 +226,8 @@ function wallRun(sink: SolidSink, rows: readonly Row[], side: number, surface: S
     };
     const edge = t.half + SHOULDER_M;
     const h = rail ? RAIL_H_M : 0.02;
+    // 與其他路面相疊處藏到路面之下
+    const top = sunk ? level - SUNK_M : level;
     // 路肩與護欄
     put(t.half - 0.3, top + 0.02, 0.5);
     put(edge - RAIL_W_M, top + 0.02, 0.54);
@@ -212,7 +238,9 @@ function wallRun(sink: SolidSink, rows: readonly Row[], side: number, surface: S
     let o = edge;
     let y = top;
     const drop = gap / tiers;
-    for (let k = 0; k < tiers; k++) {
+    // 鋪平時各點都在對面的路緣，略低於路面
+    if (over >= 0) for (let k = 1; k < tiers * 2; k++) put(edge + over, top - (over ? SUNK_M / 2 : 0), 0.5);
+    for (let k = 0; over < 0 && k < tiers; k++) {
       o += drop * BATTER;
       y -= drop;
       const last = k === tiers - 1;

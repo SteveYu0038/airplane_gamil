@@ -53,9 +53,12 @@ interface Job {
   sink: SolidSink;
 }
 
-/** 坡地道路的路面折線（每 24 m 一點，附海拔），供橋面索引使用 */
+/** 擋土牆外緣落在其他路面上、高差在此範圍內時不砌牆（m） */
+const FLUSH_M = 0.4;
+
+/** 坡地道路的路面折線（每 12 m 一點，附海拔），供橋面索引使用 */
 function leveled(line: RoadLine, bench: BenchProfile): RoadLine {
-  const n = Math.max(1, Math.ceil(bench.total / 24));
+  const n = Math.max(1, Math.ceil(bench.total / 12));
   const pts = new Float32Array((n + 1) * 2);
   const y = new Float32Array(n + 1);
   walk(line.pts, bench.total / n, n, (k, x, z) => {
@@ -299,7 +302,7 @@ export class BridgeSystem {
       const id = cell.roads[job.road++];
       const line = tile.source[id];
       const bench = tile.bench.of(line);
-      if (bench) emitWalls(sink, line, bench, this.surface, (x, z, y) => tile.decks.hit(x, z, 0.5, id, y, 5), tile.skip, mine);
+      if (bench) emitWalls(sink, line, bench, this.surface, (x, z, y) => tile.decks.hit(x, z, 0.5, id, y, 5), tile.skip, mine, (x, z, y) => tile.decks.hit(x, z, -0.1, id, y, FLUSH_M));
       if (bench) this.portals(job.portals, tile, line, bench, bench.tunnels, mine);
       else if (line.bridge) this.portals(job.portals, tile, line, deckGrade(line, this.surface), [], mine);
       if ((bench || (job.road & 31) === 0) && performance.now() - t0 > budgetMs) return false;
