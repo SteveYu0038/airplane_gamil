@@ -588,8 +588,11 @@ for name in [n for n in NAMES if n not in ('Windshield', 'Overhead_Buttons') and
         F.append([off + i for i in p.vertices])
         own.append((name, p.index))
 scene = BVHTree.FromPolygons(V, F)
+# 座艙視角時遊戲會隱藏機身蒙皮（airbusModel.ts），所以艙內視點不把蒙皮當遮蔽物；機身排在最後，面編號不變
+inside = BVHTree.FromPolygons(V, [f for f, (name, k) in zip(F, own) if name])
+INNER = 260
 eyes = []
-while len(eyes) < 260:
+while len(eyes) < INNER:
     e = Vector((rnd.uniform(-1.9, 1.9), rnd.uniform(30.3, 32.9), rnd.uniform(4.6, 6.3)))
     near = [scene.ray_cast(e, d)[3] for d in (X, -X, Z, -Z)]
     if all(d is not None and d > 0.03 for d in near):
@@ -603,10 +606,11 @@ def visible(i):
     c = [V[k] for k in F[i]]
     mid = sum(c, Vector()) / len(c)
     pts = [mid] + [mid.lerp(k, 0.7) for k in c]
-    for e in eyes[::3]:
+    for n in range(0, len(eyes), 3):
+        e, view = eyes[n], inside if n < INNER else scene
         for q in pts:
             d = q - e
-            hit = scene.ray_cast(e, d.normalized(), d.length + 0.01)
+            hit = view.ray_cast(e, d.normalized(), d.length + 0.01)
             if hit[2] is None or hit[2] == i or hit[3] > d.length - 0.0015:
                 return True
     return False
@@ -615,8 +619,8 @@ def visible(i):
 # 先用隨機視線打一輪：第一個打到的面一定看得到（窄縫後面的面用取樣點容易漏判）
 struck = set()
 for _ in range(2_400_000):
-    k = scene.ray_cast(eyes[rnd.randrange(260)] if _ % 6 else eyes[260 + rnd.randrange(260)],
-                       Vector((rnd.gauss(0, 1), rnd.gauss(0, 1), rnd.gauss(0, 1))))[2]
+    n = rnd.randrange(INNER) if _ % 6 else INNER + rnd.randrange(len(eyes) - INNER)
+    k = (inside if n < INNER else scene).ray_cast(eyes[n], Vector((rnd.gauss(0, 1), rnd.gauss(0, 1), rnd.gauss(0, 1))))[2]
     if k is not None:
         struck.add(k)
 hidden = {}
@@ -639,7 +643,7 @@ def through(kept, back, n):
     """隨機視線中，原本有擋、刪面後沒擋的面（依 back 的面編號回傳）。"""
     out = []
     for k in range(n):
-        e = eyes[k % 260]
+        e = eyes[k % INNER]
         d = Vector((rnd.gauss(0, 1), rnd.gauss(0, 1), rnd.gauss(0, 1))).normalized()
         if kept.ray_cast(e, d)[0] is None and kept.ray_cast(e + Vector((1e-4, 2e-4, -1e-4)), d)[0] is None:
             hit = back.ray_cast(e, d)
@@ -648,7 +652,6 @@ def through(kept, back, n):
     return out
 
 
-inside = BVHTree.FromPolygons(V, [f for f, (name, k) in zip(F, own) if name])   # 機身排在最後，面編號不變
 for turn in range(6):                                       # 補回漏判的面
     kept = BVHTree.FromPolygons(V, [f for f, (name, k) in zip(F, own) if name and k not in hidden.get(name, ())])
     lost = [own[i] for i in through(kept, inside, 1_000_000)]
