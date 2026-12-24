@@ -1,4 +1,4 @@
-# 松山、花蓮、金門、高雄、澎湖五座機場場站（v09）：由 build_airport_kit.py 呼叫 build(globals(), C, 機場代碼)
+# 松山、花蓮、金門、高雄、澎湖五座機場場站（v10）：由 build_airport_kit.py 呼叫 build(globals(), C, 機場代碼)
 # 資料：tools/blender/data/airport_layout_regional_osm.json（© OpenStreetMap contributors，ODbL 1.0，
 #       由 tools/blender/data/make_airport_layout_regional.py 產生）；松山兩座航廈的分界與連通道、花蓮航廈輪廓
 #       沿用 airport_layout_osm.json（Overpass API 查詢，同為 OSM）。點 = [cross, along] = Blender (x, y)。
@@ -6,7 +6,7 @@
 # 節點（遊戲端 src/scene/airportSite.ts 依名稱取用；每座機場各自輸出成 airport_<代碼>.glb，不含貼圖）：
 #   APT_Site_<代碼>（空物件，extras：stands、exits 同主機場；rect＝場站矩形 [cross0, along0, cross1, along1]）
 #     Collider_APT_<代碼>_*    鋪面、航廈、其他建物、棚廠、塔台（遠近都顯示）
-#     APT_<代碼>_Near_*        空橋、標線、立面細部、車輛、燈具（依畫質只在近距離顯示）
+#     APT_<代碼>_Near_*        空橋、標線、立面細部、路緣、燈具（依畫質只在近距離顯示）
 #
 # 資料可信度：平面輪廓、停機坪、滑行道、登機門位置、道路與停車場取自 OSM；空橋數、樓層數、建物高度依維基百科中文版
 #   各機場條目（松山 8 座空橋、高雄國際航廈 4 層 12 座空橋且國內航廈無空橋、金門 6 座登機廊道 2 座空橋、
@@ -18,11 +18,10 @@ import numpy as np
 import shapely
 from shapely.geometry import LineString, Point, Polygon, box as sbox
 from shapely.ops import unary_union
-import airport_markings
+import airport_landside, airport_layout, airport_markings
 from airport_common import BODY, occupied, retract
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-LAYOUT = json.load(open(os.path.join(HERE, 'data', 'airport_layout_regional_osm.json'), encoding='utf-8'))
 OLD = json.load(open(os.path.join(HERE, 'data', 'airport_layout_osm.json'), encoding='utf-8'))
 # w＝跑道寬、side＝航廈在航向哪一側（+1＝右）、keep＝鋪面範圍（cross0, along0, cross1, along1）、seed＝亂數種子
 SITES = {
@@ -35,21 +34,21 @@ SITES = {
 
 
 def build(K, C, apt):
-    k = SimpleNamespace(**K); S = SITES[apt]; D = LAYOUT[apt]; rng = np.random.default_rng(S['seed'])
+    k = SimpleNamespace(**K); S = SITES[apt]; D = airport_layout.load(apt); rng = np.random.default_rng(S['seed'])
     bpy, MB = k.bpy, k.MB
     GLASS, CONC, ROOF, STEEL, ACCENT, DARK, WARN, BRIDGE, APRON, PWHITE, PRED = k.GLASS, k.CONC, k.ROOF, k.STEEL, k.ACCENT, k.DARK, k.WARN, k.BRIDGE, k.APRON, k.PWHITE, k.PRED
     ASPH, RWHITE, TLIGHT, STONE, BRICK = C.ASPH, C.RWHITE, C.TLIGHT, C.STONE, C.BRICK
     line, clean = k.line, k.clean
     side = S['side']; air = (-side, 0)                                         # air＝空側方向（朝跑道）
     root = bpy.data.objects.new(f'APT_Site_{apt}', None); k.col.objects.link(root)
-    root['version'] = 'v09'
+    root['version'] = 'v10'
     root['source'] = '© OpenStreetMap contributors（ODbL 1.0），經 Overture Maps 2026-12-16.0 取得'
     root['kit_note'] = '原點＝跑道中點；+X＝航向右側；+Y＝航向（glTF −Z）；遊戲端放在 Airport_<代碼> 群組 (0, 0, 0)'
     objs = {}
     def add(o, loc=(0, 0, 0), rot=0.0):
-        o.location = loc; o.rotation_euler = (0, 0, rot); o.parent = root; o['version'] = 'v09'; objs[o.name] = o; return o
+        o.location = loc; o.rotation_euler = (0, 0, rot); o.parent = root; o['version'] = 'v10'; objs[o.name] = o; return o
 
-    T, N, FB, MK, LT, CARS, PAVE, OTH, HG = (MB() for _ in range(9))     # T 航廈、N 近景立面、FB 空橋、MK 標線、LT 燈具…
+    T, N, FB, MK, LT, PAVE, OTH, HG = (MB() for _ in range(8))     # T 航廈、N 近景立面、FB 空橋、MK 標線、LT 燈具…
     B = D['buildings']; polys = [Polygon(b['poly']).buffer(0) for b in B]; done = set()
     named = lambda s: [i for i, b in enumerate(B) if b['name'] and s in b['name']]
     keep = sbox(*S['keep'])
@@ -75,13 +74,6 @@ def build(K, C, apt):
         for p in (g.geoms if hasattr(g, 'geoms') else [g]):
             if p.geom_type == 'Point' and all(abs(p.y - e) > 20 for e in exits): exits.append(round(p.y, 1))
     exits.sort()
-    for a in D['parking']:                                                     # 停車格線
-        P = Polygon(a).buffer(0).buffer(-2.5)
-        if P.is_empty: continue
-        x0, y0, x1, y1 = P.bounds
-        for yy in np.arange(y0 + 4, y1 - 3, 16.0):
-            for g in C_lines(LineString([(x0, yy), (x1, yy)]).intersection(P)):
-                if g.length > 10: line(MK, list(g.coords), 0.15, PWHITE, z=0.09)
 
     # ------------------------------------------------------------------ 機位：標線、空橋、作業方式（地勤設備由遊戲端配置）
     stands, service, used, bad = [], [], [], []; nbr = 0; lane = unary_union(taxi_lines); leads = []
@@ -133,12 +125,12 @@ def build(K, C, apt):
             q3 = [(u, v, h) if axis == 'y' else (v, u, h) for u, h in q]
             m.quad(q3 if up != (axis == 'x') else q3[::-1], GLASS)
 
-    fore, walk = [], []
+    fore, shade = [], []                                                       # 航廈前車道、雨遮投影（樹木與路燈避開）
     def drop(x0, x1, y0, y1, z):
-        """航廈前車道：雨遮、車道鋪面、與建物之間的人行鋪面，兩端接到最近的道路"""
+        """航廈前車道：雨遮與車道鋪面，兩端接到最近的道路；人行鋪面由陸側配置產生"""
         C.canopy(T, N, x0, x1, y0, y1, z); out = side * 5.0
         lane = sbox(min(x0, x1 + out), y0 - 12, max(x1, x0 + out), y1 + 12) if side > 0 else sbox(x0 + out, y0 - 12, x1, y1 + 12)
-        fore.append(lane.buffer(-1.0).buffer(1.0, quad_segs=2)); walk.append(sbox(min(x0, x0 - side * 26), y0, max(x1, x1 - side * 26), y1).difference(lane))
+        fore.append(lane.buffer(-1.0).buffer(1.0, quad_segs=2)); shade.append(sbox(x0, y0, x1, y1))
         cx = (x0 + x1) / 2 + out / 2
         for ye in (y0 - 10, y1 + 10):
             q = road.boundary.interpolate(road.boundary.project(Point(cx, ye))); g = LineString([(cx, ye), (q.x, q.y)])
@@ -160,24 +152,17 @@ def build(K, C, apt):
         elif cls == 'roof': z = 5.0; C.extrude(OTH, g, 4.6, 5.0, RWHITE, bottom=RWHITE); [N.cyl((p[0], p[1], 2.3), 0.2, 0.2, 4.6, 6, STEEL, cap=False) for p in list(g.buffer(-0.8).exterior.coords)[:-1]]
         else:
             n = b['floors'] or (4 if cls in ('government', 'dormitory', 'office') else 3 if g.area > 1200 else 2)
-            z = C.facade(OTH, N, g, 0, [(3.9, 'window')] + [(3.5, 'window')] * (n - 1), solid=(CONC, STONE, CONC, BRIDGE)[i % 4], col=7.0 if g.area > 500 else 0)
+            z = C.facade(OTH, N, g, 0, [(3.9, 'window')] + [(3.5, 'window')] * (n - 1), solid=(CONC, STONE, CONC, BRIDGE)[b['src'] % 4], col=7.0 if g.area > 500 else 0)
         C.flat_roof(OTH, N, g, z, rng, parapet=0.9, m=ROOF if cls in ('hangar', 'roof') or '貨' in nm else CONC, equip=cls not in ('roof', 'parking'))
 
-    # ------------------------------------------------------------------ 陸側道路與停車場
+    # ------------------------------------------------------------------ 陸側：道路、停車場、人行鋪面、標線與植栽
     solid = unary_union([bld_all, *info.get('solid', [])])
-    land = unary_union([road, park, *fore]).difference(conc.buffer(4.0)).difference(solid.buffer(0.5)).simplify(0.4)
-    if walk: C.tri_mesh(PAVE, unary_union(walk).difference(unary_union([solid, land, conc])), 0.08, CONC)
-    C.tri_mesh(PAVE, land, 0.05, ASPH)
+    lanes = unary_union(fore).difference(solid.buffer(0.3)) if fore else None
+    term = unary_union([Polygon(p).buffer(0) for p in airport_layout.terminals(apt, D)])
+    land, extra = airport_landside.build(k, C, apt, D, term, conc, PAVE, N, MK, solid=solid, lanes=lanes, over=unary_union(shade) if shade else None)
     for r in D['roads']:
         if r['bridge'] and LineString(r['line']).length > 60: C.elevated_road(OTH, LineString(r['line']), r['w'] + 2.0, h=info.get('deck', 6.0))
-    slots = []
-    for a in D['parking']:
-        P = Polygon(a).buffer(0).buffer(-2.5).difference(bld_all.buffer(3))
-        if P.is_empty: continue
-        x0, y0, x1, y1 = P.bounds
-        slots += [(float(xx), float(yy + s)) for yy in np.arange(y0 + 4, y1 - 3, 16.0) for s in (-2.8, 2.8) for xx in np.arange(x0 + 2, x1 - 1, 2.7) if P.contains(Point(xx, yy + s))]
-    ncar = min(420, int(len(slots) * 0.62))
-    for i in rng.permutation(len(slots))[:ncar]: C.car(CARS, rng, *slots[i], math.pi / 2 + (math.pi if rng.random() < 0.5 else 0))
+    for key, v in extra.items(): root[key] = json.dumps(v, separators=(',', ':'))
 
     # ------------------------------------------------------------------ 照明桿、滑行道邊燈
     masts = 0; clear = unary_union(used).buffer(2) if used else Point(0, 0)
@@ -192,16 +177,16 @@ def build(K, C, apt):
     green, mark_info = airport_markings.draw(C, MK, (C.PYEL, C.PBLK), taxi_lines, leads, conc, bld_all, side, S['w'] / 2, exits)
 
     for mb, nm in ((PAVE, 'Collider_APT_{}_Pavement'), (T, 'Collider_APT_{}_Terminals'), (OTH, 'Collider_APT_{}_Buildings'), (HG, 'Collider_APT_{}_Hangars'),
-                   (FB, 'APT_{}_Near_JetBridges'), (MK, 'APT_{}_Near_Markings'), (N, 'APT_{}_Near_Facade'), (CARS, 'APT_{}_Near_Cars'), (LT, 'APT_{}_Near_Lights')):
+                   (FB, 'APT_{}_Near_JetBridges'), (MK, 'APT_{}_Near_Markings'), (N, 'APT_{}_Near_Facade'), (LT, 'APT_{}_Near_Lights')):
         if mb.bm.faces: add(mb.obj(nm.format(apt)))
     for o in objs.values():
         for p in o.data.polygons: p.use_smooth = False
-    ext = unary_union([conc, bld_all, land]).bounds
+    ext = unary_union([conc, bld_all, land['asphalt']]).bounds
     root['service'] = ''.join(service); root['stands'] = json.dumps(stands, separators=(',', ':')); root['exits'] = json.dumps(exits, separators=(',', ':'))
     root['vacant'] = json.dumps([i for i in range(len(stands)) if not occupied(i)], separators=(',', ':'))
     root['rect'] = json.dumps([round(v) for v in ext], separators=(',', ':'))
     root['taxi_edge'] = json.dumps(blue, separators=(',', ':')); root['taxi_centre'] = json.dumps(green, separators=(',', ':'))
-    return root, objs, {'gates': nbr, 'stands': len(stands), 'cars': ncar, 'masts': masts, 'taxi_lights': len(blue) // 2, **mark_info, 'exits': exits, 'rect': [round(v) for v in ext]}
+    return root, objs, {'gates': nbr, 'stands': len(stands), 'landside': land['stats'], 'masts': masts, 'taxi_lights': len(blue) // 2, **mark_info, 'exits': exits, 'rect': [round(v) for v in ext]}
 
 
 def C_lines(g):

@@ -94,7 +94,7 @@ def make(K, rng):
     I.update({'asc': save('T_APT_Asphalt_BaseColor', ac_), 'asn': save('T_APT_Asphalt_Normal', an_, True),
               'acf': save('T_APT_Aircraft_BaseColor', aircraft_map())})
     MATS.extend([mat('M_APT_Asphalt', rough=0.92, base=I['asc'], nrm=I['asn']),                                          # 16
-                 mat('M_APT_RoofWhite', (0.88, 0.89, 0.90), 0.25, 0.42, nrm=I['mn']),                                    # 17
+                 mat('M_APT_RoofWhite', (0.74, 0.75, 0.76), 0.0, 0.85, nrm=I['mn']),                                    # 17
                  mat('M_APT_TaxiLight', (0.10, 0.30, 0.95), 0.0, 0.4, emit_rgb=(0.08, 0.30, 1.0), emit_k=2.0),            # 18
                  mat('M_APT_Aircraft', metal=0.15, rough=0.35, base=I['acf']),                                           # 19
                  mat('M_APT_AircraftTint', (1.0, 1.0, 1.0), 0.15, 0.35),                                                 # 20（遊戲端以實例顏色著色）
@@ -108,6 +108,9 @@ def make(K, rng):
     STONE, BRICK, SIGN = 22, 23, 24
     MATS.extend([mat('M_APT_PaintYellow', (0.74, 0.47, 0.045), 0.0, 0.6), mat('M_APT_PaintBlack', (0.022, 0.022, 0.023), 0.0, 0.75)])   # 25、26（v08：滑行道標線與黑邊）
     PYEL, PBLK = 25, 26
+    # v10：人行鋪面（表面由遊戲端著色器計算）、樹穴覆土
+    MATS.extend([mat('M_APT_Paver', (0.36, 0.33, 0.29), 0.0, 0.88), mat('M_APT_Soil', (0.075, 0.066, 0.040), 0.0, 0.95)])      # 27、28
+    PAVER, SOIL = 27, 28
     UVS.update({ASPH: (16.0, 16.0), RWHITE: (8.0, 8.0), STONE: (7.2, 7.2), BRICK: (2.4, 2.4)})
 
     # ------------------------------------------------------------------ 幾何工具
@@ -170,13 +173,15 @@ def make(K, rng):
         yc = y_face + d * 11.0
         mb.box(((x0 + x1) / 2, yc, 6.0), (x1 - x0, 17.0, 0.9), CONC)
         mb.box(((x0 + x1) / 2, yc + d * 8.6, 7.0), (x1 - x0, 0.35, 1.1), CONC)
-        for x in np.arange(x0 + 9, x1 - 8, 24.0): mb.box((float(x), yc, 2.8), (1.6, 9.0, 5.6), CONC)
+        for x in np.arange(x0 + 9, x1 - 8, 18.0):                                 # 兩側成對的柱：地面層車道從中間通過
+            for q in (-7.4, 7.2): mb.box((float(x), yc + d * q, 2.8), (1.1, 0.9, 5.6), CONC)
+        mb.box(((x0 + x1) / 2, y_face + d * 5.0, 6.5), (x1 - x0, 5.0, 0.16), PAVER)     # 出境層人行道
         mb.box(((x0 + x1) / 2, y_face + d * 6.5, 12.2), (x1 - x0 - 12, 12.0, 0.45), RWHITE)
         mb.box(((x0 + x1) / 2, y_face + d * 12.6, 12.0), (x1 - x0 - 12, 0.3, 0.9), ACCENT)
         for x in np.arange(x0 + 14, x1 - 13, 16.0): near.cyl((float(x), y_face + d * 11.5, 9.2), 0.28, 0.28, 5.6, 6, STEEL, cap=False)
 
-    def elevated_road(mb, g, w, h=6.6):
-        """高架道路：橋面、護欄、橋墩；兩端各 70 m 由地面爬升到 h"""
+    def elevated_road(mb, g, w, h=6.6, gap=None):
+        """高架道路：橋面、護欄、橋墩；兩端各 70 m 由地面爬升到 h；gap＝(側, y0, y1) 該側在此範圍不設護欄"""
         g = g.simplify(1.5); L = g.length; pts = list(g.coords); acc = 0.0
         ht = lambda s: h * min(1.0, s / 70.0, (L - s) / 70.0) + 0.15
         for (ax, ay), (bx, by) in zip(pts[:-1], pts[1:]):
@@ -186,10 +191,71 @@ def make(K, rng):
                 p = (ax + (bx - ax) * sa / l, ay + (by - ay) * sa / l); q = (ax + (bx - ax) * sb / l, ay + (by - ay) * sb / l)
                 mb.quad([(p[0] - nx * w / 2, p[1] - ny * w / 2, za), (q[0] - nx * w / 2, q[1] - ny * w / 2, zb), (q[0] + nx * w / 2, q[1] + ny * w / 2, zb), (p[0] + nx * w / 2, p[1] + ny * w / 2, za)][::-1 if (q[0] - p[0]) * ny - (q[1] - p[1]) * nx > 0 else 1], ASPH)
                 for s in (-1, 1):
+                    if gap and s == gap[0] and gap[1] < (p[1] + q[1]) / 2 < gap[2]: continue
                     e0 = (p[0] + s * nx * w / 2, p[1] + s * ny * w / 2); e1 = (q[0] + s * nx * w / 2, q[1] + s * ny * w / 2)
                     beam(mb, (*e0, za - 0.1), (*e1, zb - 0.1), (0.4, 1.9), (0.4, 1.9), CONC, side=(nx, ny, 0))
                 if za > 3: mb.box((p[0], p[1], za / 2 - 0.5), (1.8, 5.0, za - 1.0), CONC, rotz=math.atan2(by - ay, bx - ax))
             acc += l
+
+    def ramp(mb, pts, w):
+        """高架引道：pts＝[(x, y, z)]，橋面、兩側護欄、離地 2.2 m 以上設橋墩，以下為實心引道牆"""
+        P = [k.Vector(p) for p in pts]; tan = []
+        for i in range(len(P)):
+            a, b = P[max(i - 1, 0)], P[min(i + 1, len(P) - 1)]; t = k.Vector((b.x - a.x, b.y - a.y, 0)).normalized(); tan.append(k.Vector((-t.y, t.x, 0)))
+        L = [p + n * (w / 2) for p, n in zip(P, tan)]; R = [p - n * (w / 2) for p, n in zip(P, tan)]; run = 0.0
+        up, dn = k.Vector((0, 0, 0.95)), k.Vector((0, 0, -0.75))
+        for i in range(len(P) - 1):
+            mb.quad([tuple(q + k.Vector((0, 0, 0.06))) for q in (R[i], R[i + 1], L[i + 1], L[i])], ASPH)
+            low = min(P[i].z, P[i + 1].z) < 2.2
+            ground = lambda q: k.Vector((q.x, q.y, 0.0)); under = (lambda q: ground(q)) if low else (lambda q: q + dn)
+            if not low: mb.quad([tuple(q + dn) for q in (L[i], L[i + 1], R[i + 1], R[i])], CONC)
+            for A, B, s_ in ((L[i], L[i + 1], 1), (R[i], R[i + 1], -1)):
+                q = [under(B), under(A), A + up, B + up]; mb.quad([tuple(v) for v in (q if s_ > 0 else q[::-1])], CONC)
+                n = (tan[i] + tan[i + 1]) * 0.5 * (-s_ * 0.3)
+                q = [A + up, A + n + up, B + n + up, B + up]; mb.quad([tuple(v) for v in (q if s_ < 0 else q[::-1])], CONC)
+                q = [A + n, B + n, B + n + up, A + n + up]; mb.quad([tuple(v) for v in (q if s_ > 0 else q[::-1])], CONC)
+            seg = (P[i + 1] - P[i]).length; n = max(1, round(seg / 22))
+            for j in range(n):
+                c = P[i].lerp(P[i + 1], (j + 0.5) / n)
+                if c.z > 2.6: mb.box((c.x, c.y, (c.z - 0.75) / 2), (1.3, 1.3, c.z - 0.75), CONC, rotz=math.atan2(P[i + 1].y - P[i].y, P[i + 1].x - P[i].x))
+
+    def platform(mb, near, x0, x1, y0, y1, z):
+        """第三航廈出境平台：橋面、人行道、分隔島、雨遮與柱列（長邊沿 y，航廈在 −x 側）"""
+        mb.box(((x0 + x1) / 2, (y0 + y1) / 2, z - 0.45), (x1 - x0, y1 - y0, 0.9), CONC)
+        tri_mesh(mb, shapely.box(x0 + 9, y0 + 0.5, x1, y1 - 0.5), z + 0.02, ASPH); tri_mesh(mb, shapely.box(x0, y0 + 0.5, x0 + 9, y1 - 0.5), z + 0.16, PAVER)
+        wall(mb, (x0 + 9, y0 + 0.5), (x0 + 9, y1 - 0.5), z, z + 0.16, CONC)
+        mb.box((x0 + 20, (y0 + y1) / 2, z + 0.1), (3.0, y1 - y0 - 60, 0.24), PAVER)
+        for yy in (y0, y1): mb.box(((x0 + x1) / 2, yy, z + 0.4), (x1 - x0, 0.35, 1.3), CONC)
+        for y in np.arange(y0 + 10, y1 - 8, 22.0):
+            for q in (2.2, 27.5): mb.box((x0 + q, float(y), (z - 0.9) / 2), (1.3, 1.3, z - 0.9), CONC)
+        n = 6; step = (y1 - y0 - 60) / n                                          # 分段張拉式雨遮
+        for i in range(n):
+            a = y0 + 30 + step * i; mb.box((x0 + 20, a + step / 2, z + 5.4), (9.0, step - 5.0, 0.35), RWHITE); mb.box((x0 + 20, a + step / 2, z + 5.65), (2.0, step - 7.0, 0.3), GLASS)
+            for t in (0.14, 0.38, 0.62, 0.86): near.cyl((x0 + 20, a + step * t, z + 2.7), 0.22, 0.22, 5.2, 6, STEEL, cap=False)
+        for y in np.arange(y0 + 6, y1 - 4, 14.0):                                 # 人行道車擋
+            near.cyl((x0 + 8.4, float(y), z + 0.6), 0.1, 0.1, 0.9, 5, STEEL)
+
+    def portal(mb, x, y, n, w=9.0, h=5.0):
+        """穿越建物的車道口：暗色門洞、混凝土框與限高桿；n＝朝外方向 (0, ±1)"""
+        a, b = (x - w / 2 * n[1] * -1, y + n[1] * 0.08), (x + w / 2 * n[1] * -1, y + n[1] * 0.08)
+        wall(mb, a, b, 0.05, h, DARK)
+        for s in (-1, 1): mb.box((x + s * (w / 2 + 0.4), y + n[1] * 0.9, h / 2), (0.8, 1.8, h), CONC)
+        mb.box((x, y + n[1] * 0.9, h + 0.5), (w + 1.6, 1.8, 1.0), CONC); mb.box((x, y + n[1] * 1.85, h - 0.35), (w, 0.12, 0.3), WARN)
+
+    def entrance(T, N, x, y, n, w=9.0):
+        """入口：玻璃門斗、雨遮、立柱與識別帶；(x, y)＝外牆面、n＝朝外的水平單位向量"""
+        ang = math.atan2(n[1], n[0]); at = lambda s, t: (x + n[0] * s - n[1] * t, y + n[1] * s + n[0] * t); g = 0.2
+        T.box((*at(1.7, 0), g + 1.75), (3.4, w, 3.5), GLASS, rotz=ang); T.box((*at(1.7, 0), g + 3.6), (3.8, w + 0.5, 0.3), STEEL, rotz=ang)
+        T.box((*at(4.2, 0), 4.75), (8.4, w + 9.0, 0.4), RWHITE, rotz=ang); T.box((*at(8.45, 0), 4.75), (0.12, w + 9.0, 0.75), ACCENT, rotz=ang)
+        for t in (-w / 2 - 3.0, w / 2 + 3.0): T.cyl((*at(7.2, t), 2.45), 0.26, 0.26, 4.5, 8, STEEL, cap=False)
+        for t in np.linspace(-w / 2, w / 2, 7): N.box((*at(3.44, float(t)), g + 1.75), (0.1, 0.12, 3.5), STEEL, rotz=ang)
+        for t in (-w * 0.25, w * 0.25): N.box((*at(3.48, t), g + 1.2), (0.06, 2.4, 2.4), DARK, rotz=ang); N.box((*at(3.52, t), g + 1.2), (0.06, 0.08, 2.4), STEEL, rotz=ang)
+        for t in np.arange(-w / 2 - 3.5, w / 2 + 3.6, 2.0):                        # 車擋
+            if abs(t) > 0.5: N.cyl((*at(10.4, float(t)), g + 0.45), 0.1, 0.1, 0.9, 5, STEEL)
+
+    def link(mb, g, z=5.6, h=3.4):
+        """人行連通廊（抬高）：底板、玻璃側牆、頂板；道路從下方通過"""
+        extrude(mb, g, z, z + 0.5, CONC, bottom=CONC); extrude(mb, g, z + 0.5, z + h, GLASS); extrude(mb, g.buffer(0.5, join_style='mitre'), z + h, z + h + 0.4, RWHITE, top=ROOF, bottom=RWHITE)
 
     # ------------------------------------------------------------------ 建築構件（其他五座機場使用）
     def polys_of(g): return [q for q in (g.geoms if hasattr(g, 'geoms') else [g]) if q.geom_type == 'Polygon' and q.area > 0.5]
@@ -463,5 +529,5 @@ def make(K, rng):
         return o
     return SimpleNamespace(PYEL=PYEL, PBLK=PBLK, ASPH=ASPH, RWHITE=RWHITE, TLIGHT=TLIGHT, ACFT=ACFT, TINT=TINT, CARK=CARK, tri_mesh=tri_mesh, beam=beam, wall=wall,
                            ring_walls=ring_walls, eave_roof=eave_roof, landside_deck=landside_deck, bridge_to=bridge_to, car=car, airliner=airliner,
-                           STONE=STONE, BRICK=BRICK, SIGN=SIGN, elevated_road=elevated_road, polys_of=polys_of, rings_of=rings_of, extrude=extrude, facade=facade, flat_roof=flat_roof,
+                           STONE=STONE, BRICK=BRICK, SIGN=SIGN, PAVER=PAVER, SOIL=SOIL, ramp=ramp, platform=platform, portal=portal, entrance=entrance, link=link, elevated_road=elevated_road, polys_of=polys_of, rings_of=rings_of, extrude=extrude, facade=facade, flat_roof=flat_roof,
                            curve_roof=curve_roof, wall_to=wall_to, canopy=canopy, corridor=corridor, ctower=ctower, sign=sign)

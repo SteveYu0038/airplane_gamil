@@ -112,7 +112,7 @@ export function createPoleGeometry(): THREE.BufferGeometry {
   return g;
 }
 
-function createPoleMaterial(uPx: { value: number }): THREE.MeshStandardMaterial {
+export function createPoleMaterial(uPx: { value: number }): THREE.MeshStandardMaterial {
   // 熱浸鍍鋅鋼的灰色
   const mat = new THREE.MeshStandardMaterial({ color: 0x9a9d9e, roughness: 0.62, metalness: 0.25, envMapIntensity: 0.6 });
   mat.name = 'RoadLampPole';
@@ -140,7 +140,7 @@ function createPoleMaterial(uPx: { value: number }): THREE.MeshStandardMaterial 
 }
 
 /** 夜間光點：加法混合，隨霧減弱（霧色不加在光點上，否則遠處會變成發亮的方塊） */
-function createGlowMaterial(uniforms: Record<string, THREE.IUniform>): THREE.ShaderMaterial {
+export function createGlowMaterial(uniforms: Record<string, THREE.IUniform>): THREE.ShaderMaterial {
   const mat = new THREE.ShaderMaterial({
     uniforms,
     transparent: true,

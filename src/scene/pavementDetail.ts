@@ -11,12 +11,13 @@ import { DETAIL_NOISE_GLSL } from './terrainDetail';
  * - 瀝青：攤鋪接縫、修補塊、封填裂縫、骨材顆粒
  * - 跑道：瀝青底＋解析標線（邊線、跑道頭斑馬線、中心線、瞄準點、接地區）＋編號貼圖＋胎痕
  * - 跑道道肩：瀝青底＋跑道頭外的黃色人字紋（跑道頭前區域標線）
+ * - 人行鋪面：10 × 20 cm 高壓磚交丁排列，每 3.6 m 一道深色飾帶（航廈前廣場與人行道）
  * - 滑行道（主題島與場站下載前的簡化滑行道）：瀝青底＋黃色中心線與雙邊線
  *
  * 所有線條都以「像素涵蓋範圍內的面積比例」計算（方波積分後相減），遠近都不閃爍、不糊化。
  * 標線尺寸參考 ICAO Annex 14 Vol. I 第 5 章的一般規定；版塊尺寸、色差、胎痕分布為推估（均需驗證）。
  */
-export type PavementKind = 'concrete' | 'asphalt' | 'runway' | 'shoulder' | 'taxiway';
+export type PavementKind = 'concrete' | 'asphalt' | 'paver' | 'runway' | 'shoulder' | 'taxiway';
 
 /** 跑道編號貼圖涵蓋的正方形邊長（公尺）；數字高 12 m、寬 4 m */
 export const DESIGNATOR_BOX_M = 12;
@@ -97,6 +98,24 @@ vec3 pvConcrete(vec2 p, vec2 f2, float fw, inout float rough) {
   vec3 c = vec3(0.335, 0.322, 0.298) * (1.0 + m + pvGrain(p, fw) * 0.26);
   c *= (1.0 - 0.62 * joint) * (1.0 - 0.13 * grime) * (1.0 - 0.38 * oil);
   rough = 0.86 - 0.22 * oil;
+  return c;
+}
+vec3 pvPaver(vec2 p, vec2 f2, float fw, inout float rough) {
+  // 飾帶：3.6 m 一格，寬 0.4 m
+  float band = max(pvRep(p.x, 3.6, 0.4, f2.x), pvRep(p.y, 3.6, 0.4, f2.y));
+  // 交丁排列：每排錯開半塊
+  float row = floor(p.y / 0.1);
+  float bx = p.x + 0.1 * mod(row, 2.0);
+  vec2 id = vec2(floor(bx / 0.2), row);
+  float lb = tdLod(0.2, fw);
+  float joint = max(pvRep(bx, 0.2, 0.008, f2.x), pvRep(p.y, 0.1, 0.008, f2.y)) * tdLod(0.1, fw);
+  float m = (tdHash(id + 13.0) - 0.5) * 0.22 * lb + (tdNoise(p / 1.7 + 3.0) - 0.5) * 0.10 * tdLod(1.7, fw);
+  m += (tdNoise(p / 19.0) - 0.5) * 0.16 + (tdNoise(p / 5.3 + 9.0) - 0.5) * 0.10 * tdLod(5.3, fw);
+  // 口香糖與水漬
+  m -= 0.16 * smoothstep(0.66, 0.86, tdNoise(p / 2.9 + 41.0)) * tdLod(2.9, fw);
+  vec3 c = mix(vec3(0.268, 0.246, 0.214), vec3(0.150, 0.138, 0.128), band) * (1.0 + m + pvGrain(p, fw) * 0.2);
+  c *= 1.0 - 0.5 * joint;
+  rough = 0.88;
   return c;
 }
 `;
@@ -244,6 +263,8 @@ export function applyPavementDetail(mat: THREE.MeshStandardMaterial, kind: Pavem
         ? SHOULDER_ALBEDO
         : kind === 'taxiway'
           ? TAXIWAY_ALBEDO
+          : kind === 'paver'
+          ? SIMPLE_ALBEDO('pvPaver(vPv, f2, fw, pvRough)')
           : kind === 'concrete'
           ? SIMPLE_ALBEDO('pvConcrete(vPv, f2, fw, pvRough)')
           : SIMPLE_ALBEDO('pvAsphalt(vPv, f2, fw, vec3(0.118, 0.115, 0.108), pvRough)');

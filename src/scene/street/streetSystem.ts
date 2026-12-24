@@ -14,7 +14,7 @@ import type { PlantedTree } from '../vegetation/vegetationSystem';
 import { isPlazaStone, townCoreAt } from '../terrainDetail';
 import { parkingBays } from './parkingLots';
 import { SIGN_ARTS, createSignAtlas } from './signAtlas';
-import { BIKE_LODS, CAR_LODS, PARKED_TYPES, SIGN_STRIDE, createParkedGeometries, createParkedMaterial, createSignMaterial, signGeometry } from './streetModels';
+import { BIKE_LODS, CAR_LODS, PARKED_TYPES, SIGN_STRIDE, createParkedGeometries, createParkedMaterial, createSignMaterial, parkedCarReach, signGeometry } from './streetModels';
 import { RoadGrid, SIGN_TYPES, STREET_CELL_M, planLots, planPlaza, planSigns, planStreets, type ParkedVehicle, type StreetSign, type StreetTree } from './streetPlan';
 
 /**
@@ -88,6 +88,8 @@ export class StreetSystem {
   private readonly cells = new Map<string, Cell>();
   /** 已交給植被系統的格子：植被自己保存栽植清單，離開再回來不可重複加入 */
   private readonly planted = new Set<string>();
+  /** 其他系統提供的停放車輛（機場停車場），依格子分組 */
+  private readonly lots = new Map<string, ParkedVehicle[]>();
   private queue: Cell[] = [];
   private batch: THREE.BatchedMesh | null = null;
   /** 各車種各層級的幾何編號 */
@@ -123,6 +125,7 @@ export class StreetSystem {
     this.settings = { ...s };
     this.group.visible = s.enabled;
     this.signFar.value = SIGN_M * Math.max(s.scale, 0.01);
+    parkedCarReach.value = s.enabled ? CAR_M * s.scale : 0;
     this.nextScan = 0;
     this.signsStale = true;
     if (!s.enabled) for (const c of [...this.cells.values()]) this.release(c);
@@ -136,6 +139,22 @@ export class StreetSystem {
       if (c.state !== 'ready') pending++;
     }
     return { cells: this.cells.size, pending, trees, vehicles: this.shownVehicles, signs: this.shownSigns };
+  }
+
+  /** 加入固定的停放車輛（世界座標，y 已知）；所在格子不必有道路 */
+  park(vehicles: readonly ParkedVehicle[]): void {
+    const added = new Map<string, ParkedVehicle[]>();
+    for (const v of vehicles) {
+      const key = `${Math.floor(v.x / STREET_CELL_M)}_${Math.floor(v.z / STREET_CELL_M)}`;
+      const list = added.get(key);
+      if (list) list.push(v);
+      else added.set(key, [v]);
+    }
+    for (const [key, list] of added) {
+      this.lots.set(key, [...(this.lots.get(key) ?? []), ...list]);
+      const c = this.cells.get(key);
+      if (c?.state === 'ready') this.setVehicles(c, [...c.vehicles, ...list]);
+    }
   }
 
   update(cam: THREE.Vector3, dt: number): void {
@@ -227,6 +246,8 @@ export class StreetSystem {
   /** 該格的房屋已配置完成：排出街道物件 */
   private plan(c: Cell, built: boolean): void {
     c.state = 'ready';
+    const lot = this.lots.get(c.key);
+    if (lot) this.setVehicles(c, lot);
     const { lines, signals } = c;
     c.lines = [];
     c.signals = [];
@@ -249,12 +270,19 @@ export class StreetSystem {
       const half = (f.d * d[o + 6]) / 2;
       planSigns({ x: d[o] + ox + nx * half, z: d[o + 2] + oz + nz * half, y: d[o + 1], nx, nz, w: f.w * d[o + 4] }, grid, SIGN_ARTS.length, c.signs);
     });
-    c.vehicles = vehicles;
-    c.ids = new Int32Array(vehicles.length).fill(-1);
-    c.levels = new Int8Array(vehicles.length).fill(-1);
+    this.setVehicles(c, lot ? [...lot, ...vehicles] : vehicles);
     c.trees = trees.length;
     if (c.signs.length) this.signsStale = true;
     this.plantTrees(c.key, trees);
+  }
+
+  /** 換上新的車輛清單；已畫出的車保留編號（清單只會往後加） */
+  private setVehicles(c: Cell, vehicles: ParkedVehicle[]): void {
+    const ids = new Int32Array(vehicles.length).fill(-1);
+    const levels = new Int8Array(vehicles.length).fill(-1);
+    ids.set(c.ids);
+    levels.set(c.levels);
+    Object.assign(c, { vehicles, ids, levels });
   }
 
   private plantTrees(key: string, trees: readonly StreetTree[]): void {
@@ -331,7 +359,7 @@ export class StreetSystem {
         }
         const fresh = c.ids[i] < 0;
         if (fresh || c.dirty) {
-          const y = this.terrain.surfaceHeight(v.x, v.z);
+          const y = v.flat ? v.y! : this.terrain.surfaceHeight(v.x, v.z);
           if (y === null) {
             if (!fresh) shown++;
             continue;
@@ -363,8 +391,8 @@ export class StreetSystem {
   private poseOf(v: ParkedVehicle): THREE.Matrix4 {
     const reach = v.type === VEHICLE.scooter ? 0.8 : 2;
     const y = v.y!;
-    const front = this.terrain.surfaceHeight(v.x + v.dx * reach, v.z + v.dz * reach) ?? y;
-    const back = this.terrain.surfaceHeight(v.x - v.dx * reach, v.z - v.dz * reach) ?? y;
+    const front = v.flat ? y : (this.terrain.surfaceHeight(v.x + v.dx * reach, v.z + v.dz * reach) ?? y);
+    const back = v.flat ? y : (this.terrain.surfaceHeight(v.x - v.dx * reach, v.z - v.dz * reach) ?? y);
     _z.set(v.dx, Math.max(-0.35, Math.min(0.35, (front - back) / (2 * reach))), v.dz).normalize();
     _x.set(0, 1, 0).cross(_z).normalize();
     _y.crossVectors(_z, _x);
