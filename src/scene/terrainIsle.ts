@@ -245,8 +245,10 @@ if (vTDLand.w > 0.015 && vTDLand.w < 0.21) {
 
   float dk = smoothstep(0.30, 0.75, patchy + (dry - 0.5) * 0.9);
   vec3 c = mix(lush, dryC, dk);
-  float bush = smoothstep(0.52, 0.66, nm * 0.30 + n1 * 0.45 + n2 * 0.25 + (bushy - 0.35) * 0.55);
-  c = mix(c, bushC, bush * 0.80);
+  // 灌叢由三種尺度疊成，邊緣破碎；大尺度只決定疏密，避免出現迷彩般的圓斑
+  float na = mix(0.5, tdNoise(vec2(q.y, -q.x) / 27.0 + 15.0), tdLod(27.0, fw));
+  float bush = smoothstep(0.47, 0.66, nm * 0.16 + na * 0.26 + n1 * 0.34 + n2 * 0.24 + (n0 - 0.5) * 0.22 + (bushy - 0.35) * 0.45);
+  c = mix(c, bushC, bush * 0.72);
   c *= 0.92 + 0.16 * n1 + (n2 - 0.5) * 0.34 + (n3 - 0.5) * 0.46;
   h = (n2 - 0.5) * 0.12 + (n3 - 0.5) * 0.05 + bush * 0.7 * tdLod(4.0, fw);
 

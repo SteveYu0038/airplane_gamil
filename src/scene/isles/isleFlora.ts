@@ -26,7 +26,7 @@ export const vivid = (c: number): number => -2 - hex(c);
 export const BLOSSOM = [vivid(0xef9dbf), vivid(0xe683ab), vivid(0xf5bcd2)] as const;
 export const OLIVE = [vivid(0x7d8a66), vivid(0x8a9470), vivid(0x6f7d58)] as const;
 export const CYPRESS = vivid(0x2f472b);
-export const BIRCH = [vivid(0x8aa44c), vivid(0x9bb05a)] as const;
+export const BIRCH = [vivid(0x6c8a40), vivid(0x7d9649)] as const;
 export const SPRUCE = vivid(0x2e4a35);
 
 /** 每 8 m 候選點長樹的機率；noise 為約 90 m 尺度的雜訊（0～1），讓樹成叢 */

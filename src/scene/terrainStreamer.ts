@@ -158,8 +158,15 @@ function proceduralWeight(x: number, z: number, y: number, satellite: boolean): 
 
 /** 主題島區塊的格數（25 m 格）：岸線與聚落坡面需要比 50 m 更細的格線 */
 export const ISLE_CELLS = 80;
+/** 海床低於此高度時合併格線（主題島） */
+const SEABED_MERGE_M = -7;
 /** 頂點屬性 aLand.w 的主題代號：（序號＋1）× 6 / 255，低於離島旱地使用的 0.25 */
 export const isleCode = (theme: number): number => (theme + 1) * 6;
+
+/** 區塊所屬的主題島：附加區域的區塊由區域西北角排起，最後一排的中心可能超出區域，因此以西北角判斷 */
+function chunkIsle(x0: number, z0: number, size: number): number {
+  return size === CHUNK_SIZE ? isleThemeAt(x0 + 1, z0 + 1) : -1;
+}
 
 function buildChunkGeometry(
   x0: number,
@@ -185,7 +192,7 @@ function buildChunkGeometry(
   const fw = frame ? frame.max_x - frame.min_x : 1;
   const fh = frame ? frame.max_z - frame.min_z : 1;
   const eps = Math.max(25, sp * 0.5);
-  const isle = isleThemeAt(x0 + size / 2, z0 + size / 2);
+  const isle = chunkIsle(x0, z0, size);
 
   for (let iz = 0; iz < side; iz++) {
     for (let ix = 0; ix < side; ix++) {
@@ -248,15 +255,26 @@ function buildChunkGeometry(
   }
 
   const index: number[] = [];
-  for (let iz = 0; iz < n; iz++) {
-    for (let ix = 0; ix < n; ix++) {
-      const a = iz * side + ix;
-      const b = a + 1;
-      const c = a + side;
-      const d = c + 1;
-      index.push(a, c, b, b, c, d);
-    }
-  }
+  const quad = (ix: number, iz: number, k: number) => {
+    const a = iz * side + ix;
+    const b = a + k;
+    const c = a + side * k;
+    const d = c + k;
+    index.push(a, c, b, b, c, d);
+  };
+  // 主題島：深水下的海床看不見細節，8×8 或 4×4 格併成一格（接縫也在水面下，不會露出）
+  const deep = (ix: number, iz: number, k: number): boolean => {
+    for (let j = iz; j <= iz + k; j++) for (let i = ix; i <= ix + k; i++) if (pos[(j * side + i) * 3 + 1] > SEABED_MERGE_M) return false;
+    return true;
+  };
+  const fill = (x: number, z: number, k: number) => {
+    if (k === 1 || (k <= 8 && isle >= 0 && deep(x, z, k))) return quad(x, z, k);
+    // 併格只到 4×4；更小的直接用原格線
+    const h = k > 4 ? k / 2 : 1;
+    for (let j = 0; j < k; j += h) for (let i = 0; i < k; i += h) fill(x + i, z + j, h);
+  };
+  const block = isle >= 0 && n % 8 === 0 ? 8 : 1;
+  for (let iz = 0; iz < n; iz += block) for (let ix = 0; ix < n; ix += block) fill(ix, iz, block);
 
   // 裙邊：沿四邊複製邊緣頂點並往下壓，與原邊緣組成垂直帶
   const skirtDepth = 15 + sp * 0.24;
@@ -359,7 +377,7 @@ export function createTerrainStreamer(material: THREE.MeshStandardMaterial): Ter
         const mat = b.regionId ? sat.regionMaterial(b.regionId) : sat.mainMaterial;
         const x0 = b.minX + cx * CHUNK_SIZE;
         const z0 = b.minZ + cz * CHUNK_SIZE;
-        const cells = isleThemeAt(x0 + CHUNK_SIZE / 2, z0 + CHUNK_SIZE / 2) >= 0 && hasLand(x0, z0, CHUNK_SIZE) ? ISLE_CELLS : CELLS;
+        const cells = chunkIsle(x0, z0, CHUNK_SIZE) >= 0 && hasLand(x0, z0, CHUNK_SIZE) ? ISLE_CELLS : CELLS;
         chunks.push(makeChunk(b.prefix, cx, cz, x0, z0, CHUNK_SIZE, cells, frame, mat));
       }
     }

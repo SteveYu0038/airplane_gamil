@@ -97,7 +97,14 @@ export function* planME(t: Town): Generator<void> {
   for (const l of lanes) t.along(l, 'me_jars', 29, 1.6, { alternate: true, onLane: true });
   t.lamps(lanes[0], 6.5, 21, 'me_lamp');
   for (const l of lanes.slice(1)) t.lamps(l, 3.6, 40, 'me_lamp');
-  for (const x of [-38, -20, 20, 38]) for (const z of [54, 70, 86]) t.plant(ax + x, az + z, palm(), true);
+  // 廣場：兩側市集棚、陶罐攤與棗椰列，中央留給主街
+  for (const s of [-1, 1]) {
+    for (let k = 0; k < 4; k++) t.tryPut('me_souk', ax + s * 25, az + 54 + k * 13.6, 0, { onLane: true, pad: 0.1, tint: t.any([0xffffff, 0xd9a05a, 0xb8563a, 0x4f7f8c]) });
+    for (let k = 0; k < 9; k++) {
+      t.tryPut('me_jars', ax + s * t.between(33, 36), az + 50 + k * 6.6, t.between(-3, 3), { onLane: true, pad: 0.1 });
+      if (k % 2 === 0) for (const x of [12.5, 41]) t.trees.push({ ...palm(), x: ax + s * x, z: az + 49 + k * 6.8 });
+    }
+  }
   yield;
 
   // 港口

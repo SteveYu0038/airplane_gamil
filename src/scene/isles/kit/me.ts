@@ -36,17 +36,20 @@ function block(b: Build, x: number, z: number, w: number, d: number, y0: number,
 
 /** 捕風塔：四面直向通風口 */
 function badgir(b: Build, x: number, z: number, w: number, y0: number, y1: number, m: Skin): void {
-  b.walls(x, z, w, w, y0, y1, m, [0, 1, 2, 3].map(() => spread(3, w, { w: w / 3 - 0.3, y0: y1 - (y1 - y0) * 0.42, y1: y1 - 0.7, arch: 0.22, pointed: true, fill: DARK, deep: 0.35 }, 0.12)));
+  b.walls(x, z, w, w, y0, y1, m, [0, 1, 2, 3].map(() => spread(3, w, { w: w / 3 - 0.3, y0: y1 - (y1 - y0) * 0.42, y1: y1 - 0.7, arch: b.lod ? 0 : 0.22, pointed: true, fill: DARK, deep: b.lod ? 0 : 0.35 }, 0.12)));
   b.box(x, z, w + 0.36, w + 0.36, y1, y1 + 0.3, m, { bottom: shaded(m, 0.6) });
   if (b.lod < 2) { b.box(x, z, w + 0.24, w + 0.24, y1 - (y1 - y0) * 0.46, y1 - (y1 - y0) * 0.43, m); for (const s of [-1, 1]) b.bar([x + s * w * 0.3, y1 - 0.4, z - w / 2 - 0.5], [x + s * w * 0.3, y1 - 0.4, z + w / 2 + 0.5], 0.13, 0.13, POLE, true); }
 }
 
 /** 尖頂穹窿 */
 function onion(b: Build, x: number, z: number, r: number, y: number, m: Skin, k = 1.2): void {
-  const n = [12, 7, 4][b.lod];
+  // 民宅的小穹頂用較少的分段：直徑 3 公尺上下，近看仍圓順
+  const small = r < 2;
+  const n = (small ? [7, 4, 2] : [12, 7, 4])[b.lod];
   const prof: V2[] = [];
   for (let i = 0; i <= n; i++) { const t = i / n; prof.push([r * (Math.cos(t * Math.PI * 0.5) ** 0.85) * (1 + 0.09 * Math.sin(Math.min(1, t * 2.4) * Math.PI)), y + r * k * (0.82 * Math.sin(t * Math.PI * 0.5) + 0.18 * t ** 3)]); }
-  b.lathe(x, z, prof, b.seg(28), m);
+  b.lathe(x, z, prof, b.seg(small ? 16 : 28), m);
+  if (small && b.lod) return;
   b.lathe(x, z, [[0.12, y + r * k - 0.1], [0.3, y + r * k + 0.35], [0.08, y + r * k + 0.7], [0.18, y + r * k + 1], [0.02, y + r * k + 1.9]], 8, skin(M.metal, 0xd8a94a));
 }
 
