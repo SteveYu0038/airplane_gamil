@@ -7,7 +7,7 @@
  *   灌水田（低粗糙度，會反射天空）、收割後、菜畦、休耕、翻土；田埂與每隔一列的農路。
  * - 離島旱地（第六輪；aLand.w）：澎湖多為休耕的乾草地、灌叢與石牆圍起的小塊旱作，金門為高粱與小麥；沒有灌水田。
  * - 港區（第六輪補修八；x、y 皆為 1）：分塊澆置的混凝土與柏油堆場，有伸縮縫、油漬、輪胎痕與褪色標線。
- * - 市街：近處為混凝土、柏油、雜草、泥土拼成的地坪；超過市郊房屋繪製距離（uTDTown）後改畫屋頂。
+ * - 市街：近處為混凝土、柏油、雜草、泥土拼成的地坪；市中心（第七輪，uTDCore）以停車場、水泥地與連鎖磚為主，大樓商業區為石板鋪面；超過市郊房屋繪製距離（uTDTown）後改畫屋頂。
  * - 衛星影像的大範圍明暗保留；偏白的色調在所有距離都往作物與鋪面的平均色收斂，遠近才不會有色環。
  *
  * 田塊尺寸、作物比例與顏色為一般理解與視覺調校值，需驗證；遊戲世界水平比例為 0.5，田塊尺寸已相應縮小。
@@ -158,8 +158,63 @@ vec3 tdDryland(vec2 pos, float fw, vec4 grad, float dry, out float h) {
   return mix(mix(vec3(0.150, 0.132, 0.062), vec3(0.100, 0.108, 0.046), isle), c, tdLod(19.0, fw));
 }
 
-// 市街地坪：混凝土、柏油、雜草、泥土拼貼
-vec3 tdTownGround(vec2 pos, float fw, float green, out float h) {
+// 市中心的程度：最近幾座城市中心附近為 1，往外圍降到 0
+float tdTownCore(vec2 pos) {
+  float k = 0.0;
+  for (int i = 0; i < 3; i++) {
+    vec3 c = uTDCore[i];
+    if (c.z > 0.0) k = max(k, 1.0 - smoothstep(c.z * 0.60, c.z, distance(pos, c.xy)));
+  }
+  return k;
+}
+
+// 石板鋪面（大樓商業區）：0.9 m 方板，每 9 m 一條深色帶，板塊深淺不一
+vec3 tdPlazaStone(vec2 q, float n1, float n2, float fw, vec2 fq, out float h) {
+  vec2 slab = floor(q / 0.9);
+  float tone = tdHash(slab + 7.0), big = tdHash(floor(q / 9.0) + 31.0);
+  vec3 c = mix(vec3(0.205, 0.198, 0.184), vec3(0.262, 0.252, 0.232), big);
+  c *= 1.0 + (tone - 0.5) * 0.20 * tdLod(0.9, fw);
+  vec2 b = abs(fract(q / 9.0 + 0.5) - 0.5) * 9.0;
+  float band = max(tdBand(b.x, 0.45, fq.x), tdBand(b.y, 0.45, fq.y));
+  c = mix(c, vec3(0.098, 0.096, 0.094), band * 0.72);
+  vec2 e = abs(fract(q / 0.9 + 0.5) - 0.5) * 0.9;
+  float joint = max(tdBand(e.x, 0.012, fq.x), tdBand(e.y, 0.012, fq.y));
+  c *= 1.0 - 0.45 * joint;
+  c *= 1.0 - 0.16 * smoothstep(0.55, 0.9, n1 * 0.6 + n2 * 0.4);
+  h = -0.006 * joint;
+  return c;
+}
+
+// 市中心的鋪面：停車場（柏油與白色車格）、水泥地坪（3 m 分割縫）、連鎖磚；r 決定種類
+vec3 tdCityPaving(vec2 q, vec2 g, float r, float r2, float n1, float n2, float fw, vec2 fq, out float h) {
+  h = 0.0;
+  if (r < 0.42) {
+    vec3 c = mix(vec3(0.080, 0.081, 0.082), vec3(0.118, 0.117, 0.114), r2);
+    // 車格：兩排相對、每格 2.5 × 5 m，中間為車道；格線磨損
+    vec2 f = q / vec2(17.0, 23.0) - g;
+    float y = f.y * 23.0, row = min(abs(y - 4.0), abs(y - 17.0));
+    float line = tdBand(abs(fract(q.x / 2.5 + 0.5) - 0.5) * 2.5, 0.055, fq.x) * step(row, 2.5);
+    line = max(line, max(tdBand(row - 2.5, 0.055, fq.y), 0.0) * 0.8);
+    c = mix(c, vec3(0.46, 0.45, 0.41), line * smoothstep(0.22, 0.55, n2) * 0.75 * step(0.10, r));
+    c *= 1.0 - 0.26 * smoothstep(0.58, 0.9, n1);
+    return c;
+  }
+  if (r < 0.76) {
+    vec3 c = mix(vec3(0.185, 0.178, 0.163), vec3(0.138, 0.134, 0.125), r2);
+    vec2 e = abs(fract(q / 3.0 + 0.5) - 0.5) * 3.0;
+    float joint = max(tdBand(e.x, 0.02, fq.x), tdBand(e.y, 0.02, fq.y));
+    h = -0.008 * joint;
+    return c * (1.0 - 0.5 * joint) * (1.0 - 0.22 * smoothstep(0.55, 0.88, n1 * 0.5 + n2 * 0.5));
+  }
+  // 連鎖磚：灰與磚紅交錯的格子
+  vec2 k = floor(q / vec2(0.2, 0.1));
+  float chk = mod(floor(q.x / 1.2) + floor(q.y / 1.2), 2.0);
+  vec3 c = mix(vec3(0.158, 0.150, 0.138), r2 < 0.5 ? vec3(0.165, 0.092, 0.066) : vec3(0.112, 0.110, 0.106), mix(0.5, chk, tdLod(1.2, fw)));
+  return c * (1.0 + (tdHash(k) - 0.5) * 0.24 * tdLod(0.2, fw));
+}
+
+// 市街地坪：混凝土、柏油、雜草、泥土拼貼；市中心以鋪面為主，只留少數綠地
+vec3 tdTownGround(vec2 pos, float fw, vec4 grad, float green, out float h) {
   vec2 id, dir;
   vec2 q = tdZone(pos, 420.0, id, dir);
   float n1 = tdNoise(q / 7.0 + 12.0), n2 = tdNoise(q / 1.1 + 5.0), n3 = tdNoise(q / 0.22 + 3.0);
@@ -173,14 +228,31 @@ vec3 tdTownGround(vec2 pos, float fw, float green, out float h) {
   vec3 soil = mix(vec3(0.142, 0.118, 0.084), vec3(0.112, 0.094, 0.068), r2);
   // 空地成片出現：大尺度雜訊與影像偏綠處多為草地，其餘多為鋪面
   float patchN = tdNoise(q / 120.0 + 50.0);
+  float core = tdTownCore(pos);
   float wild = clamp(0.10 + 0.95 * smoothstep(0.45, 0.80, patchN) + green, 0.0, 0.94);
-  vec3 c = r3 < wild ? (r < 0.82 ? weeds : soil) : (r < 0.62 ? concrete : asphalt);
+  wild = mix(wild, clamp(0.02 + 0.16 * smoothstep(0.62, 0.86, patchN) + 0.22 * green, 0.0, 0.32), core);
+  vec3 far = mix(vec3(0.132, 0.129, 0.120), vec3(0.092, 0.110, 0.050), wild);
+  float hp = 0.0;
+  vec3 pave = r < 0.62 ? concrete : asphalt;
+  if (core > 0.02) {
+    vec2 fq = tdAxisFw(dir, grad);
+    vec3 city = tdCityPaving(q, floor(q / vec2(17.0, 23.0)), r, r2, n1, n2, fw, fq, hp);
+    float plaza = uTDPlaza.z > 0.0 ? 1.0 - smoothstep(uTDPlaza.z * 0.94, uTDPlaza.z, distance(pos, uTDPlaza.xy)) : 0.0;
+    if (plaza > 0.01) {
+      float h0;
+      city = mix(city, tdPlazaStone(q, n1, n2, fw, fq, h0), plaza);
+      hp = mix(hp, h0, plaza);
+      far = mix(far, vec3(0.205, 0.198, 0.184), plaza * (1.0 - wild));
+    }
+    pave = mix(pave, city, core);
+  }
+  vec3 c = r3 < wild ? (r < mix(0.82, 1.0, core) ? weeds : soil) : pave;
   // 牆邊與裂縫的雜草、油漬
   float stain = smoothstep(0.62, 0.95, n1 * 0.6 + n2 * 0.4 * l2 + 0.2 * (1.0 - l2));
-  c = mix(c, weeds * 0.9, stain * 0.55);
-  c *= 1.0 + (n2 - 0.5) * 0.30 * l2 + (n3 - 0.5) * 0.30 * l3;
-  h = (n3 - 0.5) * 0.02 * l3 + (r3 < wild ? (n2 - 0.5) * 0.18 * l2 : 0.0);
-  return mix(mix(vec3(0.132, 0.129, 0.120), vec3(0.092, 0.110, 0.050), wild), c, tdLod(15.0, fw));
+  c = mix(c, weeds * 0.9, stain * mix(0.55, 0.10, core));
+  c *= 1.0 + (n2 - 0.5) * mix(0.30, 0.16, core) * l2 + (n3 - 0.5) * mix(0.30, 0.20, core) * l3;
+  h = (n3 - 0.5) * 0.02 * l3 + (r3 < wild ? (n2 - 0.5) * 0.18 * l2 : hp);
+  return mix(far, c, tdLod(15.0, fw));
 }
 
 // 港區鋪面：混凝土板（6 m 一塊）與柏油堆場相間，油漬、輪胎痕與褪色標線；沒有貨物的空場
@@ -314,7 +386,7 @@ export const LAND_ALBEDO_GLSL = /* glsl */ `
       vec3 g = vec3(0.0);
       float h1 = 0.0, h2 = 0.0;
       float green = 2.2 * clamp((tdSat0.g - max(tdSat0.r, tdSat0.b)) / max(tdLum0, 0.02), 0.0, 0.5);
-      if (roof < 0.999) g += tdTownGround(vTDWorld.xz, tdFwGrass, green, h1) * (1.0 - roof);
+      if (roof < 0.999) g += tdTownGround(vTDWorld.xz, tdFwGrass, vec4(tdDx, tdDy), green, h1) * (1.0 - roof);
       if (roof > 0.001) g += tdRoofs(vTDWorld.xz, tdFwGrass, h2) * roof;
       lh = mix(h1, h2, roof);
       c = mix(far, g * pow(tone, 0.5), 0.80 * tdFadeMid * tdFlat);

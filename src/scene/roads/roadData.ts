@@ -1,7 +1,7 @@
 import { getAirports, getWorldBaseUrl, loadTilesAround, sampleTerrainHeight, type WorldRect } from '../../sim/terrainData';
 import { airfieldPlan } from '../../sim/airfield';
 import { airfieldLines, clearPonds } from './airfieldRoads';
-import { areaMask, parseRoadTile, parseSignals, type RoadTile } from './roadTiles';
+import { areaMask, parseRoadTile, parseSignals, type RoadLine, type RoadTile } from './roadTiles';
 
 /**
  * V5 道路分塊的共用載入與快取（道路網格與城市沿街配置共用，同一分塊只下載一次）。
@@ -164,4 +164,37 @@ export function tileWaterMask(tile: RoadTile): (x: number, z: number) => boolean
 export function waterMaskOf(tiles: readonly RoadTile[]): (x: number, z: number) => boolean {
   const masks = tiles.filter((t) => t.areas.length).map(tileWaterMask);
   return (x, z) => masks.some((m) => m(x, z));
+}
+
+/** 取出矩形內的號誌節點：世界座標 x, z, … */
+export function signalsIn(tile: RoadTile, x0: number, z0: number, x1: number, z1: number): number[] {
+  const out: number[] = [];
+  const s = tile.signals ?? [];
+  for (let i = 0; i + 1 < s.length; i += 2) if (s[i] >= x0 && s[i] <= x1 && s[i + 1] >= z0 && s[i + 1] <= z1) out.push(s[i], s[i + 1]);
+  return out;
+}
+
+const lineBoxes = new WeakMap<RoadTile, Float32Array>();
+/** 取出與矩形相交的道路；每個道路分塊只計算一次各線的外框 */
+export function linesIn(tile: RoadTile, x0: number, z0: number, x1: number, z1: number): RoadLine[] {
+  let box = lineBoxes.get(tile);
+  if (!box) {
+    box = new Float32Array(tile.lines.length * 4);
+    tile.lines.forEach((ln, i) => {
+      let a = Infinity;
+      let b = Infinity;
+      let c = -Infinity;
+      let d = -Infinity;
+      for (let k = 0; k < ln.pts.length; k += 2) {
+        a = Math.min(a, ln.pts[k]);
+        c = Math.max(c, ln.pts[k]);
+        b = Math.min(b, ln.pts[k + 1]);
+        d = Math.max(d, ln.pts[k + 1]);
+      }
+      box!.set([a, b, c, d], i * 4);
+    });
+    lineBoxes.set(tile, box);
+  }
+  const b = box;
+  return tile.lines.filter((_, i) => b[i * 4] <= x1 && b[i * 4 + 2] >= x0 && b[i * 4 + 1] <= z1 && b[i * 4 + 3] >= z0);
 }

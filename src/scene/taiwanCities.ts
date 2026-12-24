@@ -1,15 +1,20 @@
 import * as THREE from 'three';
 import { createGltfLoader } from './loaders/gltf';
-import { FrontagePlacer } from './roads/frontage';
 import { loadRoadsInRect, waterMaskOf } from './roads/roadData';
-import { RoadKind, type RoadLine } from './roads/roadTiles';
+import type { RoadLine } from './roads/roadTiles';
 import { createCitySpecials, pickKitName, type CitySpecialSite, type CityStyle } from './cityDetail';
 import { STRIDE, type BuildingField } from './buildings/buildingField';
-import { FACADE_TYPES, type FacadeType } from './buildings/facadeAtlas';
+import { FOOTPRINT, TINTS, TOWER_HEIGHT_M, TOWER_TINTS } from './buildings/catalog';
+import type { FacadeType } from './buildings/facadeAtlas';
+import { layoutCity, type Plaza } from './city/cityLayout';
+import { SiteGrid } from './city/siteGrid';
+import { RowBuilder, type Placed, type SiteKind } from './city/streetRows';
+import { tuneTaipei101 } from './landmarks/taipei101';
 import { isNearLighthouse } from './lighthouseSites';
 import { isInPortYard, loadPortFor, portReadyFor } from './portLayout';
 import { RectPlacer, type Rect } from './suburb/rectPlacer';
-import { FOOTPRINT, TINTS, townTypes, valueNoise, weighted, type HouseStyle } from './suburb/suburbLayout';
+import { setTownCores, terrainDetailUniforms } from './terrainDetail';
+import { valueNoise, type HouseStyle } from './suburb/suburbLayout';
 import {
   LANDCOVER,
   getAirportBlendFactor,
@@ -36,32 +41,13 @@ export interface TaiwanCitiesBundle {
   /** 每幀傳入相機位置：靠近才建立中南部城市 */
   update?: (cam: THREE.Vector3) => void;
   setTimeOfDay: (mode: 'day' | 'dusk') => void;
+  /** 商業區大樓前的廣場（城市建立後才有） */
+  plazas?: () => readonly Plaza[];
   /** 矩形範圍內已佔用的位置（建築、廟宇、校園）；範圍涉及尚未建立的城市時為 null */
   occupancy: (minX: number, minZ: number, maxX: number, maxZ: number) => Rect[] | null;
   dispose: () => void;
 }
 
-/** 高樓外牆底色的微調（乘在貼圖上）：玻璃帷幕偏藍、石材偏暖或偏灰 */
-const TOWER_TINTS: ReadonlyArray<readonly [number, number, number]> = [
-  [1, 1, 1],
-  [0.9, 0.96, 1.05],
-  [1.08, 1.03, 0.95],
-  [0.82, 0.83, 0.85],
-  [1.1, 1.09, 1.07],
-  [0.94, 0.9, 0.84],
-];
-/** 套件高樓的原始高度（公尺），依配置的高度縮放 */
-const TOWER_HEIGHT_M: Partial<Record<FacadeType, number>> = {
-  TW_Huasha_12F: 43,
-  TW_Residential_20F: 68.5,
-  TW_Office_28F: 111.4,
-  TW_Office_Glass_24F: 98,
-  TW_Office_Stone_16F: 73,
-  TW_Residential_30F: 110.6,
-  TW_Complex_15F: 54.4,
-  TW_Mall_9F: 49,
-};
-const TYPE_INDEX = new Map<string, number>(FACADE_TYPES.map((t, i) => [t, i]));
 /** 建築分塊邊長（公尺）：每塊一個遠景繪製呼叫 */
 const CHUNK_M = 2400;
 /** 四角高差上限；牆腳往下延伸 3 m */
@@ -85,8 +71,20 @@ const CITY_BUILD_MS = 5;
 /** 相機水平距離小於此值時，才載入城市所在分塊並建立建築（中南部城市不在啟動時建立） */
 const CITY_BUILD_DISTANCE_M = 45000;
 const DEFAULT_CAP = 1800;
-/** 主要道路旁每個臨街位置改蓋百貨商場的機率 */
-const MALL_CHANCE = 0.006;
+/** 市中心主要道路旁，每 12 m 臨街為高樓的機率（遊戲設定） */
+const TOWER_CHANCE: Record<string, number> = { 台北盆地: 0.07, 板橋新莊: 0.06, 桃園: 0.03, 中壢: 0.025, 台中: 0.04, 高雄: 0.035, 台南: 0.014, 新竹: 0.035 };
+const DEFAULT_TOWER_CHANCE = 0.01;
+/** 台北信義區：101 周圍的商業大樓街廓半徑（公尺） */
+const XINYI_R_M = 640;
+/** 台北 101 的場地：塔樓周圍與東側的購物中心（模型 +X 方向到 170 m） */
+const siteOf101 = (t: { x: number; z: number }): Rect[] => [
+  { x: t.x, z: t.z, ux: 1, uz: 0, hw: 120, hd: 120 },
+  { x: t.x + 145, z: t.z, ux: 1, uz: 0, hw: 34, hd: 64 },
+];
+/** 101 周圍廣場的樹列：中心相對塔樓的位置、是否南北向、半長（公尺） */
+const TREES_101: ReadonlyArray<readonly [number, number, boolean, number]> = [[-10, 100, false, 60], [95, 98, false, 34], [-88, 0, true, 62], [-20, -84, false, 40]];
+/** 鋪面為主的市中心範圍（相對於城市半徑） */
+const CORE_SHARE = 1.25;
 /** 建築最低地面高度（海面為 0 m） */
 const MIN_LAND_HEIGHT_M = 0.8;
 /** 城市遠景隱藏距離：超過此距離的建築不繪製，限制中南部全建後的繪製呼叫 */
@@ -127,6 +125,8 @@ export function buildTaiwanCities(field: BuildingField): TaiwanCitiesBundle {
   type CityZone = (typeof cities)[number];
   /** 各城市已佔用的位置；沒有項目＝城市尚未建立 */
   const occupied = new Map<string, Rect[]>();
+  /** 商業區大樓前的廣場 */
+  const plazaList: Plaza[] = [];
   const special = createCitySpecials();
   group.add(special.group);
   disposables.push(special);
@@ -193,20 +193,23 @@ export function buildTaiwanCities(field: BuildingField): TaiwanCitiesBundle {
     /** 四角或中心在湖泊、寬河道內 */
     const inWater = (q: Rect): boolean =>
       onWater(q.x, q.z) || [[-1, -1], [1, -1], [1, 1], [-1, 1]].some(([a, b]) => onWater(q.x + q.ux * q.hw * a - q.uz * q.hd * b, q.z + q.uz * q.hw * a + q.ux * q.hd * b));
-    /** 登記一棟：rect 的寬、深即實際尺寸，towerH 為高樓的目標高度 */
-    const addBuilding = (type: FacadeType, q: Rect, y: number, rot: number, towerH = 0) => {
-      const f = FOOTPRINT[type];
-      const base = TOWER_HEIGHT_M[type] ?? 32;
-      const sy = towerH > 0 ? Math.min(1.45, Math.max(0.7, towerH / base)) : 0.94 + rand() * 0.12;
-      const t = pick((towerH > 0 ? TOWER_TINTS : TINTS) as Array<readonly [number, number, number]>);
-      const v = 0.9 + rand() * 0.16;
-      const cx = Math.floor(q.x / CHUNK_M);
-      const cz = Math.floor(q.z / CHUNK_M);
+    /** 登記一棟，依位置分到遠景分塊 */
+    const addPlaced = (p: Placed) => {
+      const cx = Math.floor(p.rect.x / CHUNK_M);
+      const cz = Math.floor(p.rect.z / CHUNK_M);
       const key = `${cx}_${cz}`;
       let c = chunks.get(key);
       if (!c) chunks.set(key, (c = { x: cx * CHUNK_M, z: cz * CHUNK_M, data: [], topM: 0 }));
-      c.data.push(q.x - c.x, y, q.z - c.z, rot, (q.hw * 2) / f.w, sy, (q.hd * 2) / f.d, TYPE_INDEX.get(type)!, t[0] * v, t[1] * v, t[2] * v, rand());
-      c.topM = Math.max(c.topM, base * sy);
+      RowBuilder.write(c.data, p, c.x, c.z);
+      c.topM = Math.max(c.topM, (TOWER_HEIGHT_M[p.type] ?? 32) * p.sy);
+    };
+    /** 網格散布用：rect 的寬、深即實際尺寸，towerH 為高樓的目標高度 */
+    const addBuilding = (type: FacadeType, q: Rect, y: number, rot: number, towerH = 0) => {
+      const f = FOOTPRINT[type];
+      const sy = towerH > 0 ? Math.min(1.45, Math.max(0.7, towerH / (TOWER_HEIGHT_M[type] ?? 32))) : 0.94 + rand() * 0.12;
+      const t = pick((towerH > 0 ? TOWER_TINTS : TINTS) as Array<readonly [number, number, number]>);
+      const v = 0.9 + rand() * 0.16;
+      addPlaced({ type, rect: q, y, rot, sx: (q.hw * 2) / f.w, sy, sz: (q.hd * 2) / f.d, tint: [t[0] * v, t[1] * v, t[2] * v], rnd: rand() });
       rects.push(q);
     };
     /** 位置是否可蓋（地表分類、海面、機場、坡度、101、保留地） */
@@ -234,40 +237,33 @@ export function buildTaiwanCities(field: BuildingField): TaiwanCitiesBundle {
     let work = 0;
     yield;
     if (roads && roads.length) {
-      // V5 沿街配置：沿道路兩側臨街擺放、正面朝路；沒有道路的空地不蓋
-      const placer = new FrontagePlacer(roads, { minX: city.x - r, maxX: city.x + r, minZ: city.z - r, maxZ: city.z + r }, city);
-      for (const q of reserved) placer.reserve(q.x, q.z, q.r);
-      if (tower101) placer.reserve(tower101.x, tower101.z, 120);
-      // 錨點依距市中心排序；道路密的大城市錨點數遠多於上限，先依比例抽樣，讓建築分布到整個市區而不是只擠在市中心
-      // （約 1/3 的錨點會因地表分類、坡度、重疊被拒絕，故乘 3）
-      const inside = placer.anchors.reduce((n, a) => n + (a.dist <= r ? 1 : 0), 0);
-      const keep = Math.min(1, (cap * 3) / Math.max(1, inside));
-      yield;
-      for (const a of placer.anchors) {
-        if (count >= cap) break;
-        if (++work % 24 === 0) yield;
-        const dc = a.dist / r;
-        if (dc > 1) continue;
-        const { near101, chance } = highChanceAt(a.x, a.z, dc);
-        // 信義計畫區一帶（101 周邊 2.5 km）建築較密
-        if (rand() > keep * (near101 < 2500 ? 1.8 : 1)) continue;
-        // 外圍較稀疏
-        if (rand() < 0.1 + dc * 0.45) continue;
-        // 高樓只臨主要道路、縣道與鄉道（巷道不蓋高樓，比例提高以維持與網格版相近的高樓數）
-        // 市中心主要道路旁的百貨商場（數量為遊戲設定）
-        const mall = !island && (a.kind === RoadKind.primary || a.kind === RoadKind.secondary) && dc < 0.65 && rand() < MALL_CHANCE;
-        const h = mall ? 38 + rand() * 14 : a.kind <= 5 && rand() < chance * 3 ? 40 + rand() * (near101 < 2500 ? 110 : 50) : 0;
-        const type = (mall ? 'TW_Mall_9F' : h > 0 ? pickKitName({ kind: 'tower', x: a.x, z: a.z, w: 30, d: 30, h, floors: Math.round(h / 3.3) }, () => true) : weighted(townTypes(a.kind, houses, urbanity * (1 - dc * 0.6)), rand())) as FacadeType;
-        const f = FOOTPRINT[type];
-        const w = f.w * (h > 0 ? 0.85 + rand() * 0.35 : 0.8 + rand() * 0.3);
-        const depth = h > 0 ? 0.85 + rand() * 0.3 : 1;
-        if (!siteOk(a.x + a.nx * (2 + f.d / 2), a.z + a.nz * (2 + f.d / 2), 0.18, topOf(h))) continue;
-        const p = placer.tryPlace(a, w, f.d * depth) ?? placer.tryPlace(a, w * 0.85, f.d * 0.76);
-        const y = p && !inWater(p.rect) ? groundOf(p.rect) : null;
-        if (!p || y === null) continue;
-        addBuilding(type, p.rect, y, p.rot, h);
-        count++;
+      // 沿街配置：整條街連續排屋；沒選到的街道由市郊系統在靠近時補滿（見 city/cityLayout.ts）
+      const kindOf = (x: number, z: number): number => {
+        if (!siteOk(x, z, 0.18, 14) || onWater(x, z)) return 0;
+        return isInAnyRunwayCorridor(x, z, 24) ? 2 : 1;
+      };
+      const KINDS: SiteKind[] = [null, 'town', 'low'];
+      const grid = new SiteGrid(city.x - r, city.z - r, r * 2, kindOf);
+      const keep: Rect[] = reserved.map((q) => ({ x: q.x, z: q.z, ux: 1, uz: 0, hw: q.r, hd: q.r }));
+      if (tower101) keep.push(...siteOf101(tower101));
+      const { placed, areas, plazas } = yield* layoutCity(
+        {
+          x: city.x, z: city.z, r, cap, style: houses, island, urbanity,
+          towers: island ? 0 : TOWER_CHANCE[name] ?? DEFAULT_TOWER_CHANCE,
+          district: tower101 && name === '台北盆地' ? { x: tower101.x, z: tower101.z, rM: XINYI_R_M } : undefined,
+        },
+        roads,
+        { kindAt: (x, z) => KINDS[grid.kindAt(x, z)], heightAt: (x, z) => grid.heightAt(x, z), clearAt: (x, z, topM) => !isInAnyRunwayCorridor(x, z, topM) },
+        keep,
+        rand
+      );
+      for (let i = 0; i < placed.length; i++) {
+        addPlaced(placed[i]);
+        if (i % 600 === 599) yield;
       }
+      for (const q of areas) rects.push(q);
+      plazaList.push(...plazas);
+      if (tower101 && name === '台北盆地') for (const [dx, dz, turn, hw] of TREES_101) plazaList.push({ rect: { x: tower101.x + dx, z: tower101.z + dz, ux: turn ? 0 : 1, uz: turn ? 1 : 0, hw, hd: 6 }, y: 0 });
     } else {
       // 沒有道路資料（舊版世界資料、讀取失敗）：沿用網格散布，由市中心往外越外圍越稀疏
       cells.sort((a, b) => a.dc - b.dc);
@@ -443,6 +439,7 @@ export function buildTaiwanCities(field: BuildingField): TaiwanCitiesBundle {
           const mats = Array.isArray(m.material) ? m.material : [m.material];
           mats.forEach((mm) => {
             const sm = mm as THREE.MeshStandardMaterial;
+            tuneTaipei101(sm);
             if (sm.emissiveMap) glbEmissive.push(sm);
             disposables.push(sm);
           });
@@ -455,9 +452,18 @@ export function buildTaiwanCities(field: BuildingField): TaiwanCitiesBundle {
       .catch((err) => console.warn('[taiwanCities] 台北101 模型載入失敗，保留暫代模型：', err));
   }
 
+  // 市中心與商業區的地面鋪面（terrainLand.ts）
+  const cores = cities.filter((c) => !c.region).map((c) => ({ x: c.x, z: c.z, r: c.radius_m * CORE_SHARE }));
+  if (tower101) terrainDetailUniforms.uTDPlaza.value.set(tower101.x, tower101.z, XINYI_R_M);
+  const coreAt = new THREE.Vector3(Infinity, 0, 0);
+
   return {
     group,
     update: (cam) => {
+      if (Math.hypot(cam.x - coreAt.x, cam.z - coreAt.z) > 500) {
+        coreAt.copy(cam);
+        setTownCores(cores, cam.x, cam.z);
+      }
       updatePending(cam);
       runJobs(cam);
     },
@@ -467,6 +473,7 @@ export function buildTaiwanCities(field: BuildingField): TaiwanCitiesBundle {
       applyEmissive();
       lm101Mat.emissiveIntensity = mode === 'day' ? 0.0 : 0.45;
     },
+    plazas: () => plazaList,
     occupancy: (minX, minZ, maxX, maxZ) => {
       const out: Rect[] = [];
       for (const city of cities) {
@@ -479,7 +486,7 @@ export function buildTaiwanCities(field: BuildingField): TaiwanCitiesBundle {
           if (q.x + m > minX && q.x - m < maxX && q.z + m > minZ && q.z - m < maxZ) out.push(q);
         }
       }
-      if (tower101) out.push({ x: tower101.x, z: tower101.z, ux: 1, uz: 0, hw: 120, hd: 120 });
+      if (tower101) out.push(...siteOf101(tower101));
       return out;
     },
     dispose: () => {

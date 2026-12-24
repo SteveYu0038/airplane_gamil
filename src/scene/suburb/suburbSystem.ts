@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { BuildingChunk, BuildingField, BuildingFieldRange } from '../buildings/buildingField';
-import { loadRoadsInRect, waterMaskOf } from '../roads/roadData';
-import type { RoadLine, RoadTile } from '../roads/roadTiles';
+import { linesIn, loadRoadsInRect, waterMaskOf } from '../roads/roadData';
+import type { RoadLine } from '../roads/roadTiles';
 import {
   LANDCOVER,
   getAirportBlendFactor,
@@ -14,6 +14,7 @@ import {
   sampleTerrainHeight,
   tilesReadyAround,
 } from '../../sim/terrainData';
+import { SiteGrid } from '../city/siteGrid';
 import { isNearLighthouse } from '../lighthouseSites';
 import { isInPortYard, portReadyFor } from '../portLayout';
 import { setTownDistance } from '../terrainDetail';
@@ -43,7 +44,8 @@ export interface SuburbStats {
   genMsPerChunk: number;
 }
 
-const CHUNK_M = 960;
+export const SUBURB_CHUNK_M = 960;
+const CHUNK_M = SUBURB_CHUNK_M;
 const RELEASE_M = 900;
 const SCAN_M = 120;
 const BUDGET_MS = 2;
@@ -51,7 +53,6 @@ const BUDGET_MS = 2;
 const MIN_LAND_M = 0.8;
 /** 同時下載道路分塊的分塊數上限 */
 const MAX_LOADING = 3;
-const GRID_M = 20;
 /** 房屋離機場圍界的最小距離：讓出外環道路（圍界外 14 m，寬 10 m）與退縮 */
 const KEEP_OUT_M = 24;
 /** 嘉義以南（遊戲 z > 80 km），與城市近景樣式的分界一致 */
@@ -70,44 +71,14 @@ interface Cell {
   dist: number;
 }
 
-const lineBoxes = new WeakMap<RoadTile, Float32Array>();
-/** 取出與矩形相交的道路；每個道路分塊只計算一次各線的外框 */
-function linesIn(tile: RoadTile, x0: number, z0: number, x1: number, z1: number): RoadLine[] {
-  let box = lineBoxes.get(tile);
-  if (!box) {
-    box = new Float32Array(tile.lines.length * 4);
-    tile.lines.forEach((ln, i) => {
-      let a = Infinity;
-      let b = Infinity;
-      let c = -Infinity;
-      let d = -Infinity;
-      for (let k = 0; k < ln.pts.length; k += 2) {
-        a = Math.min(a, ln.pts[k]);
-        c = Math.max(c, ln.pts[k]);
-        b = Math.min(b, ln.pts[k + 1]);
-        d = Math.max(d, ln.pts[k + 1]);
-      }
-      box!.set([a, b, c, d], i * 4);
-    });
-    lineBoxes.set(tile, box);
-  }
-  const b = box;
-  return tile.lines.filter((_, i) => b[i * 4] <= x1 && b[i * 4 + 2] >= x0 && b[i * 4 + 1] <= z1 && b[i * 4 + 3] >= z0);
-}
-
 /** 房屋樣式：離島依所在區域，本島以嘉義為界 */
 function houseStyleAt(x: number, z: number): HouseStyle {
   const id = regionIdAt(x, z);
   return id === 'kinmen' || id === 'penghu' ? id : z > SOUTH_Z ? 'south' : 'north';
 }
 
-/** 世界資料取樣，以 20 m 格快取：配置時同一處會問很多次 */
+/** 世界資料取樣（20 m 格快取） */
 function siteFor(cell: Pick<Cell, 'x' | 'z' | 'onWater'>): SuburbSite {
-  const n = CHUNK_M / GRID_M + 3;
-  const kinds = new Int8Array(n * n).fill(-1);
-  const heights = new Float32Array(n * n).fill(NaN);
-  const ox = cell.x - GRID_M;
-  const oz = cell.z - GRID_M;
   const kindOf = (x: number, z: number): number => {
     const c = sampleGroundCover(x, z);
     if (c !== LANDCOVER.urban && c !== LANDCOVER.farmland) return 0;
@@ -117,12 +88,7 @@ function siteFor(cell: Pick<Cell, 'x' | 'z' | 'onWater'>): SuburbSite {
     return isInAnyRunwayCorridor(x, z, 24) ? 3 : 1;
   };
   const KINDS: SiteKind[] = [null, 'town', 'farm', 'low'];
-  const hAt = (i: number, j: number): number => {
-    const k = i * n + j;
-    let h = heights[k];
-    if (h !== h) h = heights[k] = sampleTerrainHeight(ox + j * GRID_M, oz + i * GRID_M);
-    return h;
-  };
+  const grid = new SiteGrid(cell.x, cell.z, CHUNK_M, kindOf);
   let town = 0;
   let land = 0;
   for (let a = -4; a <= 4; a++) {
@@ -136,23 +102,9 @@ function siteFor(cell: Pick<Cell, 'x' | 'z' | 'onWater'>): SuburbSite {
   return {
     style: houseStyleAt(cell.x + CHUNK_M / 2, cell.z + CHUNK_M / 2),
     urbanity: land ? town / land : 0,
-    kindAt: (x, z) => {
-      const j = Math.round((x - ox) / GRID_M);
-      const i = Math.round((z - oz) / GRID_M);
-      if (i < 0 || j < 0 || i >= n || j >= n) return null;
-      const k = i * n + j;
-      if (kinds[k] < 0) kinds[k] = kindOf(ox + j * GRID_M, oz + i * GRID_M);
-      return KINDS[kinds[k]];
-    },
-    heightAt: (x, z) => {
-      const u = Math.min(n - 1.001, Math.max(0, (x - ox) / GRID_M));
-      const v = Math.min(n - 1.001, Math.max(0, (z - oz) / GRID_M));
-      const j = Math.floor(u);
-      const i = Math.floor(v);
-      const a = hAt(i, j) + (hAt(i, j + 1) - hAt(i, j)) * (u - j);
-      const b = hAt(i + 1, j) + (hAt(i + 1, j + 1) - hAt(i + 1, j)) * (u - j);
-      return a + (b - a) * (v - i);
-    },
+    kindAt: (x, z) => KINDS[grid.kindAt(x, z)],
+    heightAt: (x, z) => grid.heightAt(x, z),
+    clearAt: (x, z, topM) => !isInAnyRunwayCorridor(x, z, topM),
   };
 }
 
@@ -317,6 +269,18 @@ export class SuburbSystem implements TreeObstacles {
   covers(x: number, z: number): boolean {
     const c = this.cells.get(`${Math.floor(x / CHUNK_M)}_${Math.floor(z / CHUNK_M)}`);
     return c?.placer?.covers(x, z, 2.2, 1.2) ?? false;
+  }
+
+  /** 是否為可設置街道物件的市街：地表分類為市街，且不在機場、地標、港區與水面 */
+  isTown(x: number, z: number): boolean {
+    const c = this.cells.get(`${Math.floor(x / CHUNK_M)}_${Math.floor(z / CHUNK_M)}`);
+    if (!c?.placer) return false;
+    return sampleGroundCover(x, z) === LANDCOVER.urban && sampleTerrainHeight(x, z) >= MIN_LAND_M && !c.onWater(x, z) && getAirportBlendFactor(x, z) >= 0.95 && !isInAirfield(x, z, KEEP_OUT_M) && !isInAnyRunwayCorridor(x, z, 6) && !isInLandmarkSite(x, z, 4) && !isInPortYard(x, z, 6) && !isNearLighthouse(x, z, 20);
+  }
+
+  /** 該位置所在分塊的占用紀錄（房屋、道路與主要城市建築）；尚未配置或沒有房屋時為 null */
+  placerAt(x: number, z: number): RectPlacer | null {
+    return this.cells.get(`${Math.floor(x / CHUNK_M)}_${Math.floor(z / CHUNK_M)}`)?.placer ?? null;
   }
 
   getStats(): SuburbStats {

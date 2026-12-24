@@ -107,11 +107,11 @@ export const CREDITS: readonly CreditEntry[] = [
   },
   {
     category: '字型',
-    title: 'Noto Sans TC（機場招牌字形）',
+    title: 'Noto Sans TC（機場與街道招牌字形）',
     author: 'The Noto Project Authors',
     license: 'SIL Open Font License 1.1',
     url: 'https://fonts.google.com/noto/specimen/Noto+Sans+TC',
-    note: '航廈招牌文字轉為 3D 網格使用，字型檔不隨遊戲發佈。',
+    note: '航廈招牌轉為 3D 網格、街屋招牌烘進貼圖使用，字型檔不隨遊戲發佈。',
   },
   { category: '程式庫', title: 'three.js', author: 'three.js authors', license: 'MIT', url: 'https://github.com/mrdoob/three.js' },
   { category: '程式庫', title: 'React', author: 'Meta Platforms, Inc. and affiliates', license: 'MIT', url: 'https://github.com/facebook/react' },

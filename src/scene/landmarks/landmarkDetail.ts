@@ -31,6 +31,12 @@ export const LANDMARK_SURFACES: Readonly<Record<string, LandmarkSurface>> = {
   M_LMK_Water: 'water',
 };
 
+/** 大片金屬屋面：套件原設定的高金屬度、低粗糙度在日光下整片過曝，改為烤漆鋼板的反射程度 */
+export const LANDMARK_FINISH: Readonly<Record<string, { roughness: number; metalness: number }>> = {
+  M_LMK_Metal: { roughness: 0.58, metalness: 0.4 },
+  M_LMK_Panel: { roughness: 0.6, metalness: 0.4 },
+};
+
 /** 水面波紋用的時間（秒） */
 export const landmarkTime = { value: 0 };
 
