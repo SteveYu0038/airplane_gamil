@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { MARBLE_ZONE } from '../mountainRules';
 import type { RoadTile } from '../roads/roadTiles';
-import { CLIFF_CELL_M, CLIFF_MODELS, planCliffCell, type CliffItem, type CliffModel } from './cliffPlan';
+import { CLIFF_CELL_M, CLIFF_MODELS, each, planCliffCell, type CliffItem, type CliffModel } from './cliffPlan';
 import { clearOfRoads, cliffMatrix, facesAway } from './cliffSystem';
 
 const CX = Math.round(MARBLE_ZONE.x / CLIFF_CELL_M);
@@ -80,4 +80,21 @@ test('背向相機的坡面不畫突岩，正面與側面照常', () => {
   assert.equal(away(-800, 150, 0), false, '崖外');
   assert.equal(away(800, 150, 0), true, '山體另一側');
   assert.equal(away(0, 130, 800), false, '側面');
+});
+
+test('候選點不跨格重複：間隔除不盡格寬時，相鄰格的編號仍各自唯一且沒有缺漏', () => {
+  for (const step of [24, 32, 8]) {
+    const seen = new Set<string>();
+    for (let cz = -4; cz < 4; cz++) {
+      for (let cx = -4; cx < 4; cx++) {
+        each(cx * CLIFF_CELL_M, cz * CLIFF_CELL_M, step, 51, (_x, _z, gi, gj) => {
+          const k = `${gi},${gj}`;
+          assert.ok(!seen.has(k), `間隔 ${step} m 的候選點 ${k} 重複`);
+          seen.add(k);
+        });
+      }
+    }
+    const n = Math.ceil((4 * CLIFF_CELL_M) / step) - Math.ceil((-4 * CLIFF_CELL_M) / step);
+    assert.equal(seen.size, n * n);
+  }
 });

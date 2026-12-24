@@ -162,15 +162,13 @@ export function planCliffCell(cx: number, cz: number, world: CliffWorld): CliffI
   return out;
 }
 
-/** 以固定間隔、隨機偏移走訪格子內的候選點（gi、gj 為全域編號，跨格不重複） */
-function each(x0: number, z0: number, step: number, salt: number, fn: (x: number, z: number, gi: number, gj: number) => void): void {
-  const n = CLIFF_CELL_M / step;
-  const bi = Math.round(x0 / step);
-  const bj = Math.round(z0 / step);
-  for (let j = 0; j < Math.ceil(n); j++) {
-    for (let i = 0; i < Math.ceil(n); i++) {
-      const gi = bi + i;
-      const gj = bj + j;
+/**
+ * 以固定間隔、隨機偏移走訪格子內的候選點（gi、gj 為全域編號）。
+ * 只走訪編號原點落在本格內的候選點：間隔除不盡格寬時（落石堆 24 m／256 m），相鄰兩格也不會產生同一個候選點。
+ */
+export function each(x0: number, z0: number, step: number, salt: number, fn: (x: number, z: number, gi: number, gj: number) => void): void {
+  for (let gj = Math.ceil(z0 / step); gj * step < z0 + CLIFF_CELL_M; gj++) {
+    for (let gi = Math.ceil(x0 / step); gi * step < x0 + CLIFF_CELL_M; gi++) {
       fn((gi + 0.1 + hash2(gi, gj, salt) * 0.8) * step, (gj + 0.1 + hash2(gi, gj, salt + 40) * 0.8) * step, gi, gj);
     }
   }
