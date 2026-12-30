@@ -1,5 +1,5 @@
 import type { SpeechSink } from './GuidanceCenter';
-import type { GuidanceChannel, GuidanceMessage } from './guidanceTypes';
+import type { GuidanceChannel, GuidanceMessage, SpeechLang } from './guidanceTypes';
 
 // 中文語音朗讀：使用瀏覽器內建 Web Speech API（speechSynthesis），由作業系統的語音引擎發聲。
 // - 免費、不需下載音檔、不呼叫雲端 API（符合「一律免費或最便宜」的決定）。
@@ -26,6 +26,8 @@ const CHANNEL_VOICE: Readonly<Record<GuidanceChannel, ChannelVoice>> = {
   traffic: { rate: 1.1, pitch: 0.82 },
   callout: { rate: 1.15, pitch: 1.0 },
   mission: { rate: 1.0, pitch: 1.05 },
+  // 機長對乘客說話比無線電慢，語氣平穩
+  cabin: { rate: 0.95, pitch: 0.94 },
 };
 
 /** 估計朗讀秒數上限：部分瀏覽器偶爾不送出 onend，用來保證壓低的音量會恢復 */
@@ -47,12 +49,17 @@ export class SpeechOutput implements SpeechSink {
   private voice: SpeechSynthesisVoice | null = null;
   /** 第二個中文聲音（塔台用，讓塔台與指引聽起來不同人；沒有就共用） */
   private towerVoice: SpeechSynthesisVoice | null = null;
+  /** 機長廣播的中文與英文聲音 */
+  private captainVoice: SpeechSynthesisVoice | null = null;
+  private captainEnglishVoice: SpeechSynthesisVoice | null = null;
   private enabled = true;
   private volume = 0.8;
   private rateScale = 1;
   /** 玩家指定的聲音名稱（null＝自動） */
   private preferredGuide: string | null = null;
   private preferredTower: string | null = null;
+  private preferredCaptain: string | null = null;
+  private preferredCaptainEnglish: string | null = null;
   /** 正在發聲的語句（用來通知混音器壓低其他聲音） */
   private readonly sounding = new Set<SpeechSynthesisUtterance>();
   private watchdog: ReturnType<typeof setTimeout> | null = null;
@@ -76,22 +83,49 @@ export class SpeechOutput implements SpeechSink {
   }
 
   /** 指定聲音（null＝自動）；名稱在本機找不到時退回自動選擇 */
-  public setPreferredVoices(guide: string | null, tower: string | null): void {
-    if (guide === this.preferredGuide && tower === this.preferredTower) return;
+  public setPreferredVoices(guide: string | null, tower: string | null, captain: string | null = null, captainEnglish: string | null = null): void {
+    if (
+      guide === this.preferredGuide &&
+      tower === this.preferredTower &&
+      captain === this.preferredCaptain &&
+      captainEnglish === this.preferredCaptainEnglish
+    ) {
+      return;
+    }
     this.preferredGuide = guide;
     this.preferredTower = tower;
+    this.preferredCaptain = captain;
+    this.preferredCaptainEnglish = captainEnglish;
     this.pickVoices();
   }
 
-  /** 可選用的中文聲音（已排序，第一個為自動選擇的結果） */
-  public getVoiceOptions(): VoiceInfo[] {
-    return rankChineseVoices(this.listVoices().map(toInfo));
+  /** 可選用的聲音（已排序，第一個為自動選擇的優先結果） */
+  public getVoiceOptions(lang: SpeechLang = 'zh'): VoiceInfo[] {
+    const voices = this.listVoices().map(toInfo);
+    return lang === 'en' ? rankEnglishVoices(voices) : rankChineseVoices(voices);
+  }
+
+  /** 正在發聲（任何頻道） */
+  public get isSpeaking(): boolean {
+    return this.speaking;
+  }
+
+  /** 目前能否朗讀指定語言；不能時只顯示字幕 */
+  public canSpeak(lang: SpeechLang): boolean {
+    const v = lang === 'en' ? this.captainEnglishVoice : this.voice;
+    return !!this.synth && this.enabled && !!v && this.volume > 0.001;
+  }
+
+  private voiceFor(channel: GuidanceChannel, lang: SpeechLang): SpeechSynthesisVoice | null {
+    if (lang === 'en') return this.captainEnglishVoice;
+    if (channel === 'cabin') return this.captainVoice ?? this.voice;
+    return (channel === 'tower' || channel === 'traffic') && this.towerVoice ? this.towerVoice : this.voice;
   }
 
   /** 試聽：以指定頻道的聲音與聲線朗讀一句（會中斷目前朗讀；不受「語音朗讀」開關限制） */
-  public preview(channel: GuidanceChannel, text: string): void {
+  public preview(channel: GuidanceChannel, text: string, lang: SpeechLang = 'zh'): void {
     const synth = this.synth;
-    const v = channel === 'tower' && this.towerVoice ? this.towerVoice : this.voice;
+    const v = this.voiceFor(channel, lang);
     if (!synth || !v) return;
     this.cancel();
     const u = new SpeechSynthesisUtterance(text);
@@ -136,13 +170,13 @@ export class SpeechOutput implements SpeechSink {
 
   public speak(message: GuidanceMessage, interrupt: boolean): void {
     const synth = this.synth;
-    if (!synth || !this.enabled || this.paused || !this.voice || this.volume <= 0.001) return;
+    const v = this.voiceFor(message.channel, message.lang);
+    if (!synth || !this.enabled || this.paused || !v || this.volume <= 0.001) return;
     const text = message.speech.trim();
     if (!text) return;
     if (interrupt) this.cancel();
 
     const u = new SpeechSynthesisUtterance(text);
-    const v = (message.channel === 'tower' || message.channel === 'traffic') && this.towerVoice ? this.towerVoice : this.voice;
     u.voice = v;
     u.lang = v.lang;
     const cv = CHANNEL_VOICE[message.channel];
@@ -229,10 +263,15 @@ export class SpeechOutput implements SpeechSink {
   private pickVoices(): void {
     if (!this.synth) return;
     const voices = this.listVoices();
-    const picked = resolveVoices(rankChineseVoices(voices.map(toInfo)), this.preferredGuide, this.preferredTower);
+    const infos = voices.map(toInfo);
+    const chinese = rankChineseVoices(infos);
+    const picked = resolveVoices(chinese, this.preferredGuide, this.preferredTower);
+    const captain = resolveCaptainVoices(chinese, rankEnglishVoices(infos), picked, this.preferredCaptain, this.preferredCaptainEnglish);
     const byName = (n: string | null) => voices.find((v) => v.name === n) ?? null;
     this.voice = byName(picked.guide);
     this.towerVoice = byName(picked.tower) ?? this.voice;
+    this.captainVoice = byName(captain.zh) ?? this.voice;
+    this.captainEnglishVoice = byName(captain.en);
     this.onStatusChange?.(this.status);
   }
 }
@@ -314,4 +353,66 @@ export function rankChineseVoices(voices: readonly VoiceInfo[]): VoiceInfo[] {
     .filter((x) => x.s >= 0)
     .sort((a, b) => b.s - a.s)
     .map((x) => x.v);
+}
+
+// ---------------------------------------------------------------------------
+// 機長廣播的英文聲音
+// ---------------------------------------------------------------------------
+
+/** macOS 的趣味聲音與舊式合成音（鐘聲、氣泡、耳語等），不適合廣播，也不列入選單；名單依 Readium Speech */
+const NOVELTY_VOICE_NAME =
+  /^(albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|fred|junior|kathy|ralph)(?![a-z])/i;
+
+/** 已知的英文男聲與女聲（Edge、Chrome、macOS、Windows；依 Readium Speech 清單） */
+const ENGLISH_MALE_NAME =
+  /\b(andrew|brian|guy|eric|steffan|christopher|roger|ryan|thomas|william|connor|luke|male|evan|nathan|tom|alex|aaron|jamie|oliver|daniel|arthur|lee|gordon|david|mark|george|richard|sean)(multilingual)?\b/i;
+const ENGLISH_FEMALE_NAME =
+  /\b(emma|ava|jenny|aria|michelle|sonia|libby|natasha|hayley|emily|leah|female|google us english|zoe|allison|nicky|samantha|joelle|kate|stephanie|serena|martha|matilda|karen|catherine|moira|tessa|fiona|zira|hazel|susan)(multilingual)?\b/i;
+
+/** 是否為男聲：中文只列出少數已知男聲，其餘台灣中文聲音多為女聲；英文不在名單內時為 null（不明） */
+export function isMaleVoice(v: Pick<VoiceInfo, 'name' | 'lang'>): boolean | null {
+  if (!/^en/i.test(v.lang)) return MALE_VOICE_NAME.test(v.name);
+  return ENGLISH_MALE_NAME.test(v.name) ? true : ENGLISH_FEMALE_NAME.test(v.name) ? false : null;
+}
+
+/** 英文聲音排序（純函式，可測試）：美式與英式優先、已知的自然聲音優先，其次音質標示與本機聲音 */
+export function rankEnglishVoices(voices: readonly VoiceInfo[]): VoiceInfo[] {
+  const score = (v: VoiceInfo): number => {
+    const lang = v.lang.toLowerCase().replace('_', '-');
+    if (!lang.startsWith('en') || NOVELTY_VOICE_NAME.test(v.name)) return -1;
+    if (isRoboticVoice(v)) return 0;
+    let s = lang.startsWith('en-us') ? 10 : lang.startsWith('en-gb') ? 9 : 5;
+    if (isMaleVoice(v) !== null) s += 6;
+    if (HIGH_QUALITY_NAME.test(v.name)) s += 3;
+    if (v.localService) s += 2;
+    return s;
+  };
+  return voices
+    .map((v) => ({ v, s: score(v) }))
+    .filter((x) => x.s >= 0)
+    .sort((a, b) => b.s - a.s)
+    .map((x) => x.v);
+}
+
+/**
+ * 決定機長廣播的中文與英文聲音（純函式，可測試）。
+ * - 中文：優先用指引、塔台以外的第三個同語系自然聲音；沒有就與指引共用（指引聲音也代表本機駕駛）。
+ * - 英文：與中文同性別的聲音優先，讓兩種語言聽起來是同一位機長；機械音不自動選用。
+ */
+export function resolveCaptainVoices(
+  chinese: readonly VoiceInfo[],
+  english: readonly VoiceInfo[],
+  taken: { guide: string | null; tower: string | null },
+  preferredChinese: string | null,
+  preferredEnglish: string | null,
+): { zh: string | null; en: string | null } {
+  const guide = chinese.find((v) => v.name === taken.guide) ?? null;
+  const zh =
+    chinese.find((v) => v.name === preferredChinese) ??
+    chinese.find((v) => v.name !== taken.guide && v.name !== taken.tower && v.lang === guide?.lang && !isRoboticVoice(v)) ??
+    guide;
+  const natural = english.filter((v) => !isRoboticVoice(v));
+  const male = zh ? isMaleVoice(zh) : null;
+  const en = english.find((v) => v.name === preferredEnglish) ?? natural.find((v) => isMaleVoice(v) === male) ?? natural[0] ?? null;
+  return { zh: zh?.name ?? null, en: en?.name ?? null };
 }

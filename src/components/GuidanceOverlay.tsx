@@ -12,6 +12,7 @@ const CHANNEL_STYLE: Readonly<Record<GuidanceChannel, string>> = {
   traffic: 'border-slate-500/40 text-slate-300/90',
   callout: 'border-amber-300/70 text-amber-100',
   mission: 'border-fuchsia-400/60 text-fuchsia-50',
+  cabin: 'border-teal-200/70 text-teal-50',
 };
 
 const PRIORITY_STYLE: Record<string, string> = {
@@ -108,7 +109,7 @@ export const GuidanceOverlay: React.FC<Props> = ({ snapshot }) => {
             className={`max-w-full px-2.5 py-1 border bg-[#051419]/86 text-xs leading-snug ${CHANNEL_STYLE[m.channel]} ${PRIORITY_STYLE[m.priority]}`}
           >
             <span className="mr-1.5 text-[10px] font-semibold opacity-75">{m.speaker ?? CHANNEL_LABELS[m.channel]}</span>
-            {m.text}
+            <span lang={m.lang === 'en' ? 'en' : undefined}>{m.text}</span>
           </div>
         ))}
       </div>

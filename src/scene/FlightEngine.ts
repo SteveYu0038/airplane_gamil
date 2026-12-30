@@ -24,7 +24,7 @@ import type { AutopilotController, AutopilotStatus, PilotMode } from '../sim/aut
 import type { FlightAssistCue } from '../guidance/flightAssist';
 import { FlightAssistVisuals } from './flightAssistVisuals';
 import { FlightInputController, type FlightAction, type GamepadSnapshot } from './flightInput';
-import { sampleTerrainHeight, WORLD_CONFIG, getAirports, getWorldLayout, tilesReadyAround } from '../sim/terrainData';
+import { sampleTerrainHeight, WORLD_CONFIG, getAirports, getIslands, getWorldLayout, tilesReadyAround } from '../sim/terrainData';
 import { SKY_ISLES_MISSION_ID } from '../sim/skyIslesLayout';
 import {
   TIME_WARP_BLOCK_TEXT,
@@ -91,7 +91,8 @@ import { MissionRunner, type MissionFrame } from '../game/missions/missionRunner
 import type { MissionDefinition } from '../game/missions/missionTypes';
 import { MissionMarker } from './missionMarker';
 import { GuidanceSystem } from '../guidance/GuidanceSystem';
-import type { GuidanceSettings } from '../guidance/guidanceTypes';
+import type { GuidanceSettings, SpeechLang, VoicePreviewChannel } from '../guidance/guidanceTypes';
+import type { CabinInfo } from '../guidance/cabin/cabinDirector';
 import type { WeatherMode, WeatherStatus } from '../sim/weather';
 
 export type { CameraMode } from './cameraRig';
@@ -341,6 +342,8 @@ export class FlightEngine {
     this.guidance.setWeatherReporter(() => this.getWeatherReport());
     this.guidance.onSpeakingChange = (speaking) => this.audio.setSpeechActive(speaking);
     this.guidance.setGuideSpeeds(this.currentAircraft.guideSpeeds);
+    this.guidance.setCallsign(this.currentAircraft.callsign);
+    this.guidance.setCabinInfoSource(() => this.cabinInfo());
     this.guidance.setFlightAssist(this.pilot.flightAssistEnabled);
     this.guidance.setFlightGoalSource(() => ({
       config: this.currentAircraft.config,
@@ -567,14 +570,31 @@ export class FlightEngine {
     this.guidance.setSettings(settings);
   }
 
-  /** 可選用的中文聲音（名稱、語系、是否本機） */
-  public getVoiceOptions(): { name: string; lang: string; localService: boolean }[] {
-    return this.guidance.getVoiceOptions();
+  /** 可選用的中文或英文聲音（名稱、語系、是否本機） */
+  public getVoiceOptions(lang: SpeechLang = 'zh'): { name: string; lang: string; localService: boolean }[] {
+    return this.guidance.getVoiceOptions(lang);
   }
 
-  public previewVoice(channel: 'guide' | 'tower'): void {
+  public previewVoice(channel: VoicePreviewChannel): void {
     this.guidance.previewVoice(channel);
   }
+
+  /** 機長廣播的航班與環境資料；沒有客艙的機型與教學任務（提示已經很密集）不廣播 */
+  private cabinInfo(): CabinInfo | null {
+    const { airline, guideSpeeds } = this.currentAircraft;
+    if (!airline || (this.missions.active && this.missions.definition?.tutorialStep !== undefined)) return null;
+    const w = this.weather.getStatus();
+    return {
+      flight: { airline, number: airline.flightNumber },
+      timeOfDay: this.weather.selectedTimeOfDay,
+      weather: w,
+      turbulence: this.weather.turbulence,
+      cruiseKt: guideSpeeds.cruiseKt,
+      timeWarp: this.timeWarp.level,
+      places: (this.cabinPlaces ??= [...(getWorldLayout()?.landmarks ?? []), ...getIslands()]),
+    };
+  }
+  private cabinPlaces: CabinInfo['places'] | null = null;
 
   private applySpeechVolume(): void {
     this.guidance.setSpeechVolume(speechSynthesisVolume(this.speechVolumes, this.speechMuted));
@@ -634,6 +654,7 @@ export class FlightEngine {
     this.audio.setEnginePositions(entry.config.engines.map((e) => e.position));
     this.cameraRig.setAircraftView(entry.config.pilotEye, entry.camera);
     this.guidance.setGuideSpeeds(entry.guideSpeeds);
+    this.guidance.setCallsign(entry.callsign);
     document.body.dataset.aircraft = entry.id;
     this.callbacks.onAircraftChange?.(entry);
   }

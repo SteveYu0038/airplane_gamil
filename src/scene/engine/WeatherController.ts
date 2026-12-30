@@ -7,7 +7,7 @@ import { nightFactorFor, setNightFactor } from '../night/nightLights';
 const LOW_VISIBILITY_NIGHT_FACTOR = 0.45;
 import type * as THREE from 'three';
 import { setWeather, type AircraftPhysicsState } from '../../sim/flightPhysics';
-import { CALM_WEATHER, type WeatherSettings } from '../../sim/wind';
+import { CALM_WEATHER, type TurbulenceLevel, type WeatherSettings } from '../../sim/wind';
 import {
   ceilingFeet,
   describeWeather,
@@ -87,6 +87,12 @@ export class WeatherController {
   get surfaceWind(): { windSpeedKt: number; windFromDeg: number } {
     const d = this.director;
     return effectiveWind(this.player, d.condition, d.veerDeg, d.runwayWetness);
+  }
+
+  /** 目前亂流等級（玩家設定與天候取較強者；機長廣播用） */
+  get turbulence(): TurbulenceLevel {
+    const d = this.director;
+    return effectiveWind(this.player, d.condition, d.veerDeg, d.runwayWetness).turbulence;
   }
 
   get rain(): number {
