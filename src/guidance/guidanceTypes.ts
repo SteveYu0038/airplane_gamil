@@ -14,7 +14,9 @@ export type GuidanceChannel =
   /** 自動報高（無線電高度） */
   | 'callout'
   /** 任務系統 */
-  | 'mission';
+  | 'mission'
+  /** 機長對乘客的機上廣播（先中文、再英文） */
+  | 'cabin';
 
 /** 優先等級：數字越大越優先；高優先的朗讀可中斷低優先 */
 export type GuidancePriority = 'info' | 'advice' | 'caution' | 'warning';
@@ -33,6 +35,7 @@ export const CHANNEL_LABELS: Readonly<Record<GuidanceChannel, string>> = {
   traffic: '他機',
   callout: '報高',
   mission: '任務',
+  cabin: '機長廣播',
 };
 
 /** 呼叫端送入的訊息 */
@@ -59,7 +62,14 @@ export interface GuidanceMessageInput {
   keyHint?: string;
   /** 字幕前綴（省略時用頻道名稱；無線電用來區分塔台、近場台、副駕駛等） */
   speaker?: string;
+  /** 朗讀語言（預設中文；機長廣播的英文句子用英文聲音） */
+  lang?: SpeechLang;
 }
+
+export type SpeechLang = 'zh' | 'en';
+
+/** 設定面板可試聽的聲音 */
+export type VoicePreviewChannel = 'guide' | 'tower' | 'cabin' | 'cabinEnglish';
 
 /** 已排程的訊息 */
 export interface GuidanceMessage extends Required<Omit<GuidanceMessageInput, 'key' | 'keyHint' | 'cooldownSec' | 'speaker'>> {
@@ -140,6 +150,11 @@ export interface GuidanceSettings {
   voiceName: string | null;
   /** 塔台聲音名稱（null＝自動，盡量與指引不同人） */
   towerVoiceName: string | null;
+  /** 機長對乘客的中英文廣播 */
+  captainPa: boolean;
+  /** 機長廣播的中文與英文聲音名稱（null＝自動，盡量讓兩種語言聽起來是同一位機長） */
+  captainVoiceName: string | null;
+  captainEnglishVoiceName: string | null;
 }
 
 export const DEFAULT_GUIDANCE_SETTINGS: Readonly<GuidanceSettings> = Object.freeze({
@@ -152,6 +167,9 @@ export const DEFAULT_GUIDANCE_SETTINGS: Readonly<GuidanceSettings> = Object.free
   speechRate: 1,
   voiceName: null,
   towerVoiceName: null,
+  captainPa: true,
+  captainVoiceName: null,
+  captainEnglishVoiceName: null,
 });
 
 /** 聲音名稱：非空字串（上限 200 字）才採用，其餘為自動 */
@@ -178,5 +196,8 @@ export function parseGuidanceSettings(raw: unknown): GuidanceSettings {
     speechRate: rate,
     voiceName: voiceNameOrNull(src.voiceName),
     towerVoiceName: voiceNameOrNull(src.towerVoiceName),
+    captainPa: bool(src.captainPa, d.captainPa),
+    captainVoiceName: voiceNameOrNull(src.captainVoiceName),
+    captainEnglishVoiceName: voiceNameOrNull(src.captainEnglishVoiceName),
   };
 }

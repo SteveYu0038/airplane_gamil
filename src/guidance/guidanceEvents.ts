@@ -32,4 +32,6 @@ export type GuidanceEvent =
   /** 落地評分 */
   | ({ type: 'landingReport' } & LandingReport)
   /** 塔台開始發話（聲音系統播放無線電雜訊音、壓低音樂） */
-  | { type: 'radioTransmission' };
+  | { type: 'radioTransmission' }
+  /** 客艙提示鐘聲：pa＝廣播開始（雙音）、seatbelt＝安全帶指示燈或客艙組員提示（單音） */
+  | { type: 'cabinChime'; chime: 'pa' | 'seatbelt' };

@@ -19,9 +19,15 @@ import { assignedHeading, speakFeet, speakHeading, speakKm, speakKnots, speakNum
 // （遊戲用，非正式管制用語）。自動發生的通話（移交、落地許可、他機對話）見 atcDirector.ts。
 // speech 欄位由固定短句組成，數字一律用 radioPhrases.ts 轉成中文，念法一致且分段清楚。
 
-/** 遊戲中本機呼號（虛構） */
-export const CALLSIGN = '藍天 320';
-export const CALLSIGN_SPEECH = '藍天三二零';
+/** 遊戲中本機呼號（虛構）；依機型由 setCallsign() 更換，匯入端讀到的是目前值 */
+export let CALLSIGN = '藍天 320';
+export let CALLSIGN_SPEECH = '藍天三二零';
+
+/** 更換機型時設定呼號（機型目錄的 callsign），與機長廣播的航空公司一致 */
+export function setCallsign(callsign: { text: string; speech: string }): void {
+  CALLSIGN = callsign.text;
+  CALLSIGN_SPEECH = callsign.speech;
+}
 
 export type TowerRequest =
   | 'takeoff'

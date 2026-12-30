@@ -206,6 +206,9 @@ export class GameAudio {
       case 'radioTransmission':
         this.radioSquelch();
         break;
+      case 'cabinChime':
+        this.cabinChime(event.chime);
+        break;
       case 'lightning':
         this.weather?.thunder(event.distanceM);
         break;
@@ -252,6 +255,19 @@ export class GameAudio {
     if (!ctx || !dest) return;
     playTone(ctx, dest, { type: 'square', freq: 1400, freqEnd: 1100, duration: 0.05, gain: 0.05, attack: 0.002 });
     playTone(ctx, dest, { type: 'sine', freq: 950, duration: 0.06, gain: 0.06, attack: 0.002, delay: 0.06 });
+  }
+
+  /** 客艙廣播提示鐘聲：柔和的正弦音慢慢衰減（合成，參考客機「叮咚」與單音鐘的類型，非原廠錄音） */
+  private cabinChime(kind: 'pa' | 'seatbelt'): void {
+    const ctx = this.mixer.ctx;
+    const dest = this.mixer.bus('radio');
+    if (!ctx || !dest) return;
+    const notes = kind === 'pa' ? [659.26, 523.25] : [523.25];
+    notes.forEach((freq, i) => {
+      const delay = i * 0.45;
+      playTone(ctx, dest, { type: 'sine', freq, duration: 1.1, gain: 0.1, attack: 0.006, delay });
+      playTone(ctx, dest, { type: 'sine', freq: freq * 2, duration: 0.5, gain: 0.018, attack: 0.004, delay });
+    });
   }
 
   private uiClick(freq: number): void {

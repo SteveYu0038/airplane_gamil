@@ -16,7 +16,7 @@ import { WeatherBadge } from './components/WeatherBadge';
 import type { TimeWarpLevel } from './sim/timeWarp';
 import { MiniMap } from './components/map/MiniMap';
 import type { MapDataSource } from './components/map/mapDraw';
-import type { GuidanceSettings, GuidanceSnapshot } from './guidance/guidanceTypes';
+import type { GuidanceSettings, GuidanceSnapshot, SpeechLang, VoicePreviewChannel } from './guidance/guidanceTypes';
 import { difficultyPreset, matchDifficulty, type DifficultyLevel } from './game/difficulty';
 import { SCENARIO_LABELS, type LaunchPlan } from './game/launchPlan';
 import { nextTutorialMission } from './game/missions/missionCatalog';
@@ -645,8 +645,8 @@ export default function App() {
   }, []);
 
   // 聲音選單與試聽（引擎尚未建立時回傳空清單）
-  const getVoiceOptions = useCallback(() => engineRef.current?.getVoiceOptions() ?? [], []);
-  const handlePreviewVoice = useCallback((channel: 'guide' | 'tower') => engineRef.current?.previewVoice(channel), []);
+  const getVoiceOptions = useCallback((lang?: SpeechLang) => engineRef.current?.getVoiceOptions(lang) ?? [], []);
+  const handlePreviewVoice = useCallback((channel: VoicePreviewChannel) => engineRef.current?.previewVoice(channel), []);
 
   // 難度預設：一次套用飛行輔助、HUD 模式與指引提示（各項仍可個別調整）
   const handleDifficultyChange = useCallback((level: DifficultyLevel) => {

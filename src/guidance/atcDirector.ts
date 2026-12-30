@@ -63,6 +63,8 @@ export interface AtcFrame {
   airports: readonly WorldAirport[];
   /** 是否播放其他航機的對話 */
   chatter: boolean;
+  /** 機長正在念一句機上廣播：主動通話等這句說完再開始 */
+  cabinSpeaking?: boolean;
 }
 
 /** 等待玩家回應的複誦選項 */
@@ -144,6 +146,11 @@ export class AtcDirector {
 
   public get inEmergency(): boolean {
     return this.emergency;
+  }
+
+  /** 通話進行中、排隊中或等待複誦 */
+  public get busy(): boolean {
+    return !this.isIdle();
   }
 
   public getPrompt(): ReadbackPrompt | null {
@@ -239,7 +246,7 @@ export class AtcDirector {
       this.sayAll(p.followUp);
     }
     this.evaluateSafety(f);
-    if (this.isIdle()) this.evaluateFlow(f);
+    if (!f.cabinSpeaking && this.isIdle()) this.evaluateFlow(f);
 
     const out: RadioMessage[] = [];
     while (this.queue.length > 0 && this.clock >= Math.max(this.queue[0].at, this.busyUntil)) {

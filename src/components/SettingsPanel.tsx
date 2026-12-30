@@ -23,7 +23,7 @@ import { FLAP_LABELS, type FlapSetting } from '../sim/flightPhysics';
 import type { PilotMode } from '../sim/autopilot';
 import { AUDIO_BUSES, AUDIO_BUS_LABELS, type AudioBus, type AudioVolumes } from '../audio/audioMath';
 import { TURBULENCE_LEVELS, type TurbulenceLevel, type WeatherSettings } from '../sim/wind';
-import type { GuidanceSettings } from '../guidance/guidanceTypes';
+import type { GuidanceSettings, SpeechLang, VoicePreviewChannel } from '../guidance/guidanceTypes';
 import { GuidanceSettingsSection, type VoiceOption } from './GuidanceSettingsSection';
 import { WEATHER_LABELS, WEATHER_MODES, type WeatherMode } from '../sim/weather';
 import type { HudColor, HudMode } from '../scene/hud/hudMath';
@@ -99,8 +99,8 @@ interface SettingsPanelProps {
   guidance: GuidanceSettings;
   onGuidanceChange: (patch: Partial<GuidanceSettings>) => void;
   /** 可選用的中文聲音與試聽（強化內建語音） */
-  getVoiceOptions?: () => VoiceOption[];
-  onPreviewVoice?: (channel: 'guide' | 'tower') => void;
+  getVoiceOptions?: (lang?: SpeechLang) => VoiceOption[];
+  onPreviewVoice?: (channel: VoicePreviewChannel) => void;
 }
 
 export const SettingsPanel: React.FC<SettingsPanelProps> = ({

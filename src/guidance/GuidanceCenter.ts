@@ -89,6 +89,7 @@ export class GuidanceCenter {
       key,
       keyHint: input.keyHint ?? null,
       speaker: input.speaker ?? null,
+      lang: input.lang ?? 'zh',
       time: this.clock,
     };
 

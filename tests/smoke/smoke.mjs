@@ -111,6 +111,13 @@ try {
     if (m && res.ok()) satLoaded.add(m[1]);
   });
 
+  // 機長廣播字幕出現的時機不固定，全程記錄（重新整理後仍保留），最後再檢查，不必額外等待
+  await page.addInitScript(() => {
+    new MutationObserver(() => {
+      const line = document.querySelector('[data-testid="guidance-subtitles"] [data-channel="cabin"]');
+      if (line) sessionStorage.setItem('smokeCabinLine', line.textContent ?? '');
+    }).observe(document, { subtree: true, childList: true });
+  });
   await page.goto(BASE_URL, { waitUntil: 'load' });
 
   // 0. 載入畫面：一開始就顯示，模型載入完成後淡出並移除
@@ -870,6 +877,13 @@ try {
     await swapPage.close();
     if (recovered) pass('程式檔第一次下載錯誤時自動復原');
     else fail(`程式檔下載錯誤後沒有復原：請求 ${served} 次、畫面「${bootText}」`);
+  }
+
+  // 13z-1. 機長機上廣播：停在跑道頭期間應播出歡迎詞或起飛前廣播
+  {
+    const line = await page.evaluate(() => sessionStorage.getItem('smokeCabinLine'));
+    if (line) pass(`機長機上廣播：已播出「${line.trim()}」`);
+    else fail('機長機上廣播沒有出現字幕');
   }
 
   if (PART === 'all') {

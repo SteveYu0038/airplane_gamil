@@ -72,6 +72,8 @@ export interface AircraftCatalogEntry {
     text: string;
     speech: string;
   };
+  /** 機長廣播使用的航空公司名稱與班機號碼（皆虛構）；沒有客艙服務的機型為 null，不播機上廣播 */
+  airline: { zh: string; en: string; flightNumber: string } | null;
 }
 
 export const DEFAULT_AIRCRAFT_ID: BuiltInAircraftId = 'a320neo';
@@ -119,6 +121,7 @@ export const AIRCRAFT_CATALOG: readonly AircraftCatalogEntry[] = [
       text: '藍天 320',
       speech: '藍天三二零',
     },
+    airline: { zh: '藍天航空', en: 'Blue Sky Airways', flightNumber: '320' },
   },
   {
     id: 'a350_1000',
@@ -162,6 +165,7 @@ export const AIRCRAFT_CATALOG: readonly AircraftCatalogEntry[] = [
       text: '晨星 350',
       speech: '晨星三五零',
     },
+    airline: { zh: '晨星航空', en: 'Morningstar Airlines', flightNumber: '350' },
   },
   {
     id: 'regional_jet',
@@ -205,6 +209,7 @@ export const AIRCRAFT_CATALOG: readonly AircraftCatalogEntry[] = [
       text: '藍天 90',
       speech: '藍天九零',
     },
+    airline: { zh: '藍天航空', en: 'Blue Sky Airways', flightNumber: '90' },
   },
   {
     id: 'light_trainer',
@@ -247,6 +252,7 @@ export const AIRCRAFT_CATALOG: readonly AircraftCatalogEntry[] = [
       text: '藍天 62',
       speech: '藍天六二',
     },
+    airline: null,
   },
 ];
 
