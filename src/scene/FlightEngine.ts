@@ -1166,6 +1166,13 @@ export class FlightEngine {
     }
     this.interp.interpolate(this.physics, this.stepper.alpha);
 
+    // S3 動態解析度：軟體繪製（CI）像素比固定 1，不調整。
+    // 必須在本幀繪製之前套用：改像素比會重設畫布並清空內容，若在繪製後才改，該幀會以空白畫布送出（Mac 檢核 7 的畫面閃爍）
+    if (!this.isSoftwareGl) {
+      const scale = this.dynRes.record(rawDt * 1000);
+      if (scale !== null) this.applyRenderScale(scale);
+    }
+
     // 3. 同步機體、可動件、城市、光照與相機
     this.syncAircraftTransform();
 
@@ -1291,11 +1298,6 @@ export class FlightEngine {
       this.pilot.emit(telemetry, assistCue);
     }
     this.perf.record(rawDt * 1000, physicsMs, steps);
-    // S3 動態解析度：軟體繪製（CI）像素比固定 1，不調整
-    if (!this.isSoftwareGl) {
-      const scale = this.dynRes.record(rawDt * 1000);
-      if (scale !== null) this.applyRenderScale(scale);
-    }
 
     // 5. Schedule next frame
     this.frames.next(this.tick);

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { addGlassRooms, prepareAirportGlass } from './airportGlass';
+import { addGlassRooms, applyAirportGlass, prepareAirportGlass } from './airportGlass';
 
 /** 朝 +Z 的玻璃帶：x0～x0+w、y0～y0+h，分成 n 段 */
 function band(x0: number, y0: number, w: number, h: number, n = 1): THREE.BufferGeometry {
@@ -52,4 +52,13 @@ test('朝上的採光罩長度為 0；只處理航廈玻璃材質，重複呼叫
   prepareAirportGlass(root);
   assert.ok(glass.geometry.getAttribute('aGlRoom'));
   assert.equal(wall.geometry.getAttribute('aGlRoom'), undefined);
+});
+
+test('室內計算的輸入夾在玻璃帶範圍內，避免遠處多重取樣外插造成亮度溢位', () => {
+  const mat = new THREE.MeshStandardMaterial();
+  applyAirportGlass(mat);
+  const shader = { uniforms: {}, vertexShader: '#include <common>\n#include <begin_vertex>', fragmentShader: 'void main() {\n#include <metalnessmap_fragment>\n}' };
+  mat.onBeforeCompile(shader as unknown as THREE.WebGLProgramParametersWithUniforms, null as unknown as THREE.WebGLRenderer);
+  assert.ok(shader.fragmentShader.includes('glRoom(v, n, vGlS, clamp(vGlP.y, vGlR.x, vGlR.y), dist, px, pane)'));
+  assert.ok(!/pow\(1\.0 - facing/.test(shader.fragmentShader), '負數的次方在 GLSL 沒有定義');
 });
