@@ -314,7 +314,9 @@ float glMirror = 1.0;
     vec2 f = fract(vec2(vGlS / pw, y / ph)) - 0.5;
     // 每片玻璃安裝角度略有不同，且中央微凸：反射的天際線會錯開
     glTilt = (vec2(hp, hq) - 0.5) * 0.022 + f * 0.014 * (0.4 + hp);
-    vec3 room = glRoom(v, n, vGlS, vGlP.y, dist, px, pane);
+    // 遠處的玻璃窄於一個像素時，多重取樣會在三角形外取值，內插出的高度可能超出玻璃帶上下緣數公尺；
+    // 不夾住的話，到天花或地板的距離會變成負值，日光衰減 exp(−深度) 反而爆增，超過半精度浮點上限（Mac 檢核 7）
+    vec3 room = glRoom(v, n, vGlS, clamp(vGlP.y, vGlR.x, vGlR.y), dist, px, pane);
     // 各片鍍膜深淺不一：反射與透光略有差異
     glCoat = 0.2 + 2.0 * hq * hq * hq + 0.5 * hp;
     // 反射的內容：地面依距離深淺不一，地平線附近是較暗的建築與樹林
@@ -336,7 +338,7 @@ float glMirror = 1.0;
   glPane = 1.0 - frame;
   glCoat *= glPane;
   // 掠射角反射變強，看到的室內變少
-  float seen = glPane * (1.0 - pow(1.0 - facing, 4.0));
+  float seen = glPane * (1.0 - pow(clamp(1.0 - facing, 0.0, 1.0), 4.0));
   glEmit *= seen;
   // 黃昏：低角度日光照進室內的比例與鏡面反射都降低，室內燈光才讀得出來
   glSun *= seen * mix(1.0, 0.12, uGlNight);
@@ -372,6 +374,6 @@ export function applyAirportGlass(mat: THREE.MeshStandardMaterial): void {
       // 鍍膜玻璃的反射率高於一般玻璃
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColor += vec3(0.040, 0.060, 0.072) * glCoat;\nmaterial.specularColorBlended += vec3(0.040, 0.060, 0.072) * glCoat;\nmaterial.specularColor *= mix(1.0, glMirror, glPane);\nmaterial.specularColorBlended *= mix(1.0, glMirror, glPane);\nmaterial.specularF90 *= mix(1.0, glMirror, glPane);');
   };
-  mat.customProgramCacheKey = () => 'apt-glass-1';
+  mat.customProgramCacheKey = () => 'apt-glass-2';
   mat.needsUpdate = true;
 }

@@ -15,7 +15,7 @@ import {
 } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
 import type { PostFxSettings } from './postFx';
-import { SANITIZE_GLSL, patchLuminanceShader } from './postFxSanitize';
+import { REPAIR_GLSL, SANITIZE_GLSL, patchLuminanceShader } from './postFxSanitize';
 
 // 泛光只取 HDR 亮度 > 1 的部分，太陽圓盤（約 ×24）與燈光才會發光，地表與雲不會糊掉
 const BLOOM_THRESHOLD = 1.0;
@@ -38,6 +38,13 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
 }`,
       { blendFunction: BlendFunction.SRC },
     );
+  }
+}
+
+/** 輸出前把 NaN／Inf 像素換成周圍像素的平均（說明見 postFxSanitize.ts） */
+class HdrRepairEffect extends Effect {
+  constructor() {
+    super('HdrRepairEffect', REPAIR_GLSL, { blendFunction: BlendFunction.SRC });
   }
 }
 
@@ -107,7 +114,8 @@ export function buildComposer(
 
   let sanitizeTarget: THREE.WebGLRenderTarget | null = null;
   let bloom: BloomEffect | null = null;
-  const effects = [];
+  // 異常像素要在泛光疊加與色調映射之前補好，因此放在最前面
+  const effects: Effect[] = [new HdrRepairEffect()];
   if (s.bloom > 0) {
     bloom = new BloomEffect({
       mipmapBlur: true,
