@@ -112,6 +112,26 @@ vTDNormal = normalize(mat3(modelMatrix) * objectNormal);
 vTDLand = aLand;
 `;
 
+/** 凹凸貼圖每 3.6 m 重複一次：這個距離以外一個像素已涵蓋兩次以上，擾動平均為 0，不再計算（公尺） */
+const BUMP_FADE0_M = 6000;
+const BUMP_FADE1_M = 9000;
+
+/**
+ * 以高度的螢幕空間導數擾動法線（公式同 three.js 的 perturbNormalArb），長度一律先確認大於 0 再相除。
+ * 原版在數十公里外、幾乎與視線平行的地面會對接近零的向量做正規化；Apple 顯示晶片（Metal）上結果為 NaN，
+ * 畫面出現海平面黑線（docs/check7-fixes.md 第 6 節）。
+ */
+export const TERRAIN_BUMP_GLSL = /* glsl */ `
+vec3 tdBumpNormal(vec3 px, vec3 py, vec3 n, vec2 dh, float face) {
+  vec3 sx = px / max(length(px), 1e-6), sy = py / max(length(py), 1e-6);
+  vec3 r1 = cross(sy, n), r2 = cross(n, sx);
+  float det = dot(sx, r1) * face;
+  vec3 v = abs(det) * n - sign(det) * (dh.x * r1 + dh.y * r2);
+  float l2 = dot(v, v);
+  return l2 > 1e-10 ? v * inversesqrt(l2) : n;
+}
+`;
+
 export const TERRAIN_DETAIL_FRAGMENT_PARS = /* glsl */ `
 uniform float uNight;
 uniform float uTDStrength;
@@ -126,6 +146,7 @@ varying vec3 vTDWorld;
 varying vec3 vTDNormal;
 
 ${DETAIL_NOISE_GLSL}
+${TERRAIN_BUMP_GLSL}
 ${LAND_PARS_GLSL}
 ${MOUNTAIN_PARS_GLSL}
 ${ISLE_PARS_GLSL}
@@ -303,13 +324,20 @@ if (tdAir > 0.001) {
 }
 `;
 
-/** 放在 #include <normal_fragment_maps> 之後：以 tdH 的螢幕空間導數擾動法線（同 three bumpMap 做法） */
+/** 取代 #include <normal_fragment_maps>：先套凹凸貼圖，再以 tdH（地表細節的高度）擾動法線 */
 export const TERRAIN_DETAIL_NORMAL = /* glsl */ `
 #ifdef USE_BUMPMAP
-if (tdFadeMid > 0.001) {
+{
+  // 導數須在分支外計算
+  vec3 tdPx = dFdx(-vViewPosition), tdPy = dFdy(-vViewPosition);
+  vec2 tdBase = dHdxy_fwd();
   vec2 tdDH = vec2(dFdx(tdH), dFdy(tdH)) * 0.6;
-  normal = perturbNormalArb(-vViewPosition, normal, tdDH, faceDirection);
+  float tdNear = 1.0 - smoothstep(${BUMP_FADE0_M.toFixed(1)}, ${BUMP_FADE1_M.toFixed(1)}, tdDist);
+  if (tdNear > 0.0) normal = tdBumpNormal(tdPx, tdPy, normal, tdBase * tdNear, faceDirection);
+  if (tdFadeMid > 0.001) normal = tdBumpNormal(tdPx, tdPy, normal, tdDH, faceDirection);
 }
+#else
+#include <normal_fragment_maps>
 #endif
 ${MOUNTAIN_NORMAL_GLSL}
 `;
@@ -391,5 +419,5 @@ export function applyTerrainDetail(shader: THREE.WebGLProgramParametersWithUnifo
     .replace('#include <color_fragment>', `#include <color_fragment>\n${TERRAIN_DETAIL_ALBEDO}`)
     .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${TERRAIN_DETAIL_ROUGHNESS}`)
     .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${TERRAIN_NIGHT_EMISSIVE}`)
-    .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${TERRAIN_DETAIL_NORMAL}`);
+    .replace('#include <normal_fragment_maps>', TERRAIN_DETAIL_NORMAL);
 }
